@@ -4,15 +4,23 @@
 // A jornada aparece SEMPRE INTEIRA: a escala muda com o numero de filmes
 // (f07_jornada.h) e nada rola. A esquerda os filmes, a direita o cristal, no pe
 // as jornadas em andamento e as Opcoes.
+// O cristal fica no mesmo pixel; os filmes ganham o que sobra ate ele, e o miolo
+// se centra entre o nome (topo) e a fila do pe, ancorados nas bordas.
+#define JOR_CX       CQ_ANC(1560.0f)
+#define JOR_TOPO_DY  CQ_SOBRA(50.0f)
+#define JOR_PE_DY    CQ_SOBRA(982.0f)
+#define F07_JOR_X    CQ_X
+#define F07_JOR_W    (JOR_CX - 334.0f - CQ_X)
+#define F07_JOR_DY   ((JOR_TOPO_DY + JOR_PE_DY) * .5f)
 #include "f07_jornada.h"
 #include "motion_nuvio.h"
 #include "notasfilmes.h"
 
-#define JOR_PE_Y     926.0f
+#define JOR_PE_Y     (926.0f + JOR_PE_DY)
 #define JOR_PE_H     56.0f
 #define JOR_LINHA_H  84.0f
-#define JOR_MURAL_ESC 1.0f
-static const GfxRect jorFolha = {560, 150, 800, 780};
+#define JOR_MURAL_ESC cqFator()   // um texel por pixel real
+#define JOR_FOLHA ((GfxRect){(Q_W - 800) * .5f, 150 + (Q_H - 1080) * .5f, 800, 780})
 
 // A LUZ DO CARTAZ: o filme aberto, reduzido a 48 x 27 e esticado, vira so cor.
 // Troca depois de o foco assentar, e um cruza com o outro.
@@ -60,7 +68,7 @@ static void jor_toque_agir(void);
 static int notas_montar(Item *it);
 static void notas_mover(int dx, int dy);
 static void notas_abrir(void);
-static const F07JorRect ntCartaz;
+static GfxRect nt_cartaz(void);
 
 static void jor_passo(float dt, int imediato) {
   int modo = f07_jor_modo(jdetNMap), red = imediato || ajustes_animacoes_reduzidas();
@@ -70,7 +78,7 @@ static void jor_passo(float dt, int imediato) {
   if (!jorToque.w) jorToque = nv_mola(1, NV_MV_TOQUE);
   for (int i = 0; i < jdetNMap; i++) {
     JorPos *p = &jorPos[i];
-    GfxRect r = jorNotas && i == jorAtual ? (GfxRect){ntCartaz.x, ntCartaz.y, ntCartaz.w, ntCartaz.h} : r_filme_card(i);
+    GfxRect r = jorNotas && i == jorAtual ? nt_cartaz() : r_filme_card(i);
     CacaFilme f;
     int aqui = i == jorAtual, focado = aqui && foco == B_FILME0 + i;
     float visto = caca_filme(jorIdx, jdetMap[i], &f) && f.visto;
@@ -205,7 +213,7 @@ static int jor_montar(Item *it) {
   if (jorOpcoes) {
     int k = jor_opcoes_ids(&ci, ids);
     for (int i = 0; i < k; i++)
-      poe(it, &n, ids[i], (GfxRect){jorFolha.x + 24, jorFolha.y + 160 + 86 * i, jorFolha.w - 48, JOR_LINHA_H});
+      poe(it, &n, ids[i], (GfxRect){JOR_FOLHA.x + 24, JOR_FOLHA.y + 160 + 86 * i, JOR_FOLHA.w - 48, JOR_LINHA_H});
     return n;
   }
   // O filme em foco cobre os vizinhos: entra por ultimo, e o ponteiro o acha.
@@ -453,40 +461,40 @@ static void jor_filmes(float a, int so) {
     } else if (modo == F07_JOR_PALCO) {
       float cx = jorPos[i].x.x, passo = jdetNMap > 1 ? fabsf(jorPos[i ? i - 1 : 1].x.x - cx) : 380, w = fminf(330, passo - 16);
       if (i + 1 < jdetNMap) {
-        GfxRect trilho = {cx + 20, 735, jorPos[i + 1].x.x - cx - 40, 4};
+        GfxRect trilho = {cx + 20, 735 + F07_JOR_DY, jorPos[i + 1].x.x - cx - 40, 4};
         CacaFilme prox;
         cor(trilho, 2, NV_C_GLASS_SEG_ON, a * chega);
         // O trilho corre ate o filme seguinte junto com a luz dele.
         if (f.visto && jor_filme(i + 1, &prox) && prox.visto)
           gfx_cor((GfxRect){trilho.x, trilho.y, trilho.w * f07_c01(jorPos[i + 1].luz.x), trilho.h}, .5f, cr, cg, cb, a * chega);
       }
-      GfxRect ponto = {cx - 13, 724, 26, 26};
+      GfxRect ponto = {cx - 13, 724 + F07_JOR_DY, 26, 26};
       if (f.visto) {
         gfx_cor(ponto, .5f, cr, cg, cb, a);
-        gfx_icone((GfxRect){cx - 8, 729, 16, 16}, "aj_check", GFX_TOK_RGB(NV_C_GLASS_TINTA), a);
+        gfx_icone((GfxRect){cx - 8, 729 + F07_JOR_DY, 16, 16}, "aj_check", GFX_TOK_RGB(NV_C_GLASS_TINTA), a);
       } else cor(ponto, 13, NV_C_GLASS_SEG_ON, a);
-      centro(PAPEL(BODY_L_STRONG), f.titulo, (GfxRect){cx - w * .5f, 762, w, 36}, PRI, alfa);
+      centro(PAPEL(BODY_L_STRONG), f.titulo, (GfxRect){cx - w * .5f, 762 + F07_JOR_DY, w, 36}, PRI, alfa);
       jor_premio(&ci, e.nivel, &f, s, sizeof s);
       if (f.visto) jor_data(f.quando, s, sizeof s);
       if (!s[0] && f.data > 10000000) snprintf(s, sizeof s, "%ld", f.data / 10000);
-      centro(PAPEL(LABEL_S), s, (GfxRect){cx - w * .5f, 796, w, 32}, SEC, alfa);
+      centro(PAPEL(LABEL_S), s, (GfxRect){cx - w * .5f, 796 + F07_JOR_DY, w, 32}, SEC, alfa);
     }
   }
   CacaFilme f;
   if (so < 0 && !jorNotas && modo != F07_JOR_PALCO && jor_filme(jorAtual, &f)) {
     char premio[96], onde[64];
-    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 702, F07_JOR_W, PRI, a);
+    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 702 + F07_JOR_DY, F07_JOR_W, PRI, a);
     jor_premio(&ci, e.nivel, &f, premio, sizeof premio);
     snprintf(onde, sizeof onde, i18n("Filme %d de %d"), jdetMap[jorAtual] + 1, caca_n_filmes(jorIdx));
     if (f.data > 10000000) snprintf(s, sizeof s, "%ld · %s%s%s", f.data / 10000, onde, premio[0] ? " · " : "", premio);
     else snprintf(s, sizeof s, "%s%s%s", onde, premio[0] ? " · " : "", premio);
-    texto(PAPEL(SECTION), s, F07_JOR_X, 752, F07_JOR_W, SEC, a);
+    texto(PAPEL(SECTION), s, F07_JOR_X, 752 + F07_JOR_DY, F07_JOR_W, SEC, a);
     // Duas razoes para ver: a da lista e a da pessoa. A que nao existe some.
     const char *por = jortxt_porque(ci.lista, f.imdb), *voce = jortxt_para_voce(f.imdb);
     const char *nota = por ? por : jor_nota(&ci, &f);
     float w = voce ? 540 : 900, x = F07_JOR_X;
-    if (nota) { jor_razao(i18n(por ? "Por que está aqui" : ci.tipo == CACA_MUSICA ? "Ouça" : ci.tipo == CACA_FOTOGRAFIA ? "Repare em" : "Bom saber"), nota, x, 793, w, a); x += 590; }
-    if (voce) jor_razao(i18n("Para você"), voce, x, 793, 540, a);
+    if (nota) { jor_razao(i18n(por ? "Por que está aqui" : ci.tipo == CACA_MUSICA ? "Ouça" : ci.tipo == CACA_FOTOGRAFIA ? "Repare em" : "Bom saber"), nota, x, 793 + F07_JOR_DY, w, a); x += 590; }
+    if (voce) jor_razao(i18n("Para você"), voce, x, 793 + F07_JOR_DY, 540, a);
   }
 }
 
@@ -498,20 +506,20 @@ static void jor_cristal(float a) {
   int prox = 0, falta;
   dados_jornada(&ci, &e);
   jor_cor(jor_familia(&ci, e.familia), &cr, &cg, &cb);
-  jor_pedra(&ci, e.familia, 1415, 293, 290, jorNivel.x, e.nivel, a);
+  jor_pedra(&ci, e.familia, JOR_CX - 145, 293 + F07_JOR_DY, 290, jorNivel.x, e.nivel, a);
   if (ci.estado == CACA_CARREGANDO && !ci.total) {
-    centro(PAPEL(TITLE), i18n("Carregando filmografia…"), (GfxRect){1320, 672, 480, 48}, PRI, a);
+    centro(PAPEL(TITLE), i18n("Carregando filmografia…"), (GfxRect){JOR_CX - 240, 672 + F07_JOR_DY, 480, 48}, PRI, a);
     return;
   }
-  centro(PAPEL(TITLE), i18n(e.nivel ? PASSOS_REGUA[e.nivel - 1] : "Não começado"), (GfxRect){1320, 672, 480, 48}, PRI, a);
+  centro(PAPEL(TITLE), i18n(e.nivel ? PASSOS_REGUA[e.nivel - 1] : "Não começado"), (GfxRect){JOR_CX - 240, 672 + F07_JOR_DY, 480, 48}, PRI, a);
   falta = jor_falta(&ci, e.nivel, &prox);
   if (falta == 1) snprintf(s, sizeof s, i18n("Falta 1 filme para %s"), i18n(PASSOS_REGUA[prox - 1]));
   else if (falta) snprintf(s, sizeof s, i18n("Faltam %d filmes para %s"), falta, i18n(PASSOS_REGUA[prox - 1]));
   else snprintf(s, sizeof s, "%s", ci.total ? i18n("Todos os títulos vistos") : "");
-  centro(PAPEL(BODY_L), s, (GfxRect){1300, 722, 520, 40}, SEC, a);
+  centro(PAPEL(BODY_L), s, (GfxRect){JOR_CX - 260, 722 + F07_JOR_DY, 520, 40}, SEC, a);
   int n = e.nivel == 5 || !strncmp(e.chave, "saga:", 5) || strstr(e.chave, "oscar-melhor-filme") ? 5 : 4;
   for (int i = 0; i < n; i++) {
-    GfxRect r = {1560 - (n * 90 - 10) * .5f + 90 * i, 824, 80, 6};
+    GfxRect r = {JOR_CX - (n * 90 - 10) * .5f + 90 * i, 824 + F07_JOR_DY, 80, 6};
     float cheio = f07_c01(jorNivel.x - i);
     cor(r, 3, NV_C_GLASS_SEG_ON, a);
     if (cheio > .02f) gfx_cor((GfxRect){r.x, r.y, r.w * cheio, r.h}, .5f, cr, cg, cb, a);
@@ -603,7 +611,7 @@ static void jor_folha(float a) {
   jorOpcoes = 1;                     // na saida a folha some com as mesmas linhas
   n = jor_montar(it);
   jorOpcoes = antes;
-  GfxRect folha = jorFolha;
+  GfxRect folha = JOR_FOLHA;
   folha.h = 160 + 86 * n + 22;
   t21_ilha_folha(folha, T21_R_MODAL, a);
   jor_pedra(&ci, e.familia, folha.x + 44, folha.y + 32, 96, (float)e.nivel, e.nivel, a);
@@ -656,7 +664,7 @@ static void jor_luz(float a) {
   unsigned base = NV_C_BG & ~255u, lado[3], pe[3];
   for (int i = 0; i < 3; i++) { lado[i] = base | (unsigned)(LADO[i] * a); pe[i] = base | (unsigned)(PE[i] * a); }
   gfx_degrade(tela, 0, 1, 3, P, lado);
-  gfx_degrade((GfxRect){0, 380, Q_W, Q_H - 380}, 0, 0, 3, Q, pe);
+  gfx_degrade((GfxRect){0, CQ_ANC(380), Q_W, Q_H - CQ_ANC(380)}, 0, 0, 3, Q, pe);
 }
 
 #include "jornotas.inc"
@@ -672,15 +680,15 @@ static void detalhe_jornada(float a) {
   a *= 1 - f07_c01(v * 1.6f);       // o cartaz segue; o resto da jornada sai antes
   if (ajustes_vidro()) {
     jor_cor(jor_familia(&ci, e.familia), &cr, &cg, &cb);
-    gfx_luz_canto((GfxRect){0, 0, Q_W, Q_H}, 0, 1560, 440, 760, cr, cg, cb, (.05f + .025f * e.nivel) * a);
+    gfx_luz_canto((GfxRect){0, 0, Q_W, Q_H}, 0, JOR_CX, 440 + F07_JOR_DY, 760, cr, cg, cb, (.05f + .025f * e.nivel) * a);
   }
   TxtEstilo nome = PAPEL(HERO);
   float w = fminf(1130, largura(nome, i18n(ci.nome)));
-  texto(nome, i18n(ci.nome), F07_JOR_X, 50, 1130, PRI, a);
-  texto(PAPEL(SECTION), jortxt_jornada(ci.tipo, ci.alvo, ci.lista), F07_JOR_X, 124, 1400, NV_C_GLASS_FG_88, a);
+  texto(nome, i18n(ci.nome), F07_JOR_X, 50 + JOR_TOPO_DY, 1130, PRI, a);
+  texto(PAPEL(SECTION), jortxt_jornada(ci.tipo, ci.alvo, ci.lista), F07_JOR_X, 124 + JOR_TOPO_DY, 1400, NV_C_GLASS_FG_88, a);
   if (ci.total) {
     snprintf(s, sizeof s, i18n("%d de %d vistos"), ci.vistos, ci.total);
-    texto(PAPEL(TITLE), s, F07_JOR_X + w + 26, 72, 420, SEC, a);
+    texto(PAPEL(TITLE), s, F07_JOR_X + w + 26, 72 + JOR_TOPO_DY, 420, SEC, a);
   }
   jor_cristal(a);
   if (jdetNMap) { jor_filmes(a, -1); if (v > 0) jor_cartaz(inteiro); }
@@ -690,10 +698,10 @@ static void detalhe_jornada(float a) {
       cor((GfxRect){r.x, r.y, r.w, r.h}, fmaxf(5, r.w * .06f), ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, a);
     }
   else if (jor_sem_filmes(&ci)) {
-    gfx_icone((GfxRect){F07_JOR_X, 380, 44, 44}, "aj_cloud-off", GFX_TOK_RGB(SEC), a);
-    texto(PAPEL(DISPLAY), i18n("Sem conexão"), F07_JOR_X, 446, F07_JOR_W, PRI, a);
-    texto(PAPEL(SECTION), i18n("Os filmes desta jornada aparecem quando a internet voltar."), F07_JOR_X, 504, F07_JOR_W, SEC, a);
-  } else corpo(jdetSoFalta && ci.total ? i18n("Todos os títulos vistos") : estado_lista(ci.estado), F07_JOR_X, 420, F07_JOR_W, a);
+    gfx_icone((GfxRect){F07_JOR_X, 380 + F07_JOR_DY, 44, 44}, "aj_cloud-off", GFX_TOK_RGB(SEC), a);
+    texto(PAPEL(DISPLAY), i18n("Sem conexão"), F07_JOR_X, 446 + F07_JOR_DY, F07_JOR_W, PRI, a);
+    texto(PAPEL(SECTION), i18n("Os filmes desta jornada aparecem quando a internet voltar."), F07_JOR_X, 504 + F07_JOR_DY, F07_JOR_W, SEC, a);
+  } else corpo(jdetSoFalta && ci.total ? i18n("Todos os títulos vistos") : estado_lista(ci.estado), F07_JOR_X, 420 + F07_JOR_DY, F07_JOR_W, a);
 
   Item it[MAX_ITENS];
   int antes = jorOpcoes, n;

@@ -1826,7 +1826,7 @@ static void gd_pagina_txt(int folha_fechando){
       snprintf(gv_pagina,sizeof gv_pagina,"%s",pg);gv_reg=reg;gd_sem_ponteiro=ptr;sem_foco=sf;gfx_opacidade_grupo=oa;
     }
     if(!cart){snprintf(gv_pagina,sizeof gv_pagina,"cartoes");gv_reg=0;gd_sem_ponteiro=1;sem_foco=1;}
-    {ESCALA_REAL_INI();gk_desenhar(t);ESCALA_REAL_FIM();}   /* a pagina de Cartoes mede em 1920 x 1080 */
+    gk_desenhar(t);
     if(!cart){snprintf(gv_pagina,sizeof gv_pagina,"%s",pg);gv_reg=reg;gd_sem_ponteiro=ptr;sem_foco=sf;}
     return;
   }

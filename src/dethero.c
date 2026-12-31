@@ -521,8 +521,10 @@ const char *dethero_primario_rotulo(void) { return ultimoPrimRot; }
 const char *dethero_circulo_icone(int k) { return k >= 0 && k < ultimoNCirc ? ultimoCircIco[k] : NULL; }
 float dethero_circulo_x(int k) { return k >= 0 && k < ultimoNCirc ? ultimoCirc[k] : -1.0f; }
 float dethero_sala_dy(int comProg) {
-  float y = ultimoAcoesY > 0 ? ultimoAcoesY - 670.0f : 106.0f, teto = comProg ? 149.0f : 212.0f;
-  ultimoSalaDy = y < 0 ? 0 : y > teto ? teto : y;
+  // `v` e o que a tela virtual ganha com a interface menor: a coluna desce com ele.
+  const float v = fmaxf(0.0f, NV_TELA_H - NV_LAYOUT_REAL_H);
+  float y = ultimoAcoesY > 0 ? ultimoAcoesY - 670.0f - v : 106.0f, teto = comProg ? 149.0f : 212.0f;
+  ultimoSalaDy = v + (y < 0 ? 0 : y > teto ? teto : y);
   return ultimoSalaDy;
 }
 float dethero_sala_dy_atual(void) { return ultimoSalaDy; }

@@ -943,21 +943,21 @@ static void celDesenharComum(const CelAtiva *c) {
   float ilha = c->reduzido ? 1.0f : c->cam.ilha * c->x;
   float w = NV_CEL_CAPSULA_W + (largura - NV_CEL_CAPSULA_W) * ilha;
   float h = NV_CEL_CAPSULA_H + (altura - NV_CEL_CAPSULA_H) * ilha;
-  float direita = NV_TELA_W - NV_SP_TV_SAFE;
+  float direita = NV_TELA_W - CQ_ANC(NV_SP_TV_SAFE), topo = CQ_ANC((float)NV_CEL_ILHA_Y);
   float ca = c->cam.pres * (c->reduzido ? c->x : f07_c01(c->x * 4.0f));
   if (ca < .002f) return;
-  GfxRect r = {direita - w, REL_TOPO + (NV_CEL_ILHA_Y - REL_TOPO) * ilha, w, h};
+  GfxRect r = {direita - w, CQ_ANC(REL_TOPO) + (topo - CQ_ANC(REL_TOPO)) * ilha, w, h};
   float raio = fminf(NV_R_ISLAND, h * .5f);
   if (larga) t21_ilha(r, raio, ca);
   else if (ajustes_vidro()) t21_ilha_folha(r, raio, ca);
   else cor(r, raio, NV_C_GLASS_SOLID, ca);
-  relogio(direita, REL_TOPO, 1, ca);   /* parado no lugar da capsula */
+  relogio(direita, CQ_ANC(REL_TOPO), 1, ca);   /* parado no lugar da capsula */
   float sa = c->cam.seloA * ca;
   if (sa < .002f) return;
   GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
   float inicio = direita - largura + (larga ? NV_SP_BLOCKS : NV_SP_FLOW00_COMPACT);
   float lado = larga ? NV_CEL_SELO_J : NV_CEL_SELO_ILHA;
-  float cy = NV_CEL_ILHA_Y + NV_CEL_CAB_H + lado * .5f + (larga ? NV_SP_FLOW00_HAIRLINE : 0);
+  float cy = topo + NV_CEL_CAB_H + lado * .5f + (larga ? NV_SP_FLOW00_HAIRLINE : 0);
   int anel = c->faixa == CEL_FX_LENDARIA && !larga;
   int n = c->it.nE;
   for (int i = 0; i < n; i++) {
@@ -978,7 +978,7 @@ static void celDesenharComum(const CelAtiva *c) {
     celLinha(PAPEL(CAPTION), c->it.sub, (GfxRect){tx, cy + NV_SP_FLOW00_COMPACT, tw, 0}, SEC, sa);
   }
   if (c->cam.fio > 0.0f)
-    celFio(inicio, NV_CEL_ILHA_Y + altura - (larga ? NV_SP_BLOCKS : NV_SP_FLOW00_COMPACT) - NV_SP_FLOW00_HAIRLINE,
+    celFio(inicio, topo + altura - (larga ? NV_SP_BLOCKS : NV_SP_FLOW00_COMPACT) - NV_SP_FLOW00_HAIRLINE,
            direita - inicio - NV_SP_ITEMS, c->cam.fio, sa);
   gfx_recorte_voltar(rec);
 }
@@ -1005,6 +1005,13 @@ static GLuint celPontos(unsigned passos, unsigned lado) {
   return tex;
 }
 
+// A simulacao conta em 1080p. Com a interface menor o conjunto encolhe em torno
+// do centro do selo, que fica no mesmo pixel real, como a barra do player.
+#define CEL_TX CQ_ANC(CEL_CX)
+#define CEL_TY CQ_ANC(CEL_CY)
+#define CEL_DX CQ_SOBRA(CEL_CX)
+#define CEL_DY CQ_SOBRA(CEL_CY)
+
 static void celDesenharParticulas(const CelAtiva *c) {
   if (!c->nPart || c->x < .002f) return;
   enum { PASSOS = 16, LADO = 16 };
@@ -1017,13 +1024,13 @@ static void celDesenharParticulas(const CelAtiva *c) {
     float d = hypotf(p->x - CEL_CX, p->y - CEL_CY);
     float a = cel_part_alfa(p) * (1.0f - f07_jan(d, 160, 670) * .72f);
     int indice = (int)lroundf(a * PASSOS) - 1;
-    if (indice < 0 || p->y + p->lado * .5f <= 0) continue;
-    GfxRect q = celQuadrado(p->x, p->y, p->lado);
+    if (indice < 0 || p->y + CEL_DY + p->lado * .5f <= 0) continue;
+    GfxRect q = celQuadrado(p->x + CEL_DX, p->y + CEL_DY, p->lado);
     pontos[n++] = (GfxGlifoQuad){q.x, q.y, q.w, q.h, (float)indice / PASSOS, 0,
                                  (float)(indice + 1) / PASSOS, 1};
   }
   Tinta t = c->nivel == CEL_PLATINA || c->faixa == CEL_FX_LENDARIA ? NV_C_AC_GRAFITE : NV_C_GOLD;
-  gfx_texto_lote(tex, pontos, n, (GfxRect){0, 0, NV_TELA_W, CEL_LIM_Y}, GFX_TOK_RGB(t), .9f * c->x);
+  gfx_texto_lote(tex, pontos, n, (GfxRect){0, 0, NV_TELA_W, CQ_ANC(CEL_LIM_Y)}, GFX_TOK_RGB(t), .9f * c->x);
 }
 
 // Centros relativos e orientacoes das oito facetas de A-03 (XBGnW).
@@ -1045,8 +1052,8 @@ static void celDesenharPecas(const CelAtiva *c) {
     // O eixo das facetas acompanha a luz que desce da quina superior
     // esquerda ate o miolo do selo.
     float luz = c->retarget ? 0 : NV_CEL_PECA * fim * .4f;
-    float x = CEL_CX + (dx * k - luz) * c->cam.pecasR0 / 300.0f;
-    float y = CEL_CY + (dy * k - luz) * c->cam.pecasR0 / 300.0f;
+    float x = CEL_TX + (dx * k - luz) * c->cam.pecasR0 / 300.0f;
+    float y = CEL_TY + (dy * k - luz) * c->cam.pecasR0 / 300.0f;
     float lado = NV_CEL_PECA * fminf(1, c->cam.pecasR0 / 120.0f);
     cristal_peca_desenhar(x, y, lado, pecas[i].giro, c->x * c->cam.pecasA);
   }
@@ -1054,33 +1061,33 @@ static void celDesenharPecas(const CelAtiva *c) {
 
 static void celLegenda(const CelAtiva *c, float a) {
   int platina = c->nivel == CEL_PLATINA, anel = c->faixa == CEL_FX_LENDARIA;
-  float y = platina ? NV_CEL_ROTULO_PLATINA : NV_CEL_ROTULO_ALTO + (anel ? NV_SP_ITEMS : 0);
-  float max = NV_TELA_W - NV_SP_TV_SAFE * 2;
+  float y = CEL_DY + (platina ? NV_CEL_ROTULO_PLATINA : NV_CEL_ROTULO_ALTO + (anel ? NV_SP_ITEMS : 0));
+  float max = NV_TELA_W - CQ_ANC(NV_SP_TV_SAFE) * 2;
   float w = fminf(max, largura(PAPEL(CAPTION_STRONG), c->it.rotulo) * NV_CEL_LETRA_K + NV_SP_ITEMS * 2);
-  GfxRect r = {CEL_CX - w * .5f, y, w, NV_CEL_ROTULO_H};
+  GfxRect r = {CEL_TX - w * .5f, y, w, NV_CEL_ROTULO_H};
   Tinta t = platina || anel ? NV_C_AC_GRAFITE : c->faixa == CEL_FX_RARA ? NV_C_GOLD : NV_C_GLASS_FG_88;
   int comum = !platina && c->faixa == CEL_FX_COMUM;
   TxtEstilo destaque = platina ? PAPEL(HERO) : PAPEL(DISPLAY);
-  float yFio = platina ? NV_CEL_FIO_PLATINA : NV_CEL_FIO_ALTO + (anel ? NV_SP_ITEMS : 0);
+  float yFio = CEL_DY + (platina ? NV_CEL_FIO_PLATINA : NV_CEL_FIO_ALTO + (anel ? NV_SP_ITEMS : 0));
   if (c->semVideo) {
     // A pagina por baixo segue visivel. Restrinja o contraste da legenda
     // ao texto e ao fio, inclusive sobre botoes ou cartazes claros.
     float tw = largura(destaque, c->it.titulo) * NV_CEL_LETRA_K;
     float sw = largura(PAPEL(BODY), c->it.sub) * NV_CEL_CORPO_K;
     float pw = fminf(max, fmaxf(fmaxf(w, NV_CEL_FIO_W), fmaxf(tw, sw)) + 2 * NV_SP_BLOCKS);
-    GfxRect placa = {CEL_CX - pw * .5f, y - NV_SP_ITEMS, pw, yFio - y + 2 * NV_SP_ITEMS};
+    GfxRect placa = {CEL_TX - pw * .5f, y - NV_SP_ITEMS, pw, yFio - y + 2 * NV_SP_ITEMS};
     cor(placa, NV_R_ISLAND, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
   }
   cor(r, r.h * .5f, t, a * (comum ? .06f : .10f));
   gfx_anel(r, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(t), a * (comum ? .14f : .40f));
   celLinha(PAPEL(CAPTION_STRONG), c->it.rotulo, r, t, a);
   float h = platina ? NV_SP_FLOW00_IME : NV_SP_TV_SAFE;
-  GfxRect titulo = {NV_SP_TV_SAFE, y + r.h + NV_SP_FLOW00_CAPTION, max, h};
+  GfxRect titulo = {CQ_ANC(NV_SP_TV_SAFE), y + r.h + NV_SP_FLOW00_CAPTION, max, h};
   celLinha(destaque, c->it.titulo, titulo, PRI, a);
   GfxRect sub = {titulo.x, titulo.y + h + NV_SP_IN_BADGE, max, NV_SP_FLOW00_ROW};
   if (c->it.sub[0]) celLinha(PAPEL(BODY), c->it.sub, sub, NV_C_GLASS_FG_88, a);
   if (c->cam.fio > 0 && (!platina || c->ms >= (c->retarget ? 600.0f : 3200.0f)))
-    celFio(CEL_CX - NV_CEL_FIO_W * .5f, yFio, NV_CEL_FIO_W, c->cam.fio, a);
+    celFio(CEL_TX - NV_CEL_FIO_W * .5f, yFio, NV_CEL_FIO_W, c->cam.fio, a);
 }
 
 // Alto e Platina sao identicos em Vidro e Solido. O player conserva a barra.
@@ -1090,14 +1097,14 @@ static void celLuz(float lado, Tinta cor, float alfa, float parada, Tinta borda,
   const float pos[] = {0, parada, 1};
   unsigned cores[] = {(cor & ~255u) | (unsigned)lroundf(255 * alfa),
                       (borda & ~255u) | (unsigned)lroundf(255 * penumbra), borda & ~255u};
-  gfx_degrade_radial(celQuadrado(CEL_CX, CEL_CY, lado), .5f, .5f, .5f, .5f, 3, pos, cores);
+  gfx_degrade_radial(celQuadrado(CEL_TX, CEL_TY, lado), .5f, .5f, .5f, .5f, 3, pos, cores);
 }
 
 static void celDesenharSelo(const CelAtiva *c) {
   int platina = c->nivel == CEL_PLATINA;
   float x = c->x, dim = c->semVideo ? 0.0f : c->cam.dim * x;
   if (dim > .002f)
-    gfx_cor((GfxRect){0, 0, NV_TELA_W, CEL_LIM_Y}, 0, 0, 0, 0, dim);
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, CQ_ANC(CEL_LIM_Y)}, 0, 0, 0, 0, dim);
   int anel = c->faixa == CEL_FX_LENDARIA;
   float sa = c->cam.seloA * c->cam.pres * x;
   float brilho = c->reduzido || c->minimos ? c->cam.seloA * c->cam.pres : c->cam.brilho;
@@ -1113,7 +1120,7 @@ static void celDesenharSelo(const CelAtiva *c) {
       // Em Alto o contorno do halo volta a uma sombra neutra. A faixa
       // controla a largura da luz interna, inclusive sem animacao.
       float parada = anel ? .56f : c->faixa == CEL_FX_RARA ? .49f : .41f;
-      celLuz(NV_TELA_H, t, alfa, parada, 0, .24f * f07_c01(brilho / .45f) * x);
+      celLuz(NV_LAYOUT_REAL_H, t, alfa, parada, 0, .24f * f07_c01(brilho / .45f) * x);
     } else {
       float lado = NV_CEL_BRILHO;
       if (platina && !c->reduzido && !c->minimos)
@@ -1126,12 +1133,12 @@ static void celDesenharSelo(const CelAtiva *c) {
     float lado = platina ? NV_CEL_SELO_PLATINA : NV_CEL_SELO_ALTO;
     if (c->retarget && !c->reduzido)
       lado = NV_CEL_SELO_ALTO + (NV_CEL_SELO_PLATINA - NV_CEL_SELO_ALTO) * f07_curva_B(f07_jan(c->rtMs, 0, 400));
-    celCristal(c, 0, CEL_CX, CEL_CY, lado * c->cam.seloEsc, sa);
+    celCristal(c, 0, CEL_TX, CEL_TY, lado * c->cam.seloEsc, sa);
     if (platina) {
-      celAnel(CEL_CX, CEL_CY, NV_CEL_ANEL_PLATINA, NV_BORDER_FLOW00_HAIRLINE, (.2f + .45f * c->cam.clarao) * sa);
+      celAnel(CEL_TX, CEL_TY, NV_CEL_ANEL_PLATINA, NV_BORDER_FLOW00_HAIRLINE, (.2f + .45f * c->cam.clarao) * sa);
     } else if (anel) {
-      celAnel(CEL_CX, CEL_CY, NV_CEL_ANEL_ALTO, NV_BORDER_FLOW00_FIELD, .6f * sa);
-      celAnel(CEL_CX, CEL_CY, NV_CEL_ANEL_EXTERNO, NV_BORDER_FLOW00_HAIRLINE, .2f * sa);
+      celAnel(CEL_TX, CEL_TY, NV_CEL_ANEL_ALTO, NV_BORDER_FLOW00_FIELD, .6f * sa);
+      celAnel(CEL_TX, CEL_TY, NV_CEL_ANEL_EXTERNO, NV_BORDER_FLOW00_HAIRLINE, .2f * sa);
     }
   }
   if (c->cam.clarao > .002f)
@@ -1144,10 +1151,10 @@ static void celDesenharSelo(const CelAtiva *c) {
 
 void conquistas_aviso_desenhar(void) {
   if (!cel.at.ativa || celOculta || !celDonoAtual()) return;
-  ESCALA_REAL_INI();
+  CQ_INI();                          // o relogio da Comum nasce do tamanho do da ilha
   if (cel.at.nivel == CEL_COMUM) celDesenharComum(&cel.at);
   else celDesenharSelo(&cel.at);
-  ESCALA_REAL_FIM();
+  CQ_FIM();
 }
 #endif  // NV_CELEB_SOMENTE_LOGICA
 #endif

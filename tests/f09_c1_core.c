@@ -47,6 +47,8 @@ void gfx_recorte_voltar(GfxRecorteAnt ant) {
   cntRecortePop++;
 }
 
+float gfx_escala(void) { return 1.0f; }
+
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   (void)raio;
   cntCor++;

@@ -823,9 +823,7 @@ static void quando(char *b, size_t n, time_t t) {
 }
 static void cabecalhoDir(const char *titulo, float a) {
   char h[16];
-  int m = modo ? modo : saiModo;
-  // As folhas de jogo (canaljogo.inc) ainda medem pela tela de 1920.
-  float x, dx = m == M_JOGO || m == M_JUNTOS ? 0.0f : CL_DX;
+  float x, dx = CL_DX;
   plrilha_hora_atual(h, sizeof h);
   x = rel_desenhar(1872.0f + dx - REL_PAD, REL_YC, h, a);
   tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a);

@@ -319,6 +319,10 @@ void ponteiro_alvo_arrastavel(void) {}
 int ponteiro_ativo(void) { return 0; }
 int ponteiro_tem_toque(void) { return 0; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
+float gfx_escala_txt_entrar(void) { return 1.0f; }
+void gfx_escala_sair(float a) { (void)a; }
 void gfx_cor(GfxRect r, float ra, float cr, float cg, float cb, float ca) { (void)r; (void)ra; (void)cr; (void)cg; (void)cb; (void)ca; }
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float a, float b, float c, float d, float e, float f, float g, float h) {
   (void)r; (void)t; (void)m; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h;

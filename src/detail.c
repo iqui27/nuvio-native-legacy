@@ -2716,10 +2716,12 @@ static GfxRect carBuraco(float *raioPx) {
   GfxRect h = { c.x * k, c.y * k, NV_TELA_W + (c.w - NV_TELA_W) * k, NV_TELA_H + (c.h - NV_TELA_H) * k };
   r = CAR_RAIO * k;
   if (s < 0.9999f) {
-    h.x = carOrigem.x + (h.x - carOrigem.x) * s;
-    h.y = carOrigem.y + (h.y - carOrigem.y) * s;
-    h.w = carOrigem.w + (h.w - carOrigem.w) * s;
-    h.h = carOrigem.h + (h.h - carOrigem.h) * s;
+    // A home entrega o cartaz em pixels da tela; aqui e a camada de texto.
+    GfxRect o = { ANC(carOrigem.x), ANC(carOrigem.y), ANC(carOrigem.w), ANC(carOrigem.h) };
+    h.x = o.x + (h.x - o.x) * s;
+    h.y = o.y + (h.y - o.y) * s;
+    h.w = o.w + (h.w - o.w) * s;
+    h.h = o.h + (h.h - o.h) * s;
     r = CAR_RAIO_HOME + (r - CAR_RAIO_HOME) * s;
   }
   if (raioPx) *raioPx = r;
@@ -2757,8 +2759,9 @@ int detail_relogio_oculto(void) {
 void detail_relogio_ancorar(void) {
   float k = aberto && carro && estiloVitrine() && layout_tv_ativo() ? cartao * suave(t) : 0.0f;
   if (k <= 0.002f) return;
-  ilha_ancorar(NV_TELA_W - REL_MARGEM_D - (CAR_X + CAR_RELOGIO_D - REL_MARGEM_D) * k,
-               REL_TOPO + (CAR_Y + CAR_RELOGIO_Y - REL_TOPO) * k, 1);
+  // Chamada fora da camada de texto: a conta sai em pixels da tela e vai na unidade da ilha.
+  ilha_ancorar((NV_TELA_W - REL_MARGEM_D - (CAR_X + CAR_RELOGIO_D - REL_MARGEM_D) * k) / gfx_escala_txt(),
+               (REL_TOPO + (CAR_Y + CAR_RELOGIO_Y - REL_TOPO) * k) / gfx_escala_txt(), 1);
 }
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer
@@ -8199,7 +8202,7 @@ static int heroSpec(float a, float desloc, int sala) {
     float dy;
     dethero_desenhar(&d, 0.0f, NULL);      // so mede: a ancora e a da pagina do titulo
     dy = dethero_sala_dy(d.progressoPct >= 0 && d.progresso && d.progresso[0]);
-    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478 + dy, 640, 106, 760, a);
+    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, ANC(120.0f), 478 + dy, 640, 106, 760, a);
     { GfxTransforma ant = gfx_transforma_ler();
       gfx_transformar_sobre(0, 0, 1, 0, dy);
       dethero_meta_sala_notas(meta, d.notas, a);

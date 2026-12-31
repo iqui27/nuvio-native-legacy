@@ -550,12 +550,23 @@ static void ilha(GfxRect r) {
 // alive behind a light veil, and closing runs the same spring backwards.
 #define MW 1600.0f
 static const GfxRect MODAL = {160,90,1600,900};
+// Interface abaixo de 100%: os modais inteiros encolhem, centrados na tela virtual.
+// Acima de 100% ficam como na prancha.
+static float muFator(void) { float k=gfx_escala_txt(); return k<1 ? k : 1; }
+static float muMX(void) { return (1920/muFator()-1920)*.5f; }
+static float muMY(void) { return (1080/muFator()-1080)*.5f; }
+static GfxRect muCentrado(GfxRect r) { return (GfxRect){r.x+muMX(),r.y+muMY(),r.w,r.h}; }
+// A origem do voo chega em px reais.
+static GfxRect muOrigem(void) {
+  float k=muFator();
+  return (GfxRect){origem.x/k,origem.y/k,origem.w/k,origem.h/k};
+}
 static GfxRect misturar(GfxRect a, GfxRect b, float k) {
   return (GfxRect){a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k,a.w+(b.w-a.w)*k,a.h+(b.h-a.h)*k};
 }
 GfxRect musicaui_painel(void) {
-  if (ajustes_animacoes_reduzidas()) return MODAL;   // so a opacidade anda
-  return misturar(origem.w>0 ? origem : (GfxRect){280,158,1360,765},MODAL,abertura);
+  if (ajustes_animacoes_reduzidas()) return muCentrado(MODAL);   // so a opacidade anda
+  return misturar(origem.w>0 ? muOrigem() : muCentrado((GfxRect){280,158,1360,765}),muCentrado(MODAL),abertura);
 }
 static void rotulo(TxtEstilo e, const char *s, float x, float y, float w, float tom, float a, int direita) {
   TxtLinha l = txt_linha_corta(e,s,243,242,239,255,w);
@@ -610,19 +621,20 @@ static float acaoCb(int foco, const char *ico, const char *rot, float x, float y
 static void desenharCb(Uint32 agora) {
   static Uint32 antes;
   float dt = antes ? (agora - antes) * 0.001f : 0.0f, k = abertura, red = ajustes_animacoes_reduzidas();
-  float c, dx, raio, previousScale = gfx_escala();
-  GfxRect p, capaR, ini = origem.w > 0 ? origem : CB_CAPA;
+  float c, dx, raio, previousScale = gfx_escala(), mx = muMX(), my = muMY();
+  const GfxRect modal = muCentrado(CB_MODAL), capaF = muCentrado(CB_CAPA);
+  GfxRect p, capaR, ini = origem.w > 0 ? muOrigem() : capaF;
   GLuint capa, campo, marca;
   char buf[256];
   int i, total = 0;
   const char *mPath;
   if (dt > 0.1f) dt = 0.1f;
   antes = agora;
-  gfx_escala_sair(1);
+  gfx_escala_sair(muFator());
   gfx_sem_recorte();
   // Veu da pagina e o painel que nasce da capa.
-  corTok((GfxRect){ 0, 0, 1920, 1080 }, 0, NV_C_FLOW00_HERO_SCRIM_65, 0.85f * k);
-  p = red ? CB_MODAL : misturar(ini, CB_MODAL, k);
+  corTok((GfxRect){ 0, 0, 1920 + 2 * mx, 1080 + 2 * my }, 0, NV_C_FLOW00_HERO_SCRIM_65, 0.85f * k);
+  p = red ? modal : misturar(ini, modal, k);
   raio = (float)NV_R_CARD + ((float)NV_R_ISLAND - (float)NV_R_CARD) * (red ? 1.0f : k);
   {
     float pa = anim_clamp(k * (red ? 2.0f : 3.0f), 0.0f, 1.0f);
@@ -635,7 +647,7 @@ static void desenharCb(Uint32 agora) {
   dx = red ? 0.0f : (1.0f - c) * 48.0f;
   // Capa (ou o QR) — a capa viaja; o QR nasce no lugar dela.
   ui.qrT = cbRampa(ui.qrT, ui.qrMostra ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS * 2.2f);
-  capaR = red ? CB_CAPA : misturar(ini, CB_CAPA, k);
+  capaR = red ? capaF : misturar(ini, capaF, k);
   capa = tex_obter_larg(ui.a.capa, 600);
   if (ui.qrT < 0.999f) {
     gfx_sombra_caixa(capaR, (float)NV_R_CARD, 0, 16, 40,
@@ -644,7 +656,7 @@ static void desenharCb(Uint32 agora) {
   }
   if (ui.qrT > 0.001f && ui.qr) {
     float e = (float)NV_MOTION_SHEET_SCALE + (1.0f - (float)NV_MOTION_SHEET_SCALE) * ui.qrT;
-    GfxRect q = { CB_CAPA.x + CB_CAPA.w * (1 - e) * 0.5f, CB_CAPA.y + CB_CAPA.h * (1 - e) * 0.5f, CB_CAPA.w * e, CB_CAPA.h * e };
+    GfxRect q = { capaF.x + capaF.w * (1 - e) * 0.5f, capaF.y + capaF.h * (1 - e) * 0.5f, capaF.w * e, capaF.h * e };
     // CB-13: modulos em 354 de 440. A textura ja traz a margem de silencio.
     gfx_arte_cover(q, ui.qr, 1.0f, (float)NV_R_CARD, 0, ui.qrT * c);
   }
@@ -654,27 +666,27 @@ static void desenharCb(Uint32 agora) {
   if (marca) {
     float asp = tex_aspecto(mPath);
     gfx_tex_aspect_atual = 0.0f;
-    gfx_rect((GfxRect){ 224, 642, 44 * (asp > 0 ? asp : 4.64f), 44 }, marca, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, c);
+    gfx_rect((GfxRect){ 224 + mx, 642 + my, 44 * (asp > 0 ? asp : 4.64f), 44 }, marca, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, c);
   }
   // A legenda acompanha a troca: a velha some antes, a nova entra depois.
   if (ui.qrT > 0.5f)
     txt_bloco_corta_bruto(TXT_CB_22R, i18n("Aponte a câmera do celular para abrir e salvar o álbum"),
-                          GFX_TOK_BYTES(NV_C_GLASS_FG_66), 224, 704, 440, 29, c * (ui.qrT * 2.0f - 1.0f) * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
-  else txtTok(TXT_CB_22R, i18n("Faixa inteira com a sua conta"), NV_C_GLASS_FG_66, 224, 704, 440, c * (1.0f - ui.qrT * 2.0f), 0);
-  txtTok(TXT_CB_22R, ui.a.direitos, NV_C_GLASS_FG_66, 224, 899, 440, c, 0);   // CB-12: "℗ 2022 …"
+                          GFX_TOK_BYTES(NV_C_GLASS_FG_66), 224 + mx, 704 + my, 440, 29, c * (ui.qrT * 2.0f - 1.0f) * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  else txtTok(TXT_CB_22R, i18n("Faixa inteira com a sua conta"), NV_C_GLASS_FG_66, 224 + mx, 704 + my, 440, c * (1.0f - ui.qrT * 2.0f), 0);
+  txtTok(TXT_CB_22R, ui.a.direitos, NV_C_GLASS_FG_66, 224 + mx, 899 + my, 440, c, 0);   // CB-12: "℗ 2022 …"
   // Coluna das faixas (entra da direita).
   {
-    float x = 728 + dx, y;
+    float x = 728 + mx + dx, y;
     if (ui.temp > 0) snprintf(buf, sizeof buf, i18n("Trilha sonora original   ·   Temporada %d"), ui.temp);
     else snprintf(buf, sizeof buf, "%s", i18n("Trilha sonora original"));
     if (ui.pedTemp) snprintf(buf, sizeof buf, "%s…", i18n("Carregando"));
     else if (ui.semTemp && ui.agora - ui.mudouTemp < 2500) snprintf(buf, sizeof buf, "%s", i18n("Sem trilha nesta temporada"));
-    icoTok("aj_circle-dot", x, 175, 32, NV_C_GLASS_FG_88, c);
-    txtTok(TXT_CB_24B, buf, NV_C_GLASS_FG_88, x + 42, 174, 900, c, 0);
+    icoTok("aj_circle-dot", x, 175 + my, 32, NV_C_GLASS_FG_88, c);
+    txtTok(TXT_CB_24B, buf, NV_C_GLASS_FG_88, x + 42, 174 + my, 900, c, 0);
     // 52/700 sem aperto (a Display do estilo ja vem apertada); o titulo que
     // nao cabe corta como antes.
-    if (txt_largura(TXT_G52B, ui.a.titulo) < 880) txt_tracking(TXT_G52B, ui.a.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 216, c, 0.9f);
-    else txtTok(TXT_G52B, ui.a.titulo, NV_C_GLASS_FG, x, 216, 968, c, 0);
+    if (txt_largura(TXT_G52B, ui.a.titulo) < 880) txt_tracking(TXT_G52B, ui.a.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 216 + my, c, 0.9f);
+    else txtTok(TXT_G52B, ui.a.titulo, NV_C_GLASS_FG, x, 216 + my, 968, c, 0);
     for (i = 0; i < ui.a.n; i++) total += ui.a.faixa[i].dur;
     {
       char ano[16] = "", nf[32], min[32] = "";
@@ -684,15 +696,15 @@ static void desenharCb(Uint32 agora) {
       // Ordem da prancha: artista · ano · faixas · minutos.
       snprintf(buf, sizeof buf, "%s%s%s%s%s%s", ui.a.artista, ui.a.artista[0] ? "   ·   " : "",
                ano[0] ? ano + 8 : "", ano[0] ? "   ·   " : "", nf, min);
-      txtTok(TXT_CB_24R, buf, NV_C_GLASS_FG_88, x, 288, 968, c, 0);
+      txtTok(TXT_CB_24R, buf, NV_C_GLASS_FG_88, x, 288 + my, 968, c, 0);
     }
     {
       float ax = x;
       if (ui.suporta) {
-        ax += acaoCb(1, "aj_play", i18n("Tocar prévias"), ax, 346, c) + 16;
-        ax += acaoCb(2, "aj_shuffle", i18n("Aleatório"), ax, 346, c) + 16;
+        ax += acaoCb(1, "aj_play", i18n("Tocar prévias"), ax, 346 + my, c) + 16;
+        ax += acaoCb(2, "aj_shuffle", i18n("Aleatório"), ax, 346 + my, c) + 16;
       }
-      acaoCb(3, "aj_copy-plus", i18n("Salvar no Apple Music"), ax, 346, c);
+      acaoCb(3, "aj_copy-plus", i18n("Salvar no Apple Music"), ax, 346 + my, c);
     }
     // Faixas: sete a vista, a lista corre sob o foco, cada linha acende no
     // lugar; a que toca com o equalizador.
@@ -701,7 +713,7 @@ static void desenharCb(Uint32 agora) {
       static const char tocaVivo;
       float vaga, preso = focoPreso(&vaga);
       faixasVisiveis(&ini7, &fim7);
-      corTok((GfxRect){ x, 438.0f + 64.0f * vaga, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, c * preso);
+      corTok((GfxRect){ x, 438.0f + my + 64.0f * vaga, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, c * preso);
       for (f = ini7; f <= fim7; f++) {
         int toca = ui.p.ativa && ui.p.faixa == f;
         float lin = (float)f - ui.rolY, fo = focoDe(5 + f), tv = foco_vivo(&tocaVivo, f, toca);
@@ -711,7 +723,7 @@ static void desenharCb(Uint32 agora) {
         char num[8], d[16];
         e *= faixaBorda(lin);
         if (e <= 0.002f) continue;
-        y = 438.0f + 64.0f * lin;
+        y = 438.0f + my + 64.0f * lin;
         ry = y + (1.0f - e) * (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1 ? (float)NV_MOTION_ENTER_DY : 0.0f);
         corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG, e * tv * (1.0f - fo));
         if (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1) corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, e * fo);
@@ -732,8 +744,8 @@ static void desenharCb(Uint32 agora) {
       int resto = ui.a.n - (int)(ui.rolY + 0.5f) - MUS_POR_PAGINA;
       if (resto > 0) {
         snprintf(buf, sizeof buf, i18n("Mais %d faixas"), resto);
-        icoTok("aj_chevron-down", x, 900, 30, NV_C_GLASS_FG_62, c);
-        txtTok(TXT_CB_22R, buf, NV_C_GLASS_FG_62, x + 40, 900, 600, c, 0);
+        icoTok("aj_chevron-down", x, 900 + my, 30, NV_C_GLASS_FG_62, c);
+        txtTok(TXT_CB_22R, buf, NV_C_GLASS_FG_62, x + 40, 900 + my, 600, c, 0);
       }
     }
   }
@@ -743,13 +755,13 @@ void musicaui_desenhar(Uint32 agora) {
   if (!musicaui_visivel()) return;
   if (estiloCb) { desenharCb(agora); return; }
   float previousScale=gfx_escala();
-  gfx_escala_sair(1);
+  gfx_escala_sair(muFator());
   float previousAlpha=gfx_opacidade_grupo;
   float k=abertura;
   GfxRect p=musicaui_painel();
   float s=p.w/MW, raio=(24+12*k)/p.h;
   gfx_sem_recorte();
-  gfx_cor((GfxRect){0,0,1920,1080},0,0,0,0,(ajustes_vidro() ? .30f : .42f)*k);
+  gfx_cor((GfxRect){0,0,1920+2*muMX(),1080+2*muMY()},0,0,0,0,(ajustes_vidro() ? .30f : .42f)*k);
   gfx_rect((GfxRect){p.x-p.w*.03f,p.y+p.h*.02f,p.w*1.06f,p.h*1.08f},0,GFX_SOMBRA,.36f,0,0,36/p.w,0,0,0,k);
   // Same material as the card, so the morph reads as one surface.
   float pa=ajustes_animacoes_reduzidas() ? k : 1;
@@ -878,8 +890,9 @@ void musicaui_desenhar(Uint32 agora) {
   gfx_recorte_voltar(corte);
   gfx_opacidade_grupo=previousAlpha;
   GfxRect fim={p.x+cx*s,p.y+cy*s,cs*s,cs*s}, ini=fim;
-  float q=origem.w/960, ri=26*s;
-  if (origem.w>0) { ini=(GfxRect){origem.x+28*q,origem.y+46*q,200*q,200*q}; ri=12*q; }
+  GfxRect de=muOrigem();
+  float q=de.w/960, ri=26*s;
+  if (de.w>0) { ini=(GfxRect){de.x+28*q,de.y+46*q,200*q,200*q}; ri=12*q; }
   GfxRect art=misturar(ini,fim,k);
   gfx_rect((GfxRect){art.x-art.w*.055f,art.y+art.w*.022f,art.w*1.11f,art.w*1.155f},0,GFX_SOMBRA,.36f,0,0,.052f,0,0,0,k);
   if (capa) gfx_rect(art,capa,GFX_ARTE,0,0,0,(ri+(26*s-ri)*k)/art.w,0,0,0,1);

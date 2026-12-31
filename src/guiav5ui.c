@@ -1521,7 +1521,8 @@ static void catalog(void){
   if(focus>=VOD_ITEM&&focus<VOD_ITEM+vod_size){vod_hero=position;vod_return_focus=focus;}
   if(vod_hero>=vod_size)vod_hero=0;
   {int loading0=(atomic_load(&busy)&&operation!=5)||!strcmp(screen,"vod-carregando"),empty0=!vod_size||!strcmp(screen,"vod-sem-catalogo")||!strcmp(screen,"vod-vazio");
-   if(v21_catalogo(search,empty0,loading0))return;}
+   TXT_INI();int pronto=v21_catalogo(search,empty0,loading0);TXT_FIM();
+   if(pronto)return;}
   int nm=0,ns=0;for(int r=0;r<vod_data.nrows;r++){
     VodRow *row=&vod_data.rows[r];if(!group_allowed(row->name)||(rules.hide_adult&&adult_group(row->name)))continue;
     if(row->kind==G5_SERIES)ns+=row->count;else nm+=row->count;
@@ -1648,9 +1649,9 @@ static void title_screen(void){
   if(!(episodes_mode&&series_catalog)&&(selected<0||selected>=count)){go("vod-vazio");return;}
   G5Item *it=episodes_mode&&series_catalog?&series_catalog[parent_series]:&inventory[selected];if(restricted(it)){locked_item=*it;go("parental-canal-bloqueado");return;}
   /* Pagina de serie do palco aberto (Fluxo 05 V-06..V-09, guiav5_vod21.inc). */
-  if(it->kind==G5_SERIES){v21_serie_pagina();return;}
+  if(it->kind==G5_SERIES){TXT_INI();v21_serie_pagina();TXT_FIM();return;}
   /* Ficha do filme: a mesma pagina da serie, com o filme na linha de episodio. */
-  v21_filme_pagina();
+  TXT_INI();v21_filme_pagina();TXT_FIM();
 }
 static void parental_screen(void){
   if(!strcmp(screen,"parental-lista")){
@@ -1708,13 +1709,13 @@ static void modal_draw(const char *s){
     {TXT_INI();gd_pin_folha();TXT_FIM();}
     return;
   }
-  if(!strcmp(s,"parental-desbloqueio")&&g5p_ativo()){pr_tempo();return;}
+  if(!strcmp(s,"parental-desbloqueio")&&g5p_ativo()){TXT_INI();pr_tempo();TXT_FIM();return;}
   if(!strcmp(s,"parental-desbloqueio")){
     modal(530,260,860,580);
     label(TXT_HEADLINE,i18n("Desbloqueio temporário"),586,320,750,0);label(TXT_ILHA_CORPO,i18n("Regras voltam ao trocar de perfil."),586,400,750,1);
     char time[64];snprintf(time,sizeof time,i18n("%d horas"),lease_seconds/3600);button(10,time,"aj_clock",586,500,740,64,0);button(11,i18n("Continuar com PIN"),"aj_lock",586,650,740,64,0);
   }
-  mv_modal_draw(s);
+  {TXT_INI();mv_modal_draw(s);TXT_FIM();}
 }
 /* The page a modal sits on, drawn still under the veil. PIN never shows a
  * protected page behind it. */
@@ -1733,17 +1734,17 @@ static void gv_tick(void);
 static void gs_tick(void);
 static void page_draw(void){
   if(en_ativo()){TXT_INI();en_tela();TXT_FIM();}
-  else if(pr_pagina())pr_tela();
-  else if(fn_pagina())fn_tela();
+  else if(pr_pagina()){TXT_INI();pr_tela();TXT_FIM();}
+  else if(fn_pagina()){TXT_INI();fn_tela();TXT_FIM();}
   else if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3))phone_screen();
   else if(!strncmp(screen,"setup-",6))wizard();
   else if(!strcmp(screen,"fontes-gerenciar"))sources_screen();
   else if(!strcmp(screen,"vod-titulo")||!strcmp(screen,"vod-serie-temporadas"))title_screen();
-  else if(!strcmp(screen,"vod-kids"))v21k_tela();
+  else if(!strcmp(screen,"vod-kids")){TXT_INI();v21k_tela();TXT_FIM();}
   else if(!strncmp(screen,"vod-",4))catalog();
   else if(!strcmp(screen,"parental-perfil-infantil"))kids_screen();
   else if(!strncmp(screen,"parental-",9))parental_screen();
-  else if(!strncmp(screen,"multiview-",10))multiview_screen();
+  else if(!strncmp(screen,"multiview-",10)){TXT_INI();multiview_screen();TXT_FIM();}
 }
 static void g5_fundo(void){
   if(gv_is(screen)&&guia_overlay_transparente())
@@ -1847,7 +1848,7 @@ int g5ui_draw(void){
     /* One visible focus: a focus id not drawn on this screen goes to the first control. */
     if(nav<0&&num_focus){int ok=0;for(int i=0;i<num_focus;i++)ok|=next_focus[i]==focus;if(!ok)focus=next_focus[0];}
   }
-  if(!strncmp(screen,"vod-",4))v21_fontes_fundo();
+  if(!strncmp(screen,"vod-",4)){TXT_INI();v21_fontes_fundo();TXT_FIM();}
   int pin_saindo=!strcmp(modal_sai,"parental-pin")&&gd_ilha_est.ativa&&strcmp(screen,"parental-pin");
   if((pin_saindo||(modal_sai_t>0&&modal_sai[0]&&strcmp(modal_sai,"parental-pin")))&&!modal_tela(screen)){
     float og=gfx_opacidade_grupo;sem_foco=1;gd_sem_ponteiro=1;gv_ff_camada=modal_sai;gv_ff_parado=1;
@@ -2813,13 +2814,13 @@ static void gv_snapshot(void){
 /* Cartoes desenha quatro canais por vez. Como `gv_off` tambem e o inicio da
  * janela copiada, revelar uma linha fora dessas quatro desloca os dois. */
 static void gk_tocar(int id);
-static int gk_tem(void),gk_pagina(void),gk_seta(SDL_Keycode k),gk_voltar(void);
+static int gk_tem(void),gk_linhas(void),gk_pagina(void),gk_seta(SDL_Keycode k),gk_voltar(void);
 static void gd_cart_revelar_linha(void){
   if(strcmp(gv_pagina,"cartoes"))return;
   if(gv_match<1){gd_cart_lin=gv_lin=gv_off=0;return;}
   if(gd_cart_lin<0)gd_cart_lin=0;
   else if(gd_cart_lin>=gv_match)gd_cart_lin=gv_match-1;
-  int off=gd_topo(gv_off,gd_cart_lin,gk_tem()?7:4,gv_match,1);
+  int off=gd_topo(gv_off,gd_cart_lin,gk_tem()?gk_linhas():4,gv_match,1);
   gv_lin=gd_cart_lin;
   if(off!=gv_off){gv_off=off;gv_snap_force=1;gv_snapshot();}
 }
@@ -4688,7 +4689,7 @@ static int gv_event(SDL_Keycode k,int repeat){
     if(ok&&!repeat){
       gv_ok_desde=0;
       if(!gv_sports()&&!gv_overlay()&&!gv_total_n&&layout_tv_ativo()&&focus>=1700){mn_tocar(focus);return 1;}
-      if(gv_sports()&&focus>=2200&&focus<2206){gv_ok_desde=SDL_GetTicks();if(!gv_ok_desde)gv_ok_desde=1;gv_ok_longo=0;return 1;}
+      if(gv_sports()&&focus>=2200&&focus<2200+(gfx_escala_txt()<1?GS_LISTA_VIS:6)){gv_ok_desde=SDL_GetTicks();if(!gv_ok_desde)gv_ok_desde=1;gv_ok_longo=0;return 1;}
       return gv_activate();
     }
     if(!strcmp(screen,"vazio")||!gv_total_n||gv_sports())return 1;

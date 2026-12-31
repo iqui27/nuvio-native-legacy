@@ -1,11 +1,19 @@
 /* Fluxo 05 · Controle parental (P-03 a P-08): a pagina de regras com a vitrine a
  * direita, a lista de canais, as categorias e o tempo liberado na folha do
  * relogio, o canal bloqueado e o perfil infantil. Incluido por guiav5ui.c. */
-#define PR_X 56.0f
-#define PR_W 728.0f
-#define PR_VX 824.0f
-#define PR_LINHA 40      /* 40..47: linhas a vista das listas */
-#define PR_VIS 8
+#define PR_X ANC(56.0f)
+/* O que a tela virtual ganha a 90%: a vitrine segue encostada na margem direita
+ * e a sobra vai para as linhas. Tudo zero a 100%. */
+#define PR_DX (NV_TELA_W-NV_LAYOUT_REAL_W)
+#define PR_DY (GD_CAPS_Y-(float)REL_TOPO)
+#define PR_W (728.0f+PR_DX-2*(PR_X-56.0f))
+#define PR_VX (824.0f+PR_DX-(PR_X-56.0f))
+#define PR_ESQ ANC(48.0f)
+#define PR_DIR (1872.0f+PR_DX-(PR_ESQ-48.0f))
+#define PR_FX (PR_DIR-640.0f)     /* a folha do relogio */
+#define PR_VIT ((GfxRect){PR_VX,232+PR_DY,1040,585})
+#define PR_LINHA 40      /* 40..48: linhas a vista das listas */
+#define PR_VIS (gfx_escala_txt()<1?9:8)   /* as teclas tambem perguntam, fora do desenho */
 #define PR_LIVRE "*"     /* fonte da licenca que libera o perfil inteiro */
 #define PR_KIDS_CANAL 700
 
@@ -87,22 +95,22 @@ static void pr_abrir_lista(int canais){rules_mode=canais;go("parental-lista");pr
 /* --- pecas da pagina ----------------------------------------------------------- */
 static void pr_topo(const char *tit){
   en_fundo();
-  gd_tx(txt_papel_vod(28,600),i18n("Guia de TV"),NV_C_GLASS_FG_88,PR_X,46,900);
+  gd_tx(txt_papel_vod(28,600),i18n("Guia de TV"),NV_C_GLASS_FG_88,PR_X,46+PR_DY,900);
   gd_capsula_desenhar();
-  gd_tx(GD_PAPEL(56,700),tit,NV_C_TEXT_PRIMARY,PR_X,132,1500);
+  gd_tx(GD_PAPEL(56,700),tit,NV_C_TEXT_PRIMARY,PR_X,132+PR_DY,1500);
 }
 static void pr_legenda(const char *t,const char *e,int folha){
   static char u[2][300];static float a=1;static unsigned visto;
   if(strcmp(u[0],t)||strcmp(u[1],e)){if(strcmp(u[0],t)&&g5_quadro_seq-visto<3)a=0;snprintf(u[0],300,"%s",t);snprintf(u[1],300,"%s",e);}
   visto=g5_quadro_seq;
   if(gv_reduzir_movimento())a=1;else a=gv_ramp_ms(a,gv_dt,1,160);
-  float og=gfx_opacidade_grupo,x=folha?96:PR_VX;gfx_opacidade_grupo=og*anim_suave(a);
-  if(folha){gd_tx(GD_PAPEL(40,700),t,NV_C_TEXT_PRIMARY,x,773,1040);gd_tx(GD_PAPEL(24,400),e,NV_C_GLASS_FG_88,x,829,1040);}
-  else{gd_tx(GD_PAPEL(32,700),t,NV_C_TEXT_PRIMARY,x,841,1040);txt_bloco(GD_PAPEL(24,400),e,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,888,1040,34,.88f,2);}
+  float og=gfx_opacidade_grupo,x=folha?96+GV_VX:PR_VX;gfx_opacidade_grupo=og*anim_suave(a);
+  if(folha){gd_tx(GD_PAPEL(40,700),t,NV_C_TEXT_PRIMARY,x,773+GV_VY,1040);gd_tx(GD_PAPEL(24,400),e,NV_C_GLASS_FG_88,x,829+GV_VY,1040);}
+  else{gd_tx(GD_PAPEL(32,700),t,NV_C_TEXT_PRIMARY,x,841+PR_DY,1040);txt_bloco(GD_PAPEL(24,400),e,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,888+PR_DY,1040,34,.88f,2);}
   gfx_opacidade_grupo=og;
 }
 static GfxRect pr_cartao(void){
-  GfxRect q={PR_VX,232,1040,585};gd_sombra(q,28,1);gd_cor(q,28,NV_C_HOME21_C_131417,1);return q;
+  GfxRect q=PR_VIT;gd_sombra(q,28,1);gd_cor(q,28,NV_C_HOME21_C_131417,1);return q;
 }
 static void pr_simbolo(GfxRect q,const char *ic){
   gd_cor((GfxRect){q.x+q.w*.5f-88,q.y+q.h*.5f-88,176,176},88,NV_C_GLASS_SEG,1);
@@ -118,7 +126,7 @@ static void pr_classificacao(void){
     int on=v[i]<=rules.max_age;
     if(!pronto||gv_reduzir_movimento())k[i]=(float)on;else k[i]=gv_ramp_ms(k[i],gv_dt,on,220);
     float e=anim_suave(k[i]),w=128+8*e,h=188+12*e,cx=x+68;
-    GfxRect r={cx-w*.5f,524-h*.5f+18*(1-e),w,h};char t[8];
+    GfxRect r={cx-w*.5f,524+PR_DY-h*.5f+18*(1-e),w,h};char t[8];
     if(v[i])snprintf(t,sizeof t,"%d",v[i]);else snprintf(t,sizeof t,"L");
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*(.42f+.58f*e);
     gd_cor(r,22,c[i],1);
@@ -135,7 +143,7 @@ static void pr_classificacao(void){
 static void pr_ajustes(void){
   char v[80],h[16],t[200],e[260];int nc=pr_quantos(1),ng=pr_quantos(0);
   pr_topo(i18n("Controle parental"));
-  float y=232;
+  float y=232+PR_DY;
   gd_tx(GD_PAPEL(16,600),i18n("Regras deste perfil"),NV_C_GLASS_FG_66,PR_X,y,PR_W);y+=27;
 #define L(id,ic,r,a,val,fim) do{gf_linha(id,ic,i18n(r),a,val,fim,PR_X,y,PR_W);y+=72;}while(0)
   L(GF_ZERO,"aj_eye-off","Ocultar conteúdo adulto",NULL,NULL,rules.hide_adult?GF_LIGA:GF_DESLIGA);
@@ -211,36 +219,36 @@ static void pr_linhas(float x,float w,float y0){
 }
 static void pr_canais(void){
   pr_topo(i18n("Canais bloqueados"));
-  pr_linhas(PR_X,PR_W,259);
+  pr_linhas(PR_X,PR_W,259+PR_DY);
   const char *id,*nome,*logo;
   if(pr_sel>=pr_no||!guia_canal_regra_campos(pr_ordem[pr_sel],&id,&nome,&logo,NULL,NULL))return;
   char nb[160],t[240],h1[16],h2[16];nome=guia_nome_tela(nome,nb,sizeof nb);
-  GfxRect q={PR_VX,232,1040,585};int on=pr_tem(1,id);EpgProg p,n;time_t now=time(NULL);
+  GfxRect q=PR_VIT;int on=pr_tem(1,id);EpgProg p,n;time_t now=time(NULL);
   gd_sombra(q,28,1);guia_logo_placa(logo,nome,q,28,.4f,2,1);
   gv_sombra_base(q);
   {const char *av=i18n(on?"Pede o PIN":"Sem PIN");float w=gd_larg(GD_PAPEL(18,600),av)+66;
-   gd_cor((GfxRect){1840-w,256,w,44},22,NV_C_FLOW00_VIGNETTE_EDGE,1);gd_icone(on?"aj_lock":"aj_lock-open",1858-w,268,20,NV_C_TEXT_PRIMARY);
-   gd_tx(GD_PAPEL(18,600),av,NV_C_TEXT_PRIMARY,1888-w,267,w);}
+   gd_cor((GfxRect){q.x+1016-w,q.y+24,w,44},22,NV_C_FLOW00_VIGNETTE_EDGE,1);gd_icone(on?"aj_lock":"aj_lock-open",q.x+1034-w,q.y+36,20,NV_C_TEXT_PRIMARY);
+   gd_tx(GD_PAPEL(18,600),av,NV_C_TEXT_PRIMARY,q.x+1064-w,q.y+35,w);}
   if(guia_programa_agora(id,now,&p)&&p.titulo){
-    gd_tx(GD_PAPEL(40,700),p.titulo,NV_C_TEXT_PRIMARY,856,624,960);
+    gd_tx(GD_PAPEL(40,700),p.titulo,NV_C_TEXT_PRIMARY,q.x+32,q.y+392,960);
     gd_hora(p.ini,h1,sizeof h1);gd_hora(p.fim,h2,sizeof h2);
-    float x=856+gd_tx(GD_PAPEL(18,600),h1,NV_C_TEXT_PRIMARY,856,686,120)+12;
-    gd_cor((GfxRect){x,695,420,5},2.5f,NV_C_GLASS_SEG_ON,1);
-    if(p.fim>p.ini)gd_cor((GfxRect){x,695,420*anim_clamp((float)(now-p.ini)/(float)(p.fim-p.ini),0,1),5},2.5f,NV_C_TEXT_PRIMARY,1);
-    gd_tx(GD_PAPEL(18,600),h2,NV_C_TEXT_PRIMARY,x+432,686,120);
-    if(guia_programa_proximo(id,now,0,&n)&&n.titulo){gd_hora(n.ini,h1,sizeof h1);snprintf(t,sizeof t,i18n("A seguir às %s · %s"),h1,n.titulo);gd_tx(GD_PAPEL(20,500),t,NV_C_GLASS_FG_88,856,722,940);}
+    float x=q.x+32+gd_tx(GD_PAPEL(18,600),h1,NV_C_TEXT_PRIMARY,q.x+32,q.y+454,120)+12;
+    gd_cor((GfxRect){x,q.y+463,420,5},2.5f,NV_C_GLASS_SEG_ON,1);
+    if(p.fim>p.ini)gd_cor((GfxRect){x,q.y+463,420*anim_clamp((float)(now-p.ini)/(float)(p.fim-p.ini),0,1),5},2.5f,NV_C_TEXT_PRIMARY,1);
+    gd_tx(GD_PAPEL(18,600),h2,NV_C_TEXT_PRIMARY,x+432,q.y+454,120);
+    if(guia_programa_proximo(id,now,0,&n)&&n.titulo){gd_hora(n.ini,h1,sizeof h1);snprintf(t,sizeof t,i18n("A seguir às %s · %s"),h1,n.titulo);gd_tx(GD_PAPEL(20,500),t,NV_C_GLASS_FG_88,q.x+32,q.y+490,940);}
   }
   snprintf(t,sizeof t,i18n(on?"%s pede o PIN":"%s está liberado"),nome);
   pr_legenda(t,i18n(on?"Desligue para abrir o canal sem PIN.":"Ligue para pedir o PIN sempre que alguém abrir o canal."),0);
 }
 /* A folha do relogio desenhada por uma pagina: cresce da capsula ate `h`. */
 static GfxRecorteAnt pr_folha(float t,float h,const char *tit,float *og){
-  float k=anim_saida(t);GfxRect c=gd_capsula(),r={anim_mistura(c.x,1232,k),31,anim_mistura(c.w,640,k),anim_mistura(c.h,h,k)};
+  float k=anim_saida(t);GfxRect c=gd_capsula(),r={anim_mistura(c.x,PR_FX,k),31,anim_mistura(c.w,640,k),anim_mistura(c.h,h,k)};
   gd_sombra(r,36,1);gd_painel(r,anim_mistura(c.h*.5f,36,k),1,1);gd_relogio(r.x+r.w,1);
   *og=gfx_opacidade_grupo;gfx_opacidade_grupo=*og*anim_clamp((t-.12f)/.6f,0,1);
   GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
-  gd_tx(GD_TITLE,tit,NV_C_GLASS_FG,1260,46,410);
-  gd_cor((GfxRect){1232,95,640,1},0,NV_C_GLASS_DIVIDER,1);
+  gd_tx(GD_TITLE,tit,NV_C_GLASS_FG,PR_FX+28,46,410);
+  gd_cor((GfxRect){PR_FX,95,640,1},0,NV_C_GLASS_DIVIDER,1);
   return clip;
 }
 static void pr_categorias(void){
@@ -249,7 +257,7 @@ static void pr_categorias(void){
   t=gv_reduzir_movimento()?1:gv_ramp_ms(t,gv_dt,1,(float)F05_DUR_ILHA_ABRIR_MS);
   float og=gfx_opacidade_grupo;
   gfx_opacidade_grupo=og*anim_clamp((t-.2f)/.8f,0,1);
-  GfxRect q={96,150,1040,585};gv_cartao(q);
+  GfxRect q=GV_VIT;gv_cartao(q);
   if(pr_sel<pr_no){
     PrGrupo *g=&pr_grupos[pr_ordem[pr_sel]];int on=pr_tem(0,g->nome);char tt[200],e[200];
     /* As marcas da categoria ao fundo; com o cadeado por cima quando bloqueada. */
@@ -269,7 +277,7 @@ static void pr_categorias(void){
   int n=pr_no<PR_VIS?(pr_no?pr_no:1):PR_VIS;
   GfxRecorteAnt clip=pr_folha(t,147+72.0f*(float)n+22+28-31,i18n("Categorias bloqueadas"),&og);
   int reg=gv_reg;if(t<.6f)gv_reg=0;
-  pr_linhas(1260,584,147);
+  pr_linhas(PR_FX+28,584,147);
   gv_reg=reg;gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
 }
 /* --- P-05 · canal ou titulo bloqueado -------------------------------------------- */
@@ -278,10 +286,11 @@ static void pr_bloqueado(void){
   static const char *const ic[3]={"aj_lock","aj_list","aj_shield-check"};
   const char *t[3]={"Digitar o PIN",canal?"Outro canal":"Voltar","Controle parental"};
   const char *d[3]={"O mesmo que abre o perfil",canal?"Volta para a lista":"Volta para o catálogo","Escolher o que fica bloqueado"};
-  gd_tx(TXT_VOD_68B,i18n(canal?"Este canal precisa do PIN":"Este título precisa do PIN"),NV_C_TEXT_PRIMARY,56,436,1700);
-  gd_tx(GD_PAPEL(28,500),i18n("Imagem, som e detalhes ficam ocultos até você liberar."),NV_C_GLASS_FG_88,56,535,1500);
+  float dy=(NV_TELA_H-NV_LAYOUT_REAL_H)*.5f;   /* o bloco segue no mesmo ponto da altura */
+  gd_tx(TXT_VOD_68B,i18n(canal?"Este canal precisa do PIN":"Este título precisa do PIN"),NV_C_TEXT_PRIMARY,PR_X,436+dy,1700);
+  gd_tx(GD_PAPEL(28,500),i18n("Imagem, som e detalhes ficam ocultos até você liberar."),NV_C_GLASS_FG_88,PR_X,535+dy,1500);
   for(int i=0;i<3;i++){
-    float f=gv_ff(i),v=gv_ff_tinta(f);GfxRect a={48+461.0f*(float)i,660,441,300},r=gv_ff_ceder(a,f);
+    float f=gv_ff(i),v=gv_ff_tinta(f);GfxRect a={PR_ESQ+461.0f*(float)i,660+dy,441,300},r=gv_ff_ceder(a,f);
     gd_cor(r,30,NV_C_SOLID_SEG,1-f);gd_papel_foco(r,30,f);
     unsigned c1=gd_mistura(NV_C_TEXT_PRIMARY,NV_C_HOME21_C_0B0D10,v),c2=gd_mistura(NV_C_GLASS_FG_88,NV_C_HOME21_C_393D47,v);
     GfxRect s={r.x+30,r.y+30,76,76};
@@ -298,26 +307,29 @@ static void pr_tempo(void){
   float t=sem_foco?modal_sai_t:modal_t,og=gfx_opacidade_grupo;int reg=gv_reg;
   gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_GLASS_BG,anim_clamp(t*1.6f,0,1));
   gfx_opacidade_grupo=og*anim_clamp((t-.2f)/.8f,0,1);
-  GfxRect q={96,150,1040,585};gv_cartao(q);
+  GfxRect q=GV_VIT;gv_cartao(q);
   int fs=focus>=12&&focus<=14&&!sem_foco?s[focus-12]:lease_seconds;char v[32],h[16],l[80];
   static float arco;arco+=((float)fs/14400-arco)*(gv_reduzir_movimento()?1:1-expf(-gv_dt*12));
   snprintf(v,sizeof v,"%d h",fs/3600);
-  gv_anel(456,282,320,arco,v,i18n("de até 4 h"));
+  gv_anel(q.x+360,q.y+132,320,arco,v,i18n("de até 4 h"));
   gd_hora(time(NULL)+fs,h,sizeof h);snprintf(l,sizeof l,i18n("Liberado até %s"),h);
-  gd_tx(GD_PAPEL(40,700),l,NV_C_TEXT_PRIMARY,96,773,1040);
-  gd_tx(GD_PAPEL(24,400),i18n("Depois disso, o Guia volta a pedir o PIN."),NV_C_GLASS_FG_88,96,829,1040);
+  gd_tx(GD_PAPEL(40,700),l,NV_C_TEXT_PRIMARY,q.x,q.y+623,1040);
+  gd_tx(GD_PAPEL(24,400),i18n("Depois disso, o Guia volta a pedir o PIN."),NV_C_GLASS_FG_88,q.x,q.y+679,1040);
   gfx_opacidade_grupo=og;
   GfxRecorteAnt clip=pr_folha(t,477,i18n("Liberar por um tempo"),&og);
   gv_reg=!sem_foco;
   static const char *const r[3]={"1 hora","2 horas","4 horas"};
-  for(int i=0;i<3;i++)gf_linha(12+i,"aj_clock-3",i18n(r[i]),NULL,NULL,lease_seconds==s[i]?GF_MARCA:GF_NADA,1260,120+72.0f*(float)i,584);
-  txt_bloco(GD_PAPEL(20,400),i18n("Você digita o PIN em seguida. As regras voltam quando o tempo acabar ou ao trocar de perfil."),GFX_TOK_BYTES(NV_C_GLASS_FG_66),1260,348,584,28,GFX_TOK_A(NV_C_GLASS_FG_66),2);
-  gf_pilula(11,"aj_lock-open",i18n("Continuar com PIN"),1260,424);
+  for(int i=0;i<3;i++)gf_linha(12+i,"aj_clock-3",i18n(r[i]),NULL,NULL,lease_seconds==s[i]?GF_MARCA:GF_NADA,PR_FX+28,120+72.0f*(float)i,584);
+  txt_bloco(GD_PAPEL(20,400),i18n("Você digita o PIN em seguida. As regras voltam quando o tempo acabar ou ao trocar de perfil."),GFX_TOK_BYTES(NV_C_GLASS_FG_66),PR_FX+28,348,584,28,GFX_TOK_A(NV_C_GLASS_FG_66),2);
+  gf_pilula(11,"aj_lock-open",i18n("Continuar com PIN"),PR_FX+28,424);
   gv_reg=reg;gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
 }
 
 /* --- P-08 · perfil infantil --------------------------------------------------------- */
-static int pr_kc[12],pr_knc,pr_kf[7],pr_knf;
+#define PR_KF (gfx_escala_txt()<1?8:7)   /* a 90% cabe mais um cartaz, com o vao de 43 px */
+#define PR_KCX (309.2f+(PR_DIR-PR_ESQ-1824.0f)/5)        /* seis canais de margem a margem */
+#define PR_KFX (gfx_escala_txt()<1?(PR_DIR-PR_ESQ-216.0f)/7:268.0f)
+static int pr_kc[12],pr_knc,pr_kf[8],pr_knf;
 static void pr_kids_montar(void){
   static Uint32 em;static unsigned visto;
   int novo=g5_quadro_seq-visto>2;visto=g5_quadro_seq;
@@ -326,41 +338,41 @@ static void pr_kids_montar(void){
   const char *id,*nome,*cat,*base;
   for(int i=0;pr_knc<6&&guia_canal_regra_campos(i,&id,&nome,NULL,&cat,&base);i++)if(g5ui_channel_allowed(id,nome,cat,base))pr_kc[pr_knc++]=i;
   filter(-1);
-  for(int i=0;i<nindices&&pr_knf<7;i++){G5Item *it=&inventory[indices[i]];if(it->kind!=G5_LIVE&&!restricted(it))pr_kf[pr_knf++]=indices[i];}
+  for(int i=0;i<nindices&&pr_knf<PR_KF;i++){G5Item *it=&inventory[indices[i]];if(it->kind!=G5_LIVE&&!restricted(it))pr_kf[pr_knf++]=indices[i];}
 }
 static void pr_kids(void){
-  char b[120];pr_kids_montar();
+  char b[120];float dy=PR_DY;pr_kids_montar();
   if(!sem_foco&&nav<0&&!focus)focus=pr_knc?PR_KIDS_CANAL:pr_knf?20:801;
   gd_capsula_desenhar();
-  gf_pilula(801,"aj_arrow-left",i18n("Voltar"),48,35);
-  gd_tx(GD_PAPEL(66,700),i18n("O que vamos ver?"),NV_C_TEXT_PRIMARY,48,138,1400);
+  gf_pilula(801,"aj_arrow-left",i18n("Voltar"),PR_ESQ,35+dy);
+  gd_tx(GD_PAPEL(66,700),i18n("O que vamos ver?"),NV_C_TEXT_PRIMARY,PR_ESQ,138+dy,1400);
   if(pr_knc||pr_knf)snprintf(b,sizeof b,i18n("%d canais e %d filmes liberados neste perfil"),pr_knc,pr_knf);
   else snprintf(b,sizeof b,"%s",i18n("Nada foi liberado ainda. Peça a um responsável."));
-  gd_tx(GD_PAPEL(22,500),b,NV_C_GLASS_FG_88,48,223,1400);
-  {const char *t=i18n("Controle parental");gf_pilula(800,"aj_lock",t,1872-gd_larg(GD_BODYL,t)-59,194);}
-  if(pr_knc)gd_tx(GD_PAPEL(26,700),i18n("Canais"),NV_C_TEXT_PRIMARY,48,298,600);
+  gd_tx(GD_PAPEL(22,500),b,NV_C_GLASS_FG_88,PR_ESQ,223+dy,1400);
+  {const char *t=i18n("Controle parental");gf_pilula(800,"aj_lock",t,PR_DIR-gd_larg(GD_BODYL,t)-59,194+dy);}
+  if(pr_knc)gd_tx(GD_PAPEL(26,700),i18n("Canais"),NV_C_TEXT_PRIMARY,PR_ESQ,298+dy,600);
   for(int i=0;i<pr_knc;i++){
     const char *id,*nome,*logo;char nb[160];EpgProg p;
     if(!guia_canal_regra_campos(pr_kc[i],&id,&nome,&logo,NULL,NULL))continue;
-    float x=48+309.2f*(float)i,f=gv_ff(PR_KIDS_CANAL+i),v=gv_ff_tinta(f),g=17*f;GfxRect r={x-g,352-g*.6f,278+2*g,157+g*1.1f};
-    if(r.x<48)r.x=48;if(r.x+r.w>1872)r.x=1872-r.w;
+    float x=PR_ESQ+PR_KCX*(float)i,f=gv_ff(PR_KIDS_CANAL+i),v=gv_ff_tinta(f),g=17*f;GfxRect r={x-g,352+dy-g*.6f,278+2*g,157+g*1.1f};
+    if(r.x<PR_ESQ)r.x=PR_ESQ;if(r.x+r.w>PR_DIR)r.x=PR_DIR-r.w;
     guia_logo_placa(logo,nome,r,16,.6f,0,1);
-    if(f>0)gd_papel_foco((GfxRect){r.x,524,r.w,64},12,f);
-    gd_tx(GD_PAPEL(20,v>.5f?700:600),guia_nome_tela(nome,nb,sizeof nb),gd_mistura(NV_C_TEXT_PRIMARY,NV_C_HOME21_C_0B0D10,v),r.x+14*f,521+11*f,r.w-28);
-    if(guia_programa_agora(id,time(NULL),&p)&&p.titulo)gd_tx(GD_PAPEL(18,500),p.titulo,gd_mistura(NV_C_GLASS_FG_66,NV_C_HOME21_C_393D47,v),r.x+14*f,547+11*f,r.w-28);
-    gd_alvo(PR_KIDS_CANAL+i,x,352,278,232);
+    if(f>0)gd_papel_foco((GfxRect){r.x,524+dy,r.w,64},12,f);
+    gd_tx(GD_PAPEL(20,v>.5f?700:600),guia_nome_tela(nome,nb,sizeof nb),gd_mistura(NV_C_TEXT_PRIMARY,NV_C_HOME21_C_0B0D10,v),r.x+14*f,521+dy+11*f,r.w-28);
+    if(guia_programa_agora(id,time(NULL),&p)&&p.titulo)gd_tx(GD_PAPEL(18,500),p.titulo,gd_mistura(NV_C_GLASS_FG_66,NV_C_HOME21_C_393D47,v),r.x+14*f,547+dy+11*f,r.w-28);
+    gd_alvo(PR_KIDS_CANAL+i,x,352+dy,278,232);
   }
-  float y0=pr_knc?640:298;
-  if(pr_knf)gd_tx(GD_PAPEL(26,700),i18n("Filmes"),NV_C_TEXT_PRIMARY,48,y0,600);
+  float y0=(pr_knc?640:298)+dy;
+  if(pr_knf)gd_tx(GD_PAPEL(26,700),i18n("Filmes"),NV_C_TEXT_PRIMARY,PR_ESQ,y0,600);
   for(int i=0;i<pr_knf;i++){
     G5Item *it=&inventory[pr_kf[i]];int id=20+i;float f=gv_ff(id);
-    GfxRect r={48+268.0f*(float)i-6*f,y0+52-9*f,216+12*f,320+18*f};
+    GfxRect r={PR_ESQ+PR_KFX*(float)i-6*f,y0+52-9*f,216+12*f,320+18*f};
     float ap=tex_aspecto(it->poster);GLuint t=it->poster[0]?tex_obter_larg(it->poster,r.w):0;
     if(f>0)gd_sombra(r,18,f);
     if(t&&ap>0)gfx_arte_cover(r,t,ap,18,0,1);else{gd_cor(r,18,NV_C_HOME21_C_212636,1);gd_icone("aj_film",r.x+r.w*.5f-28,r.y+r.h*.5f-28,56,NV_C_GLASS_FG_45);}
     if(f>0)gfx_anel_fora(r,18/r.h,4,3,1,1,1,f);
-    gd_tx(GD_PAPEL(19,500),it->name,gd_mistura(NV_C_GLASS_FG_88,NV_C_TEXT_PRIMARY,f),48+268.0f*(float)i,y0+384,216);
-    gd_alvo(id,48+268.0f*(float)i,y0+52,216,320);
+    gd_tx(GD_PAPEL(19,500),it->name,gd_mistura(NV_C_GLASS_FG_88,NV_C_TEXT_PRIMARY,f),PR_ESQ+PR_KFX*(float)i,y0+384,216);
+    gd_alvo(id,PR_ESQ+PR_KFX*(float)i,y0+52,216,320);
   }
 }
 
