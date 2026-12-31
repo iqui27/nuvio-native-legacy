@@ -167,6 +167,10 @@ int main(void) {
     assert(!playinicio_imagem(&p, 700200, 2) && p.sinal == 2);
     if (sala) playinicio_sala(&p, 700300); else playinicio_fundo(&p, 700300);
     assert(!p.sinal && !p.sinalEm);
+    // A segunda saida da mesma carga tambem descarta, sem repetir a linha.
+    assert(!playinicio_imagem(&p, 701000, 2) && p.sinal == 2);
+    if (sala) playinicio_sala(&p, 701100); else playinicio_fundo(&p, 701100);
+    assert(!p.sinal && !p.sinalEm);
     p.conferindo = 0;
     assert(playinicio_imagem(&p, 705000, 2) && p.sinalEm == 705000);
     playinicio_fechar(&p, 706000, 0);

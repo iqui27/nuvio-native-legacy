@@ -22,6 +22,8 @@ static int cargas, buscas, ativo, pronto, tocando, ack, pausaAck;
 static double posicao, duracao = 1800, inicio, inicioPct;
 static char fonte[4096];
 static const char *textoErro = "";
+static unsigned bufferando;
+unsigned video_bufferando_ms(void) { return bufferando; }
 const char *video_erro_texto(void) { return textoErro; }
 static FILE *saida;
 static int saidaAntes;
@@ -38,7 +40,7 @@ static void recolher(void) {
   registro[fread(registro, 1, sizeof registro - 1, saida)] = 0;
   fclose(saida);
 }
-extern int historicoQuadros, historicoResultados;
+extern int historicoQuadros, historicoResultados, historicoSoltas, salaPreparando;
 void medicao_avancar(double segundos), medicao_parar(void);
 static int contar(const char *trecho) {
   int n = 0;
@@ -441,6 +443,43 @@ int main(void) {
   assert(!contar("[fonte] retomada "));
   player_encerrar(); duracao = 1800;
   puts("ok uma linha de diferenca de duracao por troca, sem herdar de outro episodio");
+
+  // VIDEO CURTO. O avanco nao soma abaixo de 120 s: a parada sai, "trava" nao
+  // (ficaria sem "destrava"). As duas deteccoes: buffer e 8 s parado.
+  for (int oito = 0; oito < 2; oito++)
+    for (int curto = 0; curto < 2; curto++) {
+      duracao = curto ? 90 : 1800;
+      capturar();
+      player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+      abrir("fixture-curto", "movie", 0, 0, 0); fonteAbrir();
+      posicao = 10; pronto = 1; ack = 1; quadro(); quadro();
+      if (oito) { SDL_Delay(8200); quadro(); }
+      else { bufferando = 300; quadro(); bufferando = 0; }
+      player_encerrar();
+      recolher();
+      assert(contar("evento=quadro ") == 1 && contar("evento=parada ") == 1);
+      assert(contar("evento=trava ") == !curto);
+    }
+  duracao = 1800;
+  puts("ok medicao: video curto marca a parada sem trava aberta");
+
+  // Fundo ou sala antes do quadro soltam a amostra do historico; depois do
+  // quadro confirmado nada muda. Pouca memoria nao e sair do app.
+  for (int sala = 0; sala < 2; sala++)
+    for (int comQuadro = 0; comQuadro < 2; comQuadro++) {
+      player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+      abrir("fixture-espera", "movie", 0, 0, 0); fonteAbrir();
+      if (comQuadro) { pronto = 1; ack = 1; quadro(); quadro(); }
+      historicoSoltas = 0;
+      if (sala) { salaPreparando = 1; player_juntos_pausar(1); salaPreparando = 0; }
+      else {
+        player_ciclo_evento(SDL_APP_LOWMEMORY); assert(!historicoSoltas);
+        player_ciclo_evento(SDL_APP_WILLENTERBACKGROUND);
+      }
+      assert(historicoSoltas == !comQuadro);
+      player_encerrar();
+    }
+  puts("ok medicao: fundo e sala sem quadro soltam a amostra do historico");
   SDL_Quit();
   puts("player Android retomada: PASS (prepare, fallback, retido, live, episodio e perfil)");
 }

@@ -10091,6 +10091,7 @@ static int senseExecutarConserto(int acao) {
 }
 
 static void senseEscalarErroVOD(int motivo) {
+  const Stream *caiu = stream_item(stream_atual());
   fonteVODAutomatica = 0;
   if ((motivo == 2 || motivo == 3) && rede_saude_offline())
     player_erro_fonte_motivo(i18n("A TV está sem internet."),
@@ -10098,8 +10099,8 @@ static void senseEscalarErroVOD(int motivo) {
   else if (motivo == 2 || motivo == 3)
     player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
                                               : "A fonte respondeu, mas não entregou dados suficientes."),
-        // A causa fica no titulo; o torrent fora do cache toma o lugar do conselho.
-        debrid_fora_de_cache() > 0 ? i18n("As fontes torrent desta lista não estão no cache do debrid")
+        // A causa fica no titulo. So o torrent fora do cache que caiu troca o conselho.
+        caiu && caiu->foraCache && debrid_fora_de_cache() > 0 ? i18n("As fontes torrent desta lista não estão no cache do debrid")
         : i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
   else
     player_erro_fonte();
@@ -14180,8 +14181,10 @@ void app_atualizar(float dt, Uint32 agora) {
       // A sonda de "Primeira da lista" pode falhar antes de abrir. Conferir
       // a próxima ainda com a referência do vídeo, antes de zerar o índice.
       int repetirPrimeira = !s && !eraNextManual && !fonteFalha && !player_id_canal()[0] &&
-                            ajustes_fonte_primeira() && ++fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
+                            ajustes_fonte_primeira() && fonteVODTentativas + 1 < VOD_FONTE_MAX_TENTATIVAS &&
                             stream_proxima_vod(stream_atual()) >= 0;
+      // So a repeticao gasta a cota: negada, ela ainda vale para a espera e a pergunta.
+      if (repetirPrimeira) fonteVODTentativas++;
       // So resta outro corte? Tambem antes de zerar o indice, e so numa troca:
       // na primeira escolha do titulo nada falhou.
       // Com add-ons por responder, a "Primeira da lista" tambem espera por eles.

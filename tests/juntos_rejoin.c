@@ -6,18 +6,21 @@
 // Compile production UI boundaries, counting every draw and sidebar opening.
 #include "juntosui_priv.h"
 #include "teclado.h"
+#include "relogiocap.h"
 #define NV_VTELA_W 1920
 #define NV_VTELA_H 1080
 static F10UiCtx f10;
 static int draws, relogioIniciado;
 static uint64_t f10RelogioMs;
 static float origemX, origemY;
+static void juntosOrigem(float dx, float dy) { origemX = dx; origemY = dy; }
 static void f10GarantirInit(void) {}
 static void f10SincronizarMetaCtx(void) {}
 static int noPlayer(void) { return juntos_no_player() && player_aberto(); }
 static int travaAbertaSegura(void) { return 0; }
 static int playerOpcoesAbertaSegura(void) { return 0; }
 int stream_folha_aberta(void) { return 0; }
+void player_inicio_saida(PlaySaida s) { (void)s; }
 int central_aberta(void) { return 0; }
 void f10_player_cancelar_pressao_foco(F10UiCtx *ctx) { ctx->okPress.active = 0; }
 void juntosui_cancelar_pressao_foco(void) { f10_player_cancelar_pressao_foco(&f10); }
@@ -25,6 +28,7 @@ float gfx_escala_entrar(void) { draws++; return 1; }
 void gfx_escala_sair(float e) { (void)e; }
 void gfx_transformar(float x, float y, float s, float dx, float dy) { (void)x; (void)y; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+float gfx_escala_txt(void) { return 1; }
 void ponteiro_camada(void) { draws++; }
 static void pontSemAcao(int a, int b) { (void)a; (void)b; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) { draws++; }
@@ -190,6 +194,20 @@ static void queda_conferir(const char *motivo) { (void)motivo; }
 static int manterPlay;
 static double durTrocaSeg;
 static int durTrocaNova;
+// O resto que o fecharSessao extraido le: retomada, medicao e historico.
+#include "playinicio.h"
+#include "playhistorico.h"
+static PlayInicio inicioPlay;
+static int durTrocaFonte;
+static double duracaoSeg;
+static struct { int ativo, t, e; uint64_t identidade; char imdb[24], tipo[16]; } retomarTroca;
+static struct { char imdb[24], tipo[16]; } itemFixo;
+static int temFixo, semRetomada, retomarDialogo, retomarPerguntado, retomadaAplicada;
+static int pontoRecusado, duracaoReal, epT, epE;
+static uint64_t itemIdentidade;
+#define PLR_AVISO_MAX_S 125.0
+static int duracaoNaoEDoTitulo(void) { return 0; }
+static int retomarMesmaObra(void) { return 0; }
 #include "player_close.h"
 static void platformBack(void) {
 #include "player_back.h"

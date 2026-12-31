@@ -95,5 +95,4 @@ const char *pontofalas_motivo(PontoFalasMotivo m); /* estavel, para o registro *
 /* Diagnostico e teste. */
 int pontofalas_tem_linha(PontoFalas *pf, int anterior);
 int pontofalas_calculando(PontoFalas *pf);
-void pontofalas_teste_sem_linha(PontoFalas *pf); /* solta a linha propria da atual */
 #endif

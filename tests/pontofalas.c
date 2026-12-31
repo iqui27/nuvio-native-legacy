@@ -46,7 +46,8 @@ AutoSyncResultado pf_alinhar_teste(const LegendaDocumento *a, const LegendaDocum
 typedef struct { unsigned char *p; long n, cap; } Buf;
 static void por(Buf *b, const void *d, long n) {
   if (b->n + n > b->cap) { b->cap = (b->n + n) * 2; b->p = realloc(b->p, (size_t)b->cap); assert(b->p); }
-  memcpy(b->p + b->n, d, (size_t)n); b->n += n;
+  if (n) memcpy(b->p + b->n, d, (size_t)n);
+  b->n += n;
 }
 static void cabeca(Buf *b, unsigned long id, long n) {
   unsigned char x[12]; int k = 0;
@@ -85,14 +86,16 @@ static void filme(void) {
   }
 }
 static int gravaEscala = 1;
-// O MKV de uma fonte: o mesmo filme com `atraso` segundos.
+static double ritmo = 1;            // 25 qps: os mesmos quadros em menos tempo
+#define PAL (23.976 / 25)
+// O MKV de uma fonte: o mesmo filme no `ritmo` dela e com `atraso` segundos.
 static Buf mkv(double atraso) {
   Buf tr = { 0 }, te = { 0 }, cues = { 0 }, cp = { 0 }, pos = { 0 }, seg = { 0 }, sk = { 0 }, s1 = { 0 }, f = { 0 };
   num(&te, 0xD7, 1); num(&te, 0x83, 0x11); elem(&te, 0x86, "S_TEXT/UTF8", 11); elem(&te, 0x22B59C, "eng", 3);
   junta(&tr, 0xAE, &te);
   for (int i = 0; i < nFalas; i++) {
-    num(&cp, 0xB3, (unsigned long long)((ini[i] + atraso) * 1000 + .5));
-    num(&pos, 0xF7, 1); num(&pos, 0xF1, 1000); num(&pos, 0xF0, 0); num(&pos, 0xB2, (unsigned long long)(dur[i] * 1000 + .5));
+    num(&cp, 0xB3, (unsigned long long)((ini[i] * ritmo + atraso) * 1000 + .5));
+    num(&pos, 0xF7, 1); num(&pos, 0xF1, 1000); num(&pos, 0xF0, 0); num(&pos, 0xB2, (unsigned long long)(dur[i] * ritmo * 1000 + .5));
     junta(&cp, 0xB7, &pos);
     junta(&cues, 0xBB, &cp);
   }
@@ -119,7 +122,7 @@ static Buf mkv(double atraso) {
 }
 
 // --- leitor falso ------------------------------------------------------------
-static Buf A, B, C;                    // +0, +40, +90 s
+static Buf A, B, C, D;                 // +0, +40, +90 s; D: A a 25 qps
 static int pedidos, segurarRede, redeParada;
 static unsigned char *ler(void *u, const char *url, long long i, long n, long *tam, int *status,
                           int (*parar)(void *), void *pu) {
@@ -127,7 +130,7 @@ static unsigned char *ler(void *u, const char *url, long long i, long n, long *t
   trava(); pedidos++;
   while (segurarRede) { redeParada = 1; solta(); if (parar(pu)) return NULL; dormir(1); trava(); }
   solta();
-  const Buf *f = strstr(url, "/A") ? &A : strstr(url, "/B") ? &B : strstr(url, "/C") ? &C : NULL;
+  const Buf *f = strstr(url, "/A") ? &A : strstr(url, "/B") ? &B : strstr(url, "/C") ? &C : strstr(url, "/D") ? &D : NULL;
   *status = 0; *tam = 0;
   if (!f || i >= f->n) return NULL;
   if (i + n > f->n) n = (long)(f->n - i);
@@ -140,6 +143,7 @@ static int nPedidos(void) { trava(); int n = pedidos; solta(); return n; }
 #define URL_A "http://segredo.example/A?token=conta123"
 #define URL_B "http://segredo.example/B?token=conta123"
 #define URL_C "http://segredo.example/C?token=conta123"
+#define URL_D "http://segredo.example/D?token=conta123"
 
 // --- relogio e registro --------------------------------------------------------
 static unsigned long long relogio = 1000;
@@ -185,6 +189,7 @@ static PontoFalasSaida esperar(PontoFalas *pf) {
 #define DA 6000.0
 #define DB 6040.0
 #define DC 6090.0
+#define DD (DA * PAL)
 static PontoFalasSaida trocarPara(PontoFalas *pf, const char *url, unsigned cond, double p, double da, double db) {
   pontofalas_trocar(pf, cond, p, da, NULL, 0);
   pontofalas_ler_nova(pf, url, NULL, 0);
@@ -229,11 +234,12 @@ static void casaEChega(void) {
 static void sequencia(void) {
   PontoFalas *pf = novo();
   tocar(pf, URL_A);
-  PontoFalasSaida s = trocarPara(pf, URL_B, 0, P, DA, DB);
-  assert(s.estado == PF_CASOU);
-  pontofalas_teste_sem_linha(pf);        // B sem linha propria
-  s = trocarPara(pf, URL_C, 0, P + 40 + 25, DB, DC);    // B tocou mais 25 s
-  assert(s.estado == PF_CASOU && fabs(s.destino - (P + 25 + 88)) < .5 && strstr(registro, "source=inherited"));
+  // A fonte do meio casou, logo tem linha propria: e ela que leva ao ponto em C.
+  // Aqui e a versao a 25 qps (A e C a 23,976), que tocou mais 25 s.
+  PontoFalasSaida s = trocarPara(pf, URL_D, 0, P, DA, DD);
+  assert(s.estado == PF_CASOU && fabs(s.destino - (P * PAL - 2)) < .5);   // 2 s de recuo
+  s = trocarPara(pf, URL_C, 0, P * PAL + 25, DD, DC);
+  assert(s.estado == PF_CASOU && fabs(s.destino - (P + 25 / PAL + 88)) < .5 && strstr(registro, "source=index"));
   // sem linha propria e sem casamento: nada
   pontofalas_limpar(pf);
   tocar(pf, URL_A);
@@ -551,6 +557,7 @@ int main(void) {
   filme();
   A = mkv(0); C = mkv(90);
   gravaEscala = 0; B = mkv(40); gravaEscala = 1;   // sem TimestampScale vale 1 ms
+  ritmo = PAL; D = mkv(0); ritmo = 1;
   for (int i = nFalas / 2; i < nFalas; i++) if (ini[i] > 3000) { P = ini[i] + .5; break; }
   casaEChega();
   sequencia();
@@ -560,6 +567,6 @@ int main(void) {
   pausaDaLeitura();
   externa();
   depoisDoAlinhamento();
-  free(A.p); free(B.p); free(C.p);
+  free(A.p); free(B.p); free(C.p); free(D.p);
   return 0;
 }

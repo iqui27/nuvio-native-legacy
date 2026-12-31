@@ -153,16 +153,18 @@ static inline void playinicio_desmentir(PlayInicio *p, uint32_t agora) {
 
 static inline void playinicio_fundo(PlayInicio *p, uint32_t agora) {
   p->travado = 0;
-  if (!p->ativo || (p->estavel && p->minutoFeito) || p->fundo) return;
-  p->fundo = 1;
+  if (!p->ativo || (p->estavel && p->minutoFeito)) return;
   if (!p->quadro) p->sinal = p->sinalEm = 0;   // como no dialogo: nada de quadro com data anterior
+  if (p->fundo) return;   // a linha e uma por carga; o descarte vale sempre
+  p->fundo = 1;
   playinicio_evento(p, agora, "fundo");
 }
 
 static inline void playinicio_sala(PlayInicio *p, uint32_t agora) {
-  if (!p->ativo || p->estavel || p->sala) return;
-  p->sala = 1;
+  if (!p->ativo || p->estavel) return;
   if (!p->quadro) p->sinal = p->sinalEm = 0;   // como no dialogo: nada de quadro com data anterior
+  if (p->sala) return;
+  p->sala = 1;
   playinicio_evento(p, agora, "sala");
 }
 

@@ -53,7 +53,7 @@ if [ "${1:-}" = --troca-app ]; then
     done
   done
   "$dir/teste" vod corte_guardada
-  for caso in corte_parcial_fim corte_parcial_mesmo corte_parcial_cache corte_parcial_primeira; do "$dir/teste" vod "$caso"; done
+  for caso in corte_parcial_fim corte_parcial_mesmo corte_parcial_cache corte_parcial_primeira corte_parcial_cota; do "$dir/teste" vod "$caso"; done
   exit 0
 fi
 cc "${flags[@]}" -DFONTESMORTAS_ORCAMENTO \

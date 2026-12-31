@@ -26,7 +26,7 @@ cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -ffunction-sections -fdata-sections \
 # O app completo precisa do SDL instalado; o teste de integracao e normal,
 # como os testes existentes do player. JNI e exercitado separadamente.
 renomes=()
-for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual erro_texto; do
+for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual erro_texto bufferando_ms; do
   renomes+=("-Dvideo_$nome=nv_base_video_$nome")
 done
 cc "${flags[@]}" "${renomes[@]}" -c src/video.c -o "$dir/video.o"

@@ -111,7 +111,8 @@ void p2pmotor_parar_fundo(void) {}
 
 void prepararOrcamento(int falhas);
 int totalSondas(void);
-int ajustes_fonte_repor(void) { return 2; }
+static int reporVezes = 2;
+int ajustes_fonte_repor(void) { return reporVezes; }
 int ajustes_dolby_atmos(void) { return 0; }
 int ajustes_dolby_vision(void) { return 0; }
 int ajustes_dv_mkv(void) { return 0; }
