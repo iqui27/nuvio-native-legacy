@@ -12,7 +12,7 @@
 #include "fontevolta.h"
 #include "audioext.h"
 
-static int aguardandoFonte, preparoEspera, voltaAtiva;
+static int aguardandoFonte, preparoEspera, voltaAtiva, guardadaTocando;
 static Stream voltaFonte;
 static Uint32 voltaDesde;
 
