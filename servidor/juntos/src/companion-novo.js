@@ -46,6 +46,8 @@ const nLin = (icone, t, d, at, fim) => {
 };
 const nBl = (...x) => { const h = x.join(""); return h ? '<div class="bl">' + h + '</div>' : ""; };
 const nCh = (t, d) => '<div class="ch"><h1>' + esc(t) + '</h1>' + (d ? '<p>' + esc(d) + '</p>' : "") + '</div>';
+const nSecao = (t, d, html, acao) => '<section class="nSecao"><div class="nSecaoTopo"><h2>' + esc(t) + '</h2>' +
+  (d ? '<span>' + esc(d) + '</span>' : '') + (acao || '') + '</div>' + html + '</section>';
 const nFim = (...x) => '<div class="fim">' + x.join("") + '</div>';
 const nCampo = (rot, dentro) => '<label class="campo"><small>' + esc(rot) + '</small>' + dentro + '</label>';
 const nPes = (nome, i, s) => '<span class="pes p' + ((i % 4) + 1) + ' ' + (s || "") + '">' + esc((String(nome || "?").trim()[0] || "?").toUpperCase()) + '</span>';
@@ -93,6 +95,10 @@ document.addEventListener("load", (ev) => {
 // ---- Estado so do desenho ---------------------------------------------------
 let nSub = "agora", nFolha = "", nTelaAnt = "", nChamadoAnt = null, nUltimo = null;
 let nPega = null, nDeve = false, nVoto = { id: "", snap: null }, nPose = "", nLuz = 0;
+// Estado so da central de TVs. A lista da conta fica separada por vinculo e
+// e descartada em toda troca de sessao para nao misturar aparelhos.
+let nTvsUi = { conta: { chave: "", lista: null, carregando: false, erro: "", sub: "", em: 0 },
+  alvo: null, codigo: "", erro: "", ocupado: "", remover: "", mostrarCodigo: false, origem: "" };
 const CHAVE_TEMA = "nuvio_tema_v1";
 function nTema(claro) {
   const r = document.documentElement;
@@ -314,15 +320,28 @@ function nVerLetterboxd() {
 // ---- TV ---------------------------------------------------------------------
 function nVerTv(s) {
   const p = st.pushEstado, semPush = !st.vapidPublica;
-  const av = !nAtivo() ? "" : semPush && p !== "ios_hint" ? nLin("bell", T.avTitulo, T.avisosFora) : p === "ok" ? nLin("bell", T.avTitulo, N.ligados, nAct("ajustar-avisos"))
-    : p === "denied" ? nLin("bell", T.avTitulo, T.avisosBloqueados) : p === "ios_hint" ? nLin("bell", T.avTitulo, T.avisosIosDica, nAct("instalar"))
-    : p === "busy" ? nLin("bell", T.ativandoAvisos, "") : nLin("bell-ringing", T.ativarAvisos, p === "erro" ? T.avisosErro : N.avisosSub, nAct("ativar-avisos"));
-  return { k: "tv", esq: nCh(s.nomeTv || st.cred.nomeTv || T.tvPadrao, s.perfilNome ? fmt(N.perfil, { n: s.perfilNome }) : ""), html:
-    nMenuTv() + nBl(av, EH_CELULAR && !instalado() ? nLin("device-mobile", T.instalarApp, N.instSub, nAct("instalar")) : "") +
-    nBl('<label class="li">' + ph("squares-four") + '<div><b>' + esc(N.tema) + '</b></div><input type="checkbox" class="sw" id="nTema"' + (nClaro ? " checked" : "") + '></label>', nOpcaoTela()) +
-    (nAtivo() && s.tvOnline !== 0 && st.wsStatus === "online" ? nBl(nLin("play-circle", G.ajuda, G.rever, nFaz("guia", "rever"))) : "") + nMenuSuporte() +
-    nBl(nLin("qr-code", N.outra, N.outraSub, nFaz("qr"))) +
-    nBot(T.desconectarTv, nFaz("folha", "sair"), "per", "sign-out") };
+  const nome = s.nomeTv || st.cred.nomeTv || T.tvPadrao;
+  const avisosTv = fmt(N.avisosDaTv, { n: nome });
+  const av = !nAtivo() ? "" : semPush && p !== "ios_hint" ? nLin("bell", avisosTv, T.avisosFora) : p === "ok" ? nLin("bell", avisosTv, N.ligados, nAct("ajustar-avisos"))
+    : p === "denied" ? nLin("bell", avisosTv, T.avisosBloqueados) : p === "ios_hint" ? nLin("bell", avisosTv, T.avisosIosDica, nAct("instalar"))
+    : p === "busy" ? nLin("bell", avisosTv, T.ativandoAvisos) : nLin("bell-ringing", avisosTv, p === "erro" ? T.avisosErro : N.avisosSub, nAct("ativar-avisos"));
+  const tvs = listarTvsLocais(), menu = nMenuTv();
+  const guia = nAtivo() && s.tvOnline !== 0 && st.wsStatus === "online" ? nLin("play-circle", G.ajuda, G.rever, nFaz("guia", "rever")) : "";
+  const suporte = nMenuSuporte();
+  const locais = nSecao(N.nesteCelular, String(tvs.length), nTvsLocaisHtml() +
+    nBot(N.adicionarTv, nFaz("adicionarTv"), "", "plus-square") +
+    '<small class="nAjuda">' + esc(N.adicionarTvSub) + '</small>');
+  const largo = nLargo();
+  return { k: "tv", esq: nCh(N.tvsTitulo, tvs.length > 1 ? N.tvsSub : N.tvsSubUma) + (largo ? locais : ""), html:
+    (largo ? "" : locais) +
+    nTvsContaHtml(false) +
+    (menu ? nSecao(fmt(N.menuDaTv, { n: nome }), N.tvAtivaAgora, menu) : "") +
+    nSecao(N.ajustes, "", nBl(av,
+      EH_CELULAR && !instalado() ? nLin("device-mobile", T.instalarApp, N.instSub, nAct("instalar")) : "",
+      '<label class="li">' + ph("squares-four") + '<div><b>' + esc(N.tema) + '</b></div><input type="checkbox" class="sw" id="nTema"' + (nClaro ? " checked" : "") + '></label>',
+      nOpcaoTela())) +
+    (guia || suporte ? nSecao(N.ajudaSuporte, "", nBl(guia, suporte)) : "") +
+    nBot(fmt(N.removerTv, { n: nome }), nFaz("removerTv", st.cred.tvId), "per", "sign-out") };
 }
 
 // ---- Entrada e bloqueios ----------------------------------------------------
@@ -370,24 +389,36 @@ function nCamada(e) {
   if (st.instalar) return nInstalacao();
   if (st.ajAvisos && st.prefs) {
     const { tipos, silencio } = st.prefs;
+    const nomeAvisos = fmt(N.avisosDaTv, { n: st.snap?.nomeTv || st.cred?.nomeTv || T.tvPadrao });
     const li = (k, icone, rot, on) => '<label class="li" style="min-height:54px">' + ph(icone) + '<div><b>' + esc(rot) + '</b></div><input type="checkbox" class="sw" data-pref="' + k + '"' + (on ? " checked" : "") + '></label>';
     const hora = (k, rot) => '<label class="lado">' + esc(rot) + '<input type="time" class="hora" data-pref="' + k + '" value="' + paraHora(silencio[k]) + '"></label>';
-    return nFolhaHtml("avisos", T.avTitulo, '<h2>' + esc(T.avTitulo) + '</h2>' + nBl(li("texto", "keyboard", T.avTexto, tipos.texto), li("convites", "users-three", T.avConvites, tipos.convites), li("votacao", "cards", T.avVotacao, tipos.votacao), li("resenha", "notebook", T.avResenha, tipos.resenha)) +
+    return nFolhaHtml("avisos", nomeAvisos, '<h2>' + esc(nomeAvisos) + '</h2>' + nBl(li("texto", "keyboard", T.avTexto, tipos.texto), li("convites", "users-three", T.avConvites, tipos.convites), li("votacao", "cards", T.avVotacao, tipos.votacao), li("resenha", "notebook", T.avResenha, tipos.resenha)) +
       nBl(li("detalhes", "eye", T.avDetalhes, st.detalhes), li("silencio", "bell", T.avSilencio, silencio)) + (silencio ? '<div class="entre">' + hora("ini", T.avDas) + hora("fim", T.avAs) + '</div>' : "") +
       nBot(T.pronto, nAct("avisos-fechar"), "pri") + nBot(T.avTestar, nAct("avisos-teste"), "", "paper-plane-right") + nBot(T.avDesligar, nAct("avisos-desligar"), "per"));
   }
   if (nFolha === "filme" && nFilme && nOnline()) return nVerFilme();
+  if (nFolha === "tvs-add") return nVerTvsAdicionar();
   if (nFolha === "qr") return nVerQr();
   if (nFolha === "canal") return nFolhaCanal();
   if (nFolha === "faixas" && nTelaTv() === "player") return nFolhaHtml("faixas", N.faixas,
     '<div class="entre"><h2>' + esc(N.faixas) + '</h2>' + nTecla("x", N.voltar, nFaz("fecha"), "pq") + '</div>' + nListas(e));
-  if (nFolha === "sair" && st.cred) return nFolhaHtml("sair", T.desconectarTv, '<div class="ch"><h2>' + esc(fmt(N.sairTit, { n: st.cred.nomeTv || T.tvPadrao })) + '</h2><p>' + esc(N.sairSub) + '</p></div>' + nBot(T.desconectarTv, nAct("desconectar"), "per", "sign-out") + nBot(N.voltar, nFaz("fecha")));
+  if (nFolha === "sair" && st.cred) {
+    const remocao = nVerRemoverTv();
+    if (remocao) return remocao;
+    // A TV escolhida pode ter saido em outra aba. Nao caia na confirmacao
+    // generica da TV ativa, que removeria um vinculo diferente do pedido.
+    if (nTvsUi.remover) { nTvsUi.remover = ""; nFolha = ""; return ""; }
+    return nFolhaHtml("sair", T.desconectarTv, '<div class="ch"><h2>' + esc(fmt(N.sairTit, { n: st.cred.nomeTv || T.tvPadrao })) + '</h2><p>' + esc(N.sairSub) + '</p></div>' +
+      nBot(T.desconectarTv, nAct("desconectar"), "per", "sign-out") + nBot(N.voltar, nFaz("fecha")));
+  }
   return "";
 }
 function nFecha() {
   if (st.chamado) return;
+  if (nTvsUi.ocupado === "vincular") return;
   if (st.instalar) { recusarInstalar(); return; }
   st.ajAvisos = false; nFolha = ""; nFilme = null; nParaCam();
+  nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.erro = ""; nTvsUi.remover = ""; nTvsUi.mostrarCodigo = false; nTvsUi.origem = "";
   render();
 }
 
@@ -432,6 +463,7 @@ function nSegue() {
 }
 function nVista(s) {
   const e = nEstado();
+  if (nTvsUi.ocupado === "vincular" && nTvsUi.alvo) return nVincularEspera();
   if (!st.cred) return st.tab === "grupo" ? nVerGrupo() : nPrimeira();
   if (st.codigoUrl && !st.substituirConfirmado) return nTrocar();
   const guia = nVerGuia();
@@ -440,6 +472,7 @@ function nVista(s) {
   if (diarioDoDono(s) && st.tab === "resenha") return nVerResenha();
   if (diarioDoDono(s) && st.tab === "letterboxd") return nVerLetterboxd();
   if (nAba() === "tv" && s.status !== "pendente") {
+    if (!nPag) nPrepararTvs();
     const pagina = nPag && (nBloqueio(s) || nPagina(e));
     if (!pagina) return nVerTv(s);
     return { ...pagina, esq: nVoltaTopo(nFaz("pag", "")) + pagina.esq };
@@ -530,7 +563,7 @@ document.addEventListener("input", (ev) => {
     if ($("nEco")) $("nEco").textContent = ev.target.value || T.buscarPlaceholder;
     if (nVoz || nErroVoz) { nVozParar(); nErroVoz = ""; render(); }
   }
-  if (id !== "codInput" && id !== "gCodInput" && id !== "nQrCod" && id !== "nContaCod") return;
+  if (id !== "codInput" && id !== "gCodInput" && id !== "nQrCod" && id !== "nContaCod" && id !== "nTvCod") return;
   const d = ev.target.value.replace(/\D/g, ""), c = ev.target.parentNode.querySelectorAll("span");
   c.forEach((x, i) => { if (x.textContent !== (d[i] || "")) x.innerHTML = d[i] ? "<b>" + d[i] + "</b>" : ""; x.className = i === d.length ? "f" : ""; });
 });
@@ -548,6 +581,7 @@ document.addEventListener("change", (ev) => {
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") { nVozParar(); nFecha(); }
   if (ev.key === "Enter" && ev.target.id === "nQrCod" && nQr.cod.length === 6) nUsaCodigo(nQr.cod);
+  if (ev.key === "Enter" && ev.target.id === "nTvCod" && nTvsUi.codigo.length === 6) nVincularTvCodigo();
   if (ev.key === "Enter" && ev.target.id === "nLink") nEnviarFilme();
   if (ev.key === "Enter" && ev.target.id === "query") ev.target.blur();
   if (ev.target.id === "nScrub" && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) { ev.preventDefault(); nBusca((Number(st.posLocal) || 0) + (ev.key === "ArrowLeft" ? -10 : 10)); }
@@ -626,7 +660,11 @@ function nMove(ev) {
     p.el.style.transform = "translate(" + dx + "px," + dy * 0.5 + "px) rotate(" + dx * 0.06 + "deg)";
     nq(".sim", p.el).style.opacity = Math.max(0, dx / 90); nq(".nao", p.el).style.opacity = Math.max(0, -dx / 90);
   } else if (p.tipo === "canal") nMoveCanal(p, ev);
-  else { p.el.style.animation = "none"; p.el.style.transform = "translateY(" + (dy > 0 ? dy : dy / 6) + "px)"; }
+  else if (p.tipo === "folha") {
+    if (dy <= 0) return;
+    p.el.style.animation = "none";
+    p.el.style.transform = "translateY(" + dy + "px)";
+  }
 }
 document.addEventListener("pointermove", nMove);
 function nLarga(ev) {
