@@ -184,6 +184,9 @@ static int ltvEvento(const SDL_Event *e) {
     if (ltv.modo == LTV_IDIOMAS) {
       if (strcmp(antes, ltv.id)) return LEGUI_TRATADO;
       const LtvLinha *l = &ltv.l[ltv.foco];
+      // Na base da traducao a lista fica aberta: o pedido so vale com a
+      // folha de legendas na tela, e fechar aqui o cancelaria na hora.
+      if (l->tipo == LT_TBASE) { ltvOk(); return LEGUI_TRATADO; }
       if (l->tipo == LT_NENHUMA ? legendasui_slot_identidade(0)[0] != 0 : !ativoNoSlot(0, &cand[l->i])) ltvOk();
       ltv.modo = 0; aberto = 0;
       return LEGUI_FECHAR;

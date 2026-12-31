@@ -217,11 +217,15 @@ int main(int argc, char **argv) {
   tecla(SDLK_DOWN);
   quadros(40);
   salvar("ltv-base-traducao-foco");
-  // A lista por idioma (o cartao da linha Legendas do hub) tambem mostra as
-  // bases no topo, antes dos grupos.
+  // A lista por idioma tambem mostra as bases no topo, antes dos grupos.
+  // O caminho real: voltar ao hub e abrir o cartao grande de Legendas.
   tecla(SDLK_AC_BACK);
   quadros(30);
-  legendasui_abrir_idiomas(0);
+  faixas_abrir_em(1);
+  quadros(30);
+  tecla(SDLK_RETURN);   // HI_LEG: hubAbrirOpcoes -> hubSair + abrir_idiomas
+  quadros(30);
+  tecla(SDLK_DOWN);     // Desligada -> primeira base, que cresce com o detalhe
   quadros(50);
   salvar("ltv-idiomas-base");
   fprintf(stderr, "capturas da escolha da base na TV prontas\n");
