@@ -344,9 +344,92 @@ int ajustes_pediu_gravacao(char *id, size_t nid, char *tit, size_t ntit, char *a
   snprintf(id, nid, "%s", lgTocar.id); snprintf(tit, ntit, "%s", lgTocar.titulo[0] ? lgTocar.titulo : lgTocar.canalNome); snprintf(arq, narq, "%s", lgTocar.arquivoLocal);
   return 1;
 }
+// #1286: previa experimental de uma raiz explicita, inclusive somente leitura.
+// Apenas OK inicia a leitura. O fio publica os nomes de uma vez, sem caminhos.
+#include "usbmedia.h"
+#define LG_VIDEOS_MAX 6
+static struct {
+  atomic_int lendo;
+  int aberta, ok, parcial, n;
+  char raiz[USBMEDIA_CAMINHO];
+  UsbMediaNome nomes[LG_VIDEOS_MAX];
+} lgVideos;
+
+static void *lgVideosLer(void *u) {
+  UsbMediaItem itens[LG_VIDEOS_MAX];
+  UsbMediaIndex idx;
+  (void)u;
+  usbmedia_index_iniciar(&idx, itens, LG_VIDEOS_MAX);
+  lgVideos.ok = usbmedia_varrer(lgVideos.raiz, &idx, 500);
+  lgVideos.parcial = idx.truncado;
+  lgVideos.n = (int)idx.n;
+  for (int i = 0; i < lgVideos.n; i++) lgVideos.nomes[i] = itens[i].nome;
+  atomic_store(&lgVideos.lendo, 0);
+  return NULL;
+}
+
+static void lgVideosIniciar(void) {
+  const char *raiz = getenv("NUVIO_USB_MEDIA");
+  pthread_t t;
+  if (!raiz || !*raiz || perfil_infantil_ativo()) return;
+  lgVideos.aberta = 1;
+  // Voltar fecha a previa sem cancelar o fio: o OK seguinte so a reabre,
+  // porque reler no meio derrubaria a varredura em curso.
+  if (atomic_load(&lgVideos.lendo)) return;
+  lgVideos.ok = 0;
+  lgVideos.n = lgVideos.parcial = 0;
+  if (raiz[0] != '/' || !raiz[1] || strlen(raiz) >= sizeof lgVideos.raiz) return;
+  strcpy(lgVideos.raiz, raiz);
+  atomic_store(&lgVideos.lendo, 1);
+  if (pthread_create(&t, NULL, lgVideosLer, NULL)) atomic_store(&lgVideos.lendo, 0);
+  else pthread_detach(t);
+}
+
+// O retorno e a quantidade ja publicada para desenhar neste quadro.
+static int lgVideosResumo(char *s, size_t cap) {
+  if (atomic_load(&lgVideos.lendo)) {
+    snprintf(s, cap, "%s", i18n("Buscando…"));
+    return 0;
+  }
+  if (!lgVideos.ok) snprintf(s, cap, "%s", i18n("Indisponível"));
+  else if (!lgVideos.n) snprintf(s, cap, "%s", lgVideos.parcial ? i18n("Parcial") : i18n("Nenhum resultado"));
+  else {
+    char qtd[64];
+    snprintf(qtd, sizeof qtd, lgVideos.n == 1 ? i18n("%d vídeo") : i18n("%d vídeos"), lgVideos.n);
+    snprintf(s, cap, "%s · %s", lgVideos.parcial ? i18n("Parcial") : i18n("Prévia"), qtd);
+  }
+  return lgVideos.n;
+}
+
+static void lgVideosDes(float x, float y, float w, float fim) {
+  TxtLinha linha;
+  for (int i = 0; i < lgVideos.n; i++) {
+    const UsbMediaNome *nome = &lgVideos.nomes[i];
+    char detalhe[64] = "";
+    if (nome->temporada) snprintf(detalhe, sizeof detalhe, "S%02dE%02d", nome->temporada, nome->episodio);
+    else if (nome->episodio) snprintf(detalhe, sizeof detalhe, "E%02d", nome->episodio);
+    else if (nome->ano) snprintf(detalhe, sizeof detalhe, "%d", nome->ano);
+    linha = txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), nome->titulo, AJ_TX, w);
+    if (y + linha.h > fim) break;
+    txt_desenhar_alpha(linha, x, y, 1);
+    y += linha.h + NV_SP_ICON_LABEL;
+    if (*detalhe) {
+      linha = txt_linha_bruta(AJ_TEXTO(TXT_AJ_SUB), detalhe, AJ_TX);
+      if (y + linha.h > fim) break;
+      txt_desenhar_alpha(linha, x, y, 0.78f);
+      y += linha.h;
+    }
+    y += NV_SP_BLOCKS;
+  }
+}
+
 // 1 = a tecla ja foi. O resto segue o caminho das paginas.
 static int lgEvento(SDL_Keycode k) {
   int q = psLink == LG_FILMES ? LUGAR_FILMES : psLink == LG_IMAGENS ? LUGAR_IMAGENS : 0, ok = 1;
+  if (psLink == LG_USB && lgVideos.aberta && uxVoltar(k)) {
+    lgVideos.aberta = 0;
+    return 1;
+  }
   if (!uxOk(k)) {
     int tinha = LG.armado, i = LG_SALVA - psLink;
     LG.armado = 0;
@@ -356,7 +439,11 @@ static int lgEvento(SDL_Keycode k) {
   // A chave da copia mora em Programas e aparece tambem na Copia na rede: muda aqui mesmo.
   if (psLink == 1000 + AJ_DVR_SMB_ATIVO && !inativa(AJ_DVR_SMB_ATIVO)) { if (!definirValorDireto(AJ_DVR_SMB_ATIVO, lig(AJ_DVR_SMB_ATIVO))) uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); return 1; }
   if (psLink > LG_USB || psLink <= LG_FIM) return 0;
-  if (psLink == LG_USB) { lugares_medir(1); return 1; }
+  if (psLink == LG_USB) {
+    lugares_medir(1);
+    lgVideosIniciar();
+    return 1;
+  }
   if (psLink <= LG_TN_PAR && psLink > LG_AGENDA) { tnUsar(LG_TN_PAR - psLink); return 1; }
   if (psLink == LG_PROC) { lrIniciar(1); return 1; }
   if (psLink == LG_PASTAS) { if (atomic_load(&LR.fio) != 2) lrIniciar(2); return 1; }
@@ -482,6 +569,7 @@ static void lgMapa(GfxRect r) {
 static void lgAtualizar(float dt, int red) {
   const Lugar *l;
   int i;
+  if (lgVideos.aberta && (psLink != LG_USB || perfil_infantil_ativo())) lgVideos.aberta = 0;
   lgMapaAtualizar(dt, red);
   if (!lgEh(psQuer())) { memset(lgB, 0, sizeof lgB); memset(lgV, 0, sizeof lgV); LG.armado = 0; return; }
   l = &LG.l[lgLugar()];
@@ -512,12 +600,19 @@ static void lgVitrine(GfxRect r) {
   gfx_icone((GfxRect){ x + 20.0f, y + 20.0f, 36.0f, 36.0f }, q == LUGAR_USB ? "aj_usb" : "aj_tv", GFX_TOK_RGB(NV_C_GLASS_FG), 1);
   n = ajTxtC(TXT_G30B, q == LUGAR_USB ? "Pendrive" : "Esta TV", w - 100.0f);
   txt_desenhar_alpha(n, x + 96.0f, y + 22.0f - n.h * 0.5f, 1);
-  if (!LG.viu) snprintf(s, sizeof s, "%s", i18n("Medindo…"));
+  int previa = psLink == LG_USB && lgVideos.aberta && !perfil_infantil_ativo();
+  int videos = 0;
+  if (previa) videos = lgVideosResumo(s, sizeof s);
+  else if (!LG.viu) snprintf(s, sizeof s, "%s", i18n("Medindo…"));
   else if (!l->existe) snprintf(s, sizeof s, "%s", i18n("Nenhum pendrive encontrado"));
   else snprintf(s, sizeof s, i18n("%s usados de %s"), lgTam(l->total - l->livre, a, sizeof a), lgTam(l->total, c, sizeof c));
   n = txt_linha_corta_bruta(AJ_TEXTO(TXT_AJ_SUB), s, AJ_TX, w - 100.0f);
   txt_desenhar_alpha(n, x + 96.0f, y + 56.0f - n.h * 0.5f, 0.78f);
   y += 98.0f;
+  if (previa) {
+    if (videos) lgVideosDes(x, y, w, r.y + r.h - NV_SP_BLOCKS);
+    return;
+  }
   gfx_cor((GfxRect){ x, y, w, 40.0f }, 0.30f, 1, 1, 1, 0.08f);
   { GfxRecorteAnt ra = gfx_recorte_dentro(x, y, w, 40.0f);
     for (bx = x, i = 0; i < 4; i++) {

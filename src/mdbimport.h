@@ -44,7 +44,24 @@ typedef struct {
   size_t capacidade;
   size_t total, ignorados, repetidos, conflitos;
   unsigned long long geracao;
+  MdbFonte fonte;
 } MdbPrevia;
+
+// Transporte injetado, sem credenciais ou sessao MDBList. geracao retorna
+// zero ao desconectar e muda com a conta/perfil. ler faz GET no caminho
+// indicado, acrescentando after (opaco, codificado na URL) se nao for NULL.
+// Em sucesso entrega JSON alocado com malloc e X-Pagination-Next em cursor
+// (vazio ao terminar, rejeitar truncamento). O importador libera o JSON.
+typedef struct {
+  void *contexto;
+  unsigned long long (*geracao)(void *contexto);
+  MdbResultado (*ler)(void *contexto, unsigned long long geracao, const char *caminho,
+                      const char *after, MdbPagina *pagina);
+} WeTrakrCliente;
+
+// Worker bloqueante, somente previa. Snapshot da sessao WeTrakr.
+MdbResultado mdbimport_wetrakr_planning(const WeTrakrCliente *cliente,
+                                        const MdbSnapshot *local, MdbPrevia *out);
 
 // Uma pagina validada por mdblist_sync_ler por vez. O cursor continua com
 // o chamador. So consumir a previa em MDB_OK. Ausencias nunca apagam dados.
@@ -69,7 +86,7 @@ MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long g
 MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out);
 
-// Aplica somente ao snapshot em memoria. Confirmar cada conflito explicitamente.
+// Apenas MDBList. Aplica somente ao snapshot em memoria. Confirmar cada conflito explicitamente.
 // Repeticao devolve MDB_DUPLICADO. Edicao desde a previa exige nova previa.
 MdbEstado mdbimport_aplicar(const MdbPrevia *previa, size_t indice, int aceitarConflito,
                              MdbSnapshot *local);
