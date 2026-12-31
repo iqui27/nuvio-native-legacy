@@ -224,7 +224,16 @@ static void t4_intencao_local_e_frases(void) {
       { "sem sustos, um drama", "Drama" },
       { "uma história de terror", "Terror" },
       { "para ver em família, uma comédia", "Comédia" },
-      { "no fim de semana, terror", "Terror" }
+      { "no fim de semana, terror", "Terror" },
+      { "comédia, não terror", "Comédia" },
+      { "comédia que não seja de terror", "Comédia" },
+      { "não quero ver terror, uma comédia", "Comédia" },
+      { "não gosto de terror, comédia", "Comédia" },
+      { "comédia sem muito terror", "Comédia" },
+      { "nada, só terror", "Terror" },
+      { "não sei, quero uma comédia", "Comédia" },
+      { "por que não uma comédia?", "Comédia" },
+      { "why not a comedy", "Comédia" }
     };
     size_t i;
     for (i = 0; i < sizeof CASOS / sizeof CASOS[0]; i++) {

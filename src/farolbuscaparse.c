@@ -814,11 +814,17 @@ static int contemPalavra(const char *txt, const char *termo) {
   return 0;
 }
 
+static int terminaEm(const char *txt, const char *fim, const char *suf) {
+  size_t n = strlen(suf);
+  return (size_t)(fim - txt) >= n && !memcmp(fim - n, suf, n);
+}
+
 // «sem terror», «sem cenas de terror»: a negação pode vir algumas palavras antes.
 // «no» fica de fora porque em português é «em o».
 static int generoPedido(const char *txt, const char *termo) {
-  static const char *const MIOLO[] = { "ser", "uma", "cena", "cenas", "scene", "scenes", "the" };
-  static const char *const NEGA[] = { "sem", "nada", "nem", "exceto", "without", "not", "except" };
+  static const char *const MIOLO[] = { "ser", "uma", "cena", "cenas", "scene", "scenes", "the",
+                                       "quero", "seja", "ver", "gosto", "muito", "muita" };
+  static const char *const NEGA[] = { "sem", "nada", "nao", "nem", "exceto", "without", "not", "except" };
   size_t n = strlen(termo);
   const char *p = txt;
   while ((p = strstr(p, termo)) != NULL) {
@@ -837,10 +843,14 @@ static int generoPedido(const char *txt, const char *termo) {
         w[len] = '\0';
         for (i = 0; i < sizeof NEGA / sizeof NEGA[0]; i++)
           if (!strcmp(w, NEGA[i])) negado = 1;
-        // «não quero»: «quero» sozinho é pedido.
-        if (!strcmp(w, "quero"))
-          negado = ini - txt >= 4 && !strncmp(ini - 4, "nao ", 4) &&
-                   (ini - txt == 4 || ini[-5] == ' ');
+        // «nada, só terror» não nega; «por que não uma comédia?» é convite.
+        if (!strcmp(w, "nada") && strncmp(ini + len, " de ", 4)) negado = 0;
+        if (((!strcmp(w, "nao") || !strcmp(w, "not")) &&
+             (terminaEm(txt, ini, "por que ") || terminaEm(txt, ini, "porque ") ||
+              terminaEm(txt, ini, "why "))) || !strcmp(w, "so")) {
+          negado = 0;
+          break;
+        }
         if (negado) break;
         for (i = 0; i < sizeof MIOLO / sizeof MIOLO[0]; i++)
           if (!strcmp(w, MIOLO[i])) break;
