@@ -97,6 +97,7 @@ void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int m
 #define TECLADO_F06_CHARS_MAX 500
 void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
                        const char *alfabeto, const char *inicial);
+void teclado_ancora(GfxRect r);
 // Opt-in apos abrir: impoe teto em codepoints UTF-8 (0 = modo legado em bytes),
 // respeitando sempre o teto fisico de TECLADO_LONGO (2047 bytes).
 void teclado_limite_caracteres(int maxChars);
