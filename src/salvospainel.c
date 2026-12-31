@@ -10173,7 +10173,8 @@ static unsigned long long spAssinatura(void) {
 static int folhaMesma(void) {
   float acR = 0.0f, acG = 0.0f, acB = 0.0f;
   ajustes_acento(&acR, &acG, &acB);
-  return folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
+  // A copia so nasce a 100 %: trocado o Tamanho da interface, ela mostraria o painel antigo encolhido.
+  return NV_LAYOUT_REAL_W == NV_TELA_W && folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
          folhaFoco == foco && fabsf(folhaScroll - scrollY) < 0.01f &&
          folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f &&
          folhaRevSalvos == salvos_revisao() && folhaRevCatItens == cat_revisao_itens() &&
