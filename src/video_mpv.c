@@ -324,6 +324,21 @@ static int loadFile(void) {
   }
   return check(rc);
 }
+// The saved point is past the end of this source. Open it once from the
+// beginning, so the player can refuse the point and keep it saved. The END_FILE
+// of the previous load is ignored while awaitingStart is set.
+static void restartFromBeginning(void) {
+  loadStart = 0; reloadTarget = pendingSeek = -1;
+  // START_FILE renews the subscriptions, which frees the old samples.
+  for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
+  memset(cached,0,sizeof cached);
+  ready = playbackSettled = frameSubmitted = frameCached = 0;
+  startedAt = loadedAt = sampleAt = bufferingAt = zerouEm = 0;
+  position = duration = bufferEnd = relogio = 0;
+  seekPhase = NO_SEEK;
+  awaitingStart = 1;
+  active = loadFile();
+}
 static int startPlayback(const char *url, double seconds, int startPaused) {
   video_parar();
   if (!url || !*url || strlen(url) >= sizeof currentUrl) return check(MPV_ERROR_INVALID_PARAMETER);
@@ -422,24 +437,17 @@ void video_bombear(void) {
     } else if (event->event_id == MPV_EVENT_END_FILE) {
       mpv_event_end_file *end = event->data;
       if (end->reason == MPV_END_FILE_REASON_ERROR) { check(end->error); active = ready = 0; }
-      else if (end->reason == MPV_END_FILE_REASON_EOF && loadStart > 0 && !played) {
-        // The saved point is past the end of this source. Open it once from
-        // the beginning, so the player can refuse the point and keep it saved.
-        loadStart = 0; reloadTarget = pendingSeek = -1;
-        // START_FILE renews the subscriptions, which frees the old samples.
-        for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
-        memset(cached,0,sizeof cached);
-        ready = playbackSettled = frameSubmitted = frameCached = 0;
-        startedAt = loadedAt = sampleAt = bufferingAt = zerouEm = 0;
-        position = duration = bufferEnd = relogio = 0;
-        seekPhase = NO_SEEK;
-        awaitingStart = 1;
-        active = loadFile();
-      }
+      else if (end->reason == MPV_END_FILE_REASON_EOF && loadStart > 0 && !played) restartFromBeginning();
       else if (end->reason == MPV_END_FILE_REASON_EOF) { ended = 1; active = 0; }
     }
   }
   if (!active) return;
+  // Playback can settle on the last frame just before EOF. Decide by the
+  // duration first, so that instant never counts as a source that played.
+  if (ready && loadStart > 0 && number("duration", 0) > 0 && loadStart >= number("duration", 0)) {
+    restartFromBeginning();
+    return;
+  }
   liveturbo_vivo();
   // Canal que zera o relogio no meio (intervalo, virada da contagem): o mpv prende o
   // time-pos em 0 com a imagem andando, e o vigia reabria um canal bom. Ali a posicao
