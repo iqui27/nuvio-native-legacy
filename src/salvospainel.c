@@ -124,7 +124,7 @@ static int painelAmigos(void);
 #define SP_W          telefoneui_largura(MODAL21_FOLHA_LISTA_W, NV_TELA_W, NV_SP_COLUMNS)
 #define SP_Y          (painelAmigos() ? (float)NV_SP_TV_SAFE : (float)NV_SP_COLUMNS)
 #define SP_TETO_BASE  (NV_TELA_H - (float)NV_SP_TV_SAFE)
-#define SP_H_MAX      992.0f   /* D1: teto em y1032 (992) */
+#define SP_H_MAX      (992.0f + NV_TELA_H - NV_LAYOUT_REAL_H)   /* D1: teto 48 px acima do pe (992 a 100%) */
 #define SP_H_MIN      280.0f
 #define SP_H          SP_H_MAX
 #define SP_RAIO       ((float)NV_R_PANEL_LG)   /* pranchas de 22/12: $r-panel-lg (32) */
@@ -179,7 +179,7 @@ static void addTecla(SDL_Keycode k, int voltar, int repete);
 static float spAltura(void);
 static float spAlturaAlvo(void);
 static float painelAltura(void);
-static float senseFim, spFim, spAltAtual = SP_H;
+static float senseFim, spFim, spAltAtual = 992.0f;
 static int spPisoLista;
 #define SP_LISTA_BASE  (SP_Y + spAltura() - 24.0f)
 static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float a);
@@ -3862,7 +3862,7 @@ static float tempoSense;
 // uma caixa fixa: a escuta acontece dentro da propria pilula.
 static GfxRect ilhaSense(void) {
   GfxRect r = ilha_relogio_repouso();
-  if (r.w < 8.0f) r = (GfxRect){ NV_TELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };
+  if (r.w < 8.0f) r = (GfxRect){ NV_TELA_W - REL_MARGEM_D / gfx_escala_txt() - REL_W, REL_TOPO / gfx_escala_txt(), REL_W, REL_H };
   return r;
 }
 void spainel_recolher_sense(void) {
@@ -10177,7 +10177,8 @@ static int folhaMesma(void) {
   if (w != folhaTelaW || h != folhaTelaH) return 0;
   float acR = 0.0f, acG = 0.0f, acB = 0.0f;
   ajustes_acento(&acR, &acG, &acB);
-  return folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
+  // A copia so nasce a 100 %: trocado o Tamanho da interface, ela mostraria o painel antigo encolhido.
+  return NV_LAYOUT_REAL_W == NV_TELA_W && folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
          folhaFoco == foco && fabsf(folhaScroll - scrollY) < 0.01f &&
          folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f &&
          folhaRevSalvos == salvos_revisao() && folhaRevCatItens == cat_revisao_itens() &&

@@ -62,7 +62,7 @@ static void esquecerPermissaoDaVaga(int indice) {
 
 static void esquecerPerfilRemovido(int indice) {
   esquecerPermissaoDaVaga(indice);
-  ialegtrad_cache_esquecer();
+  ialegtrad_cache_esquecer_perfil(indice);
 }
 
 static _Atomic uint64_t sessaoGeracao = 1;
@@ -659,9 +659,10 @@ publicar:
   // Um índice pode pertencer a outra pessoa após uma exclusão. Uma edição
   // do nome, uma leitura do cache ou o primeiro carregamento não são criação.
   if (listaDaRede && n && (!dono[0] || !strcmp(dono, novoDono))) {
-    if (nAvataresOrfaos) ialegtrad_cache_esquecer();
-    for (int i = 0; i < nAvataresOrfaos; ++i)
+    for (int i = 0; i < nAvataresOrfaos; ++i) {
+      ialegtrad_cache_esquecer_perfil(avataresOrfaos[i]);
       esquecerPermissaoDaVaga(avataresOrfaos[i]);
+    }
     for (int i = 0; i < novos; ++i) {
       int j = 0;
       while (j < n && lista[j].indice != tmp[i].indice) j++;

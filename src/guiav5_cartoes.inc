@@ -2,16 +2,22 @@
  * interativo/guia-cartoes.html): a sanfona de canais, com a previa ao vivo dentro
  * do cartao em foco, e as categorias em 2 x 3. Pagina inteira, sem dock. Celular e
  * desktop seguem com a lista antiga (gd_cartoes). Incluido por guiav5_doca.inc. */
-#define GK_X 48.0f
-#define GK_Y 126.0f
-#define GK_W 829.0f
-#define GK_FIM 972.0f
+/* No fator do texto (gd_pagina) margens, topo e base ficam no mesmo pixel real e a
+ * largura que sobra (GK_E, zero em 100%) vai para o texto das linhas da lista. */
+#define GK_X ANC(48.0f)
+#define GK_Y ANC(126.0f)
+#define GK_E (NV_TELA_W-NV_LAYOUT_REAL_W-2*(GK_X-48.0f))
+#define GK_W (829.0f+GK_E)
+#define GK_FIM ANC(972.0f)
 #define GK_PASSO 88.0f
 #define GK_ABRE 225.0f     /* quanto a linha aberta empurra as de baixo: 313 - 88 */
-#define GK_CX 992.0f
-#define GK_CY 222.0f
+#define GK_CX (GK_X+944.0f+GK_E)
+#define GK_CY (GK_Y+96.0f)
+#define GK_RY (ANC(1062.0f)-48.0f)   /* rodape */
 static int gk_tem(void){return layout_tv_ativo()&&gv_total_n>0;}
 static int gk_pagina(void){return gk_tem()&&gv_cartoes();}
+/* Linhas inteiras na lista, com uma aberta: 7 em 100%. A tecla pergunta fora do desenho. */
+static int gk_linhas(void){return 7+(int)floorf((846.0f/gfx_escala_txt()-846.0f)/GK_PASSO);}
 
 typedef struct{
   int i;char id[96],nome[160],base[160],logo[600],titulo[256],prox[256];
@@ -22,7 +28,7 @@ static GkLinha gk_l[32];
 typedef struct{int i;float a[4],b[4],t[4],d[4],atraso[4];}GkMov;
 static GkMov gk_m[32];
 static float gk_rol,gk_rol_v,gk_rolt,gk_rolt_v;
-static GfxRect gk_quadro={406,126,471,302};   /* onde a previa toca */
+static GfxRect gk_quadro={406,126,471,302};   /* onde a previa toca, em px reais */
 static char gk_chave[128];static unsigned gk_visto;static int gk_novo;
 #define GK_BASE 0x24262BFFu
 /* Entrada em cascata: a pagina toda ao chegar, so a lista ao trocar de filtro. */
@@ -97,14 +103,14 @@ static void gk_capa(const GkLinha *l,GfxRect q){
   if(q.h>200)guia_logo_placa(l->logo,l->base,(GfxRect){q.x+q.w*.5f-105,q.y+q.h*.5f-88,210,140},30,.8f,0,1);
 }
 static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
-  float e=gk_val(m,0),c=gk_val(m,1),pv=gk_val(m,2),os=gk_val(m,3),z=powf(e,2.5f),h=anim_mistura(78,302,e),x=GK_X;
+  float e=gk_val(m,0),c=gk_val(m,1),pv=gk_val(m,2),os=gk_val(m,3),z=powf(e,2.5f),h=anim_mistura(78,302,e),x=GK_X,le=GK_E,lm=le*.5f;
   float og=gfx_opacidade_grupo;char b[320],hh[16];
   if(foco){x+=gv_edge_x;y+=gv_edge_y;}
   gfx_opacidade_grupo=og*a;
   if(foco)gd_sombra((GfxRect){x,y,GK_W,h},24,.7f*e);
   if(e>.002f)gd_cor((GfxRect){x,y,GK_W,h},24,NV_C_HOME21_C_131417,e);
   if(pv>.002f){
-    GfxRect q={x+358,y,471,h};
+    GfxRect q={x+358+le,y,471,h};
     /* So o canal que esta mesmo no ar abre o furo do video; ate la, a marca dele. */
     int vivo=player_mini_no_guia_ativo()&&guia_preview_no_ar()&&player_id_canal()&&
       !strcmp(guia_canal_grupo_id(l->id),guia_canal_grupo_id(player_id_canal()));
@@ -135,15 +141,15 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
     if(foco&&c>.002f){
       const char *t=i18n(vivo||ajustes_guia_previa_destacar()||!guia_preview_ligado()?"Assistir":"Ver prévia");float w=gd_larg(GD_PAPEL(18,600),t)+66;
       gfx_opacidade_grupo=og*a*c;
-      gd_cor((GfxRect){x+378,y+h-59,w,40},20,GD_PAPEL_COR,1);
-      gd_tx(GD_PAPEL(16,700),"OK",NV_C_HOME21_C_0B0D10,x+394,y+h-49,40);
-      gd_tx(GD_PAPEL(18,600),t,NV_C_HOME21_C_0B0D10,x+428,y+h-50,w);
+      gd_cor((GfxRect){x+378+le,y+h-59,w,40},20,GD_PAPEL_COR,1);
+      gd_tx(GD_PAPEL(16,700),"OK",NV_C_HOME21_C_0B0D10,x+394+le,y+h-49,40);
+      gd_tx(GD_PAPEL(18,600),t,NV_C_HOME21_C_0B0D10,x+428+le,y+h-50,w);
     }
   }
   gfx_opacidade_grupo=og*a;
   /* A marca: disco na linha fechada, ponta da capsula com o nome na aberta. */
   float lx=x+19*z,ly=y+anim_mistura(15,28,e),lh=anim_mistura(48,56,e),nw=gd_larg(GD_PAPEL(22,400),l->nome);
-  float cw=fminf(68+nw+24,320),w=anim_mistura(48,cw,z);
+  float cw=fminf(68+nw+24,320+le),w=anim_mistura(48,cw,z);
   /* A capsula e a placa da logo sao uma peca so, na cor de fundo da marca. */
   float cor[3]={.141f,.149f,.169f};guia_logo_cor(l->logo,cor);
   int clara=cor[0]*.299f+cor[1]*.587f+cor[2]*.114f>.62f;
@@ -152,42 +158,42 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
   if(c>.002f){
     gfx_opacidade_grupo=og*a*c;
     gd_tx(GD_PAPEL(22,500),l->nome,clara?NV_C_HOME21_C_0B0D10:NV_C_TEXT_PRIMARY,lx+68,ly+14,cw-86);
-    int cabe=cw<=226;
+    int cabe=cw<=226+le;
     if(l->num>0&&cabe){snprintf(b,sizeof b,i18n("Canal %d"),l->num);gd_tx(GD_PAPEL(18,500),b,NV_C_TEXT_SECONDARY,x+19+cw+16,y+45,110);}
     if(l->tem){int min=(int)((l->fim-time(NULL)+59)/60);if(min<0)min=0;snprintf(b,sizeof b,i18n("faltam %d min"),min);}
     else snprintf(b,sizeof b,"%s",i18n("Horário não informado"));
     if(l->num>0&&!cabe){char q[64];snprintf(q,sizeof q,i18n("Canal %d"),l->num);size_t u=strlen(b);snprintf(b+u,sizeof b-u," · %s",q);}
-    gd_tx(GD_PAPEL(22,400),b,NV_C_TEXT_SECONDARY,x+26,y+162,322);
+    gd_tx(GD_PAPEL(22,400),b,NV_C_TEXT_SECONDARY,x+26,y+162,322+le);
     if(l->temprox){gd_hora(l->pini,hh,sizeof hh);snprintf(b,sizeof b,i18n("A seguir às %s"),hh);}
     else snprintf(b,sizeof b,"%s",i18n("A seguir"));
-    gd_tx(GD_PAPEL(16,500),b,NV_C_GLASS_FG_66,x+26,y+240,322);
-    gd_tx(GD_PAPEL(18,600),l->temprox?l->prox:i18n("Sem dados do guia"),NV_C_TEXT_PRIMARY,x+26,y+265,322);
+    gd_tx(GD_PAPEL(16,500),b,NV_C_GLASS_FG_66,x+26,y+240,322+le);
+    gd_tx(GD_PAPEL(18,600),l->temprox?l->prox:i18n("Sem dados do guia"),NV_C_TEXT_PRIMARY,x+26,y+265,322+le);
   }
   if(os>.002f){
     gfx_opacidade_grupo=og*a*os;
     if(!l->tem){
       if(l->num>0)snprintf(b,sizeof b,i18n("Canal %d · horário não informado"),l->num);else snprintf(b,sizeof b,"%s",i18n("Horário não informado"));
-      gd_tx(GD_PAPEL(16,500),b,NV_C_GLASS_FG_66,x+64,y+46,375);
+      gd_tx(GD_PAPEL(16,500),b,NV_C_GLASS_FG_66,x+64,y+46,375+lm);
     }
     snprintf(b,sizeof b,i18n("A seguir · %s"),l->temprox?l->prox:i18n("sem dados do guia"));
-    gd_tx(GD_PAPEL(19,400),b,NV_C_TEXT_SECONDARY,x+455,y+(l->temprox?15:28),374);
-    if(l->temprox)gk_regua(x+455,y+44,374,l->pini,l->pfim,0);
+    gd_tx(GD_PAPEL(19,400),b,NV_C_TEXT_SECONDARY,x+455+lm,y+(l->temprox?15:28),374+lm);
+    if(l->temprox)gk_regua(x+455+lm,y+44,374+lm,l->pini,l->pfim,0);
   }
   gfx_opacidade_grupo=og*a;
   /* O titulo cresce no lugar: as duas letras andam com a mesma escala e so cruzam. */
   {
-    int longo=gd_larg(GD_PAPEL(34,700),l->titulo)>320;TxtEstilo g=longo?GD_PAPEL(26,700):GD_PAPEL(34,700);
+    int longo=gd_larg(GD_PAPEL(34,700),l->titulo)>320+le;TxtEstilo g=longo?GD_PAPEL(26,700):GD_PAPEL(34,700);
     float raz=(longo?26.0f:34.0f)/22.0f,tx=x+anim_mistura(64,26,z),ty=y+anim_mistura(13,longo?114:108,e),k=anim_clamp((e-.32f)/.36f,0,1);
     int meio=e>.001f&&e<.999f;
     if(k<1){gfx_opacidade_grupo=og*a*(1-k);if(meio)gfx_transformar(tx,ty,anim_mistura(1,raz,e),0,0);
-      gd_tx(GD_PAPEL(22,500),l->titulo,NV_C_TEXT_PRIMARY,tx,ty,anim_mistura(375,322/raz,e));}
+      gd_tx(GD_PAPEL(22,500),l->titulo,NV_C_TEXT_PRIMARY,tx,ty,anim_mistura(375+lm,(322+le)/raz,e));}
     if(k>0){gfx_opacidade_grupo=og*a*k;if(meio)gfx_transformar(tx,ty,anim_mistura(1/raz,1,e),0,0);
-      gd_tx(g,l->titulo,NV_C_TEXT_PRIMARY,tx,ty,322);}
+      gd_tx(g,l->titulo,NV_C_TEXT_PRIMARY,tx,ty,322+le);}
     if(meio)gfx_sem_transformar();
     gfx_opacidade_grupo=og*a;
   }
   /* A regua do que esta no ar viaja de uma pose a outra, sem sumir. */
-  if(l->tem)gk_regua(x+anim_mistura(64,26,e),y+anim_mistura(45,204,e),anim_mistura(352,308,e),l->ini,l->fim,1);
+  if(l->tem)gk_regua(x+anim_mistura(64,26,e),y+anim_mistura(45,204,e),anim_mistura(352+lm,308+le,e),l->ini,l->fim,1);
   if(foco)gfx_anel_fora((GfxRect){x,y,GK_W,h},24/h,0,3,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),1);
   gfx_opacidade_grupo=og;
 }
@@ -210,7 +216,7 @@ static void gk_lista(int foco){
     soma+=e;
     if(y>GK_FIM)break;
     float a=anim_clamp(1-(y+h-GK_FIM)/40,0,1);if(y<GK_Y-2)a*=anim_clamp(1-(GK_Y-y)/60,0,1);
-    if(i==gd_cart_lin)gk_quadro=(GfxRect){GK_X+358,GK_Y+(float)(i-gv_off)*GK_PASSO,471,302};
+    if(i==gd_cart_lin){float s=gfx_escala();gk_quadro=(GfxRect){(GK_X+358+GK_E)*s,(GK_Y+(float)(i-gv_off)*GK_PASSO)*s,471*s,302*s};}
     float dy;a*=gk_cascata(gk_ms_lis,i-i0,&dy);
     float es=gk_toque(1000+i);
     if(a>.004f){if(es<1)gfx_transformar(GK_X+GK_W*.5f,y+h*.5f,es,0,0);gk_linha(l,m,y+dy,foco&&gd_cart_lado&&i==gd_cart_lin,a);if(es<1)gfx_sem_transformar();
@@ -251,8 +257,8 @@ static void gk_cat(int k,GfxRect base,float f){
 }
 static void gk_categorias(int foco){
   static char dono;int nt=gd_tile_count(),linhas=(nt+1)/2,topo=gd_cart_scroll_limitado(2,3);
-  gd_tx(GD_PAPEL(34,700),i18n("Categorias"),NV_C_TEXT_PRIMARY,GK_CX,122,600);
-  gd_tx(GD_PAPEL(21,400),i18n("Escolha por rede ou pelo que quer assistir."),NV_C_TEXT_SECONDARY,GK_CX,173,880);
+  gd_tx(GD_PAPEL(34,700),i18n("Categorias"),NV_C_TEXT_PRIMARY,GK_CX,GK_CY-100,600);
+  gd_tx(GD_PAPEL(21,400),i18n("Escolha por rede ou pelo que quer assistir."),NV_C_TEXT_SECONDARY,GK_CX,GK_CY-49,880);
   if(gv_reduzir_movimento()||gk_novo){gk_rolt=(float)topo;gk_rolt_v=0;}
   else gk_rolt=gd_rolar(&gk_rolt_v,gk_rolt,(float)topo);
   int anda=fabsf(gk_rolt-(float)topo)>.002f;GfxRecorteAnt clip={0};
@@ -269,10 +275,10 @@ static void gk_categorias(int foco){
     if(l>=topo&&l<topo+3)ponteiro_alvo(r.x,GK_CY+(float)(l-topo)*228,r.w,r.h,point_focus,point_activate,GD_ID_TILE+k,0);
   }
   if(anda)gfx_recorte_voltar(clip);
-  gd_icone("aj_list-filter",GK_CX,920,24,NV_C_TEXT_SECONDARY);
-  gd_tx(GD_PAPEL(20,400),i18n("OK filtra a lista. Voltar limpa o filtro."),NV_C_TEXT_SECONDARY,GK_CX+38,919,640);
+  gd_icone("aj_list-filter",GK_CX,GK_RY-94,24,NV_C_TEXT_SECONDARY);
+  gd_tx(GD_PAPEL(20,400),i18n("OK filtra a lista. Voltar limpa o filtro."),NV_C_TEXT_SECONDARY,GK_CX+38,GK_RY-95,640);
   if(nt>6){char b[80];int ate=topo*2+6>nt?nt:topo*2+6;snprintf(b,sizeof b,i18n("%d–%d de %d"),topo*2+1,ate,nt);
-    gd_tx(GD_PAPEL(20,500),b,NV_C_GLASS_FG_66,1872-gd_larg(GD_PAPEL(20,500),b),919,200);}
+    gd_tx(GD_PAPEL(20,500),b,NV_C_GLASS_FG_66,GK_X+1824+GK_E-gd_larg(GD_PAPEL(20,500),b),GK_RY-95,200);}
 }
 /* --- rodape: o filtro em uso, a fonte e a cobertura do guia ------------------------- */
 static void gk_rodape(void){
@@ -288,17 +294,17 @@ static void gk_rodape(void){
     snprintf(r.fonte,sizeof r.fonte,"%s%s%s",nome,q[0]?" · ":"",q);r.cob=c>0?(int)(100.0f*(float)g/(float)c+.5f):-1;em=SDL_GetTicks()|1;
   }
   char b[160];const char *t=gv_grupo[0]?(!strcmp(gv_grupo,GV_FAV)?i18n("Favoritos"):!strcmp(gv_grupo,GV_RECENT)?i18n("Recentes"):gv_grupo):i18n("Todos os canais");
-  gd_cor((GfxRect){GK_X,1014,1824,48},14,NV_C_GLASS_ISLAND,1);
+  gd_cor((GfxRect){GK_X,GK_RY,1824+GK_E,48},14,NV_C_GLASS_ISLAND,1);
   float x=GK_X+16;TxtEstilo e=GD_PAPEL(18,600),n=GD_PAPEL(18,500);
   float tw=fminf(gd_larg(e,t),420),nw=gd_larg(e,gd_int(gv_match));
-  gd_cor((GfxRect){x,1019,tw+nw+86,38},12,NV_C_GLASS_SEG_ON,1);
-  gd_icone("aj_tv",x+12,1028,20,NV_C_TEXT_PRIMARY);gd_tx(e,t,NV_C_TEXT_PRIMARY,x+42,1027,tw+2);
-  gd_cor((GfxRect){x+tw+54,1025,nw+20,26},8,NV_C_GLASS_SEG,1);gd_tx(e,gd_int(gv_match),NV_C_TEXT_PRIMARY,x+tw+64,1027,nw+4);
+  gd_cor((GfxRect){x,GK_RY+5,tw+nw+86,38},12,NV_C_GLASS_SEG_ON,1);
+  gd_icone("aj_tv",x+12,GK_RY+14,20,NV_C_TEXT_PRIMARY);gd_tx(e,t,NV_C_TEXT_PRIMARY,x+42,GK_RY+13,tw+2);
+  gd_cor((GfxRect){x+tw+54,GK_RY+11,nw+20,26},8,NV_C_GLASS_SEG,1);gd_tx(e,gd_int(gv_match),NV_C_TEXT_PRIMARY,x+tw+64,GK_RY+13,nw+4);
   x+=tw+nw+86+24;
-  if(r.fonte[0]){gd_cor((GfxRect){x,1034,8,8},4,NV_C_MINT,1);gd_tx(n,r.fonte,NV_C_TEXT_SECONDARY,x+18,1027,620);}
-  float d=GK_X+1824-20;
-  if(r.cob>=0){snprintf(b,sizeof b,i18n("Guia · %d%%"),r.cob);d-=gd_larg(n,b);gd_tx(n,b,NV_C_TEXT_SECONDARY,d,1027,300);d-=30;gd_icone("aj_shield-check",d,1028,20,NV_C_MINT);d-=28;}
-  snprintf(b,sizeof b,i18n("Favoritos (%s)"),gd_int(gv_favs));d-=gd_larg(e,b);gd_tx(e,b,NV_C_TEXT_PRIMARY,d,1027,300);d-=30;gd_icone("aj_star",d,1028,20,NV_C_TEXT_PRIMARY);
+  if(r.fonte[0]){gd_cor((GfxRect){x,GK_RY+20,8,8},4,NV_C_MINT,1);gd_tx(n,r.fonte,NV_C_TEXT_SECONDARY,x+18,GK_RY+13,620);}
+  float d=GK_X+1824+GK_E-20;
+  if(r.cob>=0){snprintf(b,sizeof b,i18n("Guia · %d%%"),r.cob);d-=gd_larg(n,b);gd_tx(n,b,NV_C_TEXT_SECONDARY,d,GK_RY+13,300);d-=30;gd_icone("aj_shield-check",d,GK_RY+14,20,NV_C_MINT);d-=28;}
+  snprintf(b,sizeof b,i18n("Favoritos (%s)"),gd_int(gv_favs));d-=gd_larg(e,b);gd_tx(e,b,NV_C_TEXT_PRIMARY,d,GK_RY+13,300);d-=30;gd_icone("aj_star",d,GK_RY+14,20,NV_C_TEXT_PRIMARY);
 }
 /* A pagina com alfa `t`, sobre a dock que sai (160 ms); as pecas chegam em cascata. */
 static void gk_desenhar(float t){

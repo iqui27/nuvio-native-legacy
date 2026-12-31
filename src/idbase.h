@@ -29,6 +29,13 @@ static inline int idbase_e_imdb(const char *id) {
   return id && id[0] == 't' && id[1] == 't';
 }
 
+// 1 quando o id e do TMDB ou do TVDB: numeracao publica, que qualquer addon pode
+// conhecer, e nao o id proprio de quem publicou o catalogo.
+static inline int idbase_e_global(const char *id) {
+  return id && (!strncmp(id, "tmdb:", 5) || !strncmp(id, "tvdb:", 5)) &&
+         strcspn(id + 5, "0123456789") <= 1 && id[5];
+}
+
 // Tamanho do id BASE (sem ":temporada:episodio"). 0 para id nulo.
 static inline size_t idbase_len(const char *id) {
   size_t n;

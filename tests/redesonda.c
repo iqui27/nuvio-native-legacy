@@ -66,6 +66,9 @@ static const char *addons_base(int i) {
   static const char *const b[] = { "https://addon0.exemplo.com/chave-secreta/x", "https://addon1.exemplo.com/chave-secreta" };
   return b[i];
 }
+enum { ADD_BUSCANDO = 1, ADD_PRONTO };
+static int aguardandoFonte, estadoBusca;
+#define addons_estado() estadoBusca
 #include "travada.inc"
 
 static void zerar(void) {
@@ -155,6 +158,25 @@ int main(void) {
   zerar(); pausado = 1; assert(!travar(60000) && !pedidos);
   zerar(); assert(!travar(4900) && !pedidos);
   zerar(); semFio = 1; assert(travar(60000) > 30000 && !pedidos);
+  // Espera pela busca com um add-on so: um host nao conclui nada; a sonda
+  // pergunta a outros dois depois de 5 s.
+  zerar(); internet = 0; demora = 0; rede_saude_nota(28, "https://addon.test/s");
+  aguardandoFonte = 1; estadoBusca = ADD_BUSCANDO;
+  for (int q = 0; q < 200; q++) {
+    relogio += 100; sondarEsperaFonte();
+    if (q < 49) assert(!pedidos);
+    for (int i = 0; i < 8; i++) if (fios[i].vivo) { fios[i].vivo = 0; fios[i].fio(fios[i].arg); }
+  }
+  assert(pedidos >= 2 && rede_saude_offline());
+  // Busca encerrada ou outra espera: nada sai, e o prazo recomeca.
+  zerar(); estadoBusca = ADD_PRONTO;
+  for (int q = 0; q < 100; q++) { relogio += 100; sondarEsperaFonte(); }
+  estadoBusca = ADD_BUSCANDO; aguardandoFonte = 2;
+  for (int q = 0; q < 100; q++) { relogio += 100; sondarEsperaFonte(); }
+  aguardandoFonte = 1;
+  for (int q = 0; q < 40; q++) { relogio += 100; sondarEsperaFonte(); }
+  assert(!pedidos);
+  aguardandoFonte = 0; sondarEsperaFonte();
   puts("redesonda: PASS (queda real, volta, sinal velho, fonte ruim, pausa)");
   return 0;
 }

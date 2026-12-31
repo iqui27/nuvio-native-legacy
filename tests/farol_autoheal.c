@@ -200,6 +200,9 @@ static int video_falhou(void) { return decoderFalhou; }
 static int player_fonte_falhou(void) { return playerFalhou; }
 static int fonteVODRetentou, reconectando, folhaAberta, guiaAberto, nGuias;
 static int fonteVODTentativas, fonteFalhaAutoHealMotivo, fonteEscolhida, listaParcial, bloqueada;
+static int fonteEsgotadaMotivo, semInternet, errosGenericos;
+static const char *erroTitulo = "";
+static int rede_saude_offline(void) { return semInternet; }
 static unsigned stream_lista_geracao(void) { return geracaoFonte; }
 static int addons_busca_parcial(void) { return listaParcial; }
 static int stream_regra_bloqueou(void) { return bloqueada; }
@@ -261,8 +264,8 @@ enum { FAAD_OK = 1 };
 static int isolavel, buscas;
 static int farolacao_addon_isolar_lento(void) { return isolavel; }
 static void buscarParaPlayerModo(int m) { (void)m; buscas++; }
-static void player_erro_fonte_motivo(const char *a, const char *b) { (void)a; (void)b; }
-static void player_erro_fonte(void) {}
+static void player_erro_fonte_motivo(const char *a, const char *b) { erroTitulo = a; (void)b; }
+static void player_erro_fonte(void) { errosGenericos++; }
 static void nomeParaFolha(void) {}
 static void stream_folha_abrir(void) {}
 static void stream_folha_contexto(const char *t) { (void)t; }
@@ -505,6 +508,58 @@ static void testa_esgotamento_da_verificacao_vod(void) {
   senseCancelarConserto();
 }
 
+static void testa_causa_da_fila_esgotada(void) {
+  farolanel_zerar();
+  geracaoFonte = 23;
+  // O Sense nao assumiu (player fechado): a causa fica para o cartao.
+  playerAberto = 0; aguardandoFonte = 2;
+  fonteEsgotadaMotivo = 0; fonteFalhaAutoHealMotivo = 2;
+  concluirProximaVOD(-1, 1, geracaoFonte);
+  assert(fonteEsgotadaMotivo == 2 && aguardandoFonte == 2);
+  // Lista trocada, parcial, regra, folha aberta, pedido manual ou candidata
+  // encontrada nao herdam motivo.
+  fonteEsgotadaMotivo = 0; fonteFalhaAutoHealMotivo = 2;
+  concluirProximaVOD(-1, 1, geracaoFonte - 1);
+  assert(!fonteEsgotadaMotivo);
+  int *impede[] = { &listaParcial, &bloqueada, &folhaAberta };
+  for (unsigned i = 0; i < sizeof impede / sizeof impede[0]; i++) {
+    *impede[i] = 1; fonteFalhaAutoHealMotivo = 2;
+    concluirProximaVOD(-1, 1, geracaoFonte);
+    assert(!fonteEsgotadaMotivo);
+    *impede[i] = 0;
+  }
+  concluirProximaVOD(-1, 1, geracaoFonte);
+  assert(!fonteEsgotadaMotivo);
+  fonteFalhaAutoHealMotivo = 2;
+  concluirProximaVOD(1, 1, geracaoFonte);
+  assert(!fonteEsgotadaMotivo);
+  // O Sense assumiu: nada de cartao por cima do conserto.
+  playerAberto = 1; videoAtivo = 1; aguardandoFonte = 2;
+  acaoPrincipal = FAROL_A_PROXIMA_FONTE; acaoAlternativa = FAROL_A_NENHUMA;
+  fonteFalhaAutoHealMotivo = 2;
+  concluirProximaVOD(-1, 1, geracaoFonte);
+  assert(!fonteEsgotadaMotivo && !aguardandoFonte);
+  senseCancelarConserto();
+  fonteTrocada = 0;
+  geracaoFonte = 0;
+}
+
+// Sem internet, prazo e pouco dado nao sao culpa da fonte.
+static void testa_escalada_sem_internet(void) {
+  semInternet = 1;
+  for (int m = 2; m <= 3; m++) {
+    erroTitulo = "";
+    senseEscalarErroVOD(m);
+    assert(!strcmp(erroTitulo, "A TV está sem internet."));
+  }
+  int antes = errosGenericos; erroTitulo = "";
+  senseEscalarErroVOD(1);
+  assert(errosGenericos == antes + 1 && !*erroTitulo);
+  semInternet = 0;
+  senseEscalarErroVOD(2);
+  assert(!strcmp(erroTitulo, "A fonte não respondeu a tempo."));
+}
+
 static void testa_troca_incompativel(void) {
   geracaoFonte = 31;
   semContinuidade = isolavel = 1;
@@ -528,6 +583,8 @@ int main(void) {
   testa_troca_fonte_observa_posicao();
   testa_autoheal_apos_exaurir_fontes();
   testa_esgotamento_da_verificacao_vod();
+  testa_causa_da_fila_esgotada();
+  testa_escalada_sem_internet();
   testa_troca_incompativel();
   printf("farol_autoheal: ok\n");
   return 0;

@@ -204,7 +204,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
   gfx_luz_canto(bl, 18.0f / bl.h, bl.w * 0.5f, -30.0f, 130.0f, 1, 1, 1, 0.06f * a);
   if (viva) {
     ponteiro_camada();
-    ponteiro_alvo(0, 0, (float)NV_TELA_W, (float)NV_TELA_H, NULL, rpPontFora, 0, 0);
+    ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, rpPontFora, 0, 0);
     ponteiro_alvo(bl.x, bl.y, bl.w, bl.h, NULL, NULL, 0, 0);
   }
   r2Linha(focoItem, r, 1, 0, a);

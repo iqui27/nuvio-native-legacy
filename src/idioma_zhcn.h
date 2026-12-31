@@ -1087,6 +1087,7 @@
   T("8 seções. Cada escolha mostra o valor atual antes de você abrir.", "8节。每个选项都会在您打开之前显示当前值。"),
   T("9 itens técnicos · log de texto desligado", "9 项技术信息 · 文本日志已关闭"),
   T("9 itens técnicos · log de texto ligado", "9 项技术信息 · 文本日志已开启"),
+  T("90% deixa tudo menor e mostra mais na tela. 115% aumenta os textos pequenos. Automático usa 115% em TVs de até 43 polegadas. Vale só nesta TV.", "90% 使所有内容变小并在屏幕上显示更多内容。 115% 放大小文本。在 43 英寸以下的电视上，自动使用 115%。仅适用于本电视。"),
   T("<!doctype html><html lang='pt-BR'><meta charset='utf-8'>", "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"),
   T("</style><main><h1>%s</h1><p>%s</p>", "</style><main><h1>%s</h1><p>%s</p>"),
   T("<b>Jellyfin</b> (login ou Quick Connect), <b>Emby</b> e <b>Plex</b> (login por PIN) como fontes da sua casa.", "<b>Jellyfin</b>（登录或 Quick Connect）、<b>Emby</b> 和 <b>Plex</b>（PIN 登录）可作为你家里的片源。"),

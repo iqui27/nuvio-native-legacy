@@ -25,6 +25,14 @@ ENVF=$(mktemp)
 trap 'rm -f "$ENVF"' EXIT
 bash tools/env.sh --env-file "$ENVF"
 DEFINES=(-DNV_LINUX_DESKTOP)
+# Optional AT-SPI bridge for the TV layout. Runtime opt-in: NUVIO_LEITOR=1.
+if pkg-config --exists atk atk-bridge-2.0; then
+  DEPS+=(atk atk-bridge-2.0)
+  DEFINES+=(-DNV_TV_ATK)
+elif [ "${NUVIO_LEITOR:-0}" = 1 ]; then
+  echo "linux.sh: NUVIO_LEITOR requires libatk-bridge2.0-dev" >&2
+  exit 2
+fi
 if [ "${NUVIO_CAPTURE_SHOT_HOOKS:-0}" = 1 ]; then
   DEFINES+=(-DNV_SHOT_HOOKS)
 fi

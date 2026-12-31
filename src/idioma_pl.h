@@ -1087,6 +1087,7 @@
   T("8 seções. Cada escolha mostra o valor atual antes de você abrir.", "8 sekcji. Każdy wybór pokazuje aktualną wartość przed otwarciem."),
   T("9 itens técnicos · log de texto desligado", "9 informacji technicznych · dziennik tekstowy wyłączony"),
   T("9 itens técnicos · log de texto ligado", "9 informacji technicznych · dziennik tekstowy włączony"),
+  T("90% deixa tudo menor e mostra mais na tela. 115% aumenta os textos pequenos. Automático usa 115% em TVs de até 43 polegadas. Vale só nesta TV.", "90% zmniejsza wszystko i pokazuje więcej na ekranie. 115% powiększa małe teksty. Automatycznie używa 115% na telewizorach do 43 cali. Dotyczy tylko tego telewizora."),
   T("<!doctype html><html lang='pt-BR'><meta charset='utf-8'>", "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"),
   T("</style><main><h1>%s</h1><p>%s</p>", "</style><main><h1>%s</h1><p>%s</p>"),
   T("<b>Jellyfin</b> (login ou Quick Connect), <b>Emby</b> e <b>Plex</b> (login por PIN) como fontes da sua casa.", "<b>Jellyfin</b> (logowanie lub Quick Connect), <b>Emby</b> i <b>Plex</b> (logowanie PIN-em) jako źródła z Twojego domu."),

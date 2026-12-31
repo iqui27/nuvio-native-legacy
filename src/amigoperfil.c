@@ -3,6 +3,8 @@
 #include "artechega.h"
 #include "focovivo.h"
 #include "pessoas.h"
+#define NV_TXT_TELA   // antes dos f07_*: os fundos deles cobrem a tela virtual
+#include "escala.h"
 #include "f07_social.h"
 #include "f07_fita.h"
 #include "f07_motion.h"
@@ -37,7 +39,6 @@ __attribute__((weak)) int travaui_aberta(void) { return 0; }
 #include "plrui.h"
 #undef NV_ESCALA_TELA_ATIVA
 #undef NV_ESCALA_TELA
-#define NV_TXT_TELA
 #include "tela21.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
@@ -686,10 +687,10 @@ static void desdeTexto(char *dst, size_t tam) {
 
 // Prancha ZfRHK: voces dois no alto, o que viram juntos grande, o que so a
 // pessoa viu logo abaixo.
-#define NV_AP_X             96.f
+#define NV_AP_X             ANC(96.f)
 #define NV_AP_ROSTO_Y       56.f
 #define NV_AP_ROSTO_D       96.f
-#define NV_AP_NOME_X       334.f
+#define NV_AP_NOME_X       (NV_AP_X + 238.f)
 #define NV_AP_NOME_Y        86.f
 #define NV_AP_DESDE_Y      136.f
 #define NV_AP_DETALHE_Y    200.f

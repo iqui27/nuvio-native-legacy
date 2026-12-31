@@ -17,10 +17,10 @@ int main(int argc, char **argv) {
     Consulta c = { .id = "kitsu:7442:5", .tipo = "series", .arm = &arm };
     AddonPedido a = { .nStreamPref = 4, .streamPref = { "kitsu", "kitsu:", "mal", "mal:" } };
     char alt[ARM_COLS + 1][ARM_ALT_TAM];
-    assert(streamIdsExtras(&c, &a, 1, alt) == 1);
+    assert(streamIdsExtras(&c, &a, c.id, 1, alt) == 1);
     assert(!strcmp(alt[0], "mal:16498:5"));
     c.id = "tt2560140:1:5"; arm.feito = 0;
-    assert(streamIdsExtras(&c, &a, 0, alt) == 2);
+    assert(streamIdsExtras(&c, &a, c.id, 0, alt) == 2);
     assert(strcmp(alt[0], alt[1]));
     pthread_mutex_destroy(&arm.trava);
   } else {

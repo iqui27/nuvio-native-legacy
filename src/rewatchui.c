@@ -288,7 +288,7 @@ void rewatchui_confirmar_desenhar(float a) {
   rot[RWC_BOTAO_RETOMAR] = retomar;
   hTexto = dethero_paragrafo(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT, NV_C_GLASS_FG_88, 0, 0, in,
                              RWC_LEAD, texto, RWC_TEXTO_LINHAS, 0.0f);
-  p.x = RWC_X; p.y = RWC_Y; p.w = RWC_W;
+  p.x = RWC_X; p.y = RWC_Y + (NV_TELA_H - NV_LAYOUT_REAL_H) * 0.5f; p.w = RWC_W;
   p.h = 2.0f * pad + dethero_kicker(0, 0, rwcKicker, 0.0f) + gap +
         dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, 0, 0, in,
                       i18n("Assistir do começo?"), 0.0f) + gap + hTexto + gap + RWC_BOTAO_H;

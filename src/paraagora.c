@@ -7,6 +7,8 @@
 #include "posterprov.h"
 #include "tex_cache.h"
 #include "gfx.h"
+#define NV_TXT_TELA
+#include "escala.h"
 #include "text.h"
 #include "anim.h"
 #include "fusao.h"
@@ -43,16 +45,25 @@
 #define XP_DOZE     12         // resultados, Mix e Para agora
 #define XP_PILHA    12         // niveis para Voltar
 #define XP_ABAS     7
-#define XP_X        86.0f      // coluna de texto
-#define XP_GX       664.0f     // grade: seis colunas de 175, vao 24
+// A tela da camada: 1920x1080 a 100%, 2133x1200 a 90%. So vale entre TXT_INI e
+// TXT_FIM, como toda medida abaixo. ANC = o mesmo pixel real nas duas.
+#define XP_W        ANC(1920.0f)
+#define XP_H        ANC(1080.0f)
+#define XP_X        ANC(86.0f) // coluna de texto; a mesma margem a direita
+#define XP_GX       (XP_X + 578.0f)   // grade: seis colunas de 175, vao 24 (sete a 90%)
 #define XP_CW       175.0f
 #define XP_CH       262.0f
-#define XP_PASSO    199.0f
-#define XP_TOPO     185.0f
-#define XP_AGORA_Y  638.0f
-#define XP_CLIMA_W  420.5f
+#define XP_GLIVRE   (XP_W - XP_X - XP_GX - XP_CW)
+#define XP_COLS     ((int)(XP_GLIVRE / 199.0f + 1.1f))
+#define XP_PASSO    (XP_GLIVRE / (float)(XP_COLS - 1))   // 199 a 100%
+#define XP_TOPO     ANC(185.0f)
+#define XP_SEC_TOPO ANC(140.0f)  // topo da grade com titulos de grupo
+#define XP_BARRA_Y  ANC(31.0f)
+#define XP_AGORA_Y  (XP_H - ANC(118.0f) - 324.0f)        // 638: a fileira encosta embaixo
+#define XP_CLIMA_W  ((XP_W - 2.0f * XP_X - 66.0f) / 4.0f)  // 420,5
 #define XP_CLIMA_H  168.0f
-#define XP_FICHA    ((GfxRect){ 86.0f, 187.0f, 416.0f, 624.0f })
+#define XP_CLIMA_Y  (XP_H - XP_X - 3.0f * XP_CLIMA_H - 44.0f)   // 446: tres linhas, margem igual embaixo
+#define XP_FICHA    ((GfxRect){ XP_X, ANC(187.0f), 416.0f, 624.0f })
 #define XP_DESFAZER 10000u
 
 enum { AB_PERGUNTAS, AB_CURTO, AB_NAO_VI, AB_SURPRESA, AB_MIX, AB_AGORA, AB_SALVOS };
@@ -439,13 +450,13 @@ static XpEstado *base(void) { return est.pag == P_FICHA ? (nPil ? &pil[nPil - 1]
 static void dispor(void) {
   float y = XP_TOPO; int k = 0;
   nLin = 0;
-  if (nSec) y = 140.0f;
+  if (nSec) y = XP_SEC_TOPO;
   for (int s = 0; s < (nSec ? nSec : 1); s++) {
     int fim = nSec ? sec[s].ini + sec[s].n : nGrade, i0 = nSec ? sec[s].ini : 0;
     if (nSec) y += 50.0f;
     for (k = i0; k < fim; k++) {
-      itCol[k] = (k - i0) % 6; itLin[k] = nLin; itY[k] = y;
-      if (itCol[k] == 5 || k == fim - 1) { nLin++; y += 352.0f + (nSec ? 26.0f : 40.0f); }
+      itCol[k] = (k - i0) % XP_COLS; itLin[k] = nLin; itY[k] = y;
+      if (itCol[k] == XP_COLS - 1 || k == fim - 1) { nLin++; y += 352.0f + (nSec ? 26.0f : 40.0f); }
     }
   }
 }
@@ -589,16 +600,16 @@ static GfxRect itemRect(int i) {
   return (GfxRect){ XP_GX + XP_PASSO * itCol[i], itY[i] - (s ? s->rolY : 0), XP_CW, XP_CH };
 }
 static float rolYAlvo(const XpEstado *s) {
-  float topo, fim, y = s->rolY, chao = 1032.0f;
+  float topo, fim, y = s->rolY, chao = XP_H - ANC(48.0f);
   if (s->reg != R_GRADE || s->pag == P_CLIMAS || s->pag == P_AGORA || s->pos >= nGrade) return s->reg == R_GRADE ? y : 0.0f;
   if (itLin[s->pos] < 2 && nLin <= 2) return 0.0f;
   topo = itY[s->pos] - (nSec ? 50.0f : 0.0f); fim = itY[s->pos] + 330.0f;
   if (fim - y > chao) y = fim - chao;
-  if (topo - y < (nSec ? 140.0f : XP_TOPO)) y = topo - (nSec ? 140.0f : XP_TOPO);
+  if (topo - y < (nSec ? XP_SEC_TOPO : XP_TOPO)) y = topo - (nSec ? XP_SEC_TOPO : XP_TOPO);
   return y < 0 ? 0 : y;
 }
 static float rolXAlvo(const XpEstado *s) {
-  int i = s->pag == P_AGORA ? s->cur - 6 : 0, mx = nGrade - 8;
+  int i = s->pag == P_AGORA ? s->cur - XP_COLS : 0, mx = nGrade - XP_COLS - 2;   // 6 e 8 a 100%
   if (i > mx) i = mx;
   return i > 0 ? -XP_PASSO * (float)i : 0.0f;
 }
@@ -636,7 +647,7 @@ static void abrirAba(int aba) {
   if (aba == AB_PERGUNTAS) {
     extern void app_abrir_sense(const char *frase, int iniciarOuvindo) __attribute__((weak));
     chegar();
-    if (app_abrir_sense) app_abrir_sense("Me ajuda a escolher?", 0);
+    if (app_abrir_sense) { ESCALA_REAL_INI(); app_abrir_sense("Me ajuda a escolher?", 0); ESCALA_REAL_FIM(); }
     return;
   }
   empilhar();
@@ -664,7 +675,7 @@ static void abrirFicha(const MapaObra *o, const XpItem *it, int comVoo) {
   lugar(P_FICHA, aba);
   est.obra = c; est.obraMin = min; est.obraEp = ep; est.obraT = t; est.obraE = e;
   focarEm(&est, R_ACAO, 0);
-  voo.vivo = k >= 0 && r.x + r.w > 0 && r.x < 1920.0f; voo.abre = 1; voo.de = r; voo.anel0 = 1.0f; voo.t0 = relMs();
+  voo.vivo = k >= 0 && r.x + r.w > 0 && r.x < XP_W; voo.abre = 1; voo.de = r; voo.anel0 = 1.0f; voo.t0 = relMs();
   fichaA = 1.0f; fichaT0 = relMs(); paginaT0 = 0;
   vizPedir(&est); ligadas();
 }
@@ -757,7 +768,7 @@ int paraagora_ilha_desfazer(void) {
     snprintf(mixNovo, sizeof mixNovo, "%s", mixNovoAntes);
   } else if (t == U_FIXOU) farol_fileira_usuario_remover_tag(sensemix_tag_fileira((SenseMixTipo)feito.mix));
   else if (mixGravar(&mixAntes) != FAROL_USR_OK) { falhou(i18n(FT_SENSE_FALHA_GRAVAR)); return 1; }
-  montar(); focar();
+  TXT_INI(); montar(); focar(); TXT_FIM();
   if (t != U_SALVO) ilha_avisar("xp:desfeito", ILHA_OK, "aj_undo-2", i18n("Desfeito"), 2500u, 0);
   return 1;
 }
@@ -853,13 +864,18 @@ static void mover(int dx, int dy) {
   focarEm(&est, l[r].reg, l[r].ini + c);
 }
 
-void paraagora_evento(const SDL_Event *e) {
-  if (!ativo || !e || e->type != SDL_KEYDOWN) return;
+static void teclar(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   if (nv_tecla_voltar(e)) { if (!e->key.repeat) voltar(); return; }
   if (ehOk(k)) { if (!e->key.repeat) acionar(); return; }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) mover(k == SDLK_RIGHT ? 1 : -1, 0);
   else if (k == SDLK_UP || k == SDLK_DOWN) mover(0, k == SDLK_DOWN ? 1 : -1);
+}
+void paraagora_evento(const SDL_Event *e) {
+  if (!ativo || !e || e->type != SDL_KEYDOWN) return;
+  TXT_INI();
+  teclar(e);
+  TXT_FIM();
 }
 // Ponteiro: o mesmo foco das setas; o clique segue o caminho do OK.
 static void ponteiroFoco(int reg, int pos) { focarEm(&est, reg, pos); }
@@ -878,7 +894,7 @@ void paraagora_iniciar(void) {
   mapa_climas_pedir();
   mapa_climas_copiar(&climas, &climasRev);
   salvosLer();
-  aoInicio(-1); chegar();
+  TXT_INI(); aoInicio(-1); chegar(); TXT_FIM();
 }
 void paraagora_encerrar(void) { ativo = 0; origemPagina = 0; feito.tipo = U_NADA; }
 int paraagora_abrir_obra(const MapaObra *o, const char *fio, int fioGenero, long fioId) {
@@ -886,6 +902,7 @@ int paraagora_abrir_obra(const MapaObra *o, const char *fio, int fioGenero, long
   if (!o || !o->titulo[0]) return 0;
   c = *o;
   paraagora_iniciar();
+  TXT_INI();
   lugar(P_FICHA, -1);
   est.obra = c;
   { XpItem it; itemDaObra(&it, &c); est.obraMin = it.min; }
@@ -899,13 +916,14 @@ int paraagora_abrir_obra(const MapaObra *o, const char *fio, int fioGenero, long
     montar(); vizPedir(&est); ligadas();
     fichaA = 1.0f; baseA = 0.0f; fichaT0 = relMs(); paginaT0 = 0;
   }
+  TXT_FIM();
   origemPagina = 1;
   return 1;
 }
 void paraagora_abrir_aba(int aba, int tipo) {
   if (!ativo) paraagora_iniciar();
   if (aba == AB_MIX && tipo >= 0 && tipo < SENSE_MIX_N) mixTipo = tipo;
-  abrirAba(aba);
+  TXT_INI(); abrirAba(aba); TXT_FIM();
 }
 void paraagora_abrir_resposta(const char *titulo, const int *idx, int n) {
   paraagora_iniciar();
@@ -918,7 +936,7 @@ void paraagora_abrir_resposta(const char *titulo, const int *idx, int n) {
   }
   snprintf(resposta.tit, sizeof resposta.tit, "%s", titulo && titulo[0] ? titulo : i18n("Resposta do Sense"));
   lugar(P_RESPOSTA, -1);
-  chegar();
+  TXT_INI(); chegar(); TXT_FIM();
 }
 int  paraagora_ativo(void) { return ativo; }
 int  paraagora_quer_sair(void) { int v = sair; sair = 0; return v; }
@@ -951,6 +969,7 @@ static void rampa(float *v, float alvoV, float dt, float ms) { *v = fusao_rampa(
 
 void paraagora_atualizar(float dt, Uint32 agora) {
   if (!ativo) return;
+  TXT_INI();
   relAcc += dt * 1000.0;
   if (mapa_climas_copiar(&climas, &climasRev)) {
     if (climaFundo >= climas.n) climaFundo = 0;
@@ -1011,6 +1030,7 @@ void paraagora_atualizar(float dt, Uint32 agora) {
       barRot[i] = a > 0.5f ? (barLarg[i] > 0.15f ? anim_rampa(barRot[i], 1.0f, dt, 120.0f) : 0.0f) : anim_rampa(barRot[i], 0.0f, dt, 120.0f);
     }
   }
+  TXT_FIM();
 }
 
 // --- desenho: pecas ------------------------------------------------------------
@@ -1280,15 +1300,16 @@ static const char *abaFrase(int i) {
 }
 static void cabecalho(void) {
   static const char *IC[XP_ABAS] = { "aj_sparkle", "aj_clock", "aj_loader", "aj_dice-3", "aj_shuffle", "aj_tv-minimal-play", "aj_bookmark" };
-  GfxRect m = { 87.0f, 45.0f, 36.0f, 36.0f };
+  GfxRect m = { ANC(87.0f), XP_BARRA_Y + 14.0f, 36.0f, 36.0f };
+  const float yc = XP_BARRA_Y + 32.0f, xt = m.x + 52.0f;
   if (!gfx_sense_marca((GfxRect){ m.x - 3.2f, m.y - 3.2f, 42.4f, 42.4f }, 0, 0, 1.0f, 1.0f)) gfx_sense_fluxo(m, 18.0f, 0.0f, 5, 1.0f);
-  float x = 139.0f + linha(TXT_PA_MARCA, i18n("Explorar"), 139.0f, 63.0f, NV_C_GLASS_FG, 1.0f) + 34.0f, w[XP_ABAS], total = 12.0f + 4.0f * (XP_ABAS - 1);
+  float x = xt + linha(TXT_PA_MARCA, i18n("Explorar"), xt, yc, NV_C_GLASS_FG, 1.0f) + 34.0f, w[XP_ABAS], total = 12.0f + 4.0f * (XP_ABAS - 1);
   for (int i = 0; i < XP_ABAS; i++) {
     float cheio = 22.0f * 2 + 24.0f + 10.0f + larg(TXT_PA_RAZF, abaRotulo(i));
     w[i] = anim_mistura(56.0f, cheio, reduzido() ? barLarg[i] : modal21_bezier(0.2f, 0.78f, 0.2f, 1.0f, barLarg[i]));
     total += w[i];
   }
-  GfxRect p = { x, 31.0f, total, 64.0f };
+  GfxRect p = { x, XP_BARRA_Y, total, 64.0f };
   gfx_sombra_caixa(p, 32.0f, 0, 8.0f, 28.0f, NV_C_HOME21_C_00000066);
   { float pos[3] = { 0.0f, 0.38f, 1.0f };
     unsigned c[3] = { NV_C_HOME21_C_1C2129FA, NV_C_HOME21_C_14171DFB, NV_C_HOME21_C_101217FC };
@@ -1296,15 +1317,15 @@ static void cabecalho(void) {
   gfx_anel(p, 0.5f, 1.0f, 1, 1, 1, 0.14f);
   x += 6.0f;
   for (int i = 0; i < XP_ABAS; i++) {
-    GfxRect b = { x, 37.0f, w[i], 52.0f };
+    GfxRect b = { x, XP_BARRA_Y + 6.0f, w[i], 52.0f };
     float f = pf(PF_BARRA + i, est.reg == R_BARRA && est.pos == i), on = pf(PF_ABA + i, est.aba == i);
     cor(b, 0.5f, NV_C_HOME21_C_FFFFFF21, on * (1.0f - f));
     if (f > 0.005f) folha(b, 26.0f, f);
     float ix = b.x + anim_mistura(16.0f, 22.0f, (w[i] - 56.0f) / 60.0f > 1.0f ? 1.0f : (w[i] - 56.0f) / 60.0f);
-    icone(IC[i], ix, 63.0f, 24.0f, corMix(corMix(NV_C_HOME21_C_D2D4DA, NV_C_HOME21_C_FFFFFFFF, on), NV_C_HOME21_C_101216, f), 1.0f);
+    icone(IC[i], ix, yc, 24.0f, corMix(corMix(NV_C_HOME21_C_D2D4DA, NV_C_HOME21_C_FFFFFFFF, on), NV_C_HOME21_C_101216, f), 1.0f);
     if (barRot[i] > 0.01f) {
       gfx_recorte(b.x, b.y, b.w - 6.0f, b.h);
-      linha(TXT_PA_RAZF, abaRotulo(i), ix + 34.0f, 63.0f, corMix(NV_C_GLASS_FG, NV_C_HOME21_C_101216, f), barRot[i]);
+      linha(TXT_PA_RAZF, abaRotulo(i), ix + 34.0f, yc, corMix(NV_C_GLASS_FG, NV_C_HOME21_C_101216, f), barRot[i]);
       gfx_sem_recorte();
     }
     alvo(b, R_BARRA, i);
@@ -1326,7 +1347,7 @@ static void climasDesenhar(float dy, float a, int vivo) {
   if (!climas.n || !cat_n()) {
     coluna(aba >= 0 ? abaRotulo(aba) : i18n("Carregando cat\xc3\xa1logo\xe2\x80\xa6"), aba >= 0 ? abaFrase(aba) : NULL, 900.0f, dy, a);
     for (int i = 0; i < MAPA_CLIMA_N; i++)
-      vaga((GfxRect){ XP_X + (XP_CLIMA_W + 22.0f) * (i % 4), 446.0f + (XP_CLIMA_H + 22.0f) * (i / 4) + dy, XP_CLIMA_W, XP_CLIMA_H }, 20.0f, a);
+      vaga((GfxRect){ XP_X + (XP_CLIMA_W + 22.0f) * (i % 4), XP_CLIMA_Y + (XP_CLIMA_H + 22.0f) * (i / 4) + dy, XP_CLIMA_W, XP_CLIMA_H }, 20.0f, a);
     return;
   }
   int c = climaFundo < climas.n ? climaFundo : 0;
@@ -1334,7 +1355,7 @@ static void climasDesenhar(float dy, float a, int vivo) {
   else coluna(i18n(mapa_clima_nome(climas.c[c].id)), i18n(mapa_clima_descricao(climas.c[c].id)), 900.0f, dy, a);
   for (int i = 0; i < climas.n; i++) {
     const MapaClima *m = &climas.c[i];
-    GfxRect r = { XP_X + (XP_CLIMA_W + 22.0f) * (i % 4), 446.0f + (XP_CLIMA_H + 22.0f) * (i / 4) + dy, XP_CLIMA_W, XP_CLIMA_H };
+    GfxRect r = { XP_X + (XP_CLIMA_W + 22.0f) * (i % 4), XP_CLIMA_Y + (XP_CLIMA_H + 22.0f) * (i / 4) + dy, XP_CLIMA_W, XP_CLIMA_H };
     float f = vivo ? pf(PF_CLIMA + i, est.reg == R_GRADE && est.pos == i) : 0, raio = 20.0f / r.h;
     const char *url = climaArte(i); char leg[96];
     if (vivo) alvo(r, R_GRADE, i);
@@ -1358,16 +1379,16 @@ static void climasDesenhar(float dy, float a, int vivo) {
   }
 }
 static void gradeDesenhar(const XpEstado *s, float dy, float a, int vivo, int some) {
-  float topo = nSec ? 140.0f : XP_TOPO;
+  float topo = nSec ? XP_SEC_TOPO : XP_TOPO;
   for (int k = 0; k < nSec; k++) {
     float y = itY[sec[k].ini] - 50.0f - s->rolY, v = anim_clamp((y - (topo - 60.0f)) / 50.0f, 0, 1);
-    if (y < 1080.0f && v > 0) linhaCorta(TXT_PA_H2, sec[k].tit, XP_GX, y + 16.0f + dy, 1170.0f, NV_C_GLASS_FG, a * v);
+    if (y < XP_H && v > 0) linhaCorta(TXT_PA_H2, sec[k].tit, XP_GX, y + 16.0f + dy, XP_W - XP_X - XP_GX, NV_C_GLASS_FG, a * v);
   }
   for (int i = 0; i < nGrade; i++) {
     GfxRect r = itemRect(i); r.y += dy;
     // Quem sobe por baixo da barra some antes de chegar nela.
     float v = anim_clamp((r.y - dy - (topo - 180.0f)) / 160.0f, 0, 1);
-    if (r.y > 1080.0f || v <= 0) continue;
+    if (r.y > XP_H || v <= 0) continue;
     { float f = vivo ? pf(PF_CAPA + i, est.reg == R_GRADE && est.pos == i) : (float)(s->reg == R_GRADE && s->pos == i && some != i);
       capa(&grade[i], r, f, vivo ? pfCresce(PF_CAPA + i) : f, a * v, some == i); }
     if (vivo) alvo((GfxRect){ r.x, r.y, r.w, r.h + 60.0f }, R_GRADE, i);
@@ -1428,15 +1449,15 @@ static void trilhaDesenhar(XpEstado *s, float dy, float a, int vivo, int some) {
   if (trilhaLocal && nGrade) { ic = "aj_wifi-off"; snprintf(cap, sizeof cap, "%s", i18n("Sem internet \xc2\xb7 s\xc3\xb3 t\xc3\xadtulos desta TV")); }
   else if (ant) snprintf(cap, sizeof cap, i18n("A partir de %s"), ant->titulo);
   if (cap[0]) {
-    icone(ic, XP_X, 164.0f + dy, 24.0f, NV_C_HOME21_C_BDD0FF, a);
-    linhaCorta(TXT_PA_KICK, cap, XP_X + 36.0f, 164.0f + dy, 500.0f, NV_C_HOME21_C_DCE4F6, a);
+    icone(ic, XP_X, XP_TOPO - 21.0f + dy, 24.0f, NV_C_HOME21_C_BDD0FF, a);
+    linhaCorta(TXT_PA_KICK, cap, XP_X + 36.0f, XP_TOPO - 21.0f + dy, 500.0f, NV_C_HOME21_C_DCE4F6, a);
   }
   float y = XP_TOPO + dy;
   y += assinatura(&s->obra, c, XP_X, y, 520.0f, 124.0f, 520.0f, a, 3) + 16.0f;
   int n = metaDe(&s->obra, c, c ? minutosDe(c) : 0, 0, 0, 0, p);
   if (n) { pontos(TXT_PA_SIN, p, n, XP_X, y + 17.5f, NV_C_HOME21_C_E1E5EF, a); y += 35.0f; }
   if (!nGrade && trilhaBuscando) {
-    for (int i = 0; i < 6; i++) vaga((GfxRect){ XP_GX + XP_PASSO * i, XP_TOPO + dy, XP_CW, XP_CH }, 16.0f, a);
+    for (int i = 0; i < XP_COLS; i++) vaga((GfxRect){ XP_GX + XP_PASSO * i, XP_TOPO + dy, XP_CW, XP_CH }, 16.0f, a);
     return;
   }
   if (!nGrade) y += 16.0f + bloco(TXT_PA_SIN, trilhaFalhou ? i18n("As conex\xc3\xb5\x65s n\xc3\xa3o carregaram. Tente de novo em instantes.")
@@ -1458,11 +1479,11 @@ static void agoraDesenhar(XpEstado *s, float dy, float a, int vivo, int some) {
   int n = metaDe(&it->o, c, it->min, 0, 0, 0, p);
   pontos(TXT_PA_SIN, p, n, XP_X, y + 17.5f, NV_C_HOME21_C_E1E5EF, a * s1);
   bloco(TXT_PA_SIN, c && c->sinopse[0] ? c->sinopse : it->o.sinopse, NV_C_HOME21_C_E1E5EF, XP_X, y + 51.0f, 760.0f, 35.0f, a * s1, 2);
-  acoesDesenhar(s, XP_X, 469.0f + dy, 24.0f, a, vivo);
-  linha(TXT_PA_H2, i18n("Escolhas do Sense"), XP_X, 602.0f + dy, NV_C_GLASS_FG, a);
+  acoesDesenhar(s, XP_X, XP_TOPO + 284.0f + dy, 24.0f, a, vivo);
+  linha(TXT_PA_H2, i18n("Escolhas do Sense"), XP_X, XP_AGORA_Y - 36.0f + dy, NV_C_GLASS_FG, a);
   for (int i = 0; i < nGrade; i++) {
     GfxRect r = itemRect(i); r.y += dy;
-    if (r.x > 1920.0f || r.x + r.w < 0) continue;
+    if (r.x > XP_W || r.x + r.w < 0) continue;
     { float f = vivo ? pf(PF_CAPA + i, est.reg == R_GRADE && est.pos == i) : (float)(s->reg == R_GRADE && s->pos == i && some != i);
       capa(&grade[i], r, f, vivo ? pfCresce(PF_CAPA + i) : f, a, some == i); }
     if (vivo) alvo((GfxRect){ r.x, r.y, r.w, r.h + 60.0f }, R_GRADE, i);
@@ -1521,7 +1542,8 @@ static void fichaDesenhar(float a) {
   if (strcmp(de, chaveObra(&s->obra))) { rev = 0; snprintf(de, sizeof de, "%s", chaveObra(&s->obra)); }
   const CatItem *c = catDe(&s->obra, &rev, NULL);
   const char *sin = c && c->sinopse[0] ? c->sinopse : s->obra.sinopse, *dir = c ? c->direcao : "";
-  char p[5][64]; float x = 566.0f, y = 187.0f, dy, al, min = (float)(s->obraMin > 0 ? s->obraMin : c ? minutosDe(c) : 0);
+  const GfxRect capaR = XP_FICHA;
+  char p[5][64]; float x = capaR.x + 480.0f, y = capaR.y, dy, al, min = (float)(s->obraMin > 0 ? s->obraMin : c ? minutosDe(c) : 0);
   int vivo = est.pag == P_FICHA, n, i = 0;
   if (a <= 0.004f) return;
   al = subir(i++, &dy) * a;
@@ -1553,13 +1575,13 @@ static void fichaDesenhar(float a) {
   if (lig.n) {
     char t[320], n1[128], n2[128];
     al = subir(i++, &dy) * a;
-    for (int k = 0; k < lig.n; k++) imagem(capaUrl(&lig.it[k]), (GfxRect){ x + 82.0f * k, 703.0f + dy, 72.0f, 108.0f }, 9.0f, al, 220.0f);
+    for (int k = 0; k < lig.n; k++) imagem(capaUrl(&lig.it[k]), (GfxRect){ x + 82.0f * k, capaR.y + 516.0f + dy, 72.0f, 108.0f }, 9.0f, al, 220.0f);
     float tx = x + 82.0f * lig.n + 16.0f;
-    linhaCorta(TXT_PA_ESC, lig.tit, tx, 741.0f + dy, 700.0f, NV_C_HOME21_C_FFFFFFFF, al);
+    linhaCorta(TXT_PA_ESC, lig.tit, tx, capaR.y + 554.0f + dy, 700.0f, NV_C_HOME21_C_FFFFFFFF, al);
     snprintf(n1, sizeof n1, "%s", lig.it[0].o.titulo); snprintf(n2, sizeof n2, "%s", lig.n > 1 ? lig.it[1].o.titulo : "");
     if (lig.total > 2) snprintf(t, sizeof t, i18n("%s, %s e mais %d"), n1, n2, lig.total - 2);
     else snprintf(t, sizeof t, "%s%s%s", n1, n2[0] ? ", " : "", n2);
-    linhaCorta(TXT_PA_KICK2, t, tx, 773.0f + dy, 760.0f, NV_C_HOME21_C_CED4DE, al);
+    linhaCorta(TXT_PA_KICK2, t, tx, capaR.y + 586.0f + dy, 760.0f, NV_C_HOME21_C_CED4DE, al);
   }
 }
 // A capa que viaja: 480 ms na ida, 360 na volta. Um comando novo parte de onde ela estiver.
@@ -1579,7 +1601,8 @@ void paraagora_desenhar(Uint32 agora) {
   capaSoma = capaSomaQ; capaSomaQ = 0.0f;
   if (voo.vivo && (reduzido() || relMs() - voo.t0 >= (voo.abre ? 480u : 360u))) voo.vivo = 0;
   if (est.pag == P_FICHA) fichaVista = est;
-  fundo();
+  fundo();   // tela cheia: em 1080p, fora do fator
+  TXT_INI();
   float pg = 1.0f, dy = 0.0f;
   if (paginaT0) {                   // o conteudo sobe 10 px e dissolve; barra e ilha paradas
     float t = anim_clamp((float)(relMs() - paginaT0) / (reduzido() ? 120.0f : 300.0f), 0, 1);
@@ -1612,6 +1635,7 @@ void paraagora_desenhar(Uint32 agora) {
     anelCapa(r, raio, anel, 1.0f);
     imagem(capaUrl(&it), r, raio, 1.0f, voo.abre ? 220.0f : 440.0f);
   }
+  TXT_FIM();
 }
 
 #ifdef NV_SHOT_HOOKS
@@ -1620,10 +1644,12 @@ void paraagora_shot_onde(int *pag, int *reg, int *pos, int *n) { *pag = est.pag;
 void paraagora_shot_trilha(int q) {
   trilhaBuscando = q == 1; trilhaFalhou = q == 2; trilhaLocal = q == 3;
   if (q == 3) { if (nSec > 1) { nSec = 1; nGrade = sec[0].ini + sec[0].n; } } else nGrade = nSec = 0;
-  dispor(); est.reg = R_NADA; focar();
+  TXT_INI(); dispor(); TXT_FIM();
+  est.reg = R_NADA; focar();
 }
 void paraagora_shot(int pag, int aba, const char *imdb, int reg, int pos) {
   int i = imdb ? cat_indice_por_imdb(imdb) : -1; MapaObra o;
+  TXT_INI();
   memset(&o, 0, sizeof o);
   if (i >= 0) mapa_obra_do_catalogo(i, &o);
   aoInicio(aba >= 0 ? aba : -1);
@@ -1633,5 +1659,6 @@ void paraagora_shot(int pag, int aba, const char *imdb, int reg, int pos) {
   if (pag == P_FICHA) { vizPedir(&est); ligadas(); fichaA = 1; baseA = 0; fichaT0 = 0; } else { fichaA = 0; baseA = 1; }
   if (reg) focarEm(&est, reg, pos);
   rolarJa(); paginaT0 = 0; voo.vivo = 0;
+  TXT_FIM();
 }
 #endif
