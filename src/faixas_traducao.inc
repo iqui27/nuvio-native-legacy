@@ -60,12 +60,17 @@ static void trBasePendenteQuadro(void) {
   if (!tradBasePendente) return;
   // Sem a folha de legendas aberta nao ha onde mostrar o consentimento:
   // melhor cancelar do que disparar a traducao minutos depois do gesto.
-  if (!aberta || !modo || SDL_GetTicks() - tradBasePendenteDesde > TR_BASE_ESPERA_MS) {
+  if (!aberta || !modo) { tradBasePendente = 0; return; }
+  if (SDL_GetTicks() - tradBasePendenteDesde > TR_BASE_ESPERA_MS) {
     tradBasePendente = 0;
+    player_toast(i18n("Não deu para baixar a legenda"), 4000);
     return;
   }
   disp = ialegtrad_disponibilidade();
   if (disp == IALEGTRAD_SEM_FAIXA) return;
+  // A folha ja aberta pela propria pessoa nao consome o pedido: quando ela
+  // fechar, as falas chegando ainda disparam o fluxo agendado.
+  if (trPagina) return;
   tradBasePendente = 0;
   trAbrir();
 }
@@ -233,6 +238,7 @@ static void trAgir(int id) {
       else trMostrar(0);
       break;
     case TR_PARAR:
+      tradBasePendente = 0;
       if (ialegtrad_permitir(0)) trPagina = 0;
       else trMostrar(TR_ERRO_SALVAR);
       break;
@@ -240,6 +246,7 @@ static void trAgir(int id) {
       trMostrar(TR_REVOGAR);
       break;
     case TR_GERAL_NAO:
+      tradBasePendente = 0;
       // O Farol revoga as falas junto com o consentimento do perfil.
       if (farolconsent_definir(FAROL_CONSENT_SO_TV)) trPagina = 0;
       else trMostrar(TR_ERRO_SALVAR);

@@ -137,6 +137,12 @@ static void ltvAbrir(int modo) {
   ltvMontar();
   for (int i = 0; i < ltv.n; i++) if (ltv.l[i].tipo == LT_CAND && ativoNoSlot(ltvSlot(), &cand[ltv.l[i].i])) { ltvFocar(i); break; }
 }
+void legendasui_abrir_todas_base(void) {
+  int i;
+  ltvAbrir(LTV_TODAS);
+  // O desvio do hub deixa o foco no bloco de bases, visivel (#1538).
+  for (i = 0; i < ltv.n; i++) if (ltv.l[i].tipo == LT_TBASE) { ltvFocar(i); break; }
+}
 void legendasui_abrir_todas(void) {
   if (player_osd_novo() && layout_tv_ativo()) { ltvAbrir(LTV_TODAS); return; }
   legendasui_abrir();
@@ -145,9 +151,20 @@ void legendasui_abrir_todas(void) {
 }
 void legendasui_abrir_idiomas(int passo) {
   ltvAbrir(LTV_IDIOMAS);
-  if (passo && ltv.n > 1) ltvFocar((ltv.foco + passo + ltv.n) % ltv.n);
+  // O passo do cartao e so entre Desligada e os idiomas: cabecalhos e as
+  // bases da traducao nao entram na rota de ESQUERDA/DIREITA (#1538).
+  while (passo) {
+    int i = ltv.foco, achei = -1, volta;
+    for (volta = 0; volta < ltv.n; volta++) {
+      i = (i + (passo > 0 ? 1 : -1) + ltv.n) % ltv.n;
+      if (ltv.l[i].tipo == LT_NENHUMA || ltv.l[i].tipo == LT_CAND) { achei = i; break; }
+    }
+    if (achei < 0) break;
+    ltvFocar(achei);
+    passo += passo > 0 ? -1 : 1;
+  }
 }
-void legendasui_abrir_busca(void) { ltvAbrir(LTV_BUSCA); }
+void legendasui_abrir_busca(void) { if (tradCancelar) tradCancelar(); ltvAbrir(LTV_BUSCA); }
 const char *legendasui_tv_titulo(void) { return ltvLigada() ? i18n(ltv.modo == LTV_IDIOMAS ? "Legendas" : ltv.modo == LTV_BUSCA ? "Buscar" : ltv.modo == LTV_SEGUNDA ? "Segunda legenda" : "Todas as legendas") : NULL; }
 static void ltvVersao(int passo) {
   LtvLinha *l = &ltv.l[ltv.foco];

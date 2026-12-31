@@ -204,6 +204,8 @@ int main(int argc, char **argv) {
   // Nenhuma legenda escolhida: a traducao esta SEM_FAIXA e as bases em ingles
   // aparecem na lista da TV (embutidas primeiro, depois as dos addons).
   assert(ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA);
+  // Se o bloco de bases sumir da oferta o teste falha aqui, nao na captura.
+  assert(legendasui_base_traducao_oferecida());
   faixas_abrir_em(1);
   quadros(40);
   salvar("folha-compacta-base");

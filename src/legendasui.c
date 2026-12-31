@@ -423,12 +423,16 @@ static int temIdioma(int slot) {
 // esta ativa. OK escolhe a faixa e abre a folha de traducao num toque so.
 static int baseTraducaoOferecivel(void) {
   int disp;
-  if (!tradAgendar || legenda2_traduzida()) return 0;
+  if (!tradAgendar || legenda2_traduzida() || player_id_canal()[0]) return 0;
   disp = ialegtrad_disponibilidade();
   return disp == IALEGTRAD_SEM_FAIXA || disp == IALEGTRAD_DISPONIVEL;
 }
 
-int legendasui_base_traducao_oferecida(void) { return baseTraducaoOferecivel(); }
+int legendasui_base_traducao_oferecida(void) {
+  int idx[6];
+  capturar();
+  return baseTraducaoOferecivel() && ialegtrad_base_listar(cand, nCand, idx, 6) > 0;
+}
 
 static void linhasBaseTraducao(const char *prefixo) {
   int idx[6], n, i;
@@ -818,6 +822,7 @@ void legendasui_abrir(void) {
 
 static void ltvAbrir(int modo);
 void legendasui_abrir_segunda(void) {
+  if (tradCancelar) tradCancelar();
   if (player_osd_novo() && layout_tv_ativo()) { ltvAbrir(2); return; }
   legendasui_abrir();
   mais = 1; alvo = 1; rolagemZerar(); focoChave[0] = 0; foco = 0;
@@ -1104,10 +1109,12 @@ int legendasui_evento(const SDL_Event *e) {
         if (tradAbrir && !e->key.repeat) tradAbrir();
         break;
       case LR_SEGUNDA:
+        if (tradCancelar) tradCancelar();
         mais = 1; alvo = 1; rolagemZerar(); focoChave[0] = 0; foco = 0;
         montarLinhas(); focar(nLinhasV > 3 ? 3 : 0);
         break;
       case LR_ESTILO:
+        if (tradCancelar) tradCancelar();
         return LEGUI_ESTILO;
       case LR_AUDIO:
         return LEGUI_AUDIO;

@@ -259,7 +259,7 @@ static void hubAgir(int id) {
       // "escolha em ingles" — ir direto a lista onde as bases se escolhem.
       if (legendasui_base_traducao_oferecida() && ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA) {
         hubSair();
-        legendasui_abrir_todas();
+        legendasui_abrir_todas_base();
       } else trAbrir();
       break;
     case HI_BUSCA: hubSair(); legendasui_abrir_busca(); break;

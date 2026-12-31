@@ -813,6 +813,60 @@ int main(void) {
   tradBloqueada = 1;
   legendasui_abrir();
   assert(linhaDe("traducao") < 0);
+  // ltvIdiomas com bases (#1538): o passo do cartao anda so entre Desligada
+  // e idiomas — nunca para em cabecalho nem em base — e o OK numa base nao
+  // fecha a lista nem escolhe a base como legenda.
+  tradBloqueada = 0;
+  tradDisp = IALEGTRAD_SEM_FAIXA;
+  nEmb = 2;
+  faixa(0, 1, "en", "English", "S_TEXT/UTF8", 0);
+  faixa(1, 2, "pt", "Português", "S_TEXT/UTF8", 0);
+  nAdd = 2;
+  addon(0, "en", "OpenSubtitles", "Show.S01E01.srt", "https://h.invalid/en1");
+  addon(1, "pt", "OpenSubtitles", "Show.S01E01.pt.srt", "https://h.invalid/pt1");
+  escolhidaEmb = -99; escolhidasExt = 0; ativaEmb = -1;
+  legendasui_definir_traducao(tradEstadoTeste, tradAbrirTeste, tradAgendarTeste, tradCancelarTeste);
+  legendasui_abrir_idiomas(0);
+  { int k, nT = 0, nC = 0;
+    assert(ltv.n > 0 && ltv.l[0].tipo == LT_NENHUMA);
+    for (k = 0; k < ltv.n; k++) {
+      if (ltv.l[k].tipo == LT_TBASE) nT++;
+      if (ltv.l[k].tipo == LT_CAND) nC++;
+    }
+    assert(nT == 2 && nC == 2);                     // bases + idiomas en/pt
+    // Sem legenda ativa o passo nao fica preso na Desligada nem cai em base.
+    legendasui_abrir_idiomas(1);
+    assert(ltv.l[ltv.foco].tipo == LT_CAND);
+    for (int v = 0; v < ltv.n * 2; v++) {
+      legendasui_abrir_idiomas(1);
+      assert(ltv.l[ltv.foco].tipo == LT_NENHUMA || ltv.l[ltv.foco].tipo == LT_CAND);
+    }
+    for (int v = 0; v < ltv.n * 2; v++) {
+      legendasui_abrir_idiomas(-1);
+      assert(ltv.l[ltv.foco].tipo == LT_NENHUMA || ltv.l[ltv.foco].tipo == LT_CAND);
+    }
+    // Com ativa no 1o idioma o passo para tras nao cai numa base.
+    escolher(0, &cand[0]);
+    legendasui_abrir_idiomas(-1);
+    assert(ltv.l[ltv.foco].tipo == LT_NENHUMA || ltv.l[ltv.foco].tipo == LT_CAND);
+    escolhidaEmb = -99;
+    // OK numa base: agenda a traducao, mantem a lista aberta e o foco.
+    legendasui_abrir_idiomas(0);
+    int tb = -1;
+    for (k = 0; k < ltv.n; k++) if (ltv.l[k].tipo == LT_TBASE && !cand[ltv.l[k].i].embutida) { tb = k; break; }
+    assert(tb >= 0);
+    ltvFocar(tb);
+    { int agAntes = tradAgendamentos, modoAntes = ltv.modo, extAntes = escolhidasExt;
+      SDL_Event ev; memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN; ev.key.repeat = 0;
+      assert(ltvEvento(&ev) == LEGUI_TRATADO);
+      assert(ltv.modo == modoAntes && aberto);
+      assert(tradAgendamentos == agAntes + 1);
+      // E a base virou a legenda escolhida — a do addon ingles.
+      assert(escolhidasExt == extAntes + 1); } }
+  memset(&ltv, 0, sizeof ltv);
+  aberto = 0;
+  tradDisp = IALEGTRAD_DISPONIVEL;
   legendasui_definir_traducao(NULL, NULL, NULL, NULL);
   puts("legendasui: traducao acessivel nas duas listas e ausente no perfil restrito");
   puts("legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, main/second language rules, Signs & Songs, second row in Recommended, offsets, AutoSync, settings, active-outside-recommendations, track titles, manual online search and candidate cache OK");

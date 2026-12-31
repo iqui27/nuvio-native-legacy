@@ -16,6 +16,7 @@ static void (*abrirTrad)(void);
 
 void legendasui_abrir_segunda(void) { lista = 2; }
 void legendasui_abrir_todas(void) { lista = 1; }
+void legendasui_abrir_todas_base(void) { lista = 1; }
 static void (*agendarTrad)(void);
 static void (*cancelarTrad)(void);
 void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void), void (*g)(void), void (*x)(void)) { resumir = s; abrirTrad = a; agendarTrad = g; cancelarTrad = x; }
@@ -162,13 +163,34 @@ int main(void) {
     // ja autorizada traduz de verdade, senao abriria a pagina de permissao.
     assert(disponibilidade == IALEGTRAD_ATIVA && traducoes == antes + 1);
     assert(!trBasePendenteVivo()); }
-  // Uma falha da base consome o pedido sem traduzir nem abrir pagina.
+  // Falas chegam sem consentimento de falas: a folha abre na permissao
+  // (TR_FALAS) e nada traduz — o P1 antigo concederia por fora.
   disponibilidade = IALEGTRAD_SEM_FAIXA;
+  falas = 0; trPagina = 0;
   agendarTrad();
   { int antes = traducoes;
+    disponibilidade = IALEGTRAD_DISPONIVEL;
+    trBasePendenteQuadro();
+    assert(traducoes == antes && trPagina == TR_FALAS && !trBasePendenteVivo());
+    trPagina = 0; falas = 1; disponibilidade = IALEGTRAD_SEM_FAIXA; }
+  // Uma falha da base consome o pedido sem traduzir: abre a pagina de falha.
+  agendarTrad();
+  { int antes = traducoes;
+    trPagina = 0;
     disponibilidade = IALEGTRAD_FALHA;
     trBasePendenteQuadro();
-    assert(traducoes == antes && !trBasePendenteVivo()); }
+    assert(traducoes == antes && !trBasePendenteVivo() && trPagina == TR_FALHA);
+    trPagina = 0; }
+  // Com a folha de traducao ja aberta o pedido nao se consome.
+  agendarTrad();
+  { int antes = traducoes;
+    trPagina = TR_ORIGINAL;
+    disponibilidade = IALEGTRAD_DISPONIVEL;
+    trBasePendenteQuadro();
+    assert(traducoes == antes && trBasePendenteVivo());
+    trPagina = 0;
+    cancelarTrad(); assert(!trBasePendenteVivo());
+    disponibilidade = IALEGTRAD_SEM_FAIXA; }
   // Fechar a folha (ou sair da coluna) cancela: nada dispara minutos depois.
   disponibilidade = IALEGTRAD_SEM_FAIXA;
   agendarTrad();

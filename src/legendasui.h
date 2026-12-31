@@ -54,6 +54,8 @@ void legendasui_abrir_segunda(void);
 void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void), void (*agendar)(void), void (*cancelar)(void));
 // 1 quando as faixas-base da traducao estao sendo oferecidas nas listas.
 int  legendasui_base_traducao_oferecida(void);
+// Abre "Todas as legendas" na TV com o foco ja no bloco de bases.
+void legendasui_abrir_todas_base(void);
 // Cartao da faixa principal na TV. So o segundo OK aplica a escolha.
 void legendasui_abrir_idiomas(int passo);
 void legendasui_abrir_todas(void);
