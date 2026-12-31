@@ -221,10 +221,12 @@ static inline void pn_placa(GfxRect r, float raio, int ligado, float f, float a)
 // 44 = 16 | icone 19 | 8 | 20/600 | 18.
 __attribute__((weak)) int pn_ilha = 0;     // 1 enquanto se desenha dentro da Ilha ou de uma folha
 static inline unsigned pn_tinta_botao(unsigned repouso, float f) {
-  return pn_ilha ? pn_tinta(repouso, f) : pn_mistura(repouso, movfoco_tinta(1, 1), pn_luz(f));
+  if (pn_ilha) return pn_tinta(repouso, f);
+  if (!ajustes_foco_branco()) return repouso;
+  return pn_mistura(repouso, movfoco_tinta(1, 1), pn_luz(f));
 }
 static inline void pn_material(GfxRect r, int aba, float sel, float f, float a) {
-  float k = pn_luz(f), q = 1 - k;
+  float k = pn_luz(f), q = ajustes_foco_branco() ? 1 - k : 1;
   if (a <= .002f) return;
   if (pn_ilha) {
     if (aba && sel < .004f) pn_foco(r, r.h, a * k); else pn_placa(r, r.h, sel > .5f, f, a);
@@ -234,6 +236,10 @@ static inline void pn_material(GfxRect r, int aba, float sel, float f, float a) 
   else {
     gfx_cor(r, .5f, GFX_TOK_RGB(NV_C_SENSE_VEU), .30f * a * q);      // escurece a arte sob o vidro
     gfx_cor(r, .5f, 1, 1, 1, (.10f + .10f * sel) * a * q);
+  }
+  if (!ajustes_foco_branco()) {
+    if (k > .004f) gfx_cor(pn_maior(r, 4, 4, k), .5f, 1, 1, 1, .17f * a * k);
+    return;
   }
   if (!aba || k > .004f) movfoco_acetinado(r, pn_idade, k, aba ? k * a : a);
 }

@@ -1970,7 +1970,10 @@ static void arteTrava(GfxRect r, const char *url, float raio, float a) {
 static float acaoTrava(float x, float y, float limite, const char *rot, const char *icone,
                        int perigo, float f, float a) {
   GfxRect r = { x, y, fminf(limite, pn_botao_w(rot, icone)), TU_BOTAO_H };
+  int ant = pn_ilha;
+  pn_ilha = 1;
   pn_pilula(r, rot, icone, NULL, perigo ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG, 0, 0, f, a);
+  pn_ilha = ant;
   return r.w;
 }
 
