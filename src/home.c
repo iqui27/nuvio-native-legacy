@@ -9555,7 +9555,7 @@ static void desenhaPosterGrande(const CatItem *ci, const char *caminho,
 //    decada; o ano em foco cresce numa pilula;
 //  - no cabecalho, ao lado do contador, o ano do foco CONTA ate o novo ("os
 //    anos passando"), no acento.
-static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, float lw, Uint32 agora) {
+static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, float lw, Uint32 agora, int tituloRtl) {
   const Fileira *fl = &fileiras[r];
   float dt = dtFil(&tempoUlt[r], agora), ar, ag, ab, x0, xN, yl = top + 26.0f, prog, xCab;
   int c, alvo = colunaDaFileira(r), focada = foco.fileira == r && !focoHero, anoAnt = -1;
@@ -9611,7 +9611,8 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
       tempoAno[r] = anim_mola(tempoAno[r], (float)ano, dt, NV_MOLA_FOCO * 0.6f);
       snprintf(s, sizeof s, "%d", (int)(tempoAno[r] + 0.5f));
       t = txt_linha(TXT_ROW_TITULO, s, 255, 255, 255, 255);
-      if (focada) txt_desenhar_tom(t, fileiraTelaX(r, NV_TELA_W - ANC(NV_HOME_SAFE_RIGHT) - 150.0f - t.w, t.w), topoFil, ar, ag, ab, 1);
+      const float x = NV_TELA_W - ANC(NV_HOME_SAFE_RIGHT) - 150.0f - t.w;
+      if (focada) txt_desenhar_tom(t, tituloRtl ? fileiraTelaX(r, x, t.w) : x, topoFil, ar, ag, ab, 1);
     } }
 }
 
@@ -11902,7 +11903,9 @@ static void home_desenhar_(Uint32 agora) {
               brilhoGuardar(r, (GfxRect){ px, py, w, h }, (GfxRect){ px, py, w, h }, luz, larguraDe(FILEIRA_TOP10),
                             asp > 0.01f ? asp : w / h, pilhaFoco);
             }
-            desenhaPilha(&fileiras[r], c, fileiras[r].stackN, px, py, h, 1.0f);
+            // A pilha tem largura fixa. Em RTL, alinhe-a à borda direita do cartão escalado.
+            const float pilhaX = rtl ? px + w - larguraDe(FILEIRA_TOP10) : px;
+            desenhaPilha(&fileiras[r], c, fileiras[r].stackN, pilhaX, py, h, 1.0f);
             pilhaFoco = 0.0f;
             if(foco.fileira==r)temItemFoco=0;
             continue;
@@ -12186,7 +12189,7 @@ static void home_desenhar_(Uint32 agora) {
         }
       }
       gfx_opacidade_grupo = grupoFil;
-      if (tipo == FILEIRA_LINHA_TEMPO) desenhaLinhaTempo(r, y, cardY + artH, passo, lw, agora);
+      if (tipo == FILEIRA_LINHA_TEMPO) desenhaLinhaTempo(r, y, cardY + artH, passo, lw, agora, tituloRtl);
       // The single neighbour gradient is fused into the spotlight quad.
       if (tipo == FILEIRA_PALCO) palcoFicha(r, cardY, lw, artH);
       if (tipo == FILEIRA_HEROI_DIVIDIDO) desenhaDividido(r, cardY);

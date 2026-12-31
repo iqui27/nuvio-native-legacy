@@ -1,7 +1,26 @@
 // #579: interrupt horizontal scrolling with vertical navigation. The old
 // row must finish its spring instead of freezing with a nonzero velocity
 // (which also permanently disables the Home's idle artwork lookahead).
+#include "../src/text.h"
+
+// Observe the rendered year and first ranking panel independently of navigation.
+static GLuint yearTexture;
+static float yearX;
+static GfxRect firstPanel;
+static void observeText(TxtLinha line, float x, float y, float r, float g, float b, float a) {
+  if (yearTexture && line.tex == yearTexture) yearX = x;
+  txt_desenhar_tom(line, x, y, r, g, b, a);
+}
+static void observePanel(GfxRect rect, float radius, float r, float g, float b, float a) {
+  if (!firstPanel.w && a == 0.94f && rect.h > 0 && fabsf(radius * rect.h - 18) < .01f)
+    firstPanel = rect;
+  gfx_cor(rect, radius, r, g, b, a);
+}
+#define txt_desenhar_tom observeText
+#define gfx_cor observePanel
 #include "../src/home.c"
+#undef gfx_cor
+#undef txt_desenhar_tom
 #include "../src/menu.h"
 #include <SDL2/SDL_image.h>
 #include <assert.h>
@@ -215,6 +234,44 @@ static void checkDirectionAuto(const char *prefix, int landscape) {
   puts("PASS Home RTL: catalogue rows");
 }
 
+static void checkRowDetails(const char *prefix) {
+  const float bounds = homeConteudoX() + homeConteudoDireita();
+  fileiras[0].tipo = FILEIRA_LINHA_TEMPO;
+  frames(70);
+  TxtLinha year = txt_linha(TXT_ROW_TITULO, "2024", 255, 255, 255, 255);
+  yearTexture = year.tex;
+  assert(yearTexture);
+  frames(1);
+  float right = yearX;
+  assert(right > NV_TELA_W / 2);
+  homeRtlExperimental = 1;
+  frames(1);
+  check(fabsf(yearX + year.w + right - bounds) < 1, "year mirrors with plain title", 0);
+  fileiras[0].vistosOcultos = 1;
+  frames(1);
+  check(fabsf(yearX - right) < 1, "year stays right with compound title", 0);
+  shot(prefix, 0, "YEAR-RTL");
+
+  homeRtlExperimental = 0;
+  fileiras[0].vistosOcultos = 0;
+  fileiras[0].tipo = FILEIRA_TOP10;
+  fileiras[0].stackN = fileiras[0].n;
+  fileiras[0].n = (fileiras[0].stackN + 2) / 3;
+  fileiras[0].escala = 1.15f;
+  frames(70);
+  firstPanel = (GfxRect){0};
+  frames(1);
+  GfxRect panel = firstPanel;
+  assert(panel.w > 0 && fabsf(target(0, 0).w - panel.w) > 1);
+  shot(prefix, 0, "STACK-LTR");
+  homeRtlExperimental = 1;
+  firstPanel = (GfxRect){0};
+  frames(1);
+  check(firstPanel.w == panel.w && fabsf(firstPanel.x + panel.w + panel.x - bounds) < 1,
+        "scaled Top 10 panel mirrors at focus", 0);
+  shot(prefix, 0, "STACK-RTL");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
@@ -237,6 +294,7 @@ int main(int argc, char **argv) {
   static CatItem items[ROWS * ITEMS];
   static CatFileira rows[ROWS];
   const int landscape = getenv("NUVIO_TEST_HOME_RTL_LANDSCAPE") != NULL;
+  const int details = getenv("NUVIO_TEST_HOME_RTL_DETAILS") != NULL;
   const int testStyles = getenv("NUVIO_TEST_HOME_RTL_STYLES") != NULL;
   const int testRtlAuto = testStyles || landscape || getenv("NUVIO_TEST_HOME_RTL_AUTO") != NULL;
   for (int r = 0; r < ROWS; r++) {
@@ -250,6 +308,7 @@ int main(int argc, char **argv) {
       assert(fil_definir_tipo(rows[r].chave, FIL_TIPO_CARTAZ));
   }
   for (int i = 0; i < ROWS * ITEMS; i++) {
+    if (details) snprintf(items[i].meta, sizeof items[i].meta, "2024");
     snprintf(items[i].imdb, sizeof items[i].imdb, "tt90%05d", i);
     snprintf(items[i].tipo, sizeof items[i].tipo, "movie");
     snprintf(items[i].titulo, sizeof items[i].titulo, "Offline movie %d", i + 1);
@@ -258,7 +317,7 @@ int main(int argc, char **argv) {
     snprintf(items[i].backdrop, sizeof items[i].backdrop, "deploy/app/art/%02d.jpg", i % 8);
   }
   cat_definir_tudo(items, ROWS * ITEMS, rows, ROWS);
-  const int testRtl = getenv("NUVIO_TEST_HOME_RTL") != NULL || testRtlAuto;
+  const int testRtl = details || getenv("NUVIO_TEST_HOME_RTL") != NULL || testRtlAuto;
   for (int layout = 0; layout < HOME_LAYOUT_N; layout++) {
     char path[1024];
     snprintf(path, sizeof path, "%s/ajustes.txt", getenv("NUVIO_DADOS"));
@@ -271,6 +330,7 @@ int main(int argc, char **argv) {
     home_ir_topo(); frames(120);
     key(SDLK_DOWN); frames(90);
     assert(nFileiras == ROWS && foco.fileira == 0 && !focoHero);
+    if (details) { checkRowDetails(argv[1]); break; }
     if (testRtlAuto) { checkDirectionAuto(argv[1], landscape); break; }
     if (testRtl) { checkDirection(argv[1]); break; }
     for (int i = 0; i < 12; i++) { key(SDLK_RIGHT); frames(2); }
