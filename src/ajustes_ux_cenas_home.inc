@@ -667,19 +667,14 @@ static void ajcHVidroOpac(void) {
   snprintf(b, sizeof b, "%d%%", P[at]);
   ajcTexto(b, 28, 1, 280, 284, 1);
 }
-// Preview every size, using the same factors as the actual interface.
+// A cena fica parada; a letra pequena ja segue o ajuste (txt_degrau_definir).
 static void ajcHTamanhoUi(void) {
-  float v = ajcHK(ajcValor(AJ_TAMANHO_UI) / 8.0f) * 8.0f, e;
-  int m0 = (int)v, m1 = m0 < 8 ? m0 + 1 : 8;
-  e = ajcHMix(ui_size_choice(m0, tamanhoUiAutomatico()), ui_size_choice(m1, tamanhoUiAutomatico()), v - m0);
-  ajc_video(0, 0, 640, 360, 0, 1);
-  ajc_veu(0, 200, 640, 160, 0, 0.8f);
-  ajc_ret(28, 26, 90 * e, 7 * e, 3.5f * e, 1, 1, 1, 0.8f);
-  ajc_vidro(628 - 160 * e, 24, 160 * e, 44 * e, 14 * e, 1);
-  ajc_bolinha(628 - 160 * e + 22 * e, 24 + 22 * e, 22 * e, C.ar, C.ag, C.ab, 1);
-  ajc_barra(628 - 160 * e + 42 * e, 24 + 18 * e, 100 * e, 0.7f);
-  ajc_legenda(320, 330, e, 0.45f, 1, 1, 1, 0, 1);
-  ajcSelo(i18n(V_TAMANHO_UI[(int)(v + 0.5f)]), 28, 62, 16, 1.0f, 1);
+  ajcHArte(24, 36, 200, 288, 1);
+  ajcTexto("Nuvio", 40, 1, 256, 96, 1);
+  ajcTexto("2024 · 2 h 11 min", 20, 0, 256, 158, 0.75f);
+  ajcTexto(i18n("Continuar assistindo"), 20, 1, 256, 206, 1);
+  ajcTexto(i18n("Minha lista"), 20, 0, 256, 250, 0.75f);
+  ajcSelo(i18n(V_TAMANHO_UI[tamanhoUiModo()]), 256, 40, 16, 1.0f, 1);
 }
 // Tamanho dos ajustes: a lista e o painel dos proprios Ajustes, menores ou maiores.
 static void ajcHTamanhoAj(void) {

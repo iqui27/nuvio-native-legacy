@@ -661,31 +661,6 @@ static float ajPreviaAbertura(float x, float y, float w) {
 
 static void aj2MiniFundo(int modo, float x, float y, float w, float a);
 // --- O EFEITO DE CADA OPCAO -----------------------------------------------------
-// O player em miniatura com os controles no tamanho `F` (Tamanho da interface):
-// titulo, barra de tempo, o painel lateral e o botao central crescem juntos.
-static void ajMiniPlayerUi(GfxRect r, float F, float a) {
-  float k = r.w / 640.0f, m = 32.0f * k, u = k * F;
-  ajImg(ajArte(AJA_FUNDO, 7), r, 12.0f * r.w / 280.0f, a);
-  gfx_recorte(r.x, r.y, r.w, r.h);
-  gfx_veu_css((GfxRect){ r.x, r.y + r.h * 0.4f, r.w, r.h * 0.6f }, 0, 0, 1.0f, 0.85f * a);
-  { float pw = 170 * u, ph = 200 * u, px = r.x + r.w - m - pw, py = r.y + m;
-    int i;
-    ajCenaVidro((GfxRect){ px, py, pw, ph }, 18 * u, a);
-    for (i = 0; i < 4; i++) {
-      float by = py + 22 * u + i * 42 * u;
-      if (by + 10 * u > py + ph) break;
-      if (i == 1) gfx_cor((GfxRect){ px + 10 * u, by - 10 * u, pw - 20 * u, 34 * u }, 0.5f, 1, 1, 1, 0.12f * a);
-      gfx_cor((GfxRect){ px + 22 * u, by, (i == 1 ? 110 : 90) * u, 12 * u }, 0.5f, 0.953f, 0.949f, 0.937f, (i == 1 ? 0.85f : 0.45f) * a);
-    } }
-  { float d = 70 * u;
-    gfx_cor((GfxRect){ r.x + (r.w - d) * 0.5f - 60 * k, r.y + r.h * 0.42f - d * 0.5f, d, d }, 0.5f, 1, 1, 1, 0.9f * a);
-    gfx_icone((GfxRect){ r.x + (r.w - d) * 0.5f - 60 * k + d * 0.3f, r.y + r.h * 0.42f - d * 0.2f, d * 0.4f, d * 0.4f }, "aj_play", 0.08f, 0.08f, 0.09f, a); }
-  { float by = r.y + r.h - m - 6 * u;
-    ajTextoMini(ajTituloN(7), 24 * u, 1, r.x + m, by - 24 * u - 24 * u * 1.2f, 243, 242, 239, a);
-    gfx_cor((GfxRect){ r.x + m, by, r.w - 2 * m, 6 * u }, 0.5f, 1, 1, 1, 0.25f * a);
-    gfx_cor((GfxRect){ r.x + m, by, (r.w - 2 * m) * 0.38f, 6 * u }, 0.5f, 0.953f, 0.949f, 0.937f, a); }
-  gfx_sem_recorte();
-}
 // Uma faixa da tela de Ajustes no tamanho `F` (Tamanho dos Ajustes): quanto
 // maior, menos linhas cabem na ilha. Cartao de 180x300.
 static void ajMiniAjustesUi(GfxRect r, float F, float a) {
@@ -718,20 +693,24 @@ static void ajRotuloValor(int op, int v, float x, float y, float s, float a) {
   ajCenaVidro((GfxRect){ x, y, l.w + 24 * s, l.h + 12 * s }, (l.h + 12 * s) * 0.5f, a);
   txt_desenhar_alpha(l, x + 12 * s, y + 6 * s, a);
 }
-// Interface sizes in a 3x3 grid; the selected value keeps the accent ring.
+// Tamanho da interface: tres vezes o mesmo cartaz com o mesmo nome. So a letra
+// pequena muda de um para o outro, que e o que o ajuste faz.
 static float ajPreviaTamanhoUi(int op, float x, float y, float w) {
-  float s = w / 640.0f, h = w * 9.0f / 16.0f, tw = 190 * s, th = tw * 9.0f / 16.0f, gx = 10 * s, gy = 8 * s;
-  float x0 = x + (w - 3 * tw - 2 * gx) * 0.5f, y0 = y + (h - 3 * th - 2 * gy) * 0.5f, ar, ag, ab;
-  int n = nValores(op), sel = valor[op], k;
+  float s = w / 640.0f, h = w * 9.0f / 16.0f, tw = 170 * s, th = 212 * s, g = 24 * s;
+  float x0 = x + (w - 3 * tw - 2 * g) * 0.5f, y0 = y + 26 * s, ar, ag, ab;
+  int k;
   ajustes_acento(&ar, &ag, &ab);
-  if (n > 9) n = 9;
   ajCenaArte(ajArte(AJA_FUNDO, ajCenaArteOp(op)), (GfxRect){ x, y, w, h }, 22, 0.72f);
-  for (k = 0; k < n; k++) {
-    GfxRect r = { x0 + (k % 3) * (tw + gx), y0 + (k / 3) * (th + gy), tw, th };
-    ajMiniPlayerUi(r, ui_size_choice(k, tamanhoUiAutomatico()), 1);
-    if (k != sel) gfx_cor(r, 12.0f * r.w / 280.0f / r.h, 0.031f, 0.031f, 0.039f, 0.5f); // vidro-ok: dims unselected preview tile
-    ajRotuloValor(op, k, r.x + 10 * s, r.y + 10 * s, s, k == sel ? 1.0f : 0.7f);
-    if (k == sel) gfx_anel_fora(r, 12.0f * r.w / 280.0f / r.h, 3 * s, 3 * s, ar, ag, ab, 1);
+  for (k = 0; k < nOpcoesLista(op); k++) {
+    int v = ajOpcoesListaVal(op, k), sel = v == tamanhoUiModo();
+    float F = ui_size_choice(v, tamanhoUiAutomatico()) / ajustes_degrau_texto();   // a letra daqui ja segue o ajuste
+    float a = sel ? 1.0f : 0.6f;
+    GfxRect r = { x0 + k * (tw + g), y0, tw, th };
+    ajImg(ajArte(AJA_FUNDO, 7), r, 14 * s, a);
+    ajRotuloValor(op, v, r.x + 10 * s, r.y + 10 * s, s, a);
+    if (sel) gfx_anel_fora(r, 14 * s / r.h, 3 * s, 3 * s, ar, ag, ab, 1);
+    ajTextoMini(ajTituloN(7), 17 * s * F, 1, r.x, r.y + th + 14 * s, 243, 242, 239, a);
+    ajTextoMini("2024 · 2 h 11 min", 14 * s * F, 0, r.x, r.y + th + 14 * s + 24 * s * F, 243, 242, 239, a * 0.7f);
   }
   return h;
 }
