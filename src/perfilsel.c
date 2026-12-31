@@ -1935,7 +1935,7 @@ void perfilsel_evento(const SDL_Event *e) {
   if ((estavaNoPin && pinDe < 0) || (anterior != chavePerfil && !fase)) return;
 #ifdef NV_TOUCH_UI
   if (psToqueLivre && psToquePasso > 0.0f && m > 0) {
-    foco = (int)((psToqueX + (NV_TELA_W - 2.0f * NV_MARGEM_X) * 0.35f) / psToquePasso);
+    foco = (int)((psToqueX + (NV_TELA_W - 2.0f * 96.0f) * 0.35f) / psToquePasso);
     selecionarSlot(foco >= nFila() ? nFila() - 1 : foco);
   }
   psToqueLivre = 0;
@@ -3239,16 +3239,16 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     perfisedit_desenhar_grade(&grade);
   }
 #ifdef NV_TOUCH_UI
-  psToqueMaximo = fmaxf(0, largura - (NV_TELA_W - 2 * NV_MARGEM_X));
+  psToqueMaximo = fmaxf(0, largura - (NV_TELA_W - 2 * 96.0f));
   psToquePasso = d + gap;
   psToqueX = anim_clamp(psToqueX, 0, psToqueMaximo);
   if (psToqueMaximo > 0) {
     if (!psToqueLivre) {
       float esquerda = foco * psToquePasso;
-      psToqueX = anim_clamp(psToqueX, fmaxf(0, esquerda + d - (NV_TELA_W - 2 * NV_MARGEM_X)), esquerda);
+      psToqueX = anim_clamp(psToqueX, fmaxf(0, esquerda + d - (NV_TELA_W - 2 * 96.0f)), esquerda);
     }
-    x = NV_MARGEM_X - psToqueX;
-    psToqueRegiao = (GfxRect){ NV_MARGEM_X, y - NV_SP_COLUMNS, NV_TELA_W - 2 * NV_MARGEM_X, 430 };
+    x = 96.0f - psToqueX;
+    psToqueRegiao = (GfxRect){ 96.0f, y - NV_SP_COLUMNS, NV_TELA_W - 2 * 96.0f, 430 };
     if (pinDe < 0) ponteiro_rolagem(psToqueRolar);
   }
 #endif

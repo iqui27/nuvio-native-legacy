@@ -130,8 +130,8 @@ extern int ajustes_guia_transparente(void);
 // direita) e o video, que se mexe, nao precisa de leitura: e o olho que vai
 // ate ele. Com o preview a esquerda o titulo do programa caia no meio da
 // tela, longe da coluna de canais da grade, que e onde a pessoa esta.
-#define G_AREA_X   NV_MARGEM_X
-#define G_AREA_W   (NV_TELA_W - 2.0f * NV_MARGEM_X)
+#define G_AREA_X   96.0f
+#define G_AREA_W   (NV_TELA_W - 2.0f * 96.0f)
 #define G_AREA_DIR (G_AREA_X + G_AREA_W)
 static int gRetrato(void) {
 #ifdef NV_TOUCH_UI
@@ -8922,7 +8922,7 @@ void guia_desenhar(Uint32 agora) {
         msgY = 560.0f;
       }
       TxtLinha t = txt_linha_corta_bruta(TXT_BODY, msg, 200, 202, 210, 255,
-                                   NV_TELA_W - 2 * NV_MARGEM_X);
+                                   NV_TELA_W - 2 * 96.0f);
       txt_desenhar_alpha(t, G_AREA_X, msgY, a);
     }
   }

@@ -528,7 +528,7 @@ static void glemDesenharAvisoPill(const char *texto, float a, float yBase,
                                   float ar, float ag, float ab) {
   TxtLinha t = txt_linha_corta(TXT_BODY, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 900.0f);
   float w = (float)t.w + 96.0f, h = 60.0f;
-  GfxRect r = { NV_TELA_W - NV_MARGEM_X - w, yBase - 16.0f * (1.0f - a), w, h };
+  GfxRect r = { NV_TELA_W - 96.0f - w, yBase - 16.0f * (1.0f - a), w, h };
   int semAroAnt = gfx_vidro_sem_aro;
   gfx_vidro_sem_aro = 1;
   gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);

@@ -198,18 +198,18 @@ static int  hub4PairEvento(const SDL_Event *e);
 static void hub4PairAtualizar(float dt, Uint32 agora);
 static void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint32 agora);
 // HUB-1 layout, typography, surface tokens, motion (MV-01/MV-02/MV-08) & W1WJJ Pergunta.
-#define HUB_RAIL_X           ((float)NV_SP_TV_SAFE)
+#define HUB_RAIL_X           NV_CONTENT_PAD
 #define HUB_RAIL_W           88.0f
 #define HUB_ISLAND_Y         120.0f
 #define HUB_ISLAND_H         880.0f
-#define HUB_LIST_X           160.0f
-#define HUB_LIST_W           760.0f
-#define HUB_INSP_X           944.0f
-#define HUB_INSP_W           928.0f
-#define HUB_WIDE_W           1712.0f
+#define HUB_LIST_X           232.0f
+#define HUB_LIST_W           704.0f
+#define HUB_INSP_X           960.0f
+#define HUB_INSP_W           856.0f
+#define HUB_WIDE_W           1584.0f
 #define HUB_INSP_PAD         28.0f
 #define HUB_TITULO           ((TxtEstilo)TXT_VOD_32S)   /* titulo de ilha */
-#define HUB_WIZ_X            1104.0f   /* painel do assistente; a cena fica solta a esquerda */
+#define HUB_WIZ_X            1048.0f   /* painel do assistente; a cena fica solta a esquerda */
 #define HUB_WIZ_W            768.0f
 #define HUB_W1WJJ_ACT_SLOT_H 72.0f
 #define HUB_W1WJJ_ACT_TOP_GAP 12.0f
