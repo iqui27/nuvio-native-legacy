@@ -5,7 +5,8 @@ Artifacts are local in `/Volumes/ExternalSSD/tmp/rev/desktop`:
 - `Nuvio.app`: arm64, macOS 27.0 or newer, ad-hoc signed. Homebrew libmpv plus
   50 non-system dylibs are copied, relinked and signed. `mac-mpv-deps.json`
   records the architecture intersection and deployment minimum.
-- `Nuvio-mac-arm64.dmg`: mounted read-only and verified. The previous universal
+- `Nuvio-mac-arm64.dmg`: mounted read-only and verified, including arm64 in the
+  copied executable, ad-hoc signature and the Applications link. The previous universal
   package contained the simulation backend; it was moved into the output cache
   as `superseded-stub-Nuvio-mac-universal.dmg`.
 - `Nuvio-win64.zip`: x64 executable, upstream `libmpv-2.dll`, requested

@@ -31,9 +31,16 @@ def mount_only_source():
 class MountedDmgArm64Contract(unittest.TestCase):
     def test_mount_only_checks_arm64_lipo_and_signature(self):
         block = mount_only_source()
-        self.assertIn('lipo', block)
-        self.assertIn('arm64', block)
-        self.assertIn('codesign', block)
+        self.assertIn('audit_mounted_dmg', block)
+        source = PROOF.read_text()
+        start = source.index('def audit_mounted_dmg(')
+        end = source.index('\ndef audit_unpacked_app(', start)
+        mounted = source[start:end]
+        bundle = source[source.index('def audit_app_bundle('):start]
+        combined = mounted + bundle
+        self.assertIn('lipo', combined)
+        self.assertIn('arm64', combined)
+        self.assertIn('codesign', combined)
 
     def test_proof_module_is_importable_without_artifacts(self):
         proof = load_proof()
@@ -95,7 +102,7 @@ class MountedDmgArm64Runtime(unittest.TestCase):
             intel_dmg = self.make_dmg(intel, 'x86_64')
             # Rebuild a universal executable from the two thin slices.
             mounted_src = root / 'src'
-            shutil.copytree(arm / 'src', mounted_src)
+            shutil.copytree(arm / 'src', mounted_src, symlinks=True)
             subprocess.check_call([
                 'lipo', '-create',
                 str(arm / 'src/Nuvio.app/Contents/MacOS/Nuvio'),

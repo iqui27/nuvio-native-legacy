@@ -33,7 +33,10 @@ Apple silicon Homebrew installation produces an arm64 application. The package
 script never advertises an Intel slice without matching playback libraries.
 For an Apple Silicon candidate, run `NUVIO_MAC_REQUIRE_ARM64=1 bash tools/mac-pacote.sh`.
 This checks libmpv and each non-system dylib before compilation and reports the
-first path missing arm64. Universal builds retain both slices when available.
+first path missing arm64. After linking, the same flag also requires arm64 in
+the packaged `Nuvio` executable. Universal builds retain both slices when available.
+`python3 tools/desktop-proof.py --mount-only` remounts the DMG and repeats the
+arm64, signature and bundled-dependency checks on that copy.
 The default still accepts an Intel-only dependency set.
 It is ad-hoc signed, not notarized: Gatekeeper may require Finder's Open command.
 Drag the application from the disk image to Applications. On Windows x64, extract

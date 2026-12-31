@@ -29,6 +29,12 @@ for arch in "${ARCHES[@]}"; do
   BINARIES+=("$WORK/Nuvio-$arch")
 done
 lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/Nuvio"
+if [ "${NUVIO_MAC_REQUIRE_ARM64:-}" = 1 ]; then
+  lipo -archs "$APP/Contents/MacOS/Nuvio" | grep -qw arm64 || {
+    echo "Apple Silicon requires arm64 in $APP/Contents/MacOS/Nuvio" >&2
+    exit 1
+  }
+fi
 python3 tools/mac-mpv-bundle.py "$MPV_MAC/lib/libmpv.dylib" --app "$APP" > "$DESKTOP_OUT/mac-mpv-deps.json"
 desktop_art "$APP/Contents/Resources"
 for license in LICENSE.GPL LICENSE.LGPL Copyright; do
