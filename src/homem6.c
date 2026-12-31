@@ -1103,7 +1103,7 @@ void m6_aviso_saida(const char *texto, float alfa) {
 static void seloImdbHero(float x, float y, int nota10, float a) {
   TxtLinha lb = txtTok(TXT_M6_CAP_FORTE, "IMDb", NV_C_GLASS_BG);
   GfxRect b = { x, y, (float)lb.w + 16.0f, 23.0f };
-  corTok(b, NV_R_BADGE, NV_C_STATUS_YELLOW, a);
+  corTok(b, NV_R_BADGE, NV_C_PRESSURE_WARN, a);
   txtEm(lb, b.x + 8.0f, b.y + (b.h - (float)lb.h) * 0.5f, a);
   char nota[16];
   snprintf(nota, sizeof nota, "%d.%d", nota10 / 10, nota10 % 10);

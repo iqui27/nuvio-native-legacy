@@ -197,7 +197,7 @@ int plrilha_baixa_visivel(void) { return baixaVisivel; }
 // O tom do aviso na regra unica da ilha (player.h, PLR_TOM_*).
 static int pedeOlhar(int tom) { return tom == 1 || tom == 3; }
 static void corDoTom(int tom, float *r, float *g, float *b) {
-  unsigned c = tom == 1 ? NV_C_AMBER : tom == 3 ? NV_C_STATUS_RED : tom == 4 ? NV_C_STATUS_GREEN : NV_C_GLASS_FG;
+  unsigned c = tom == 1 ? NV_C_PRESSURE_WARN : tom == 3 ? NV_C_PRESSURE_CRIT : tom == 4 ? NV_C_PRESSURE_OK : NV_C_GLASS_FG;
   if (tom == 2) { ajustes_acento(r, g, b); return; }
   *r = GFX_TOK_R(c); *g = GFX_TOK_G(c); *b = GFX_TOK_B(c);
 }

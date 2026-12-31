@@ -82,7 +82,7 @@ static float spCampo(TfCena *c, float y, float w, const char *ic, const char *ro
 static void spMsg(TfCena *c, float x, float y, float w, int viva) {
   const char *m = message[0] ? message : viva ? i18n("Carregando…") : "";
   int esp = viva || sfVencido("Conferindo o servidor…") || sfVencido("Carregando…");
-  if (m[0]) acEstado(c, x, y, esp ? NV_C_STATUS_YELLOW : NV_C_V3_ERRO, m, w);
+  if (m[0]) acEstado(c, x, y, esp ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_CRIT, m, w);
 }
 static void spCodigo(TfCena *c, Uint32 now, float cw, float x2) {
   int con = screen == CONNECT_CODE, m = spMarca(), venc, falha, espera = !code[0] && !message[0];
@@ -103,7 +103,7 @@ static void spCodigo(TfCena *c, Uint32 now, float cw, float x2) {
     acFimFundo(c);
     tfTexto(c, TXT_G26B, i18n("Ainda funciona"), 70, AC_Y + 47, cw - 60, AC_FG, TF_ESQ);
     tfTexto(c, TXT_G26B, i18n("Espera a internet voltar"), x2 + 30, AC_Y + 47, cw - 60, AC_FG, TF_ESQ);
-    for (i = 0, yy = AC_Y + 86; i < 3; i++) yy = acDica(c, 70, yy, cw - 60, "aj_check", NV_C_V3_OK, i18n(A[i]));
+    for (i = 0, yy = AC_Y + 86; i < 3; i++) yy = acDica(c, 70, yy, cw - 60, "aj_check", NV_C_PRESSURE_OK, i18n(A[i]));
     for (i = 0, yy = AC_Y + 86; i < 3; i++) yy = acDica(c, x2 + 30, yy, cw - 60, "aj_hourglass", AC_66, i18n(B[i]));
     tfIcone(c, "aj_wifi", 51, AC_Y + h + 42, 22, AC_66);
     tfTexto(c, TXT_AJ_SUB, i18n(!provider && plexRetry.espera && selected == 1 ?
@@ -129,7 +129,7 @@ static void spCodigo(TfCena *c, Uint32 now, float cw, float x2) {
   else if (message[0]) snprintf(s, sizeof s, "%s", message);
   else if (espera) snprintf(s, sizeof s, "%s", i18n("Preparando o código…"));
   else snprintf(s, sizeof s, i18n("Esperando você confirmar · expira em %02d:%02d"), (int)(resta / 60), (int)(resta % 60));
-  acEstado(c, 70, AC_Y + 268, venc ? NV_C_V3_ERRO : espera ? NV_C_STATUS_YELLOW : NV_C_V3_OK, s, cw - 60);
+  acEstado(c, 70, AC_Y + 268, venc ? NV_C_PRESSURE_CRIT : espera ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK, s, cw - 60);
   sfPadrao = venc ? 1 : SF_CANCELAR;
   if (selected == 0) selected = sfPadrao;
   x = spBt(c, x, y, "aj_refresh-cw", "Pedir outro código", 1);
@@ -194,7 +194,7 @@ static void spLista(TfCena *c, float cw, float x2) {   // na rede, no Plex ou no
       if (f) tfFoco(c, TFF_CARTAO, r, AC_R);
       tfLivre(c, acMarcaDes, (GfxRect){ r.x + 22, y + 26, 52, 52 }, m);
       tfTexto(c, TXT_G26B, nome, r.x + 92, y + 38, cw - 160, AC_FG, TF_ESQ);
-      tfPonto(c, r.x + 97, y + 72, vivo ? NV_C_V3_OK : NV_C_GLASS_FG_32);
+      tfPonto(c, r.x + 97, y + 72, vivo ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_32);
       tfTexto(c, TXT_AJ_18, s, r.x + 112, y + 72, cw - 180, AC_66, TF_ESQ);
       tfIcone(c, "aj_chevron-right", r.x + cw - 33, y + 52, 22, AC_66);
       tfAlvo(c, r, sfPont, sfAgir, i, 0);
@@ -233,7 +233,7 @@ static void spGerir(TfCena *c) {   // G6H3R
     if (selected == i) tfFoco(c, TFF_CARTAO, r, AC_R);
     tfLivre(c, acMarcaDes, (GfxRect){ r.x + 22, y + 26, 52, 52 }, i);
     tfTexto(c, TXT_G26B, nome, r.x + 92, y + 38, wl - 150, AC_FG, TF_ESQ);
-    tfPonto(c, r.x + 97, y + 72, vivo ? NV_C_V3_OK : NV_C_GLASS_FG_32);
+    tfPonto(c, r.x + 97, y + 72, vivo ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_32);
     if (vivo && libraryProviderCounts[i]) snprintf(s, sizeof s, i18n("Conectado · %d títulos"), libraryProviderCounts[i]);
     else snprintf(s, sizeof s, "%s", i18n(vivo ? "Conectado" : serverName(i)[0] ? "Sem conexão agora" : "Não conectado"));
     tfTexto(c, TXT_AJ_18, s, r.x + 112, y + 72, wl - 170, vivo ? AC_FG : AC_66, TF_ESQ);
@@ -314,9 +314,9 @@ static NvMola spSelo = { 0, 0, 0, 18, .55f }, spOnda = { 0, 0, 0, 5, 1 };   // "
 static void spSeloDes(GfxRect r, int p, float a) {
   float d = r.w * (1 + 0.5f * spOnda.x), s = r.w * spSelo.x;
   (void)p;
-  if (spOnda.x < 0.99f) gfx_anel((GfxRect){ r.x + (r.w - d) * 0.5f, r.y + (r.h - d) * 0.5f, d, d }, 0.5f, 2, GFX_TOK_RGB(NV_C_V3_OK), 0.8f * (1 - spOnda.x) * a);
+  if (spOnda.x < 0.99f) gfx_anel((GfxRect){ r.x + (r.w - d) * 0.5f, r.y + (r.h - d) * 0.5f, d, d }, 0.5f, 2, GFX_TOK_RGB(NV_C_PRESSURE_OK), 0.8f * (1 - spOnda.x) * a);
   if (s < 2) return;
-  gfx_cor((GfxRect){ r.x + (r.w - s) * 0.5f, r.y + (r.h - s) * 0.5f, s, s }, 0.5f, GFX_TOK_RGB(NV_C_V3_OK), a);
+  gfx_cor((GfxRect){ r.x + (r.w - s) * 0.5f, r.y + (r.h - s) * 0.5f, s, s }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
   s *= 0.5f;
   gfx_icone((GfxRect){ r.x + (r.w - s) * 0.5f, r.y + (r.h - s) * 0.5f, s, s }, "aj_check", GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), a);
 }

@@ -12,9 +12,9 @@
 
 #define L  NV_C_TEXT_PRIMARY
 #define K  NV_C_AJ_FOCO_TINTA
-#define VE NV_C_STATUS_GREEN
-#define AM NV_C_AMBER
-#define VM NV_C_STATUS_RED
+#define VE NV_C_PRESSURE_OK
+#define AM NV_C_PRESSURE_WARN
+#define VM NV_C_PRESSURE_CRIT
 #define AZ NV_C_AJ_PECA_8FB8FF
 #define LI NV_C_AJ_PECA_9B8CFF
 #define MG NV_C_ACCENT

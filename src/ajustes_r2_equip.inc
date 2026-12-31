@@ -745,7 +745,7 @@ static void eqDesInicio(GfxRect b, float a) {
   GfxRect card = eqCardRect(b);
   float cx0 = card.x + card.w * 0.175f, cx1 = card.x + card.w * 0.50f, cx2 = card.x + card.w * 0.825f;
   float slotW = fminf(188.0f, card.w * 0.30f);
-  unsigned corRota = (at && at->origem == EQUIP_ORIG_SISTEMA) ? NV_C_V3_OK : NV_C_STATUS_YELLOW;
+  unsigned corRota = (at && at->origem == EQUIP_ORIG_SISTEMA) ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN;
 
   snprintf(subCab, sizeof subCab, i18n("%s · %d × %d a %d Hz"), eqEst.sonda.platRotulo, eqEst.sonda.telaW, eqEst.sonda.telaH, eqEst.sonda.telaHz);
   eqCabecalho(b, i18n("Equipamentos e capacidades"), subCab, a);
@@ -828,7 +828,7 @@ static void eqDesSaidas(GfxRect b, float a) {
               : i18n("Para ouvir nesta saída, escolha o destino nas opções de som da TV e volte aqui para conferir."),
             card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
     eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Conexão"), i18n(equip_conexao_nome(sel->conexao)), NV_C_GLASS_FG, a);
-    eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Estado"), i18n(sel->ativa ? "Em uso" : "Disponível"), sel->ativa ? NV_C_V3_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Estado"), i18n(sel->ativa ? "Em uso" : "Disponível"), sel->ativa ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
     eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Em uso agora"), at ? at->nome : i18n("Sem dados"), NV_C_GLASS_FG, a);
   }
 }
@@ -861,9 +861,9 @@ static void eqDesFormatos(GfxRect b, float a) {
     else acNeutraFunda(r, 14.0f / r.h, a);
     eqTxt(TXT_G21B,  equip_formato_nome(f->id),            r.x + colX[0] + 16.0f, r.y + 29.0f, colW[0], tinta, a, 0);
     eqTxt(TXT_AJ_18, i18n(equip_app_modo_nome(f->nuvio)),  r.x + colX[1],         r.y + 29.0f, colW[1], tinta, 0.9f * a, 0);
-    eqTxt(TXT_AJ_18, i18n(equip_suporte_nome(f->saidaTv)), r.x + colX[2],         r.y + 29.0f, colW[2], fo ? tinta : (f->saidaTv == EQUIP_SUP_SIM ? NV_C_V3_OK : NV_C_GLASS_FG), 0.9f * a, 0);
-    eqTxt(TXT_AJ_18, i18n(equip_suporte_nome(f->receptor)),r.x + colX[3],         r.y + 29.0f, colW[3], fo ? tinta : (f->receptor == EQUIP_SUP_CONFIRMADO ? NV_C_V3_OK : NV_C_GLASS_FG), 0.85f * a, 0);
-    eqTxt(TXT_AJ_18, envio,                                r.x + colX[4],         r.y + 29.0f, colW[4], fo ? tinta : (f->envioDiretoAtual ? NV_C_V3_OK : NV_C_GLASS_FG), 0.85f * a, 0);
+    eqTxt(TXT_AJ_18, i18n(equip_suporte_nome(f->saidaTv)), r.x + colX[2],         r.y + 29.0f, colW[2], fo ? tinta : (f->saidaTv == EQUIP_SUP_SIM ? NV_C_PRESSURE_OK : NV_C_GLASS_FG), 0.9f * a, 0);
+    eqTxt(TXT_AJ_18, i18n(equip_suporte_nome(f->receptor)),r.x + colX[3],         r.y + 29.0f, colW[3], fo ? tinta : (f->receptor == EQUIP_SUP_CONFIRMADO ? NV_C_PRESSURE_OK : NV_C_GLASS_FG), 0.85f * a, 0);
+    eqTxt(TXT_AJ_18, envio,                                r.x + colX[4],         r.y + 29.0f, colW[4], fo ? tinta : (f->envioDiretoAtual ? NV_C_PRESSURE_OK : NV_C_GLASS_FG), 0.85f * a, 0);
     if (triNavPonteiroLivre() && !eqModalAberta())
       ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, b.y, b.y + b.h, eqPontListaFoco, eqPontListaOk, i, 0);
   }
@@ -904,7 +904,7 @@ static void eqDesTela(GfxRect b, float a) {
     if (fo) foco_papel(r, 14.0f, a);
     else acNeutraFunda(r, 14.0f / r.h, a);
     eqTxt(TXT_G21B,  recs[i],  r.x + colX[0] + 16.0f, r.y + 32.0f, colW[0], tinta, a, 0);
-    eqTxt(TXT_AJ_18, capTxt,   r.x + colX[1],         r.y + 32.0f, colW[1], fo ? tinta : (caps[i] > 0 ? NV_C_V3_OK : NV_C_GLASS_FG), 0.9f * a, 0);
+    eqTxt(TXT_AJ_18, capTxt,   r.x + colX[1],         r.y + 32.0f, colW[1], fo ? tinta : (caps[i] > 0 ? NV_C_PRESSURE_OK : NV_C_GLASS_FG), 0.9f * a, 0);
     eqTxt(TXT_AJ_18, origs[i], r.x + colX[2],         r.y + 32.0f, colW[2], tinta, 0.8f * a, 0);
     eqTxt(TXT_AJ_18, usoTxt,   r.x + colX[3],         r.y + 32.0f, colW[3], tinta, 0.85f * a, 0);
     if (triNavPonteiroLivre() && !eqModalAberta())
@@ -947,7 +947,7 @@ static void eqDesAcessorios(GfxRect b, float a) {
                   ? i18n("Controles de jogos conectados funcionam na navegação dos menus desta TV.")
                   : i18n("Dispositivo identificado nesta TV."),
             card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
-    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Estado"), sel->estado, sel->conectado ? NV_C_V3_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Estado"), sel->estado, sel->conectado ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
     eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Conexão"), sel->conexao, NV_C_GLASS_FG, a);
     eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Última atividade"), sel->atividade, NV_C_GLASS_FG, a);
   }
@@ -980,27 +980,27 @@ static void eqDesPrefs(GfxRect b, float a) {
     eqTxt(TXT_G30B, i18n("Modo de áudio"), card.x + 32.0f, card.y + 56.0f, card.w - 64.0f, NV_C_GLASS_FG, a, 0);
     psTexto(TXT_AJ_TEXTO, i18n("Use as setas para escolher e OK para aplicar. A TV continua controlando a saída física do som."),
             card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
-    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Automático"), i18n("Usa a saída ativa"), eqEst.prefs.modoAudio == EQUIP_MODO_AUTO ? NV_C_V3_OK : NV_C_GLASS_FG, a);
-    eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Compatível"), i18n("PCM estéreo"), eqEst.prefs.modoAudio == EQUIP_MODO_COMPAT ? NV_C_V3_OK : NV_C_GLASS_FG, a);
-    eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Áudio direto"), i18n("Se houver suporte"), eqEst.prefs.modoAudio == EQUIP_MODO_DIRETO ? NV_C_V3_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Automático"), i18n("Usa a saída ativa"), eqEst.prefs.modoAudio == EQUIP_MODO_AUTO ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Compatível"), i18n("PCM estéreo"), eqEst.prefs.modoAudio == EQUIP_MODO_COMPAT ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Áudio direto"), i18n("Se houver suporte"), eqEst.prefs.modoAudio == EQUIP_MODO_DIRETO ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
   } else if (eqListaFoco == 1) {
     eqTxt(TXT_G30B, i18n("Se o áudio falhar"), card.x + 32.0f, card.y + 56.0f, card.w - 64.0f, NV_C_GLASS_FG, a, 0);
     psTexto(TXT_AJ_TEXTO, i18n("Define o que o Nuvio faz se a saída recusar um formato durante o filme."),
             card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
-    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Padrão"), i18n("Tentar PCM estéreo"), NV_C_V3_OK, a);
+    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Padrão"), i18n("Tentar PCM estéreo"), NV_C_PRESSURE_OK, a);
     eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Alternativa"), i18n("Manter silêncio e avisar"), NV_C_GLASS_FG, a);
   } else if (eqListaFoco == 2) {
     eqTxt(TXT_G30B, i18n("Avisos de conexão"), card.x + 32.0f, card.y + 56.0f, card.w - 64.0f, NV_C_GLASS_FG, a, 0);
     psTexto(TXT_AJ_TEXTO, i18n("Escolhe quando a ilha avisa sobre troca de saída de som ou desconexão durante o filme."),
             card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
-    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Mostrar na ilha"), i18n("Novas saídas e falhas"), eqEst.prefs.avisosConexao == EQUIP_AVISO_ILHA ? NV_C_V3_OK : NV_C_GLASS_FG, a);
-    eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Só problemas"), i18n("Falha de áudio e fones"), eqEst.prefs.avisosConexao == EQUIP_AVISO_PROBLEMAS ? NV_C_V3_OK : NV_C_GLASS_FG, a);
-    eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Desligados"), i18n("Sem avisos no filme"), eqEst.prefs.avisosConexao == EQUIP_AVISO_DESLIGADO ? NV_C_V3_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Mostrar na ilha"), i18n("Novas saídas e falhas"), eqEst.prefs.avisosConexao == EQUIP_AVISO_ILHA ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Só problemas"), i18n("Falha de áudio e fones"), eqEst.prefs.avisosConexao == EQUIP_AVISO_PROBLEMAS ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
+    eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Desligados"), i18n("Sem avisos no filme"), eqEst.prefs.avisosConexao == EQUIP_AVISO_DESLIGADO ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
   } else if (eqListaFoco == 3) {
     eqTxt(TXT_G30B, i18n("Ao perder os fones"), card.x + 32.0f, card.y + 56.0f, card.w - 64.0f, NV_C_GLASS_FG, a, 0);
     psTexto(TXT_AJ_TEXTO, i18n("Evita que o som passe de repente para os alto-falantes da TV quando os fones desligam."),
             card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
-    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Escolha atual"), i18n(equip_fones_nome(eqEst.prefs.aoPerderFones)), NV_C_V3_OK, a);
+    eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Escolha atual"), i18n(equip_fones_nome(eqEst.prefs.aoPerderFones)), NV_C_PRESSURE_OK, a);
   } else {
     eqTxt(TXT_G30B, i18n("Restaurar padrões"), card.x + 32.0f, card.y + 56.0f, card.w - 64.0f, NV_C_GLASS_FG, a, 0);
     psTexto(TXT_AJ_TEXTO, i18n("O modo volta para Automático, os avisos voltam à ilha e a perda dos fones pausa o vídeo. Os testes e os vínculos com celulares serão mantidos."),
@@ -1030,7 +1030,7 @@ static void eqDesDetectar(GfxRect b, float a) {
   psTexto(TXT_AJ_TEXTO, i18n("O Nuvio atualiza a lista quando a TV responde. O áudio do filme continua como está."),
           card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
   snprintf(prog, sizeof prog, i18n("%d de 4 etapas"), conc);
-  eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Concluído"), prog, conc >= 4 ? NV_C_V3_OK : NV_C_STATUS_YELLOW, a);
+  eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Concluído"), prog, conc >= 4 ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN, a);
   eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Última leitura"), eqEst.ultimaLeitura[0] ? eqEst.ultimaLeitura : i18n("Agora"), NV_C_GLASS_FG, a);
   eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Dados anteriores"), i18n(eqEst.temAnterior ? "Disponíveis" : "Sem leitura"), NV_C_GLASS_FG, a);
 }
@@ -1097,7 +1097,7 @@ static void eqDesResultados(GfxRect b, float a) {
             : i18n("Faça um teste de áudio para confirmar os canais ouvidos nesta saída."),
           card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
   eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Saída"), eqResumo(), NV_C_GLASS_FG, a);
-  eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Sua resposta"), r ? i18n("Salva nesta TV") : "—", r ? NV_C_V3_OK : NV_C_GLASS_FG, a);
+  eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Sua resposta"), r ? i18n("Salva nesta TV") : "—", r ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
   eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Recepção final"), i18n("Sem dados"), NV_C_GLASS_FG, a);
 }
 
@@ -1167,7 +1167,7 @@ static void eqDesenhar(GfxRect b, float viva, float a) {
 static void eqDesCaixaCanal(float x, float y, const char *sigla, int estado, float a) {
   // estado: 0 pendente, 1 ativo, 2 ouvido, 3 nao ouvido
   GfxRect r = { x, y, 78.0f, 78.0f };
-  unsigned corFundo = estado == 1 ? NV_C_V3_OK : estado == 2 ? NV_C_V3_OK : estado == 3 ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG;
+  unsigned corFundo = estado == 1 ? NV_C_PRESSURE_OK : estado == 2 ? NV_C_PRESSURE_OK : estado == 3 ? NV_C_PRESSURE_WARN : NV_C_GLASS_FG;
   float alphaFundo = estado == 1 ? 0.92f : estado == 2 ? 0.28f : estado == 3 ? 0.28f : 0.08f;
   unsigned corTxt = estado == 1 ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG;
   gfx_cor(r, 18.0f / 78.0f, GFX_TOK_RGB(corFundo), alphaFundo * a);
@@ -1263,9 +1263,9 @@ static void eqModalDesenhar(void) {
       psTexto(TXT_AJ_TEXTO, i18n("Se o som veio de outro lado, escolha “Não ouvi” para conferir a posição."),
               m.x + 615.0f, m.y + 306.0f, 480.0f, 30.0f, 0.72f, 3);
       snprintf(cnt, sizeof cnt, i18n("O teste termina em %d s"), (int)ceilf(t->tempoRestante));
-      eqTxt(TXT_AJ_18, cnt, m.x + 615.0f, m.y + 478.0f, 456.0f, NV_C_STATUS_YELLOW, 1.0f, 0);
+      eqTxt(TXT_AJ_18, cnt, m.x + 615.0f, m.y + 478.0f, 456.0f, NV_C_PRESSURE_WARN, 1.0f, 0);
       gfx_cor((GfxRect){ m.x + 615.0f, m.y + 516.0f, 442.0f, 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.14f);
-      gfx_cor((GfxRect){ m.x + 615.0f, m.y + 516.0f, 442.0f * frac, 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_YELLOW), 0.95f);
+      gfx_cor((GfxRect){ m.x + 615.0f, m.y + 516.0f, 442.0f * frac, 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_WARN), 0.95f);
 
       x += eqDesBotaoEx(x, m.y + 614.0f, "aj_check", i18n("Ouvi"), eqModalFoco == 0, 1.0f, m.y, m.y + m.h, eqPontModalFoco, eqPontModalOk, 0) + 14.0f;
       x += eqDesBotaoEx(x, m.y + 614.0f, "aj_volume-x", i18n("Não ouvi"), eqModalFoco == 1, 1.0f, m.y, m.y + m.h, eqPontModalFoco, eqPontModalOk, 1) + 14.0f;
@@ -1277,7 +1277,7 @@ static void eqModalDesenhar(void) {
         snprintf(resTit, sizeof resTit, "%s", i18n(t->totalOuvidos > 0 ? "Você confirmou que ouviu o trecho" : "Nenhum som confirmado no trecho"));
       else
         snprintf(resTit, sizeof resTit, i18n("%d de %d sinais ouvidos"), t->totalOuvidos, t->canaisTotal);
-      eqTxt(TXT_VOD_38B, resTit, m.x + 44.0f, m.y + 184.0f, m.w - 88.0f, t->totalOuvidos == t->canaisTotal ? NV_C_V3_OK : NV_C_STATUS_YELLOW, 1.0f, 0);
+      eqTxt(TXT_VOD_38B, resTit, m.x + 44.0f, m.y + 184.0f, m.w - 88.0f, t->totalOuvidos == t->canaisTotal ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN, 1.0f, 0);
       psTexto(TXT_AJ_TEXTO, i18n("O resultado foi salvo para esta saída. O modo anterior foi restaurado."),
               m.x + 44.0f, m.y + 240.0f, m.w - 88.0f, 32.0f, 0.82f, 3);
       x += eqDesBotaoEx(x, m.y + 614.0f, "aj_refresh-cw", i18n("Refazer teste"), eqModalFoco == 0, 1.0f, m.y, m.y + m.h, eqPontModalFoco, eqPontModalOk, 0) + 14.0f;
@@ -1286,7 +1286,7 @@ static void eqModalDesenhar(void) {
       const char *tit = t->motivo == EQUIP_INT_TEMPO_ESGOTADO ? i18n("Tempo esgotado") :
                         t->motivo == EQUIP_INT_SAIDA_MUDOU ? i18n("Saída trocada no teste") :
                         i18n("Teste cancelado");
-      eqTxt(TXT_VOD_38B, tit, m.x + 44.0f, m.y + 184.0f, m.w - 88.0f, NV_C_STATUS_YELLOW, 1.0f, 0);
+      eqTxt(TXT_VOD_38B, tit, m.x + 44.0f, m.y + 184.0f, m.w - 88.0f, NV_C_PRESSURE_WARN, 1.0f, 0);
       psTexto(TXT_AJ_TEXTO, i18n("O sinal foi interrompido e o modo anterior foi restaurado."),
               m.x + 44.0f, m.y + 240.0f, m.w - 88.0f, 32.0f, 0.82f, 3);
       x += eqDesBotaoEx(x, m.y + 614.0f, "aj_refresh-cw", i18n("Tentar novamente"), eqModalFoco == 0, 1.0f, m.y, m.y + m.h, eqPontModalFoco, eqPontModalOk, 0) + 14.0f;

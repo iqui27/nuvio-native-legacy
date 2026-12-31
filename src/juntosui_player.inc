@@ -812,7 +812,7 @@ static void f10p_ilha_conteudo(const F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const
               tipo == F10_AVISO_TRAVA_SAIU || tipo == F10_AVISO_COMPANION)) {
     f10p_desenhar_avatar_circulo(marca, rostoUrl, rostoNome, rostoNome, 1, a);
   } else {
-    uint32_t icTok = tipo == F10_AVISO_CAIU ? NV_C_V3_ERRO
+    uint32_t icTok = tipo == F10_AVISO_CAIU ? NV_C_PRESSURE_CRIT
                    : tipo == F10_AVISO_RECONECTADO ? NV_C_PRESSURE_OK
                    : NV_C_GLASS_FG;
     f10p_icone_tok(marca, icone[0] ? icone : "aj_users", icTok, a);
@@ -1753,7 +1753,7 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
     y += msgHdrStep;
     if (inf) {
       f10p_texto_tok(TXT_PAPEL_CAPTION, i18n("Chat desligado · perfil infantil"),
-                     bx + 16.0f, y, NV_C_AMBER, bodyA, bw - 32.0f);
+                     bx + 16.0f, y, NV_C_PRESSURE_WARN, bodyA, bw - 32.0f);
       y += infStep;
     }
     {

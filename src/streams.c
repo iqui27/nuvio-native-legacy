@@ -10993,7 +10993,7 @@ static void vodLinha(int i, GfxRect r, int sel, float a, Uint32 agora) {
   if (v->temM) {
     if (v->ponto) {
       float dr = ar, dg = ag, db = ab, da = 1.0f, x_;
-      if (v->cor == VOD_COR_AMBAR) streamsTok(NV_C_AMBER, &dr, &dg, &db, &x_);
+      if (v->cor == VOD_COR_AMBAR) streamsTok(NV_C_PRESSURE_WARN, &dr, &dg, &db, &x_);
       else if (v->cor == VOD_COR_CINZA) streamsTok(NV_C_GLASS_FG_45, &dr, &dg, &db, &da);
       gfx_cor((GfxRect){ mx, cy + 6.0f, 7.0f, 7.0f }, .5f, dr, dg, db, da * a);
       mx += 15.0f;
@@ -11019,7 +11019,7 @@ static void vodLinha(int i, GfxRect r, int sel, float a, Uint32 agora) {
   const float py = cy + 27.0f + 6.0f;
   { int estado = fonteEstado(i, v->falhou);
     if (ehServidor(s)) estado = s->naoVideo || s->conferencia == FA_RUIM ? FA_RUIM : s->conferencia == FA_OK ? FA_OK : FA_NADA;
-    if (estado == FA_NADA || estado == FA_OK) streamsCorTok((GfxRect){ tr - 8.0f, py + (lp.h - 8.0f) * .5f, 8.0f, 8.0f }, .5f, NV_C_STATUS_GREEN, a);
+    if (estado == FA_NADA || estado == FA_OK) streamsCorTok((GfxRect){ tr - 8.0f, py + (lp.h - 8.0f) * .5f, 8.0f, 8.0f }, .5f, NV_C_PRESSURE_OK, a);
     else vtui_estado_ponto(estado, tr - 9.0f, py + (lp.h - 10.0f) * .5f, a); }
   const float txtW = tr - tx - fmaxf((float)lg.w, lp.w + 16.0f) - 16.0f, lim = tx + txtW;
   const float ty = cy, qy = ty + 27.0f + 4.0f, ay = qy + 19.0f + 4.0f;

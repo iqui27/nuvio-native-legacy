@@ -570,7 +570,7 @@ static void tvCabecalho(const TvArea *A, int n) {
   if (agenda_atualizando()) tvJunta(sub, sizeof sub, i18n("Carregando…"));
   w = tvTxt(TXT_VOD_26M, sub, TV_APOIO, A->x, MODAL21_FOLHA_TOPO + 74.0f, A->w, 1.0f);
   // No Mes o aviso de fonte nao tem coluna: segue na mesma linha da contagem.
-  if (vistaMes) tvTxt(TXT_VOD_26M, avisoFonte(), NV_C_STATUS_YELLOW, A->x + w + 24.0f, MODAL21_FOLHA_TOPO + 74.0f, A->w - w - 24.0f, 1.0f);
+  if (vistaMes) tvTxt(TXT_VOD_26M, avisoFonte(), NV_C_PRESSURE_WARN, A->x + w + 24.0f, MODAL21_FOLHA_TOPO + 74.0f, A->w - w - 24.0f, 1.0f);
 }
 
 // --- AG-01, AG-02: a serie em foco e a lista ---------------------------------
@@ -607,7 +607,7 @@ static void tvEsquerdaTexto(const TvArea *A, const AgItem *it, float a) {
       if (tvListaViva < 0.998f) tvDica("OK", NULL, i18n("Trocar"), x, y, a * (1.0f - tvListaViva));
     }
     y += 40.0f + 18.0f; }
-  if (aviso) tvBloco(TXT_VOD_26R, aviso, NV_C_STATUS_YELLOW, A->x, y, w, 31.0f, 2, 0.0f, a);
+  if (aviso) tvBloco(TXT_VOD_26R, aviso, NV_C_PRESSURE_WARN, A->x, y, w, 31.0f, 2, 0.0f, a);
 }
 static void tvEsquerda(const TvArea *A) {
   const AgItem *it = arteCur.imdb[0] ? &arteCur : NULL;
@@ -1058,7 +1058,7 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
           dir - dw - 16.0f - x - 154.0f, a);
     if (e->nota > 0) {
       char nota[12];
-      unsigned tok = e->nota >= 90 ? NV_C_MINT : TV_CLARO;
+      unsigned tok = e->nota >= 90 ? NV_C_PRESSURE_OK : TV_CLARO;
       GfxRect r = { x + w - 76.0f, y + 9.0f, 76.0f, 40.0f };
       snprintf(nota, sizeof nota, idioma_ponto_decimal(ajustes_idioma()) ? "%d.%d" : "%d,%d", e->nota / 10, e->nota % 10);
       tvCor(r, 20.0f, TV_CHIP, a);
@@ -1357,7 +1357,7 @@ static void tvArtigoQr(const Noticia *nt, const char *veiculo, const char *quand
 
   linhas = tvBloco(TXT_VOD_40B, nt->titulo, NV_C_GLASS_FG, xc, y, wc, 48.0f, 2, -0.5f, a);
   y += linhas == 1 ? 48.0f : 96.0f;
-  tvIcone("aj_circle-alert", xc, y + 23.0f, 28.0f, NV_C_STATUS_YELLOW, a);
+  tvIcone("aj_circle-alert", xc, y + 23.0f, 28.0f, NV_C_PRESSURE_WARN, a);
   tvTxt(TXT_VOD_28M, i18n("Não deu para trazer o texto desta página."), TV_CLARO, xc + 40.0f, y + 20.0f, wc - 40.0f, a);
   y += 74.0f;
   if (qrUrl[0]) {

@@ -786,7 +786,7 @@ static void gs_draw_form_badges(const char *res, int n, float x, float y, float 
   for (int i = 0; i < n; i++) {
     GfxRect br = {x + (float)i * (sz + gap), y, sz, sz};
     char ch[2] = {res[i], 0};
-    unsigned cor = res[i] == 'V' ? NV_C_GREEN : res[i] == 'D' ? NV_C_HOME21_C_FF6B6E : NV_C_GOLD;
+    unsigned cor = res[i] == 'V' ? NV_C_PRESSURE_OK : res[i] == 'D' ? NV_C_HOME21_C_FF6B6E : NV_C_GOLD;
     TxtEstilo e = sz >= 44.0f ? GD_PAPEL(20, 700) : GD_PAPEL(17, 600);
     const char *t = i18n(ch);
     gs_cor(br, rad, NV_C_FLOW00_VIGNETTE_EDGE, 1.0f);
@@ -1187,7 +1187,7 @@ static void gs_picker_draw(void) {
         float cw = gs_tx_dir(GD_PAPEL(20, 500), evTxt,
                              gd_mistura(nLive > 0 ? NV_C_HOME21_C_F5A3A3 : NV_C_TEXT_SECONDARY, GD_PAPEL_TINTA, v),
                              rr.x + 530.0f, rr.y + 40.0f, 200.0f);
-        if (nLive > 0) gs_cor((GfxRect){rr.x + 530.0f - cw - 16.0f, rr.y + 48.0f, 8.0f, 8.0f}, 4.0f, NV_C_STATUS_RED, 1.0f);
+        if (nLive > 0) gs_cor((GfxRect){rr.x + 530.0f - cw - 16.0f, rr.y + 48.0f, 8.0f, 8.0f}, 4.0f, NV_C_PRESSURE_CRIT, 1.0f);
         gd_tx(GD_TITLE, l->nome, forte, rr.x + 112.0f, rr.y + 35.0f, 530.0f - 112.0f - cw - 40.0f);
         gd_icone("aj_chevron-right", rr.x + 554.0f, rr.y + 40.0f, 24.0f, gd_mistura(NV_C_GLASS_FG_66, GD_PAPEL_TINTA, v));
         if (interactive && vis) {

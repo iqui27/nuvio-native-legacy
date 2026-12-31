@@ -912,7 +912,7 @@ static void pinDesenhar(float a) {
   tx(txt_papel_vod(28, 700), s, NV_C_TEXT_PRIMARY, 1260.0f, 120.0f, 584.0f, e);
   tx(txt_papel_vod(21, 400), pinErro == 1 ? i18n("PIN incorreto") : pinErro ? i18n("Não foi possível verificar o PIN")
      : pinEspera ? i18n("Verificando…") : i18n("Use o mesmo PIN do perfil."),
-     pinErro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, 1260.0f, 161.0f, 584.0f, e);
+     pinErro ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_88, 1260.0f, 161.0f, 584.0f, e);
   for (i = 0; i < 4; i++) {
     GfxRect q = { 1368.0f + 96.0f * (float)i, 205.0f, 80.0f, 72.0f };
     gfx_cor(q, 16.0f / 72.0f, 1, 1, 1, 0.07f * e);

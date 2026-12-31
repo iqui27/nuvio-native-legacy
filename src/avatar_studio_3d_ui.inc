@@ -257,7 +257,7 @@ static void rostoStudio3D(LayoutStudio3D l, NvLook3D v) {
   GfxRect legenda = {l.rosto.x-30,l.rosto.y+l.rosto.h+(l.retrato ? 0 : 8),l.rosto.w+60,50};
   if (s3.erro || !base) {
     texto3D(legenda,TXT_CB_22B,s3.erro ? i18n("Não foi possível salvar o avatar.") :
-            i18n("Indisponível"),NV_C_STATUS_RED,1,0);
+            i18n("Indisponível"),NV_C_PRESSURE_CRIT,1,0);
   } else texto3D(legenda,l.retrato ? TXT_G30B : TXT_CB_38B,rotulo,NV_C_TEXT_PRIMARY,1,0);
 }
 

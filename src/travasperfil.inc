@@ -236,7 +236,7 @@ static void tpCartao(GfxRect r, const Trava *t, float f, float a) {
     rostoMembroTrava((GfxRect){ r.x + 32 + 44.0f * (float)j++, r.y + 127, 38, 38 }, &t->m[i], a);   // sobre a cena: a frase fica com a linha toda
   }
   int espera = tipo == TRAVA_FRASE_ATRAS || tipo == TRAVA_FRASE_ESPERA_UM || tipo == TRAVA_FRASE_ESPERA_VARIOS;
-  linhaTrava(TU_TXT_CAPTION, frase, x, r.y + 147, w, f > .5f ? tinta : espera ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_88, a);
+  linhaTrava(TU_TXT_CAPTION, frase, x, r.y + 147, w, f > .5f ? tinta : espera ? NV_C_PRESSURE_WARN : NV_C_GLASS_FG_88, a);
   gfx_sem_transformar();
 }
 

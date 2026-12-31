@@ -182,7 +182,7 @@ static void en_aparelho(const char *ic,const char *nome,const char *sub,float x,
 static void en_ligacao(const char *ic,const char *n1,const char *s1,const char *ic2,const char *n2,const char *s2,int estado){
   GfxRect v=en_vitrine();float y=v.y+150,cx=v.x+v.w*.5f,cy=y+87;
   en_aparelho(ic,n1,s1,v.x+90,y,1);en_aparelho(ic2,n2,s2,v.x+650,y,0);
-  unsigned c=estado>1?NV_C_TEXT_PRIMARY:estado>0?NV_C_STATUS_GREEN:estado<0?NV_C_STATUS_YELLOW:NV_C_BLUE;
+  unsigned c=estado>1?NV_C_TEXT_PRIMARY:estado>0?NV_C_PRESSURE_OK:estado<0?NV_C_PRESSURE_WARN:NV_C_BLUE;
   gd_cor((GfxRect){cx-110,cy-2,58,4},2,c,1);
   gd_cor((GfxRect){cx+52,cy-2,58,4},2,c,estado<0?.25f:1);
   /* Confirmar: o selo entra com a mola e solta uma onda, uma vez. */
@@ -390,7 +390,7 @@ static void en_conferencia(void){
   size_t max;const char *val=en_alvo(&max);
   if(credential_field!=0||(!val[0]&&!en_erro))return;
   int ok=en_completo(val),ruim=en_erro&&!g5_http_url(val);
-  gd_icone(ruim?"aj_triangle-alert":ok?"aj_check":"aj_loader",1054,722,24,ruim?NV_C_STATUS_RED:ok?NV_C_STATUS_GREEN:NV_C_BLUE);
+  gd_icone(ruim?"aj_triangle-alert":ok?"aj_check":"aj_loader",1054,722,24,ruim?NV_C_PRESSURE_CRIT:ok?NV_C_PRESSURE_OK:NV_C_BLUE);
   gd_tx(GD_BODYL,i18n(ruim?"Comece com http:// ou https://":ok?"Endereço completo":"Falta terminar o endereço"),NV_C_GLASS_FG_88,1090,720,774);
 }
 static void en_teclado(void){
@@ -425,7 +425,7 @@ static void en_campo(int id,const char *rot,const char *val,const char *vazio,fl
   gd_tx(GD_APOIO,rot,at?NV_C_TEXT_PRIMARY:NV_C_GLASS_FG_66,EN_X,y,EN_CW);
   gd_cor(r,18,at?NV_C_GLASS_SEG_ON:en_chapa(),1);gd_papel_foco(r,18,f);
   TxtEstilo e=txt_papel_vod(26,at?600:400);
-  const char *s=tem?val:vazio;unsigned c=tem?NV_C_TEXT_PRIMARY:en_erro&&id!=6?NV_C_STATUS_RED:NV_C_GLASS_FG_66;
+  const char *s=tem?val:vazio;unsigned c=tem?NV_C_TEXT_PRIMARY:en_erro&&id!=6?NV_C_PRESSURE_CRIT:NV_C_GLASS_FG_66;
   if(tem)while(*s&&gd_larg(e,s)>EN_CW-56){s++;while(((unsigned char)*s&0xC0)==0x80)s++;}   /* um link comprido mostra o FIM */
   float ch=34,cy=r.y+(r.h-gd_caixa(e))*.5f,w=gd_tx(e,s,gd_mistura(c,GD_PAPEL_TINTA,v),r.x+22+(at&&!tem?8:0),cy,EN_CW-40);
   if(at&&focus>=100&&!mn_saindo){float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){r.x+22+(tem?w+3:0),r.y+15,3,ch},1.5f/ch,ar,ag,ab,1);}
@@ -496,7 +496,7 @@ static void en_importar(void){
     }
     gd_tx(txt_papel_vod(28,700),i18n(n[i]),gd_mistura(GD_COM_ALFA(NV_C_TEXT_PRIMARY,(int)(150+105*l)),GD_PAPEL_TINTA,gv_ff_tinta(f)),r.x+28,r.y+396,r.w-56);
     GfxRect p={r.x+342,r.y+24,68,40};
-    gd_cor(p,20,NV_C_GLASS_SEG_ON,1-l);gd_cor(p,20,NV_C_STATUS_GREEN,l);
+    gd_cor(p,20,NV_C_GLASS_SEG_ON,1-l);gd_cor(p,20,NV_C_PRESSURE_OK,l);
     gd_cor((GfxRect){p.x+4+28*l,p.y+4,32,32},16,NV_C_TEXT_PRIMARY,1);
     mn_fim();en_reg(i,a);
   }

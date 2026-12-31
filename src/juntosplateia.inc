@@ -159,7 +159,7 @@ static PlSinal plSinal(const char *id, int marcado, int dentro) {
   if (dentro) { v.texto = i18n("Na sala"); v.icone = "aj_check"; v.cor = NV_C_PRESSURE_OK; v.estado = PL_ENVIADO; }
   else if (marcado || v.estado == PL_ENVIADO) { v.texto = i18n("Convite enviado"); v.icone = "aj_check"; v.cor = NV_C_PRESSURE_OK; v.estado = PL_ENVIADO; }
   else if (v.estado == PL_ENVIANDO) { v.texto = i18n("Enviando…"); v.cor = NV_C_GLASS_FG_88; }
-  else if (v.estado == PL_ERRO) { v.texto = i18n("Não foi possível enviar agora."); v.icone = "aj_triangle-alert"; v.cor = NV_C_AMBER; }
+  else if (v.estado == PL_ERRO) { v.texto = i18n("Não foi possível enviar agora."); v.icone = "aj_triangle-alert"; v.cor = NV_C_PRESSURE_WARN; }
   return v;
 }
 // O selo do estado num quadrado de centro (cx, cy): roda, estoura ou avisa.
@@ -1436,12 +1436,12 @@ static void plLugar(int i, const JsMembro *p, float x, float y, float w, float f
         gfx_cor(sl, 0.5f, okR, okG, okB, a);
         gfx_icone((GfxRect){ sl.x + 5 * k, sl.y + 5 * k, 16 * k, 16 * k }, "aj_check", 0.02f, 0.12f, 0.07f, a); }
     } else if (membroSemFonte(i, p)) {
-      float r, g, b, al; unpackTok(NV_C_AMBER, &r, &g, &b, &al);
+      float r, g, b, al; unpackTok(NV_C_PRESSURE_WARN, &r, &g, &b, &al);
       gfx_icone((GfxRect){ cx + 14, cy + 14, 24, 24 }, "aj_triangle-alert", r, g, b, a);
     }
     plPlaca(m && !strcmp(p->id, m->eu) ? i18n("Você") : nome, tx, y + 6, tw, 1, a);
     plEstadoMembro(i, p, est, sizeof est);
-    plRolo(&rEst[i], est, PL_ESTADO, tx, y + 41, 0, membroSemFonte(i, p) ? NV_C_AMBER : NV_C_GLASS_FG_88, a, tw);
+    plRolo(&rEst[i], est, PL_ESTADO, tx, y + 41, 0, membroSemFonte(i, p) ? NV_C_PRESSURE_WARN : NV_C_GLASS_FG_88, a, tw);
   }
 }
 // Os rostos dos outros, um sobre o outro (sem anel e sem fundo). Devolve a largura.

@@ -101,7 +101,7 @@ static void ga_jogo(const EspEvento *e, int id, GfxRect r, int spoiler) {
   int sport = gs_sport_id(e->modalidade);
   gs_mc_minuto(e->detalhe, min, sizeof min);
   if (e->estado == 1) {
-    gs_cor((GfxRect){r.x + 24.0f, r.y + 37.0f, 10.0f, 10.0f}, 5.0f, NV_C_STATUS_RED, 1.0f);
+    gs_cor((GfxRect){r.x + 24.0f, r.y + 37.0f, 10.0f, 10.0f}, 5.0f, NV_C_PRESSURE_CRIT, 1.0f);
     gd_tx(GD_PAPEL(min[0] && !spoiler ? 24 : 18, 700), min[0] && !spoiler ? min : i18n("Ao vivo"), c1, r.x + 42.0f, r.y + (min[0] && !spoiler ? 28.0f : 31.0f), 90.0f);
   } else gd_tx(GD_PAPEL(24, 700), e->estado == 2 ? i18n("Fim") : gs_hora(e->inicio), c1, r.x + 24.0f, r.y + 28.0f, 110.0f);
   if (e->nParticipantes == 2) {
@@ -185,7 +185,7 @@ static void ga_aviso(const char *t, const char *icone, int vivo) {
   float w = gd_larg(GD_PAPEL(18, 600), t) + 32.0f + (icone ? 30.0f : vivo ? 19.0f : 0.0f), x = GA_X2 + 38.0f;
   gs_cor((GfxRect){GA_X2 + 22.0f, 314.0f, w, 40.0f}, 20.0f, NV_C_FLOW00_VIGNETTE_EDGE, 1.0f);
   if (icone) { gd_icone(icone, x, 324.0f, 20.0f, NV_C_TEXT_PRIMARY); x += 30.0f; }
-  else if (vivo) { gs_cor((GfxRect){x, 330.0f, 9.0f, 9.0f}, 4.5f, NV_C_STATUS_RED, 1.0f); x += 19.0f; }
+  else if (vivo) { gs_cor((GfxRect){x, 330.0f, 9.0f, 9.0f}, 4.5f, NV_C_PRESSURE_CRIT, 1.0f); x += 19.0f; }
   gd_tx(GD_PAPEL(18, 600), t, NV_C_TEXT_PRIMARY, x, 323.0f, 300.0f);
 }
 static void ga_textos(const char *t, const char *d, const char *dica) {

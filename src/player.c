@@ -11967,7 +11967,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   // O ESSENCIAL, nos dois estados: o ponto que respira e o estado.
   // P6c-D: o ponto que respira e VERDE ($ok), nunca o acento magenta.
   yc = y + 32.0f;
-  plrui_respira_cor(x + 6.0f, yc, 12.0f, agora, a, NV_C_V3_OK);
+  plrui_respira_cor(x + 6.0f, yc, 12.0f, agora, a, NV_C_PRESSURE_OK);
   { TxtLinha l = txt_linha(TXT_PAPEL_TITLE, "Abrindo fonte", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     txt_desenhar_alpha(l, x + 24.0f, yc - (float)l.h * 0.5f, a); }
   if (dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA) {

@@ -6809,7 +6809,7 @@ static void desenhaSemRede(float dx, float a) {
   b.x = c.x + c.w - 16.0f - b.w;
   dkBranco(c, 20.0f, 0x08, a);
   dkAroBranco(c, 20.0f, 0x14, a);
-  dkIcone("aj_cloud-off", c.x + 16.0f, c.y + 30.0f, 20.0f, NV_C_AMBER, a);
+  dkIcone("aj_cloud-off", c.x + 16.0f, c.y + 30.0f, 20.0f, NV_C_PRESSURE_WARN, a);
   if (redeBoaEm) {
     char h[16];
     struct tm tm;
@@ -7108,7 +7108,7 @@ static void desenhaSocialCab(int i, float dx, float y, float a) {
 // nao mostra nada a ninguem e nasce com o foco: OK duas vezes sem ler nao
 // publica nada. Devolve a altura ate a fila; dx == -1 so mede.
 static float socialPergunta(float dx, float y0, float a, int alcance) {
-  static const unsigned TINTA[3] = { NV_C_SENSE_BLUE, NV_C_GREEN, NV_C_AMBER };
+  static const unsigned TINTA[3] = { NV_C_SENSE_BLUE, NV_C_PRESSURE_OK, NV_C_PRESSURE_WARN };
   const char *tit = alcance ? "Quem pode ver o que você assiste?" : "Quer aparecer nas sugestões de amizade?";
   const char *txt = alcance
     ? "Até você escolher, sua atividade fica privada. Você pode mudar isso depois em “Como os outros veem você”."
@@ -7301,7 +7301,7 @@ static void desenhaAparecer(int i, float dx, float y, float alt, float a) {
                i18n(recomenda_aparecer() == REC_APARECER_SIM ? "Seu perfil aparece na busca"
                                                              : "Seu perfil não aparece na busca"), 532.0f, a);
   if (lig < 1.0f) dkFundo(t, 16.0f, NV_C_GLASS_SEG_ON, (1.0f - lig) * a);
-  dkFundo(t, 16.0f, NV_C_GREEN, lig * a);
+  dkFundo(t, 16.0f, NV_C_PRESSURE_OK, lig * a);
   dkFundo(b, 12.0f, NV_C_TEXT_PRIMARY, a);
 }
 
@@ -7920,7 +7920,7 @@ static void desenhaExcluirCat(float x0, float y, float a) {
   dkFundo(c, 22.0f, DK_COR(0x28, 0x28, 0x2B, 0xFF), a);
   dkAroBranco(c, 22.0f, 0x18, a);
   dkFundo(d, 24.0f, DK_COR(0xFF, 0x79, 0x79, 0x1C), a);
-  dkIcone("aj_trash-2", d.x + 13.0f, d.y + 13.0f, 22.0f, NV_C_STATUS_RED, a);
+  dkIcone("aj_trash-2", d.x + 13.0f, d.y + 13.0f, 22.0f, NV_C_PRESSURE_CRIT, a);
   dkTextoEm(24, 600, popTitulo, NV_C_TEXT_PRIMARY, d.x + 64.0f, d.y, 48.0f, c.w - 112.0f, a);
   dkTexto(21, 400, popSub, NV_C_GLASS_FG_66, x, y + 84.0f, 648.0f, a);
   for (int i = 0; i < 2 && i < popN; i++) {
@@ -8753,7 +8753,7 @@ static void senseDesenharAviso(GfxRect cr, int row, float a) {
   }
   else if (farolacao_rede_hdr_desligado_ativo()) snprintf(corpo, sizeof corpo, "%s", i18n("O Sense desativou o HDR. Você pode desfazer isso em Saúde da TV."));
   else snprintf(corpo, sizeof corpo, "%s", i18n("Veja os detalhes e diagnostique na Saúde."));
-  senseCaixaAviso(cr, "aj_activity", NV_C_AMBER, tit, 600, 24.0f, 0x12, a);
+  senseCaixaAviso(cr, "aj_activity", NV_C_PRESSURE_WARN, tit, 600, 24.0f, 0x12, a);
   dkBloco(21, 400, corpo, NV_C_GLASS_FG_88, cr.x + 24.0f, cr.y + 61.0f, cr.w - 48.0f, a, 2);
   { GfxRect b = { cr.x + 24.0f, cr.y + 123.0f, 0.0f, 56.0f };
     sensePilula(&b, "aj_arrow-right", i18n("Ver saúde da TV"), 600, 24.0f, senseAnimFoco(row), a); }
@@ -9189,7 +9189,7 @@ static void respLeque(GfxRect c, float a) {
       GfxRecorteAnt ant = gfx_recorte_dentro(c.x, c.y, c.w, c.h);
       const float fp[3] = { 0.0f, 0.5f, 1.0f };
       const unsigned fc[3] = { DK_COR(0x8F, 0xF0, 0xD2, 0x00), DK_COR(0x8F, 0xF0, 0xD2, 0x24), DK_COR(0x8F, 0xF0, 0xD2, 0x00) };
-      gfx_anel((GfxRect){ cx - R, cy - R, R * 2.0f, R * 2.0f }, 0.5f, 3.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), 0.8f * (1.0f - k) * a);
+      gfx_anel((GfxRect){ cx - R, cy - R, R * 2.0f, R * 2.0f }, 0.5f, 3.5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), 0.8f * (1.0f - k) * a);
       if (w > 0.0f && w < 1.0f) dkDegrade((GfxRect){ c.x - 160.0f + (c.w + 160.0f) * w, c.y, 160.0f, c.h }, 0.0f, 1, 3, fp, fc, a);
       gfx_recorte_voltar(ant);
     }
@@ -10822,7 +10822,7 @@ static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
           if (listaNovaCat && linhas[i].cat == listaNovaCat && !ajustes_animacoes_reduzidas() && agora - listaNovaT < 1700u) {
             float v = 1.0f - (float)(agora - listaNovaT) / 1700.0f;
             gfx_anel((GfxRect){ ra.x - 3.0f, ra.y - 3.0f, ra.w + 6.0f, ra.h + 6.0f }, 21.0f / (fminf(ra.w, ra.h) + 6.0f), 3.0f,
-                     GFX_TOK_RGB(NV_C_STATUS_GREEN), v * v * (3.0f - 2.0f * v) * a);
+                     GFX_TOK_RGB(NV_C_PRESSURE_OK), v * v * (3.0f - 2.0f * v) * a);
           }
 #ifdef NV_TOUCH_UI
           if (spPont && (!telefoneui_ativo() || !ctx_inline_painel_ativo()))

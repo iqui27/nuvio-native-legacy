@@ -1032,7 +1032,7 @@ static void hub2MpDesenharErro(float alpha) {
 
   /* Estado hMMUV centrado na Ilha 2 (HM-05) com CTA magenta (Gate R1 G3). */
   gfx_icone((GfxRect){cx - 24.0f, 344.0f, 48.0f, 48.0f}, "aj_wifi-off",
-            hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED), alpha);
+            hubR(NV_C_PRESSURE_CRIT), hubG(NV_C_PRESSURE_CRIT), hubB(NV_C_PRESSURE_CRIT), alpha);
   hubTxtCenter(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT),
                i18n("Marketplace indisponível"), cx, 410.0f, lw, NV_C_TEXT_PRIMARY, alpha);
   char errSub[192];
@@ -1405,7 +1405,7 @@ static void hub2MpDesenharConteudo(float alpha) {
       const char *dLbl = i18n("No rascunho");
       float dw = hubTxtBruta(dEst, dLbl, dirX, rr.y + 29.0f, 150.0f, NV_C_GLASS_MUT, ra, 1);
       gfx_icone((GfxRect){dirX - dw - 24.0f, rr.y + 30.0f, 18.0f, 18.0f}, "aj_check",
-                hubR(NV_C_STATUS_GREEN), hubG(NV_C_STATUS_GREEN), hubB(NV_C_STATUS_GREEN), ra);
+                hubR(NV_C_PRESSURE_OK), hubG(NV_C_PRESSURE_OK), hubB(NV_C_PRESSURE_OK), ra);
       dirX -= dw + 34.0f;
     } else if (mp->builtin) {
       float bw = hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), i18n("Nativo"), dirX, rr.y + 28.0f, 260.0f, NV_C_GLASS_MUT, ra, 1);
@@ -1580,7 +1580,7 @@ static void hub2MpDesenharConteudo(float alpha) {
     GfxRect rbox = {rx, factsY, rw, 52.0f};
     hubCardSurface(rbox, NV_R_CARD, alpha);
     gfx_icone((GfxRect){rbox.x + 18.0f, rbox.y + 15.0f, 22.0f, 22.0f}, "aj_lock",
-              hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), alpha);
+              hubR(NV_C_PRESSURE_WARN), hubG(NV_C_PRESSURE_WARN), hubB(NV_C_PRESSURE_WARN), alpha);
     hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Modo somente leitura (.wgt)"),
            rbox.x + 52.0f, rbox.y + 13.0f, rw - 72.0f, NV_C_TEXT_PRIMARY, alpha, 0);
   }
@@ -2358,7 +2358,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     GfxRect warn = {rx, ay, rw, 56.0f};
     hubCardSurface(warn, NV_R_CARD, 1.0f);
     gfx_icone((GfxRect){warn.x + 18.0f, warn.y + 16.0f, 22.0f, 22.0f}, "aj_triangle-alert",
-              hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
+              hubR(NV_C_PRESSURE_WARN), hubG(NV_C_PRESSURE_WARN), hubB(NV_C_PRESSURE_WARN), 1.0f);
     hubTxt(hubPapel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT),
            i18n("Pelo menos um recurso fica ligado."),
            warn.x + 52.0f, warn.y + 14.0f, rw - 72.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
@@ -2393,7 +2393,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     GfxRect warn = {rx, ay, rw, 64.0f};
     hubCardSurface(warn, NV_R_CARD, 1.0f);
     gfx_icone((GfxRect){warn.x + 18.0f, warn.y + 21.0f, 22.0f, 22.0f}, "aj_wifi-off",
-              hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED), 1.0f);
+              hubR(NV_C_PRESSURE_CRIT), hubG(NV_C_PRESSURE_CRIT), hubB(NV_C_PRESSURE_CRIT), 1.0f);
 
     const char *retryLbl = i18n("Tentar novamente");
     TxtEstilo bEst = hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_LABEL_S_WEIGHT);
@@ -2463,7 +2463,7 @@ static void hub2ResDesenhar(Uint32 agora) {
       GfxRect rbox = {rx, fy, rw, 52.0f};
       hubCardSurface(rbox, NV_R_CARD, 1.0f);
       gfx_icone((GfxRect){rbox.x + 18.0f, rbox.y + 15.0f, 22.0f, 22.0f}, "aj_lock",
-                hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
+                hubR(NV_C_PRESSURE_WARN), hubG(NV_C_PRESSURE_WARN), hubB(NV_C_PRESSURE_WARN), 1.0f);
       hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Modo somente leitura (.wgt)"),
              rbox.x + 52.0f, rbox.y + 13.0f, rw - 72.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     }

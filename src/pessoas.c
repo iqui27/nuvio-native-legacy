@@ -1804,7 +1804,7 @@ static float peAcoes(const PeVista *v, int i, float direita, float cy, Uint32 ag
     int amigo = !strcmp(p->relacao, "amigo");
     const char *rot = amigo ? i18n("Amigos") : i18n("Pedido enviado");
     float x = direita - txt_largura(NV_PE_FONTE(BODY_L), rot), d = NV_TXT_BODY_L_SIZE;
-    unsigned tok = amigo || feito ? NV_C_GREEN : NV_C_GLASS_FG_66;
+    unsigned tok = amigo || feito ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_66;
     peRotulo(NV_PE_FONTE(BODY_L), rot, x, cy, direita - x, NV_C_GLASS_FG, a);
     x -= NV_SP_FLOW00_INSET;
     gfx_icone((GfxRect){x, cy - d * .5f, d, d}, amigo || feito ? "aj_circle-check" : "aj_clock",

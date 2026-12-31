@@ -69,7 +69,7 @@ static void lkDesenhar(void) {
   tx = kx + 216.0f;
   for (i = 0; i < np; i++) gfx_cor((GfxRect){ tx - (float)np * 26.0f + 52.0f * (float)i + 11.0f, ky - 113.0f, 30.0f, 30.0f }, 0.5f, 1, 1, 1, i < AJP.n ? 1.0f : 0.24f);
   { const char *t = AJP.espera ? "Conferindo…" : AJP.erro ? "PIN incorreto. Tente de novo." : lkQuatro() ? "Digite os 4 números" : "Digite o PIN";
-    if (AJP.erro) l = txt_linha_bruta(AJ_TEXTO(TXT_AJ_TEXTO), i18n(t), GFX_TOK_BYTES(NV_C_V3_ERRO), 255); else l = ajTxt(TXT_AJ_TEXTO, t);
+    if (AJP.erro) l = txt_linha_bruta(AJ_TEXTO(TXT_AJ_TEXTO), i18n(t), GFX_TOK_BYTES(NV_C_PRESSURE_CRIT), 255); else l = ajTxt(TXT_AJ_TEXTO, t);
     txt_desenhar_alpha(l, tx - l.w * 0.5f, ky - 42.0f - l.h * 0.5f, AJP.erro ? 1 : 0.86f); }
   for (i = 0; i < n; i++) {
     float f = AJP.mola[i], a = AJP.espera ? 0.4f : 1.0f;
