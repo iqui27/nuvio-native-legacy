@@ -5921,7 +5921,8 @@ void player_ciclo_evento(Uint32 tipo) {
       if (isfinite(p) && p >= 0) posSeg = (float)p;
       gravarProgressoParcial(1, "background");
     }
-    if (aberto && juntos_no_player()) player_encerrar();
+    // Pouca memoria chega com o app na frente: a sessao da sala fica aberta.
+    if (tipo != SDL_APP_LOWMEMORY && aberto && juntos_no_player()) player_encerrar();
 #ifdef NV_TPK
     if (tipo == SDL_APP_LOWMEMORY) mkvfix_memoria_soltar("low memory");
 #endif
