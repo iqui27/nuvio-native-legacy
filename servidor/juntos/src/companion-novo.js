@@ -667,6 +667,11 @@ function nMove(ev) {
   }
 }
 document.addEventListener("pointermove", nMove);
+// A folha rola sozinha (touch-action:pan-y). Puxar para baixo do topo e' gesto
+// nosso: sem isto o navegador fica com o toque e cancela o ponteiro.
+document.addEventListener("touchmove", (ev) => {
+  if (nPega?.tipo === "folha" && ev.cancelable && ev.touches[0]?.clientY > nPega.y) ev.preventDefault();
+}, { passive: false });
 function nLarga(ev) {
   const p = nPega;
   if (!p || ev.pointerId !== p.id) return;

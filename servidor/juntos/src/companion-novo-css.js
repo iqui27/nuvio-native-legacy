@@ -144,6 +144,7 @@ small{font-size:13px;font-weight:500;color:var(--fg66);display:block}
 @media(prefers-reduced-motion:reduce){*,:before,:after{animation-duration:.12s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.12s!important}.v>*,.msg,.folha,.chamado,.painel,.leque img,.tvres img,.digs b{animation-name:surge!important}.voa{display:none}}
 [data-tema=claro] :is(#lente,.sw:not(.on),.scrub i){background:#0B0C0E1F}[data-tema=claro] .segm{background:#0B0C0E14}
 [data-tema=claro] :is(.area,.bl) .c:not(.on){background:#0B0C0E14}
+[data-tema=claro] .folha .digs span{background:#0B0C0E14}
 .casa{display:flex;justify-content:center;gap:16px;padding:6px 0 2px}.casa i,.casa span{width:58px;height:58px;border-radius:15px;background:var(--chip)}.casa span{box-shadow:0 0 0 2px var(--marca);background:none}.casa img{width:58px;height:58px;border-radius:15px;display:block;animation:pousa .7s .35s var(--mola) both}
 @keyframes pousa{from{transform:translateY(-70px) scale(1.5);opacity:0}}
 [data-tema=claro] .casa i{background:#0B0C0E14}

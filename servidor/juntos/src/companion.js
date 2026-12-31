@@ -2074,12 +2074,12 @@ function confirmarNovaTv() {
   if (substituida && substituida.celId !== nova.celId) encerrarVinculo(substituida).catch(() => {});
   return true;
 }
-function retomarTv() {
+function retomarTv(aoRenovar) {
   const cred = st.cred;
   if (!cred) return;
   renovarSessao().then((ok) => {
     if (st.cred !== cred) return;
-    if (ok) { conectarWs(); detectarPush(); agendarPollPendente(); }
+    if (ok) { conectarWs(); detectarPush(); agendarPollPendente(); aoRenovar?.(); }
     else if (st.cred && !ws) agendarReconexao();
   });
 }
@@ -2152,7 +2152,7 @@ function aplicarVinculoResgatado(d0, nomeCel) {
   st.bilhete = d0.bilhete || "";
   st.vapidPublica = d0.vapidPublica || "";
   st.recursos = Array.isArray(d0.recursos) ? d0.recursos.filter((x) => typeof x === "string").slice(0, 20) : [];
-  st.snap = { t: "estado", status: d0.estado || "pendente", expira: d0.expira, tvId: d0.tvId, nomeTv: d0.nomeTv || T.tvPadrao, celId: d0.celId, geracao: 1 };
+  st.snap = { t: "estado", status: d0.estado || "pendente", expira: d0.expira, tvId: d0.tvId, nomeTv: d0.nomeTv || T.tvPadrao, celId: d0.celId, geracao: 1, provisorio: true };
   if (d0.estado === "ativo" && !confirmarNovaTv()) return false;
   conectarWs();
   agendarPollPendente();
@@ -2255,7 +2255,7 @@ async function renovarSessao(esperandoAceite = false) {
     if (Array.isArray(d.recursos)) st.recursos = d.recursos.filter((x) => typeof x === "string").slice(0, 20);
     const virouAtivo = st.snap && st.snap.status === "pendente" && d.estado === "ativo";
     if (!st.snap || virouAtivo) {
-      st.snap = { t: "estado", status: d.estado || "pendente", expira: d.expira, tvId: d.tvId, nomeTv: st.cred.nomeTv, celId: d.celId, geracao: 1 };
+      st.snap = { t: "estado", status: d.estado || "pendente", expira: d.expira, tvId: d.tvId, nomeTv: st.cred.nomeTv, celId: d.celId, geracao: 1, provisorio: true };
     }
     if (virouAtivo && esperandoAceite) conectarWs();
     return true;
@@ -2358,12 +2358,14 @@ function tratarMensagemWs(m) {
     const prevFoco = prev && prev.focoTeclado ? prev.focoTeclado.celId : "";
     const nextFoco = m.focoTeclado ? m.focoTeclado.celId : "";
 
-    const mudouSessao = prev && (prevGer !== m.geracao || prev.perfil !== m.perfil ||
+    // O snap provisorio (antes do primeiro estado) nao tem dados de perfil: trocar
+    // de TV ja os apagou. So a aprovacao (pendente -> outro) e' sessao nova; senao
+    // a primeira resposta (ativo, restrito ou perfil em uso) apagava a central.
+    const mudouSessao = prev && (prev.provisorio ? prevStatus === "pendente" && m.status !== "pendente" :
+      prevGer !== m.geracao || prev.perfil !== m.perfil ||
       prevStatus !== m.status || (prevStatus === "restrito" && prevTela !== nextTela) || (prev.estado?.chave && prev.estado.chave !== m.estado?.chave));
-    if (mudouSessao) {
-      limparDadosPerfil();
-      if (m.status === "restrito" && (st.tab === "resenha" || st.tab === "letterboxd")) st.tab = "controle";
-    }
+    if (mudouSessao) limparDadosPerfil();
+    if ((mudouSessao || prev?.provisorio) && m.status === "restrito" && (st.tab === "resenha" || st.tab === "letterboxd")) st.tab = "controle";
     else if (typeof nF !== "undefined" && nF.campo.id && nF.campo.id !== m.estado?.campoId) {
       nF.campo = { id: 0, texto: "", ver: "" };
       if (nOcupado === "campo") nOcupado = "";
@@ -2528,11 +2530,10 @@ function desconectarLocal(motivo = "") {
       pintarAcento(fallback);
       deixarPassagem();
       render();
-      if (motivo) {
-        const saiu = saindo.nomeTv || T.tvPadrao, destino = fallback.nomeTv || T.tvPadrao;
-        dizer(fmt(T.tvDesconectadaNome, { n: saiu }) + " " + fmt(T.controleTv, { n: destino }));
-      }
-      retomarTv();
+      // O controle da outra TV so e anunciado depois que a sessao dela renovar.
+      const saiu = fmt(T.tvDesconectadaNome, { n: saindo.nomeTv || T.tvPadrao }), destino = fallback.nomeTv || T.tvPadrao;
+      if (motivo) dizer(saiu);
+      retomarTv(motivo ? () => dizer(saiu + " " + fmt(T.controleTv, { n: destino })) : undefined);
       return;
     }
   }

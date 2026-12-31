@@ -1995,7 +1995,7 @@ test("Cofre: o servidor repassa o envelope sem ler, so para quem pode", () => {
   assert.equal(enviosPara(l.mensagem(tvCx, { t: "cofre", celId: "cel-a", k, n, c: cifra }), "cel:cel-a", "cofre").length, 0);
 });
 
-function contextoUiTvs({ conta = true } = {}) {
+function contextoUiTvs({ conta = true, retomar = false } = {}) {
   const a = { tvId: "a".repeat(32), celId: "b".repeat(32), celSegredo: "segredo-a", nomeTv: "Sala", nomeCel: "Pixel", perfilNome: "Henrique" };
   const b = { tvId: "c".repeat(32), celId: "d".repeat(32), celSegredo: "segredo-b", nomeTv: "Quarto", nomeCel: "Pixel", perfilNome: "Ana" };
   const alvo = { tvId: "e".repeat(32), celId: "f".repeat(32), celSegredo: "segredo-c", nomeTv: "TV do escritório", nomeCel: "Pixel", perfilNome: "Henrique" };
@@ -2006,7 +2006,8 @@ function contextoUiTvs({ conta = true } = {}) {
   const app = ctx.document.createElement();
   ctx.document.getElementById = (id) => id === "app" ? app : null;
   const rodar = (s) => vm.runInContext(s, ctx);
-  rodar("retomarTv = () => {}; conectarWs = () => {}; agendarPollPendente = () => {}; detectarPush = () => {}");
+  if (!retomar) rodar("retomarTv = () => {}");
+  rodar("conectarWs = () => {}; agendarPollPendente = () => {}; detectarPush = () => {}");
   rodar(`st.snap = { status: "ativo", tvOnline: 1, geracao: 1, perfil: 1, perfilNome: "Henrique", nomeTv: "Sala", tela: "home", estado: { tela: "home" } };
     st.wsStatus = "online"; st.vapidPublica = "v"; st.pushEstado = "ok";
     st.recursos = ${JSON.stringify(conta ? ["tvs_conta_v1"] : [])};
@@ -2231,4 +2232,131 @@ test("Companion UI multi-TV: fluxo antigo de troca de codigo usa a nova confirma
   const html = rodar('st.codigoUrl = "123456"; nTrocar().html');
   assert.match(html, new RegExp('data-n="removerTv" data-v="' + a.tvId + '"'));
   assert.doesNotMatch(html, /data-n="folha" data-v="sair"/);
+});
+
+// Sessao renovada pelo caminho real (retomarTv -> renovarSessao), sem rede.
+const sessaoFalsa = { ok: true, status: 200, dados: { bilhete: "b", estado: "ativo", perfilDono: 1, expira: 9999999999,
+  perfilNome: "Henrique", recursos: ["tvs_conta_v1"] } };
+const primeiroEstado = (perfil = 1, status = "ativo") => "tratarMensagemWs(" + JSON.stringify({ t: "estado", status, tvOnline: 1,
+  geracao: 7, perfil, perfilNome: "Henrique", tela: "home", estado: { tela: "home" } }) + ")";
+
+function uiComSessao() {
+  const ui = contextoUiTvs({ retomar: true });
+  ui.ctx.postApi = async (rota) => rota === "/v1/companion/celular/sessao" ? sessaoFalsa
+    : rota === "/v1/companion/celular/tvs/vincular" ? { ok: false, status: 404, dados: null }
+    : { ok: true, status: 200, dados: { tvs: [] } };
+  return ui;
+}
+
+async function confereCentralMantida(rodar, status = "ativo") {
+  await new Promise(setImmediate);
+  rodar('st.wsStatus = "online"');
+  const antes = rodar("JSON.stringify([st.tab, nSub, nFolha, nTvsUi.erro])");
+  rodar(primeiroEstado(1, status));
+  assert.equal(rodar("JSON.stringify([st.tab, nSub, nFolha, nTvsUi.erro])"), antes, "o primeiro estado nao apaga a central");
+  assert.equal(rodar("nSub"), "tv");
+}
+
+test("Companion UI multi-TV: primeiro estado apos trocar de TV mantem a central, e troca de perfil ainda limpa", async () => {
+  const { rodar, b } = uiComSessao();
+  rodar(`nUsarTv("${b.tvId}"); nAbrirAdicionarTv()`);
+  await confereCentralMantida(rodar);
+  assert.equal(rodar("nFolha"), "tvs-add");
+  rodar('st.resenha.imdbAtivo = "tt1234567"');
+  rodar(primeiroEstado(2));
+  assert.equal(rodar("nFolha"), "", "perfil novo fecha a folha");
+  assert.equal(rodar("nSub"), "agora");
+  assert.equal(rodar("st.resenha.imdbAtivo"), "", "perfil novo apaga os dados do anterior");
+});
+
+test("Companion UI multi-TV: primeiro estado apos remover a TV ativa mantem a central", async () => {
+  const { rodar, a } = uiComSessao();
+  rodar(`nAbrirRemoverTv("${a.tvId}"); nConfirmarRemoverTv()`);
+  await confereCentralMantida(rodar);
+});
+
+test("Companion UI multi-TV: TV de destino na escolha de perfil ou com perfil em uso mantem a central", async () => {
+  for (const status of ["restrito", "pausado_perfil"]) {
+    const { rodar, a, b } = uiComSessao();
+    rodar(`nUsarTv("${b.tvId}"); nAbrirAdicionarTv()`);
+    await confereCentralMantida(rodar, status);
+    assert.equal(rodar("nFolha"), "tvs-add");
+    rodar(`nFecha(); nAbrirRemoverTv("${b.tvId}"); nConfirmarRemoverTv()`);
+    assert.equal(rodar("st.cred.tvId"), a.tvId);
+    await confereCentralMantida(rodar, status);
+  }
+});
+
+test("Companion UI multi-TV: primeiro estado apos cancelar ou falhar o vinculo mantem a central", async () => {
+  for (const cancelar of [true, false]) {
+    const { rodar, alvo } = uiComSessao();
+    rodar(`nPrepararVincularTv("${alvo.tvId}", true); nTvsUi.codigo = "123456"`);
+    const pedido = rodar("nVincularTvCodigo()");
+    if (cancelar) rodar("nCancelarVincularTv()");
+    await pedido;
+    await confereCentralMantida(rodar);
+    if (!cancelar) assert.equal(rodar("nTvsUi.erro"), rodar("N.codigoInvalido"));
+  }
+});
+
+test("Companion UI multi-TV: puxar a folha para baixo pelo toque fecha, rolar para cima continua do navegador", () => {
+  const ctx = contextoCompanion("");
+  const ouvintes = {};
+  ctx.document.addEventListener = (tipo, fn) => { (ouvintes[tipo] ||= []).push(fn); };
+  vm.runInContext(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1], ctx);
+  const folha = { scrollTop: 0, style: {}, setPointerCapture() {}, animate() {} };
+  const alvo = { closest: (s) => s === ".folha" ? folha : null };
+  const emite = (tipo, ev) => ouvintes[tipo].forEach((fn) => fn(ev));
+  const arrasta = (y) => {
+    let barrado = false;
+    emite("touchmove", { cancelable: true, touches: [{ clientY: y }], preventDefault: () => { barrado = true; } });
+    return barrado;
+  };
+  assert.equal(arrasta(300), false, "sem folha na mao o toque e' do navegador");
+  vm.runInContext('nFolha = "qr"', ctx);
+  emite("pointerdown", { pointerId: 1, button: 0, clientX: 10, clientY: 200, timeStamp: 0, target: alvo });
+  assert.equal(arrasta(180), false, "para cima rola o conteudo");
+  assert.equal(arrasta(320), true);
+  emite("pointermove", { pointerId: 1, clientX: 10, clientY: 320 });
+  emite("pointerup", { type: "pointerup", pointerId: 1, clientX: 10, clientY: 320, target: alvo });
+  assert.equal(vm.runInContext("nFolha", ctx), "");
+});
+
+test("Companion UI multi-TV: no tema claro as seis caixas aparecem sobre a folha branca", () => {
+  const css = paginaCompanion();
+  assert.match(css, /\[data-tema=claro\] \.folha \.digs span\{background:#0B0C0E14\}/);
+});
+
+test("Companion UI multi-TV: resposta atrasada da tentativa cancelada nao solta a nova", async () => {
+  const { ctx, rodar, a, alvo } = contextoUiTvs();
+  const respostas = [];
+  ctx.postApi = async () => new Promise((ok) => respostas.push(ok));
+  const lista = rodar("JSON.stringify(nTvsUi.conta)");
+  const tentar = () => {
+    rodar(`nTvsUi.conta = ${lista}; st.recursos = ["tvs_conta_v1"]; nPrepararVincularTv("${alvo.tvId}", true); nTvsUi.codigo = "123456"`);
+    return rodar("nVincularTvCodigo()");
+  };
+  const primeira = tentar();
+  rodar("nCancelarVincularTv()");
+  tentar();
+  assert.equal(respostas.length, 2);
+  respostas[0]({ ok: false, status: 0, dados: null });
+  await primeira;
+  assert.equal(rodar("nTvsUi.ocupado"), "vincular");
+  assert.equal(rodar("nTvsUi.alvo.tvId"), alvo.tvId);
+  rodar("nCancelarVincularTv()");
+  assert.equal(rodar("st.cred.tvId"), a.tvId);
+});
+
+test("Companion UI multi-TV: revogacao remota so anuncia o controle depois de renovar a outra TV", async () => {
+  const { ctx, rodar } = contextoUiTvs({ retomar: true });
+  let responder;
+  ctx.postApi = async () => new Promise((ok) => { responder = ok; });
+  ctx.ditos = [];
+  rodar("dizer = (t) => ditos.push(t); desconectarLocal(T.revogado)");
+  assert.ok(ctx.ditos.some((t) => t.includes("Sala")), "avisa qual TV saiu");
+  assert.ok(!ctx.ditos.some((t) => t.includes("Controle conectado")));
+  responder(sessaoFalsa);
+  await new Promise(setImmediate);
+  assert.match(ctx.ditos.at(-1), /Sala.*Controle conectado · Quarto/);
 });

@@ -411,8 +411,11 @@ function nVincularEspera() {
   espera.semAbas = true;
   return espera;
 }
+// Cada tentativa tem um numero: a resposta atrasada de uma cancelada nao mexe na nova.
+let nVezVinculo = 0;
 function nCancelarVincularTv() {
   if (nTvsUi.ocupado !== "vincular") return;
+  nVezVinculo++;
   pedidoPar++;
   st.pareando = false;
   if (restaurarTvAnterior()) retomarTv();
@@ -424,8 +427,10 @@ async function nVincularTvCodigo() {
   const tv = nTvsUi.alvo;
   if (!tv || nTvsUi.ocupado || nTvsUi.codigo.length !== 6) return;
   const origem = st.cred?.tvId || "", contaAnterior = nTvsUi.conta, recursosAnteriores = st.recursos;
+  const vez = ++nVezVinculo;
   nTvsUi.ocupado = "vincular"; nTvsUi.erro = ""; st.tab = "controle"; nSub = "tv"; nFolha = ""; render();
   const res = await vincularTvConta(tv.tvId, nTvsUi.codigo);
+  if (vez !== nVezVinculo) return;
   if (nTvsUi.alvo !== tv) { if (nTvsUi.ocupado === "vincular") nTvsUi.ocupado = ""; return; }
   if (!res.ok && res.status === 0 && st.cred?.tvId !== origem) {
     nTvsUi.ocupado = ""; nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.erro = "";
