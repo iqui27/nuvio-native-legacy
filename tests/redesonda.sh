@@ -12,7 +12,8 @@ def pegar(p):
     t = re.findall(p, app, re.M | re.S); assert len(t) == 1, p; return t[0]
 Path(sys.argv[1], "travada.inc").write_text('\n'.join(
     [pegar(r'^#define VOD_FONTE_BUFFER_MS [^\n]+')] +
-    [pegar(r'^static int %s\(void\) \{.*?^\}' % n) for n in ('travadaTemProxima', 'travadaPedeTroca')]))
+    [pegar(r'^static void perguntarInternet\(Uint32 agora\) \{.*?^\}')] +
+    [pegar(r'^static (?:int|void) %s\(void\) \{.*?^\}' % n) for n in ('travadaTemProxima', 'travadaPedeTroca', 'sondarEsperaFonte')]))
 PY
 flags=()
 if [[ ${SANITIZE:-0} = 1 ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all); fi

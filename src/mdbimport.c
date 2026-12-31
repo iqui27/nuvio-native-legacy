@@ -57,27 +57,46 @@ int mdbimport_wetrakr_planejado(const AioJsonNode *item, MdbRegistro *out) {
   return 1;
 }
 
-static int retomada(const AioJsonDoc *doc, const AioJsonNode *o, MdbRegistro *r) {
-  char tipo[12];
-  const AioJsonNode *p = aiojson_obj_get(o, "progress");
-  if (!p || p->type != AIOJSON_NUMBER ||
-      !aiojson_node_str(aiojson_obj_get(o, "type"), tipo, sizeof tipo)) return 0;
+static int percentual(const AioJsonDoc *doc, const AioJsonNode *p, MdbRegistro *r) {
+  if (!p || p->type != AIOJSON_NUMBER) return 0;
   char *fim;
   double pct = strtod(doc->src + p->start, &fim);
   if (fim != doc->src + p->end || !(pct > 0 && pct < 100)) return 0;
   r->valor = (int)(pct * 100 + 0.5);
-  if (!r->valor || r->valor >= 10000) return 0;
-  if (!strcmp(tipo, "movie")) return identificar(aiojson_obj_get(o, "movie"), &r->ids);
-  const AioJsonNode *ep = aiojson_obj_get(o, "episode");
+  return r->valor > 0 && r->valor < 10000;
+}
+
+static int episodio(const AioJsonDoc *doc, const AioJsonNode *ep, const char *campoTemporada,
+                    const AioJsonNode *serie, MdbRegistro *r) {
   int64_t temporada, numero;
-  if (strcmp(tipo, "episode") ||
-      !aiojson_node_int64(doc, aiojson_obj_get(ep, "season"), &temporada) ||
+  if (!aiojson_node_int64(doc, aiojson_obj_get(ep, campoTemporada), &temporada) ||
       !aiojson_node_int64(doc, aiojson_obj_get(ep, "number"), &numero) ||
       temporada < 0 || temporada > 32767 || numero < 1 || numero > 32767) return 0;
   r->midia = MDB_EPISODIO;
   r->temporada = (int)temporada;
   r->episodio = (int)numero;
-  return identificar(aiojson_obj_get(o, "show"), &r->ids);
+  return identificar(serie, &r->ids);
+}
+
+static int retomada(const AioJsonDoc *doc, const AioJsonNode *o, MdbRegistro *r) {
+  if (!percentual(doc, aiojson_obj_get(o, "progress"), r)) return 0;
+  const AioJsonNode *tipo = aiojson_obj_get(o, "type");
+  if (textoIgual(tipo, "movie")) return identificar(aiojson_obj_get(o, "movie"), &r->ids);
+  return textoIgual(tipo, "episode") &&
+         episodio(doc, aiojson_obj_get(o, "episode"), "season", aiojson_obj_get(o, "show"), r);
+}
+
+static int retomadaWe(const AioJsonDoc *doc, const AioJsonNode *o, MdbRegistro *r) {
+  const AioJsonNode *playback = aiojson_obj_get(o, "playback");
+  const AioJsonNode *status = aiojson_obj_get(playback, "status");
+  if (!textoIgual(status, "paused") && !textoIgual(status, "playing")) return 0;
+  if (!percentual(doc, aiojson_obj_get(playback, "progress_percent"), r)) return 0;
+  const AioJsonNode *tipo = aiojson_obj_get(o, "type");
+  if (r->midia == MDB_FILME)
+    return textoIgual(tipo, "movie") && identificar(o, &r->ids);
+  // Em compact=true, ids pertence ao episodio. A chave local usa show_ids.
+  return textoIgual(tipo, "episode") &&
+         episodio(doc, o, "season_number", aiojson_obj_get(o, "show_ids"), r);
 }
 
 static MdbEstado coletar(const AioJsonDoc *doc, const AioJsonNode *lista, MdbLeitura tipo,
@@ -87,7 +106,8 @@ static MdbEstado coletar(const AioJsonDoc *doc, const AioJsonNode *lista, MdbLei
     MdbRegistro r = {.tipo = tipo, .midia = midia, .valor = 1};
     int ok;
     if (out->fonte == MDB_FONTE_WETRAKR) {
-      ok = mdbimport_wetrakr_planejado(e->val, &r);
+      ok = tipo == MDB_LE_PLAYBACK ? retomadaWe(doc, e->val, &r)
+                                    : mdbimport_wetrakr_planejado(e->val, &r);
     } else if (tipo == MDB_LE_PLAYBACK) {
       ok = retomada(doc, e->val, &r);
     } else {
@@ -115,7 +135,7 @@ static int valido(const MdbSnapshot *local) {
   return local && local->total <= local->capacidade && (!local->capacidade || local->itens);
 }
 
-static MdbEstado acumular(MdbLeitura tipo, const MdbPagina *pagina, MdbPrevia *out) {
+static MdbEstado acumular(MdbLeitura tipo, MdbMidia midia, const MdbPagina *pagina, MdbPrevia *out) {
   if (!pagina || !pagina->json) return MDB_INVALIDO;
   AioJsonArena arena = {0};
   AioJsonDoc doc;
@@ -123,7 +143,7 @@ static MdbEstado acumular(MdbLeitura tipo, const MdbPagina *pagina, MdbPrevia *o
   MdbEstado estado = MDB_FORMATO;
   if (aiojson_parse(&arena, pagina->json, strlen(pagina->json), &doc) == AIOJSON_OK) {
     if (out->fonte == MDB_FONTE_WETRAKR || tipo == MDB_LE_PLAYBACK)
-      estado = coletar(&doc, doc.root, tipo, MDB_FILME, out);
+      estado = coletar(&doc, doc.root, tipo, midia, out);
     else {
       const AioJsonNode *filmes = aiojson_obj_get(doc.root, "movies");
       const AioJsonNode *series = aiojson_obj_get(doc.root, "shows");
@@ -181,7 +201,7 @@ MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitur
   if (estado != MDB_OK) return estado;
   if (tipo != MDB_LE_WATCHLIST && tipo != MDB_LE_PLAYBACK) return MDB_INVALIDO;
   MdbPrevia lote = *out;
-  estado = acumular(tipo, pagina, &lote);
+  estado = acumular(tipo, MDB_FILME, pagina, &lote);
   if (estado == MDB_OK) {
     reconciliar(local, &lote);
     if (geracao != mdblist_sync_geracao()) return MDB_SESSAO;
@@ -230,13 +250,14 @@ static unsigned long long sessaoAtual(const WeTrakrCliente *cliente) {
   return cliente ? cliente->geracao(cliente->contexto) : mdblist_sync_geracao();
 }
 
-static MdbResultado paginar(const WeTrakrCliente *cliente, const MdbSnapshot *local,
-                            MdbPrevia *out, int (*cancelado)(void)) {
-  const unsigned long long geracao = local->geracao;
+static MdbResultado lerPaginas(const WeTrakrCliente *cliente, unsigned long long geracao,
+                               MdbLeitura tipo, MdbMidia midia, MdbPrevia *lote,
+                               int (*cancelado)(void)) {
+  const char *caminho = "/sync/tracking/planning/all?compact=true";
+  if (tipo == MDB_LE_PLAYBACK)
+    caminho = midia == MDB_FILME ? "/sync/tracking/playing/movies?compact=true"
+                                 : "/sync/tracking/playing/episodes?compact=true";
   MdbResultado r = {.estado = MDB_OK};
-  MdbPrevia lote = reservar(out->capacidade);
-  if (!lote.itens) return (MdbResultado){.estado = MDB_CHEIO};
-  lote.fonte = cliente ? MDB_FONTE_WETRAKR : MDB_FONTE_MDBLIST;
   char (*cursores)[MDB_CURSOR_TAM] = calloc(MDB_IMPORT_MAX_PAGINAS, sizeof *cursores);
   if (!cursores) r.estado = MDB_CHEIO;
 
@@ -248,12 +269,11 @@ static MdbResultado paginar(const WeTrakrCliente *cliente, const MdbSnapshot *lo
     MdbPagina pagina = {0};
     const char *cursor = n ? cursores[n - 1] : NULL;
     if (cliente)
-      r = cliente->ler(cliente->contexto, geracao, "/sync/tracking/planning/all?compact=true",
-                       cursor, &pagina);
+      r = cliente->ler(cliente->contexto, geracao, caminho, cursor, &pagina);
     else
       r = mdblist_sync_ler(geracao, MDB_LE_WATCHLIST, NULL, cursor, 0, &pagina);
     if (geracao != sessaoAtual(cliente)) r.estado = MDB_SESSAO;
-    if (r.estado == MDB_OK) r.estado = acumular(MDB_LE_WATCHLIST, &pagina, &lote);
+    if (r.estado == MDB_OK) r.estado = acumular(tipo, midia, &pagina, lote);
     memcpy(cursores[n], pagina.cursor, MDB_CURSOR_TAM);
     if (cliente) free(pagina.json);
     else mdblist_pagina_limpar(&pagina);
@@ -263,12 +283,24 @@ static MdbResultado paginar(const WeTrakrCliente *cliente, const MdbSnapshot *lo
       if (!strncmp(cursores[i], cursores[n], MDB_CURSOR_TAM)) r.estado = MDB_FORMATO;
     if (r.estado == MDB_OK && n + 1 == MDB_IMPORT_MAX_PAGINAS) r.estado = MDB_CHEIO;
   }
+  free(cursores);
+  return r;
+}
+
+static MdbResultado paginar(const WeTrakrCliente *cliente, MdbLeitura tipo,
+                            const MdbSnapshot *local, MdbPrevia *out, int (*cancelado)(void)) {
+  const unsigned long long geracao = local->geracao;
+  MdbPrevia lote = reservar(out->capacidade);
+  if (!lote.itens) return (MdbResultado){.estado = MDB_CHEIO};
+  lote.fonte = cliente ? MDB_FONTE_WETRAKR : MDB_FONTE_MDBLIST;
+  MdbResultado r = lerPaginas(cliente, geracao, tipo, MDB_FILME, &lote, cancelado);
+  if (r.estado == MDB_OK && tipo == MDB_LE_PLAYBACK)
+    r = lerPaginas(cliente, geracao, tipo, MDB_EPISODIO, &lote, cancelado);
   if (r.estado == MDB_OK) {
     reconciliar(local, &lote);
     if (geracao != sessaoAtual(cliente)) r.estado = MDB_SESSAO;
   }
   if (r.estado == MDB_OK) publicar(lote, out);
-  free(cursores);
   free(lote.itens);
   return r;
 }
@@ -279,18 +311,28 @@ MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long g
   MdbResultado r = {.estado = iniciar(fonte, geracao, local, out)};
   if (r.estado != MDB_OK) return r;
 
-  return paginar(NULL, local, out, cancelado);
+  return paginar(NULL, MDB_LE_WATCHLIST, local, out, cancelado);
 }
 
-MdbResultado mdbimport_wetrakr_planning(const WeTrakrCliente *cliente,
-                                        const MdbSnapshot *local, MdbPrevia *out) {
+static MdbResultado previaWe(const WeTrakrCliente *cliente, MdbLeitura tipo,
+                              const MdbSnapshot *local, MdbPrevia *out) {
   if (!out) return (MdbResultado){.estado = MDB_INVALIDO};
   *out = (MdbPrevia){.itens = out->itens, .capacidade = out->capacidade};
   if (!cliente || !cliente->geracao || !cliente->ler || !valido(local) || !out->itens)
     return (MdbResultado){.estado = MDB_INVALIDO};
   if (!local->geracao || local->geracao != sessaoAtual(cliente))
     return (MdbResultado){.estado = MDB_SESSAO};
-  return paginar(cliente, local, out, NULL);
+  return paginar(cliente, tipo, local, out, NULL);
+}
+
+MdbResultado mdbimport_wetrakr_planning(const WeTrakrCliente *cliente,
+                                        const MdbSnapshot *local, MdbPrevia *out) {
+  return previaWe(cliente, MDB_LE_WATCHLIST, local, out);
+}
+
+MdbResultado mdbimport_wetrakr_retomadas(const WeTrakrCliente *cliente,
+                                         const MdbSnapshot *local, MdbPrevia *out) {
+  return previaWe(cliente, MDB_LE_PLAYBACK, local, out);
 }
 
 MdbEstado mdbimport_aplicar(const MdbPrevia *previa, size_t indice, int aceitarConflito,

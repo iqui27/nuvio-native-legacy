@@ -74,6 +74,11 @@ static int semRede;
 int rede_saude_offline(void) { return semRede; }
 static int perguntasRede;
 void redesonda_passo(unsigned t) { (void)t; perguntasRede++; }
+int redesonda_origem(const char *b, char *d, unsigned n) { (void)b; if (n) d[0] = 0; return 0; }
+void redesonda_extra(const char *o) { (void)o; }
+int redesonda_extra_falhou(void) { return 0; }
+int addons_n(void) { return 0; }
+const char *addons_base(int i) { (void)i; return ""; }
 static int pausado, pedidoDuracao, semAlternativa, bit4k;
 int player_pausa_pessoa(void) { return pausado; }
 int player_pediu_proxima_fonte(void) { int p = pedidoDuracao; pedidoDuracao = 0; return p; }
@@ -1319,6 +1324,34 @@ static void tokenRenovadoContinua(void) {
   printf("token renovado: %d pontos do pedido com o mesmo resultado OK\n", casos + 2);
 }
 #endif
+// Politica ligada e fila esgotada no worker: a falha real fica para o cartao.
+static void filaDaPoliticaGuardaACausa(void) {
+  enum { ESGOTA, SEM_MOTIVO, ESPERA, PARCIAL, FOLHA, SENSE_ESCALA, CASOS };
+  for (int caso = 0; caso < CASOS; caso++) {
+    resetar(); trocaSense = 0;
+    esperarFolha = 1; folhas = contextos = folhaParaTocar = 0; folhaNaTela = 1;
+    semResposta = 1; workerEsperar = caso == ESPERA;
+    // Miniatura: o Sense nunca assume.
+    aberto = caso == SENSE_ESCALA; mini = !aberto;
+    assert(pedirProximaFonteVOD(0, caso == SEM_MOTIVO ? 0 : 2) && worker);
+    concluirWorker();
+    coletaParcial = caso == PARCIAL;
+    if (caso == FOLHA) folhas = 1;
+    if (caso == SENSE_ESCALA) {
+      // O conserto em curso vence neste passo: o Sense escala e abre a folha.
+      reservaSense = 1;
+      assert(farol_conserto_iniciar(&senseConserto, FAROL_A_FONTE_OUTRO_FORMATO, FAROL_A_NENHUMA, agora, farolanel_seq()));
+      senseConsertoTitulo = 0; senseConsertoMotivo = 2; agora += FAROL_CONSERTO_PRAZO_MS;
+    }
+    processarFonteJob();
+    assert(fonteEscolhida == (caso == ESPERA ? -2 : -1) && aguardandoFonte == 2);
+    assert(fonteEsgotadaMotivo == (caso == ESGOTA || caso == SENSE_ESCALA ? 2 : 0));
+    assert(folhas == (caso == FOLHA || caso == SENSE_ESCALA));
+    limparFonteVOD(); assert(!fonteEsgotadaMotivo);
+    senseCancelarConserto(); reservaSense = aguardandoFonte = 0;
+  }
+  esperarFolha = folhas = contextos = folhaParaTocar = folhaNaTela = 0;
+}
 static void outraFonteRecusadaChegaAoSense(void) {
   resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   reservaSense = fonteVODTentativas = tocou = 1;
@@ -1368,6 +1401,7 @@ int main(int argc, char **argv) {
   sessaoVencidaNaTroca(); sessaoDaFila(); sessaoDaColetaParcial(); sessaoNaEntrega();
   recuperarApenasPedidoAtual();
   outraFonteRecusadaChegaAoSense();
+  filaDaPoliticaGuardaACausa();
 #ifndef I613_APP
   entradaVODSemPolitica();
   entradaPoliticaFria();

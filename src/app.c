@@ -946,6 +946,9 @@ static void largarFonteParcial(void) {
   if (fonteParcial) fonteParcial = autoEsperaN = 0;
 }
 static int fonteFalhaAutoHealMotivo;
+// A falha real que esgotou a fila no worker: o cartao mostra ela, e nao um
+// palpite sobre a lista (cache do debrid, conta sem plano).
+static int fonteEsgotadaMotivo;
 static int falhaVODOrientada;
 // O motivo 2 tambem vale para o prazo normal. So a troca antecipada
 // exige que a fonte que sobreviveu as sondas preserve a qualidade.
@@ -976,6 +979,22 @@ static double vodRenovarPos;
 static int    antAberta = -1;
 static int    antPreAuto, antPreTent;
 static Uint32 antPreDesde;
+// QUEDA DA INTERNET DEPOIS DE ABRIR (segurarQuedaInternet).
+#define QUEDA_VEREDITO_MS 25000u   // duas voltas da pergunta, com a conexao morta na primeira
+static enum { QUEDA_NAO, QUEDA_PERGUNTANDO, QUEDA_SEM_INTERNET, QUEDA_DA_FONTE } queda;
+static Uint32 quedaDesde;
+static double quedaPos;
+static char quedaUrl[NV_MEDIA_URL_MAX];
+static unsigned quedaRespostas;
+static int quedaPausada;   // a pessoa tinha pausado: a volta reabre pausada
+// Esta fonte ja tocou nesta reproducao. video_fonte_tocou so existe na LG, e uma
+// reabertura da mesma fonte o zera; este so zera quando entra outra fonte.
+static int vodTocou;
+static double vodTocouPos = -1.0, vodTocouSeg;
+// A fonte da sessao era do automatico (tambem a escolhida a mao com a politica
+// ligada) quando a lista foi recarregada: a travada dela continua trocando.
+static int guardadaAutomatica;
+static void vodTocouZerar(void) { vodTocou = quedaPausada = guardadaAutomatica = 0; vodTocouPos = -1.0; vodTocouSeg = 0.0; }
 static void limparFonteVOD(void);
 static void encerrarPedidoVencido(void);
 static void desfazerAntecipada(const char *porque);
@@ -1027,6 +1046,7 @@ static void definirFonteVOD(const char *url) {
   if (stream_url_eh_nzb(url)) { player_erro_fonte(); return; }
   fonteVODRetentou = 0;
   guardadaTocando = 0;
+  queda = QUEDA_NAO; vodTocouZerar();
   vodPreparo = PREPARO_LIVRE;
   vodRenovou = 0;
   bingeDaFonteAtual();
@@ -1347,7 +1367,7 @@ static void limparFonteVOD(void) {
   temRespostaVOD = 0;
   largarFonteParcial();
   fonteFalhaEsperando = fonteFalhaN = 0;
-  fonteFalhaAutoHealMotivo = 0;
+  fonteFalhaAutoHealMotivo = fonteEsgotadaMotivo = 0;
   limparTrocaCurta(); fonteCurtaDesde = 0;
   fonteFalhaManual = -1;
   fonteFalhaPos = -1.0; fonteFalhaLista = 0;
@@ -1367,6 +1387,7 @@ static void limparFonteVOD(void) {
   provaZerar();
   fonteVODDesde = 0;
   fonteManualDesde = 0;
+  queda = QUEDA_NAO; vodTocouZerar();
   player_definir_tentativa(0, 0);
   // Fonte limpa, fluxo novo: o pedido do Guia nao vale para a proxima lista.
   guiaVodIdx = -1;
@@ -2742,7 +2763,7 @@ static void vigiarFonteGuardada(void) {
   FontevoltaSinais g = {0};
   const char *motivo = NULL;
   Uint32 desde;
-  if (!voltaAtiva) return;
+  if (!voltaAtiva || (voltaAtiva == 2 && player_mini_ativo())) return;
   if (!player_aberto() || player_quer_sair() || player_id_canal()[0] || aguardandoFonte) {
     voltaAtiva = 0; return;
   }
@@ -2763,10 +2784,20 @@ static void vigiarFonteGuardada(void) {
     if (d == FV_ABRIU) {
       printf("[voltafonte] abriu em %u ms sem busca\n", (unsigned)desde);
       fflush(stdout);
-      voltaAtiva = fontefalha_ativa() ? 2 : 0;
+      voltaAtiva = 2;
       return;
     } }
   if (!motivo) return;
+  // Ja tinha aberto, e a troca de fonte esta desligada em Ajustes: o cartao de
+  // erro, como numa fonte da lista. Sem isto o filme congelava sem aviso.
+  if (voltaAtiva == 2 && !fontefalha_ativa() && !ajustes_fonte_repor()) {
+    char alvo[64];
+    alvoPlayer(alvo, sizeof alvo);
+    voltaAtiva = guardadaTocando = 0;
+    fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), motivo);
+    if (!player_fonte_falhou()) player_erro_fonte();
+    return;
+  }
   printf("[voltafonte] recuo para a busca: %s (%u ms)\n", motivo, (unsigned)desde);
   fflush(stdout);
   marco("abrir: fonte guardada falhou, busca normal");
@@ -2776,7 +2807,7 @@ static void vigiarFonteGuardada(void) {
       (g.carregando && !g.quadro && desde > FONTEVOLTA_PRAZO_MS)) {
     Stream s; char alvo[64];
     alvoPlayer(alvo, sizeof alvo);
-    if (!fonteProvouTocar() &&
+    if (!vodTocou && !fonteProvouTocar() &&   // recarregar a lista zera a prova, nao vodTocou
         fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), SDL_GetTicks(), &s))
       fontesmortas_marcar(&s);
   }
@@ -3122,7 +3153,7 @@ static int trocaCurtaValida(int destino) {
 // O -1 sozinho devolveria a escolha ao seletor do novo perfil. Encerrar
 // a espera sem adotar a URL nem as tentativas da copia do worker.
 static void encerrarPedidoVencido(void) {
-  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = 0;
+  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = fonteEsgotadaMotivo = 0;
   temRespostaVOD = 0;
   largarFonteParcial();
   fonteNextManualIdx = -1;
@@ -3144,7 +3175,7 @@ static int origemCurtaMudou(void) {
 static void recusarTrocaCurta(void) {
   // Uma troca de perfil nunca abre a folha da conta anterior.
   if (!nv_perfil_fonte_atual(fonteCurtaPerfil)) { encerrarPedidoVencido(); return; }
-  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = 0;
+  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = fonteEsgotadaMotivo = 0;
   temRespostaVOD = 0;
   fonteEscolhida = -1;
   if (fonteCurtaMantida && !origemCurtaMudou()) {
@@ -3345,8 +3376,13 @@ static void processarFonteJob(void) {
         int motivo = fonteFalhaAutoHealMotivo;
         fonteFalhaAutoHealMotivo = 0;
         if (fonteEscolhida < 0 && trocaCurtaPendente()) recusarTrocaCurta();
-        else if (fonteEscolhida < 0)
-          (void)senseTentarAutoHealEsgotamento(job->falhaEstado, motivo);
+        else if (fonteEscolhida < 0) {
+          // Antes do Sense: ao escalar ele mesmo abre a folha.
+          int guarda = job->falhaEstado == FONTEFALHA_FIM && motivo > 0 &&
+                       !addons_busca_parcial() && !stream_folha_aberta();
+          if (!senseTentarAutoHealEsgotamento(job->falhaEstado, motivo) && guarda)
+            fonteEsgotadaMotivo = motivo;
+        }
       }
     } else if (geracao == fontePedidoGeracao &&
                geracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire) &&
@@ -4563,6 +4599,7 @@ static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   if (motivo != 2) limparTrocaCurta();
   if (!fonteCurtaMantida) juntos_preferir_reserva();
   fonteFalhaAutoHealMotivo = motivo;
+  fonteEsgotadaMotivo = 0;
   fonteCurtaPedido = geracao;
   fonteCurtaDesde = fonteCurtaMantida ? fonteVODDesde : 0;
   aguardandoFonte = 2;
@@ -5696,6 +5733,12 @@ static void atualizarMotivoInicio(void) {
     if (ultTxt[0]) { ultTxt[0] = 0; ultMotivo = -1; player_definir_motivo_inicio(""); }
     return;
   }
+  // Esperando a internet: nem tentativa nem debrid explicam a espera.
+  if (queda == QUEDA_SEM_INTERNET) {
+    snprintf(ultTxt, sizeof ultTxt, "%s", i18n("Conexão caiu, reconectando…")); ultMotivo = -1;
+    player_definir_motivo_inicio(ultTxt);
+    return;
+  }
   memset(&sn, 0, sizeof sn);
   memset(&ai, 0, sizeof ai);
   // Com a candidata ja aberta antes do veredito (antAberta) a espera e de ABRIR:
@@ -5810,6 +5853,81 @@ static void guardarPosicaoFonteFalha(void) {
     double pos = posicaoRecuperacaoVOD(video_pos(), 0);
     if (pos >= 0.0 && isfinite(pos)) fonteFalhaPos = pos;
   }
+}
+// A INTERNET CAIU E O PLAYER DESISTIU DE RECONECTAR. A fonte nao tem culpa:
+// trocar, marcar como morta ou buscar outra so gastaria as alternativas, que
+// tambem nao abrem. Um filme que ja tinha tocado espera a internet e reabre a
+// MESMA fonte no mesmo ponto. 1 = segurando, os vigias de fonte nao decidem.
+// Recusa do servidor (HTTP) e formato chegaram pela internet: seguem o de sempre.
+// As partes de um filme tem recuperacao propria (vigiarPartes).
+static void perguntarInternet(Uint32 agora);
+static void notarVodTocou(void) {
+  double p;
+  if (vodTocou || !(player_aberto() || player_mini_ativo()) || player_id_canal()[0] || aguardandoFonte ||
+      !video_pronto() || !video_tocando() || video_reconectando() || video_falhou()) return;
+  p = video_pos();
+  if (vodTocouPos >= 0.0 && p > vodTocouPos && p - vodTocouPos <= 5.0) vodTocouSeg += p - vodTocouPos;
+  vodTocouPos = p;
+  if (vodTocouSeg >= 0.5) vodTocou = 1;
+}
+static int segurarQuedaInternet(void) {
+  Uint32 agora = SDL_GetTicks();
+  int causa;
+  notarVodTocou();
+  if (!(player_aberto() || (queda == QUEDA_SEM_INTERNET && player_mini_ativo())) ||
+      player_quer_sair() || player_id_canal()[0] || aguardandoFonte ||
+      parteFase != PF_NADA || tbRec.fase) { queda = QUEDA_NAO; return 0; }
+  if (queda == QUEDA_SEM_INTERNET) {
+    perguntarInternet(agora);
+    if (rede_saude_offline()) return 1;
+    printf("[fonte] internet de volta em %u ms: reabrindo a mesma fonte em %.0f s\n",
+           (unsigned)(agora - quedaDesde), quedaPos);
+    fflush(stdout);
+    queda = QUEDA_NAO;
+    if (quedaPos >= 0.0) { fonteFalhaPos = quedaPos; player_definir_retomada_fonte(quedaPos); }
+    player_definir_fonte(quedaUrl);
+    // Prazo de abertura inteiro, com quem ja cuidava desta fonte.
+    if (fonteVODAutomatica) fonteVODDesde = inicioPrazoFonte();
+    else if (guardadaTocando) {
+      voltaAtiva = 1; voltaDesde = inicioPrazoFonte();
+      fontevolta_conferir_fonte(&voltaFonte);
+    } else fonteManualDesde = inicioPrazoFonte();
+    return 1;
+  }
+  if (quedaPausada && video_pronto() && !player_carregando()) { quedaPausada = 0; player_pausar(1); }
+  // Enquanto o player tenta sozinho a pergunta ja corre: ao desistir, ha resposta.
+  if (video_reconectando()) {
+    if (vodTocou) perguntarInternet(agora);
+    queda = QUEDA_NAO;
+    return 0;
+  }
+  if (!video_falhou() || player_fonte_falhou()) { queda = QUEDA_NAO; return 0; }
+  if (queda == QUEDA_DA_FONTE) return 0;
+  causa = fontesonda_causa(video_erro_texto(), NULL);
+  if (!vodTocou || causa == FS_CAUSA_HTTP || causa == FS_CAUSA_FORMATO) {
+    queda = QUEDA_DA_FONTE; return 0;
+  }
+  if (queda == QUEDA_NAO) { queda = QUEDA_PERGUNTANDO; quedaDesde = agora; quedaRespostas = redesonda_respostas(); }
+  perguntarInternet(agora);
+  if (!rede_saude_offline()) {
+    // Um endereco que respondeu DEPOIS da queda prova que ha internet.
+    if (redesonda_respostas() != quedaRespostas ||
+        agora - quedaDesde >= QUEDA_VEREDITO_MS) { queda = QUEDA_DA_FONTE; return 0; }
+    return 1;
+  }
+  { const char *url = player_fonte_url();
+    if (!url || !*url || strlen(url) >= sizeof quedaUrl) { queda = QUEDA_DA_FONTE; return 0; }
+    snprintf(quedaUrl, sizeof quedaUrl, "%s", url); }
+  quedaPos = posicaoRecuperacaoVOD(video_pos(), 1);
+  if (!isfinite(quedaPos)) quedaPos = fonteFalhaPos;
+  queda = QUEDA_SEM_INTERNET;
+  quedaPausada |= player_pausa_pessoa() && !juntos_no_player();   // na sala quem pausa e ela
+  printf("[fonte] sem internet em %.0f s: a mesma fonte espera a volta\n", quedaPos);
+  fflush(stdout);
+  if (quedaPos >= 0.0) player_definir_retomada_fonte(quedaPos);
+  if (!esperarRecuperacaoVOD())
+    player_toast_ex(i18n("Conexão caiu, reconectando…"), 3000, "aj_wifi-off", PLR_TOM_LIMITE);
+  return 1;
 }
 // One fresh addon query per interrupted VOD; silent workers have a deadline.
 static void renovarVodInterrompido(void) {
@@ -6011,6 +6129,23 @@ static int travadaTemProxima(void) {
   negouLista = fonteFalhaLista;
   return tem;
 }
+// Pergunta se ha internet. Alem dos dois enderecos publicos vai um add-on da
+// pessoa. Quem respondeu fica; quem falhou da a vez ao seguinte. Revezar sempre
+// faria um add-on fora do ar piscar "sem internet" e o prazo da troca nunca fechar.
+static void perguntarInternet(Uint32 agora) {
+  static unsigned vez;
+  static Uint32 trocou;
+  if (!trocou || agora - trocou >= REDESONDA_CADENCIA_MS) {
+    char origem[160] = "";
+    int n = addons_n();
+    trocou = agora ? agora : 1;
+    if (redesonda_extra_falhou()) vez++;
+    for (int i = 0; i < n; i++, vez++)
+      if (redesonda_origem(addons_base((int)(vez % (unsigned)n)), origem, sizeof origem)) break;
+    redesonda_extra(origem);
+  }
+  redesonda_passo(agora);
+}
 // 1 = trocar, 0 = nada a fazer, -1 = o buffer ainda anda, espera por ele.
 // Antes de a fonte abrir quem decide e aberturaVencida: Android e TPK contam o
 // primeiro buffer como travada, e um 4K que leva 50 s para abrir seria
@@ -6029,7 +6164,7 @@ static int travadaPedeTroca(void) {
   // O filme so fala com o host da fonte, que sozinho nao prova nada: pergunta
   // a outros dois. Sem internet continua perguntando, mesmo que o filme ja
   // tenha voltado a andar, para o sinal nao ficar velho.
-  if (abriu && !player_pausa_pessoa() && (offline || ms >= REDESONDA_ESPERA_MS)) redesonda_passo(agora);
+  if (abriu && !player_pausa_pessoa() && (offline || ms >= REDESONDA_ESPERA_MS)) perguntarInternet(agora);
   if (!abriu || player_pausa_pessoa() || semInternet) {
     livre = agora ? agora : 1;
     return 0;
@@ -6046,6 +6181,14 @@ static int travadaPedeTroca(void) {
   }
 #endif
   return travadaTemProxima();
+}
+// Espera longa pela busca: com um add-on so o detector nunca via dois hosts.
+static void sondarEsperaFonte(void) {
+  static Uint32 desde;
+  Uint32 agora = SDL_GetTicks();
+  if (aguardandoFonte != 1 || addons_estado() != ADD_BUSCANDO) desde = 0;
+  else if (!desde) desde = agora ? agora : 1;
+  else if (agora - desde >= REDESONDA_ESPERA_MS) perguntarInternet(agora);
 }
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
@@ -6224,7 +6367,8 @@ static void vigiarTravadaGuardada(void) {
   static Uint32 olhou, buscou;
   if (!guardadaTocando || fonteVODAutomatica || aguardandoFonte || player_id_canal()[0] ||
       !player_aberto() || player_quer_sair() || parteFase != PF_NADA || tbRec.fase ||
-      video_reconectando() || video_falhou() || player_fonte_falhou() || ajustes_fonte_manual() ||
+      video_reconectando() || video_falhou() || player_fonte_falhou() ||
+      (ajustes_fonte_manual() && !guardadaAutomatica) ||
       (!fontefalha_ativa() && !ajustes_fonte_repor()) || travadaPedeTroca() <= 0) return;
   // Com a folha de Fontes aberta quem escolhe e a pessoa. Depois de
   // travadaPedeTroca, que segue medindo a internet enquanto isso.
@@ -9783,7 +9927,10 @@ static int senseExecutarConserto(int acao) {
 
 static void senseEscalarErroVOD(int motivo) {
   fonteVODAutomatica = 0;
-  if (motivo == 2 || motivo == 3)
+  if ((motivo == 2 || motivo == 3) && rede_saude_offline())
+    player_erro_fonte_motivo(i18n("A TV está sem internet."),
+        i18n("Confira a internet da TV e tente de novo, ou escolha outra fonte."));
+  else if (motivo == 2 || motivo == 3)
     player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
                                               : "A fonte respondeu, mas não entregou dados suficientes."),
         i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
@@ -9912,8 +10059,9 @@ static void concluirProximaVOD(int resultado, int conferidas, unsigned lista) {
   // O consumidor ja cobra a candidata final; somar as anteriores do job.
   if (conferidas > 1) fonteVODTentativas += conferidas - 1;
   if (resultado < 0 && motivo && !addons_busca_parcial() &&
-      !stream_regra_bloqueou() && !stream_folha_aberta())
-    (void)senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, motivo);
+      !stream_regra_bloqueou() && !stream_folha_aberta() &&
+      !senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, motivo))
+    fonteEsgotadaMotivo = motivo;
 }
 
 // O guia toma o foco. Aguarde as tentativas do player e do Sense e deixe
@@ -11796,6 +11944,47 @@ static void testeLocalPlayer(void) {
 }
 #endif
 
+// RECARREGAR A LISTA NA FOLHA DE FONTES com o filme no ar. A busca nova zera a
+// sessao de fontes, e o filme ficava sem vigia: travado, nao trocava mais. O que
+// toca passa a ser a fonte aberta fora da lista, como a do Continuar, e
+// vigiarFonteGuardada/vigiarTravadaGuardada cuidam dela com a lista nova.
+// Escolha a mao sem troca automatica continua sem troca; so o prazo dela fica.
+static void recarregarListaDoPlayer(void) {
+  static Stream s;
+  const Stream *at = stream_item(stream_atual());
+  int auto_ = !player_id_canal()[0] && !aguardandoFonte && parteFase == PF_NADA &&
+              (fonteVODAutomatica || guardadaTocando || voltaAtiva);
+  Uint32 manual = fonteManualDesde, desde = fonteVODAutomatica ? fonteVODDesde : voltaDesde;
+  double pos = fonteFalhaPos;
+  int quedaAntes = queda, tocou = vodTocou, pausada = quedaPausada;
+  int automatica = fonteVODAutomatica || guardadaAutomatica;
+  const char *url = queda == QUEDA_SEM_INTERNET ? quedaUrl : player_fonte_url();
+  if (auto_ && !fonteVODAutomatica) at = &voltaFonte;
+  auto_ = auto_ && at && (at->url[0] || (url && url[0]));
+  if (auto_) {
+    s = *at;
+    // Vale a que toca: torrent resolvido pelo app nao tem URL na linha, e a
+    // recuperacao do TorBox abre um link novo sem mudar a linha.
+    if (url && url[0]) snprintf(s.url, sizeof s.url, "%s", url);
+  }
+  buscarParaPlayerModo(1);
+  if (player_id_canal()[0] || aguardandoFonte) return;
+  fonteFalhaPos = pos;
+  fonteManualDesde = manual;
+  queda = quedaAntes;   // sem internet, o filme continua esperando por ela
+  vodTocou = tocou; quedaPausada = pausada;
+  if (!auto_) return;
+  voltaFonte = s;
+#ifdef NV_ANDROID
+  stream_contexto_guardado(&voltaFonte);
+#endif
+  guardadaTocando = 1;
+  guardadaAutomatica = automatica;
+  voltaDesde = desde ? desde : inicioPrazoFonte();
+  voltaAtiva = tocou || !player_carregando() ? 2 : 1;
+  if (voltaAtiva == 1) fontevolta_conferir_fonte(&voltaFonte);
+}
+
 void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
   testeLocalPlayer(); testeTela();
@@ -13609,6 +13798,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     if (addons_estado() != ADD_BUSCANDO) guiaTorrentRepetir = 0;
   }
+  sondarEsperaFonte();
   FonteFalhaSessao *previaFonte = NULL;
   if (aguardandoFonte == 1 && !guiaTorrentRepetir && fonteParcialValida() &&
       (addons_estado() != ADD_BUSCANDO || decisaoParcialPronta(&previaFonte))) {
@@ -13811,6 +14001,7 @@ void app_atualizar(float dt, Uint32 agora) {
       else if (!repetirPrimeira)
         stream_definir_atual(fonteEscolhida);
       if (s) {
+        fonteEsgotadaMotivo = 0;
         // A afirmacao de HDR/DV vai ANTES do tocar: e ela que o bind do ACB
         // descreve ao tv.display. Sem isto o C9 exibe tudo mapeado em SDR.
         video_definir_dv(s->dolbyVision);
@@ -13864,7 +14055,9 @@ void app_atualizar(float dt, Uint32 agora) {
         printf("[fonte] primeira da lista nao serviu; conferindo a seguinte (%d/%d)\n",
                fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
         player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
-        (void)pedirProximaFonteVOD(stream_atual(), 0);
+        // Continuacao do mesmo failover: a causa nao se perde no pedido.
+        int esgotada = fonteEsgotadaMotivo;
+        if (pedirProximaFonteVOD(stream_atual(), 0)) fonteEsgotadaMotivo = esgotada;
       }
       // AS REGRAS DE AUTO-PLAY NAO DEIXARAM NENHUMA (#202: so add-ons
       // permitidos sem "usar os outros", ou regex exigida que nada casa): a
@@ -13877,9 +14070,12 @@ void app_atualizar(float dt, Uint32 agora) {
       }
       else {
         int eraCanal = player_id_canal()[0] != 0;   // a previa que falha fecha a sessao do canal
+        int esgotada = eraCanal ? 0 : fonteEsgotadaMotivo;
         limparFonteVOD();
-        const char *dica = erroSemFonte();
-        if (!eraCanal) {
+        // Ja abre a folha, com o contexto proprio.
+        if (esgotada > 0) senseEscalarErroVOD(esgotada);
+        const char *dica = esgotada > 0 ? NULL : erroSemFonte();
+        if (!eraCanal && esgotada <= 0) {
           folhaParaTocar = 1;
           // A dica pertence ao resultado atual. A folha já a mostra no corpo
           // vazio e preserva o contexto do episódio ao recarregar a lista.
@@ -14181,7 +14377,9 @@ void app_atualizar(float dt, Uint32 agora) {
     nv_ls_zerar(&liveStall);   // fora de canal / fonte em troca: o vigia recomeca do zero
   }
 
-  vigiarFonteGuardada();
+  int semInternetVOD = segurarQuedaInternet();
+  player_espera_internet(queda == QUEDA_SEM_INTERNET);
+  if (!semInternetVOD) vigiarFonteGuardada();
   vigiarPartes();
   guardarPosicaoFonteFalha();
   registrarFonteVODTocando();
@@ -14241,10 +14439,12 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   atenderPedidoProximaFonte();
-  renovarVodInterrompido();
+  if (!semInternetVOD) renovarVodInterrompido();
   vigiarTbRecuperar();
-  vigiarTravadaGuardada();
-  tentarProximaFonteVOD();
+  if (!semInternetVOD) {
+    vigiarTravadaGuardada();
+    tentarProximaFonteVOD();
+  }
   senseAvancarConserto(agora);
   lembrarAutomatica();
   bingeDaFonteAtual();
@@ -14274,7 +14474,7 @@ void app_atualizar(float dt, Uint32 agora) {
     ajustes_abrir_na_espera_fonte();
     trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
   }
-  vigiarAberturaManual();
+  if (!semInternetVOD) vigiarAberturaManual();
   orientarFalhaVOD();
   processarTorrentJob();
 
@@ -14533,7 +14733,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   if (aguardandoFonte != 2 && stream_folha_recarregar()) {
-    if (player_aberto()) buscarParaPlayerModo(1);
+    if (player_aberto()) recarregarListaDoPlayer();
     else {
       const CatItem *ci=cat_item(detail_indice()); char id[64];
       idDoAlvo(ci,id,sizeof id);

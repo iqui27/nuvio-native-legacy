@@ -11076,12 +11076,13 @@ static const char *fraseFolhaVazia(char *frase, size_t cap, int *voltar) {
       tem = 1;
     } else tem = addons_motivo_vazio_dica(causa, sizeof causa, &dica);
     if (tem) {
-      *voltar = dica != NULL;
+      *voltar = dica != NULL && tem != 2;
       if (!frase) return NULL;
       if (!dica) dica = p2p > 0
           ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
           : i18n("Use Recarregar para tentar novamente.");
-      snprintf(frase, cap, "%s. %s", causa, dica);
+      size_t fim = strlen(causa);
+      snprintf(frase, cap, fim && causa[fim - 1] == '.' ? "%s %s" : "%s. %s", causa, dica);
       s = frase;
     }
   }

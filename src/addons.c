@@ -19,6 +19,7 @@
 #include "addonstats.h"
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) int addonstats_isolado_s(const char *chave) { (void)chave; return 0; }
+__attribute__((weak)) int rede_saude_offline(void) { return 0; }
 #endif
 #include "faroltexto.h"
 #include "aionotice.h"
@@ -4490,6 +4491,12 @@ int addons_motivo_vazio_dica(char *dst, unsigned n, const char **dica) {
       snprintf(dst, n, i18n("Erro HTTP %d"), r->causaVod);
     }
     return 1;
+  }
+  // Ninguem respondeu e a TV esta sem internet: a culpa nao e do add-on.
+  if (r->consultados && !r->responderam && r->semResposta && rede_saude_offline()) {
+    snprintf(dst, n, "%s", i18n("A TV está sem internet."));
+    if (dica) *dica = i18n("Confira a internet da TV e tente de novo, ou escolha outra fonte.");
+    return 2;
   }
   int canal = !strcmp(alvoTipo, "tv") || !strcmp(alvoTipo, "channel") ||
               !strcmp(alvoTipo, "channels") || !strcmp(alvoTipo, "live") ||

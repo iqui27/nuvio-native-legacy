@@ -1226,6 +1226,7 @@ static double retomarFonteSeg = -1.0;
 // O ponto salvo passou do fim da fonte atual, que por isso tocou do inicio.
 // Vale ate uma fonte aplicar a retomada ou a sessao acabar.
 static int pontoRecusado;
+static double pontoRecusadoSeg;   // o maior ponto recusado enquanto a guarda vale
 #ifdef NV_SHOT_HOOKS
 // Capturas: o ponto (s) do arquivo que a fonte desta abertura vai buscar (-1 = nenhum).
 double player_shot_retomada_fonte(void) { return retomarFonteSeg; }
@@ -1504,6 +1505,10 @@ static void inicioAvancou(double segundos) {
 }
 static int concluiuAgora(double cred);
 static double duracaoCatalogo(void);
+static int duracaoNaoEDoTitulo(void);
+// O AVISO DE DOIS MINUTOS (C9, 30/12): fora de cache, o debrid entrega um video
+// de 120 s. As guardas de "menos de 120 s" nao o pegam.
+#define PLR_AVISO_MAX_S 125.0
 static int introIdx=-1, introT=-1, introE=-1;
 // Com que id o TheIntroDB foi perguntado (0 = imdb). Muda quando o TMDB do
 // episodio chega depois da abertura (2.0.3): pede de novo por tmdb_id.
@@ -1698,6 +1703,8 @@ void player_aprender_creditos(void) {
 // addons > Escolha da fonte (player_pediu_ajustes_fonte). Transitoria: some
 // sozinha quando a abertura acaba, e nunca segura nada.
 static char motivoInicio[112];
+static int esperaInternet;   // o app segura a mesma fonte ate a internet voltar
+void player_espera_internet(int sim) { esperaInternet = sim; }
 static int pedAjFonte;
 void player_definir_motivo_inicio(const char *texto) {
   snprintf(motivoInicio, sizeof motivoInicio, "%s", texto ? texto : "");
@@ -2956,7 +2963,7 @@ static int recomecoSegura(double pos, double dur) {
   // FONTE CURTA: o ponto passou do fim dela, e a mesma fracao chega muito
   // antes. Aqui valem os segundos, tambem na fonte que assumir a posicao.
   if (pontoRecusado) {
-    double alvo = recomeco.pos > 0.0 ? recomeco.pos : retomarSeg;
+    double alvo = fmax(recomeco.pos, pontoRecusadoSeg);
     if (pos <= alvo) return 1;
     printf("[player] fonte curta: passou do ponto salvo (%.0f s), a posicao real vale\n", alvo);
     fflush(stdout);
@@ -3041,11 +3048,11 @@ void player_recomecar(void) {
 static int partesVirt(double *vp, double *vd, int *ultima);
 // O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
 // qualquer % > 0) e o guarda dele: o Start over confirmado e o salto recusado
-// o armam (recomecoPedido).
+// o armam (recomecoPedido), e a fonte curta que recusou o ponto tambem.
 static int recomecoRewatchPct(void) {
   const CatItem *c = item();
   int rt = 0, re = 0, rp = 0;
-  if (!recomecoPedido || !sessaoRewatch || !c || !c->imdb[0]) return 0;
+  if ((!recomecoPedido && !pontoRecusado) || !sessaoRewatch || !c || !c->imdb[0]) return 0;
   return rewatch_parcial_de(c->imdb, &rt, &re, &rp) && rt == epT && re == epE && rp > 0 ? rp : 0;
 }
 // A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
@@ -3108,9 +3115,7 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   recomecoPontoArquivoIni = 0.0;
   return 0;
 }
-// O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
-// ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
-int player_guarda_arquivo(void) {
+static int guardaArquivoAgora(void) {
   int temPos;
   double vp = posSeg, vd = duracaoSeg;
   if (!aberto && !mini) return 0;
@@ -3118,7 +3123,15 @@ int player_guarda_arquivo(void) {
   if (temPos) partesVirt(&vp, &vd, NULL);
   return recomecoGuardaArquivo(vp, vd, temPos);
 }
-int player_recomeco_ativo(void) { return recomecoPedido && player_guarda_arquivo(); }
+// O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
+// ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
+// O video de aviso (avisoNoAr) nao diz onde a pessoa parou.
+static int avisoNoAr(void);
+int player_guarda_arquivo(void) {
+  return guardaArquivoAgora() ||
+         ((aberto || mini) && comVideo && duracaoReal && !ehCanal() && avisoNoAr());
+}
+int player_recomeco_ativo(void) { return recomecoPedido && guardaArquivoAgora(); }
 // START OVER QUE MANTEVE O PONTO DO ARQUIVO (app.c, tocarParteGuardada: o
 // guarda armado, a escolha normal abriu OUTRA fonte) : enquanto o guarda vale,
 // o ponto do arquivo fica para o Retomar. Passou do ponto antigo (ou concluiu),
@@ -5113,7 +5126,7 @@ static void wsTocando(void) {
   if (ws.estado < 0 || ws.estado == 1) return;
   if (ws.estado == 0) {
     if (!wsIdentidade(&ws.ev) ||
-        player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo())) { ws.estado = -1; return; }
+        duracaoNaoEDoTitulo()) { ws.estado = -1; return; }
     ws.ev.iniMs = (long long)time(NULL) * 1000LL;
   } else if (!wsMesma()) { ws.estado = 0; return; }
   ws.estado = 1;
@@ -5175,7 +5188,7 @@ static int aevMesma(void) {
 static void aevTocando(void) {
   char tipo[16], videoId[AEV_ID_MAX];
   int valido = aevIdentidade(tipo, videoId) &&
-               !player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo());
+               !duracaoNaoEDoTitulo();
   if (aevp.estado == 0) {
     if (!valido) return;
     snprintf(aevp.tipo, sizeof aevp.tipo, "%s", tipo);
@@ -5465,6 +5478,11 @@ static void lembrarFonte(void) {
     lembrarProximoDoConcluido();
     return;
   }
+  // O link do aviso nao e o do filme: guardado, o Continuar reabriria o aviso.
+  if (!partesAtiva() && duracaoNaoEDoTitulo()) {
+    printf("[voltafonte] nao guardada: a duracao nao e a do titulo\n");
+    fflush(stdout); return;
+  }
 #ifdef NV_TPK
   /* The saved link keeps the hash (owner 24/11/2026, log 24): a source whose
    * record has no hash keeps the one TorBox burn-in used or found, so a
@@ -5524,9 +5542,15 @@ static void registrarDiarioJuntos(const CatItem *ci, int t, int e) {
 }
 
 static void fecharSessao(int manter, int trocaFonte) {
-  retomarTroca.ativo = trocaFonte && inicioPlay.ativo && !inicioPlay.primeiro &&
+  // Quem ja estava assistindo respondeu: trocar de fonte segue do ponto, mesmo
+  // que a primeira escolhida falhe e venha outra. So o ponto que nao coube
+  // nesta fonte (um aviso curto) ainda merece a pergunta na seguinte.
+  // Ate o tamanho do aviso nao ha pergunta: o piso dela e de 2 min.
+  int assistia = inicioPlay.primeiro && retomadaAplicada && !pontoRecusado &&
+                 duracaoReal && duracaoSeg > PLR_AVISO_MAX_S && !duracaoNaoEDoTitulo();
+  retomarTroca.ativo = trocaFonte && inicioPlay.ativo &&
     temFixo && itemFixo.imdb[0] && !semRetomada && !retomarDialogo &&
-    (retomarPerguntado || (retomarMesmaObra() && epT == retomarTroca.t && epE == retomarTroca.e));
+    (retomarPerguntado || assistia || (retomarMesmaObra() && epT == retomarTroca.t && epE == retomarTroca.e));
   if (retomarTroca.ativo) {
     retomarTroca.identidade = itemIdentidade;
     retomarTroca.t = epT;
@@ -5612,8 +5636,9 @@ static void fecharSessao(int manter, int trocaFonte) {
   // ser outra obra" ja disparava para este caso — a partir daqui ele tambem
   // segura a gravacao.)
   double catDur = identidadeValida() ? duracaoCatalogo() : 0.0;
+  int aviso = identidadeValida() && avisoNoAr();
   int duracaoErrada = !jaRetido && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
-                      !ehCanal() && !partesAtiva() && player_duracao_suspeita((double)duracaoSeg, catDur);
+                      !ehCanal() && !partesAtiva() && identidadeValida() && duracaoNaoEDoTitulo();
   if (duracaoErrada) {
     printf("[player] duracao %.0fs contra %.0fs no catalogo: trailer ou fonte "
            "que nao e este titulo — progresso e visto NAO gravados\n",
@@ -5673,7 +5698,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // ponto dele para o Retomar voltar no mesmo arquivo; concluido, sai.
   { PartesPonto pt; char alvoA[64];
     alvoStream(alvoA, sizeof alvoA);
-    if (!jaRetido && comVideo && !sessaoPassiva && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
+    if (!jaRetido && !aviso && comVideo && !sessaoPassiva && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
       const PartesLista *sl = partes_sessao_de(alvoA) ? partes_sessao_lista() : NULL;
       int k = partes_sessao_indice(), nx = sl ? partes_seguinte(sl, k) : -1;
       if (assistiu) partes_ponto_esquecer(alvoA, sessao_usuario(), perfis_ativo());
@@ -5697,7 +5722,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         pt.pos = posSeg;
         partes_ponto_guardar(alvoA, sessao_usuario(), perfis_ativo(), &pt);
       }
-    } else if (!jaRetido && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
+    } else if (!jaRetido && !aviso && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
   // Concluido e concluido: o registro leva o "alcancado tocando" que o selo
   // de visto do catalogo (cat_visto) le, como o markAsCompleted do oficial.
   if (assistiu) chegou = 1;
@@ -5829,7 +5854,7 @@ static void fecharSessao(int manter, int trocaFonte) {
           // So o Start over confirmado guarda o parcial anterior; a API
           // legada (player_do_inicio: Minha Noite, cenas, partes, Juntos)
           // abre sem retomar e grava o ponto novo.
-          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), recomecoPedido);
+          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), recomecoPedido || pontoRecusado);
         sync_sujar_progresso();
       }
       // E para a CONTA. Trakt e conta sao dois destinos diferentes: nem todo
@@ -5983,7 +6008,7 @@ static void gravarProgressoParcial(int conta, const char *porque) {
       !video_pronto() || esperandoFonte || erroFonte || video_falhou() || ehCanal() || scrubbing ||
       !isfinite(posSeg) || !isfinite(duracaoSeg) || duracaoSeg < 120.0f || posSeg < 1.0f ||
       assistidoSeg < PLR_PROVA_MIN_S ||
-      (!partesAtiva() && player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo())))
+      (!partesAtiva() && duracaoNaoEDoTitulo()))
     return;
   if (parcialPos >= 0.0 && fabs(posSeg - parcialPos) < (conta ? 0.5 : PLR_PARCIAL_LIMIAR_S)) return;
   // START OVER: os checkpoints (30 s, pausa, busca, fundo) nao gravam antes do
@@ -6916,7 +6941,12 @@ int player_regra_proximo(double posSeg, double durSeg, double cred) {
 // largo de proposito: minutagem de catalogo e arredondada, as vezes a media da
 // serie, e episodio duplo existe.
 #define PLR_CAT_MIN_S 900.0
+// A regra de um terco so vale com 15 min de titulo, e durFonteAtualizar so para o
+// aviso do debrid acima de 12 min e no automatico: num curta, ou escolhido a mao,
+// ele tocado ate o fim dava o titulo por visto. Ate o tamanho do aviso basta nao
+// chegar a METADE do titulo.
 int player_duracao_suspeita(double durSeg, double catSeg) {
+  if (durSeg > 1.0 && durSeg <= PLR_AVISO_MAX_S && isfinite(catSeg) && durSeg * 2.0 < catSeg) return 1;
   return catSeg >= PLR_CAT_MIN_S && durSeg > 1.0 && durSeg * 3.0 < catSeg;
 }
 
@@ -6963,6 +6993,25 @@ static double duracaoCatalogo(void) {
   return 0.0;
 }
 
+// Esta duracao pode ser gravada como a do titulo? Sem minutagem no catalogo, um
+// video do tamanho do aviso se compara com a do progresso ja salvo DESTE titulo,
+// que e o que o aviso apagaria. So nesse tamanho: o salvo tambem pode estar errado.
+static int duracaoNaoEDoTitulo(void) {
+  double cat = duracaoCatalogo();
+  const CatItem *c;
+  if (cat > 0.0) return player_duracao_suspeita((double)duracaoSeg, cat);
+  if (duracaoSeg <= 1.0f || duracaoSeg > PLR_AVISO_MAX_S || ehCanal() || !(c = item()) || !c->imdb[0]) return 0;
+  { char chave[48]; ProgRegistro r;
+    int serie = !strcmp(c->tipo, "series");
+    prog_chave(chave, sizeof chave, c->imdb, serie ? epT : 0, serie ? epE : 0);
+    return prog_por_chave(chave, &r) && player_duracao_suspeita((double)duracaoSeg, r.durSeg); }
+}
+
+// O proprio aviso, sem os trechos de parte: nem o ponto do arquivo vale nele.
+static int avisoNoAr(void) {
+  return duracaoSeg <= PLR_AVISO_MAX_S && !partesAtiva() && duracaoNaoEDoTitulo();
+}
+
 // TMDB ja enriquece CatEp.duracao. Sem o episodio, so dois vizinhos da mesma
 // temporada que concordem (20%) dao escala confiavel; nunca a reserva do player.
 static double duracaoFonteEsperada(void) {
@@ -6990,6 +7039,7 @@ void player_confirmar_partes(void) {
   if (durFonteAcaoAte && durFonteAcaoAte == toastAte) toastAte = 0;
   durFonteAcaoAte = 0;
 }
+const char *player_fonte_url(void) { return ultimaFonteUrl; }
 int player_parece_parte(void) { return durFonteCurta && !ehCanal(); }
 int player_fonte_fora_cache(void) { return durFonteForaCache; }
 int player_aviso_duracao_ativo(void) {
@@ -7152,6 +7202,7 @@ static int concluiuAgora(double cred) {
   double cat = duracaoCatalogo();
   if (!(cred > 1.0) && player_duracao_suspeita(duracaoSeg, cat))
     return posSeg >= cat * 0.9;
+  if (!(cred > 1.0) && !(cat > 0.0) && !partesAtiva() && duracaoNaoEDoTitulo()) return 0;
   return player_regra_concluiu(posSeg, duracaoSeg, cred);
 }
 
@@ -9926,9 +9977,15 @@ void player_atualizar(float dt, Uint32 agora) {
       // O ponto salvo podia caber no filme anterior e cair depois do fim
       // desta fonte. A pergunta P8 ja o recusa. O caminho automatico tambem
       // precisa recusar, inclusive quando Continuar assistindo pulou a pergunta.
-      int foraDaFonte = retomarSeg >= d && retomarFonteSeg < 0.0 &&
-                        !posPedida.usada && !ehCanal() && !partesAtiva();
-      if (!foraDaFonte && pontoRecusado && retomarFonteSeg < 0.0) {
+      // O ponto vindo da fonte anterior tem 5 s de folga: o mesmo arquivo
+      // caido no fim continua sendo buscado.
+      double pontoFim = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
+      int foraDaFonte = (retomarFonteSeg >= 0.0 ? pontoFim > d + 5.0 && !juntos_no_player()
+                                                : pontoFim >= d && !posPedida.usada) &&
+                        !ehCanal() && !partesAtiva();
+      // Tocar um trecho da fonte curta e trocar de novo nao solta a guarda.
+      if (!foraDaFonte && pontoRecusado &&
+          (retomarFonteSeg < 0.0 || retomarFonteSeg >= pontoRecusadoSeg)) {
         // Esta fonte comporta o ponto: a guarda da fonte curta acabou.
         pontoRecusado = 0;
         if (!recomecoPedido) recomeco.ativo = 0;
@@ -9952,6 +10009,7 @@ void player_atualizar(float dt, Uint32 agora) {
           // filme pode comportar o ponto original sem redefinir o episodio.
           retomadaAplicada = 1;
           // Sair cedo desta fonte nao pode apagar o ponto salvo.
+          pontoRecusadoSeg = pontoRecusado ? fmax(pontoRecusadoSeg, pontoFim) : pontoFim;
           pontoRecusado = 1;
           recomecoArmar();
         }
@@ -10213,7 +10271,7 @@ void player_atualizar(float dt, Uint32 agora) {
   { int ok = fontePrincipal() && video_pronto() && video_ativo() && tocando && !scrubbing &&
              !saindo && !erroFonte && !esperandoFonte && !ehCanal() &&
              duracaoSeg >= 120.0f &&
-             (partesAtiva() || !player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo()));   // PRONTO do trailer (129 s) nao e deste titulo
+             (partesAtiva() || !duracaoNaoEDoTitulo());   // PRONTO do trailer (129 s) nao e deste titulo
     static float tocouS;
     static int scrubAnterior;
     const CatItem *cs = item();
@@ -10248,7 +10306,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // Pausou (ou o video parou de andar): so fala se ha um start em pe.
       if (tocouS > 0.0f && cs && cs->imdb[0] && fontePrincipal() && video_pronto() && !ehCanal() &&
           duracaoSeg >= 120.0f && !scrubbing &&
-          (partesAtiva() || !player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo()))) {
+          (partesAtiva() || !duracaoNaoEDoTitulo())) {
         char id[64];
         if (epT >= 0 && epE > 0) snprintf(id, sizeof id, "%.*s:%d:%d", (int)strcspn(cs->imdb,":"), cs->imdb, epT, epE);
         else snprintf(id, sizeof id, "%s", cs->imdb);
@@ -12697,7 +12755,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // DEMOROU: uma linha so, curta e calma, fade 120 ms aos 8000 ms (abrecine_demora_alfa).
   { float da = abrecine_demora_alfa(&cine, agora);
     if (da > 0.004f) {
-      TxtLinha l = txt_linha(TXT_PAPEL_BODY, i18n("Só mais um instante…"), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
+      TxtLinha l = txt_linha(TXT_PAPEL_BODY, esperaInternet ? i18n("Conexão caiu, reconectando…") : i18n("Só mais um instante…"), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
       txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y - 1.0f, plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)) * v * da);
       y += 34.0f;
     } }
@@ -12830,7 +12888,7 @@ static int pedirIlhaRetomada(Uint32 agora, int recuperando) {
   PlrIlhaPedido pd = {0};
   pd.baixa = recuperando;
   pd.respira = 1;
-  pd.texto = i18n("Retomando…");
+  pd.texto = esperaInternet ? i18n("Conexão caiu, reconectando…") : i18n("Retomando…");
   pd.semFim = 1; pd.aberta = 1;
   plrilha_pedir(&pd);
   return 1;
