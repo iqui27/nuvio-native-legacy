@@ -1,6 +1,7 @@
 // Harness for the real deeplinkAbrir body, extracted by deeplink.sh.
 #include "deeplink.h"
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -14,6 +15,8 @@ static CatItem items[] = {
 static int count, opened, played, requested, detail;
 static int cwTocarT, cwTocarE, cwEspera, cwRewatch, cwEsperaDesde;
 static CatItem cwEsperaItem;
+static int cwRetomar;
+#include "deeplink_cw.inc"
 enum { TELA_BUSCA, MENU_BUSCAR, TELA_LOGIN, TELA_ESCOLHA_PERFIL };
 static int tela, busy;
 static int active, aguardandoFonte, fonteEscolhida, autoEsperaN;
@@ -137,8 +140,15 @@ int main(int argc, char **argv) {
   count = 3; active = 1; aguardandoFonte = 2; fonteEscolhida = -2;
   preparation = sourcePolicy = fontePendenteTipo = autoEsperaN = stalkerRenovando = 1;
   torrentPendente = 4;
+  cwPedido = (CwPedido){ .ativo = 1, .retomar = 1, .perfil = 3, .sessao = 9, .t = 1, .e = 2 };
+  cwTocarT = 1; cwTocarE = 2; cwEspera = cwRetomar = 1; cwEsperaDesde = 41; cwRewatch = 3;
+  strcpy(cwEsperaItem.imdb, "tt0000001");
+  strcpy(tocarQuando.id, "tt0000002");
   deeplinkAbrir(&replacement);
   assert(opened == 2 && played == 1 && !active);
+  assert(!cwPedido.ativo && !cwPedido.retomar && !cwPedido.perfil && !cwPedido.sessao);
+  assert(!cwTocarT && !cwTocarE && !cwEspera && !cwRetomar && !cwEsperaDesde && cwRewatch == -1);
+  assert(!cwEsperaItem.imdb[0] && !tocarQuando.id[0]);
   assert(aguardandoFonte == 0); // Otherwise app_atualizar consumes and drops Play.
   assert(fonteEscolhida == -1 && !autoEsperaN && !stalkerRenovando);
   assert(!preparation && !sourcePolicy && !fontePendenteTipo);

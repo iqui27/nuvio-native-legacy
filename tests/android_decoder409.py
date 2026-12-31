@@ -30,11 +30,6 @@ abrir = bloco('    private fun abrirMain(')
 # Mantem espera, inicializacao do ganho e publicacao do player reais;
 # substitui somente a construcao Android/Media3 pelos doubles abaixo.
 prefixo = abrir.split('        novaSuperficie(act)')[0]
-prefixo = prefixo.replace('preparada?.recursos?.let { soltarRecursosPreparo(it) }', '')
-prefixo = prefixo.replace('preparada: Preparo? = null', 'preparada: Any? = null')
-prefixo = prefixo.replace('limitedNext || limitedSession || preparada?.proximo == true || (semRecriar && preparada == null)', 'semRecriar')
-prefixo = prefixo.replace('(limitedNext || limitedSession || ms < 3000)', 'ms < 3000')
-prefixo = prefixo.replace('        limitedSession = limitedNext\n', '')
 abrir = (prefixo
          + '        urlAtual = url; cabAtual = cabecalhos; inicioAtualMs = inicioMs\n'
          + '        geracaoNative = geracao; fracaoAtual = fracao; abriuEm = SystemClock.elapsedRealtime()\n'
@@ -93,6 +88,9 @@ class ExoPlayer(val tipos: List<Int>) {
     }
 }
 class FrameLayout { fun removeView(sv: SurfaceView) {} }
+class HttpPreparo { fun adotar() = true }
+class Recursos { val httpPreparo: HttpPreparo? = HttpPreparo() }
+class Preparo(val rede: Long, val proximo: Boolean = true) { val recursos: Recursos? = Recursos() }
 class SurfaceView { val parent: Any? = FrameLayout() }
 class GanhoAudioProcessor { var ganho = 1f }
 class Fila {
@@ -159,6 +157,7 @@ object Fixture {
         ERRO
     }
     fun abrir(u: String) { abrirMain(u, "", false, 0, 0, pedidos.get()) }
+    fun abrirPreparada(u: String) { abrirMain(u, "", false, 0, 0, pedidos.get(), preparada = Preparo(redeLivre), pausado = true) }
     fun reset() {
         principal.itens.clear(); SystemClock.agora = 100; pedidos.set(1); pedidoAtivo = 1
         liberacoesEmCurso.set(0); criados.clear(); releases = 0; semRecriar = true; releaseMs = 0
@@ -299,6 +298,11 @@ fun main(args: Array<String>) {
         println("PASS ganho: 50%/150% durante release aplicados ao novo player/processador; nova abertura em 100%")
         return
     }
+    f.reset(); f.releaseMs = 600; f.abrirPreparada("rota")
+    f.redeLivre = 0
+    f.principal.ate(725)
+    check(f.criados == listOf("rota") && f.descartados == 1 && f.releases == 1)
+    check(f.player?.playWhenReady == false) { "network change bypassed lobby pause" }
     f.reset(); f.releaseMs = 600; f.abrir("nova")
     check(f.criados.isEmpty()) { "player novo criado antes do release anterior" }
     f.principal.ate(699); check(f.criados.isEmpty())

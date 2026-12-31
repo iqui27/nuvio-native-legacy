@@ -498,7 +498,8 @@ static void ajcCenaMarca(int op) {
 static void ajcCenaTexto(int op) {
   float esc = 1.0f;
   int i;
-  if (op == AJ_TAMANHO_UI || op == AJ_TAMANHO_AJUSTES) {
+  if (op == AJ_TAMANHO_UI) esc = 0.85f + (ajustes_degrau_texto() - 1.0f);
+  if (op == AJ_TAMANHO_AJUSTES) {
     static const float E[4] = { 1.0f, 1.2f, 1.3f, 1.5f };
     int v = valor[op] >= 0 && valor[op] < 4 ? valor[op] : 0;
     esc = 0.85f + (E[v] - 1.0f) * 0.9f + 0.04f * ajc_onda(3.0f);

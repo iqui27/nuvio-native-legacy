@@ -103,9 +103,18 @@ static int cenasTemNova(void) {
   return c && !cenas_tem_perto(c->imdb, epE > 0 ? epT : 0, epE > 0 ? epE : 0, (int)player_posicao_filme_seg());
 }
 static float cenasTvAltura(void) { int n = cenasDoTituloAtual(NULL, 0); return 60.0f + mtvJanela(n) + (cenasTemNova() || cenasSel >= n ? 72.0f : 0.0f) + 20.0f; }
-static const char *mtvCapitulo(int seg, char *b, size_t t) {
-  MkvCap c[MKV_MAX_CAPS]; int n = capitulosDoArquivo(c, MKV_MAX_CAPS), i = n ? capituloEm(c, n, seg) : -1;
-  return i >= 0 ? capituloNome(c, i, b, t) : "";
+// capituloNome pode devolver um ponteiro para a propria lista. Cada folha
+// guarda a lista ate terminar o desenho e so a ordena no primeiro uso.
+typedef struct { MkvCap v[MKV_MAX_CAPS]; int n; } MtvCapitulos;
+static const char *mtvCapitulo(MtvCapitulos *caps, int seg, char *b, size_t t) {
+  if (caps->n < 0) caps->n = capitulosDoArquivo(caps->v, MKV_MAX_CAPS);
+  int i = capituloEm(caps->v, caps->n, seg);
+  return i >= 0 ? capituloNome(caps->v, i, b, t) : "";
+}
+static void mtvTempoCapitulo(char *b, size_t t, const char *tm, const char *cap) {
+  // Cabem os 15 bytes do tempo, separador e 63 bytes do nome. O limite
+  // visual e aplicado em pixels por ftv_texto, sem partir o UTF-8 aqui.
+  snprintf(b, t, "%s%s%s", tm, cap[0] ? " \xc2\xb7 " : "", cap);
 }
 static void cenasTvFocar(int i, int ac) { if (i != cenasSel) cenasAcao = 0; cenasSel = i; if (ac >= 0) cenasAcao = ac; }
 static void cenasTvAtivar(int i, int ac) { cenasTvFocar(i, ac); pedCenasExec = 1; }
@@ -120,6 +129,8 @@ static void corpoCenasTv(GfxRect c, float a, void *u) {
   static const char *const IC[3] = { "pl_play-f", "aj_send", "aj_trash-2" }, *const NM[3] = { "Ir para", "Enviar", "Remover" };
   MarcaCena m[MARCACENA_MAX]; int seg[MARCACENA_MAX], n = cenasDoTituloAtual(m, MARCACENA_MAX), i, nova = cenasTemNova(), pt = cenasAberto && mtvAlvos(c, a);
   float X = c.x + c.w - MTV_W, topo = c.y + 60.0f, jan = mtvJanela(n); char b[96], tm[16];
+  MtvCapitulos caps;
+  caps.n = -1;
   (void)u; mtvPasso();
   if (cenasSel > n || (cenasSel == n && !nova)) cenasSel = n - 1;
   if (cenasSel < 0) cenasSel = 0;
@@ -143,7 +154,7 @@ static void corpoCenasTv(GfxRect c, float a, void *u) {
       q = a * mtvForca(f);
       mtvFoto(r, F, m[i].seg, "pl_bookmark", NULL, L, q);
       marcacena_tempo(m[i].seg, tm, sizeof tm);
-      { const char *cap = mtvCapitulo(m[i].seg, b, sizeof b);
+      { const char *cap = mtvCapitulo(&caps, m[i].seg, b, sizeof b);
         if (cur > .01f) {
           float x = ftv_viva_texto_x(r, F);
           GfxRecorteAnt texto = gfx_recorte_dentro(r.x, y, r.w - 24, h);
@@ -219,6 +230,8 @@ static void corpoPerdiTv(GfxRect c, float a, void *u) {
   int pronto, seg[PERDI_MOMENTOS_MAX], n, i, pt = perdiAberto && mtvAlvos(c, a); const char *txt = perdiTvTexto(&pronto);
   float X = c.x + c.w - MTV_W, topo = c.y + 60.0f, y, jan; char tm[16], b[96];
   static int ult;
+  MtvCapitulos caps;
+  caps.n = -1;
   (void)u; mtvPasso();
   n = mtv.nM; jan = mtvJanela(n);
   if (mtv.sel > n) mtv.sel = n;
@@ -247,8 +260,8 @@ static void corpoPerdiTv(GfxRect c, float a, void *u) {
       if (com > .01f) {
         float claro = F * L > .5f ? 1.0f : 0.0f, x = r.x + 322, yy = y + 34 + 14 * (1 - com), hh; char bb[64]; int t = ftv_tinta(claro), s = claro > 0 && ajustes_player_foco != 2 ? 62 : 190;
         GfxRecorteAnt texto = gfx_recorte_dentro(r.x, y, r.w, h);
-        const char *cap = mtvCapitulo(mtv.m[i].seg, bb, sizeof bb);
-        snprintf(b, sizeof b, "%s%s%.60s", tm, cap[0] ? " \xc2\xb7 " : "", cap);
+        const char *cap = mtvCapitulo(&caps, mtv.m[i].seg, bb, sizeof bb);
+        mtvTempoCapitulo(b, sizeof b, tm, cap);
         ftv_texto(TXT_G22M, b, x, yy, 360, 0, claro, .66f, q * com);
         hh = txt_bloco_corta(TXT_G28B, mtv.m[i].nome, t, t, t, x, yy + 18, 360, 34, q * com, 2);
         txt_bloco_corta(TXT_G20M, mtv.m[i].frase, s, s, s, x, yy + 26 + hh, 360, 27, q * com, hh > 40 ? 2 : 3);

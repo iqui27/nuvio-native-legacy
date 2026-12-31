@@ -403,7 +403,9 @@ int main(int argc, char **argv) {
   }
   cat_definir_episodios(0, eps, nEps);
   { VideoSimulacao v = { .largura = 3840, .altura = 2160, .dv = 1, .atmos = 1,
-                         .nAudio = 1, .nLeg = 1, .bufferFim = 1576 };
+                         .nAudio = 1, .nLeg = 1, .bufferFim = 1576,
+                         // HDR so conta com video no ar (player_ui_hdr)
+                         .aceita = getenv("NUVIO_SHOT_HDR_UI") != NULL };
     faixa(&v.audio[0], "English", "en", "A_TRUEHD");
     faixa(&v.leg[0], "Português (Brasil)", "pt-BR", "S_TEXT/UTF8");
     video_simular(&v); }

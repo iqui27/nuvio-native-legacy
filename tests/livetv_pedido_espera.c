@@ -31,7 +31,31 @@ static void guia_notar_no_ar(const char *id) { notado = atoi(id); }
 static void guia_carregar(void) {}
 static void mnAtualizar(Uint32 agora) { (void)agora; }
 static void tocarCanal(const CatItem *it) { canal = tocou = atoi(it->imdb); }
+// O canal guardado com o guia ainda sem lista.
+#define NV_ADDON_URL_MAX 600
+#define i18n(s) (s)
+static int tela, ficha, esperaLista, comecou, liberado = 1;
+static uint64_t sessao = 1;
+static const char *avisoCurto = "";
+static int guia_canal_espera_lista(const char *id, const char *n, const char *b, int comecar) {
+  (void)id; (void)n; (void)b; comecou += comecar && esperaLista > 0; return esperaLista; }
+static int detail_aberto(void) { return ficha; }
+static uint64_t nv_perfil_sessao_ler(void) { return sessao; }
+static int nv_perfil_sessao_atual(uint64_t s) { return s == sessao; }
+static void glem_aviso_curto(const char *t) { avisoCurto = t; }
+static int appLiveTvPermitida(void) { return liberado; }
+static int g5ui_check_channel(const CatItem *it) { return it->imdb[0] != 0; }
+static void player_fechar_mini(void) { mini = 0; }
+#define SDL_GetTicks() 5000u
+#include "guardado.h"
 #include "pedidos.h"
+static void esperarGuardado(void) {
+  canal = 10; tocou = -1; esperaLista = 1; comecou = 0; avisoCurto = ""; ultimo = 1;
+  pedidos(0);
+  assert(tocou == -1 && !ultimo && canalEspera.ativo && comecou == 1 && *avisoCurto);
+  avisoCurto = "";
+  canalEsperaPasso(canalEspera.desde - 5); assert(canalEspera.ativo);   // relogio do quadro anterior
+}
 int main(void) {
   // CH+ na hora: 10 -> 11, que fica escolhendo a variante.
   zap = 1; pedidos(0); assert(canal == 11);
@@ -46,6 +70,30 @@ int main(void) {
   pronto = carregando = 1; pedidos(0); assert(notado == -1);
   carregando = 0; mini = 1; pedidos(0); assert(notado == -1);   // previa do guia nao conta
   mini = 0; pedidos(0); assert(notado == 8);
+  // Base trocada com o guia sem lista: toca quando ela chega, uma vez.
+  esperarGuardado(); aguardandoFonte = 2; esperaLista = 0;
+  canalEsperaPasso(canalEspera.desde + 100); assert(tocou == -1);
+  aguardandoFonte = 0; canalEsperaPasso(canalEspera.desde + 100);
+  assert(tocou == 7 && !canalEspera.ativo && !*avisoCurto);
+  // Prazo vencido avisa e nao abre o endereco morto.
+  esperarGuardado(); canalEsperaPasso(canalEspera.desde + CANAL_ESPERA_MS);
+  assert(tocou == -1 && !canalEspera.ativo && *avisoCurto);
+  // A lista chegou sem o canal, ou falhou: avisa e o canal no ar continua.
+  esperarGuardado(); esperaLista = -1; canalEsperaPasso(canalEspera.desde + 100);
+  assert(tocou == -1 && canal == 10 && !canalEspera.ativo && *avisoCurto);
+  avisoCurto = ""; ultimo = 1; pedidos(0);
+  assert(tocou == -1 && canal == 10 && !canalEspera.ativo && *avisoCurto);
+  // Sair da tela, abrir ficha, trocar de canal ou de perfil cancela em silencio.
+  for (int k = 0; k < 4; k++) {
+    esperarGuardado(); esperaLista = 0;
+    if (k == 0) tela++;
+    if (k == 1) ficha = 1;
+    if (k == 2) canal = 11;
+    if (k == 3) sessao++;
+    canalEsperaPasso(canalEspera.desde + 100);
+    assert(tocou == -1 && !canalEspera.ativo && !*avisoCurto);
+    ficha = 0;
+  }
   // Player fechado: pedido velho e descartado, nao guardado para a proxima sessao.
   aberto = 0; tocou = -1; zap = ultimo = 1; pedidos(0); assert(tocou == -1 && !zap && !ultimo);
   puts("livetv_pedido_espera: ok");

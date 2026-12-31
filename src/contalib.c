@@ -90,7 +90,8 @@ static int contarLinhas(const char *json) {
 
 // Conjunto transitorio dos content_id de UM snapshot. O sync baixa no maximo
 // CONTALIB_PAGINA * CONTALIB_PAGINAS linhas; dentro desse teto a tabela custa
-// no maximo 56 KiB (2000 ids de 24 bytes + 4096 slots de 2 bytes) e evita
+// no maximo ~310 KiB de heap (10000 ids de 24 bytes + 32768 slots de 2 bytes;
+// indice + 1 ainda cabe em unsigned short) e evita
 // reler o corpo inteiro para cada titulo ja guardado. Fora dele, ou sem
 // memoria, o chamador cai no percurso linear com a mesma resposta.
 #define CLB_IDS_LINHAS_MAX (CONTALIB_PAGINA * CONTALIB_PAGINAS)

@@ -1321,6 +1321,12 @@ static void escolherResultado(void) {
 // --- Teclado e voz do sistema (sistexto.h) ----------------------------------------
 static void abrirTecladoSis(void) {
   kbAberto = 0; painel = P_CAMPO;
+  // Nome do campo para o TalkBack: o convite que a tela mostra. No celular ele
+  // apareceria desenhado no campo nativo.
+  if (!spTelefone())
+    st_ime_rotulo(modoTV ? i18n("Buscar canais, filmes e séries")
+                  : modoAjustes ? i18n(modoGuia ? "Buscar no guia" : "Buscar nos ajustes")
+                                : i18n("Buscar filmes, séries, pessoas e canais"));
   st_ime_abrir(ST_SPOT, consulta, SP_MAX_TXT - 1);
 }
 static void ditar(void) { if (ditadoDisponivel()) { avIgnora = NULL; st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_SPOT); } }
@@ -1893,15 +1899,8 @@ static float listaVisivel(void) {
 }
 
 static float molaIlha(float *v, float x, float alvo, float dt) {
-  int k;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = SP_MOLA_W * SP_MOLA_W * (alvo - x) - 2.0f * SP_MOLA_Z * SP_MOLA_W * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
-  return x;
+  return anim_mola_ilha(v, x, alvo, dt, SP_MOLA_W, SP_MOLA_Z);
 }
 
 // A resposta nova pode entrar? Com resultado e com o TMDB (que ordena), ou depois

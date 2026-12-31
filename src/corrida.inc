@@ -82,7 +82,7 @@ static float cbCorMola(float *pos, float *vel, float alvo) {
 }
 // Uma imagem em foco: sobe com a sombra justa (a mesma pose dos botoes).
 static void cbCorFoto(const char *url, GfxRect r, float raio, float f, float a) {
-  BtAntes ant = bt_ergue(r, raio, f, MOVF_BOTAO, a);
+  BtAntes ant = bt_ergue(r, raio, f, r.h > r.w ? MOVF_CARTAZ : MOVF_BOTAO, a);
   cbRetrato(url, r, raio, a);
   bt_fio(r, raio, f, a);
   bt_fim(ant);

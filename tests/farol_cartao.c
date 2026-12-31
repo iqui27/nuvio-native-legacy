@@ -43,6 +43,10 @@ typedef struct {
 } BotaoDesenhado;
 static BotaoDesenhado c_botoes[8];
 static int c_nBotoes = 0;
+// O Android mede o rótulo nos dois pesos antes de desenhar o escolhido.
+// Guardar as linhas pela textura permite observar só a que chegou ao desenho.
+static BotaoDesenhado c_linhas[24];
+static unsigned c_nLinhas;
 typedef struct {
   float x, y, w, h;
   void (*at)(int, int);
@@ -79,6 +83,44 @@ uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_travar(uint64_t g) { return g == 1; }
 void perfis_sessao_destravar(void) {}
 const char *sessao_usuario(void) { return "u"; }
+
+// Dependências inativas do player, sem rede, mídia ou telas auxiliares.
+void aev_player_evento(int acao, const char *tipo, const char *id, long long pos, long long dur) {}
+int ajustes_player_botoes_esquerda(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
+int canallista_abrir(void) { return 0; }
+int canallista_recentes(void) { return 0; }
+int canallista_setas_canal(void) { return 0; }
+int canallista_zap(int dir) { return 0; }
+void cenas_tecla(void) {}
+int central_aberta(void) { return 0; }
+void desc_pedir_titulo_semente(const char *imdb, long tmdb, const char *tipo,
+                               const char *titulo, const char *ano, const char *poster) {}
+int dvtela_visivel(void) { return 0; }
+int extras_youtube_abrir_url(const char *url) { return 0; }
+float ftv_texto(TxtEstilo e, const char *s, float x, float yc, float max, int al,
+                float f, float forca, float a) { return 0.0f; }
+void ialegtrad_invalidar(void) {}
+int juntos_ativo(void) { return 0; }
+const char *juntosui_segurando(void) { return NULL; }
+void liveturbo_definir_cabecalhos(const char *cabs) {}
+int liveturbo_disponivel(void) { return 0; }
+void liveturbo_parar(void) {}
+const char *liveturbo_resolver(const char *fonte, char *buf, size_t n) { return NULL; }
+NesteEstado neste_estado(const char *id, int t, int e, NesteElenco *out) { return NESTE_NADA; }
+int partescartao_visivel(void) { return 0; }
+int pausao_voltar(void) { return 0; }
+const FmCredito *pessoa_creditos(void) { return NULL; }
+long pessoa_id(void) { return 0; }
+int pessoa_n_creditos(void) { return 0; }
+void pessoa_pedir(long id, const char *nome, const char *foto) {}
+int pessoa_pronta(void) { return 0; }
+unsigned pessoa_revisao(void) { return 0; }
+void playinfo_abrir_de(void (*volta)(void)) {}
+void proxyts_definir_cabecalhos(const char *cabs) {}
+int reacao_visivel(void) { return 0; }
+int stream_youtube_canon(const char *url, char *dst, unsigned tam) { return 0; }
+void video_volume(int pct) {}
 
 // Catalogo
 static CatItem c_catItem;
@@ -300,20 +342,32 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   return l;
 }
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
-  if (e == TXT_G21B && s && c_nBotoes < (int)(sizeof c_botoes / sizeof c_botoes[0])) {
-    BotaoDesenhado *bd = &c_botoes[c_nBotoes++];
+  TxtLinha l = txt_linha(e, s, r, g, b, a);
+  if ((e == TXT_PAPEL_BODY_L || e == TXT_PAPEL_BODY_L_STRONG) && s) {
+    assert(c_nLinhas < sizeof c_linhas / sizeof c_linhas[0]);
+    BotaoDesenhado *bd = &c_linhas[c_nLinhas++];
     snprintf(bd->rotulo, sizeof bd->rotulo, "%s", s);
-    bd->icone[0] = 0;
-    bd->foco = (r < 128) ? 1.0f : 0.0f;
-    bd->x = 0.0f; bd->y = 0.0f; bd->w = w; bd->h = 60.0f;
+    bd->foco = e == TXT_PAPEL_BODY_L_STRONG;
+    l.tex = c_nLinhas;
   }
-  return txt_linha(e, s, r, g, b, a);
+  return l;
+}
+void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float a) {
+  if (!l.tex || l.tex > c_nLinhas || a < 0.5f) return;
+  assert(c_nBotoes < (int)(sizeof c_botoes / sizeof c_botoes[0]));
+  BotaoDesenhado *bd = &c_botoes[c_nBotoes++];
+  *bd = c_linhas[l.tex - 1];
+  bd->x = r.x; bd->y = r.y; bd->w = r.w; bd->h = r.h;
+}
+void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float a) {
+  txt_desenhar_rect(l, (GfxRect){ x, y, l.w, l.h }, cr, cg, cb, a);
 }
 int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) {
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)ml; return ld;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+float plrui_apoio(float al) { return al; }
 float plrui_botao_largura(const char *rot, const char *ic) {
   return (float)txt_largura(TXT_G21B, rot) + 56.0f + (ic ? 34.0f : 0.0f);
 }
@@ -534,6 +588,9 @@ int ajustes_show_skip_credits(void) { return 0; }
 int ajustes_show_skip_cena(void) { return 0; }
 int fontepref_escolher(const char *id) { (void)id; return -1; }
 int fontepref_escolher_manual(const char *id) { (void)id; return -1; }
+int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *outra) {
+  (void)id; (void)grupo; (void)outra; return 0;
+}
 int fontepref_escolher_lista_next(const char *id, const Stream *s, int n,
                                   int (*pode)(int, int, void *), void *ctx) {
   (void)id; (void)s; (void)n; (void)pode; (void)ctx; return -1;
@@ -744,6 +801,7 @@ static void resetCenario(void) {
 }
 
 static void desenharCartao(void) {
+  c_nLinhas = 0;
   c_nBotoes = 0;
   c_nAlvos = 0;
   corpoErro((GfxRect){ 0.0f, 0.0f, erroLargura(), alturaErro() }, 1.0f, NULL);
@@ -1004,13 +1062,16 @@ static void testar_demais_acoes_e_toque(void) {
 #endif
   player_encerrar();
 
-  // Addon nenhum -> acao e FAROL_A_ABRIR_FONTES (excluida: fica cartao com 2 botoes).
+  // A regra geral sugere o celular. O player só oferece abrir Fontes.
   resetCenario();
   c_addonsN = 0;
   player_abrir(0, NULL);
   player_erro_fonte();
+  const FarolVeredito *v = farol_veredito();
+  assert(v && v->regra && v->regra->codigo == FAROL_C_ADDON_NENHUM);
+  assert(!strcmp(v->regra->l2, FT_ADDON_NENHUM_L2));
   assert(!strcmp(erroTitulo, FT_ADDON_NENHUM_L1));
-  assert(!strcmp(erroDica, FT_ADDON_NENHUM_L2));
+  assert(!strcmp(erroDica, "Abra Fontes para escolher outra opção ou recarregar."));
   assert(erroBotoesN() == 2);
   assert(erroFarolAcao == FAROL_A_NENHUMA);
   player_encerrar();

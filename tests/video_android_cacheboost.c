@@ -68,6 +68,8 @@ void marco(const char *s) { (void)s; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio_preferido(void) { return ""; }
 int ajustes_audio_normalizar(void) { return 0; }
+static int presetManual;
+int ajustes_buffer_preset(void) { return presetManual; }
 static int tunneling;
 int ajustes_tunneling(void) { return tunneling; }
 #ifndef NV_TESTE_AUDIOEXT_REAL
@@ -186,6 +188,11 @@ int main(void) {
   cacheboost_backend_cache(512);
   assert(video_tocar_posicao("https://example.invalid/filme.mkv", 0));
   assert(!strcmp(registro, "C512A"));
+  assert(Java_space_nuvio_nativelegacy_NvPlayer_nativePartidaPermitida(&env, NULL, sessao));
+  assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativePartidaPermitida(&env, NULL, sessao - 1));
+  video_velocidade(200);
+  assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativePartidaPermitida(&env, NULL, sessao));
+  video_velocidade(100);
   assert(pressao == 1);   // full-screen player caps the texture cache
 
   // WARM RESUME (#492): the title armed with the cache crosses JNI before the
@@ -193,7 +200,11 @@ int main(void) {
   registro[0] = 0;
   cacheboost_backend_cache(512);
   cacheboost_backend_titulo("tt1:2:3");
+  presetManual = 3;
+  cacheboost_backend_buffer(0);  // manual reduzido pela RAM
   assert(video_tocar_posicao("https://example.invalid/filme.mkv", 0));
+  assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativePartidaPermitida(&env, NULL, sessao));
+  presetManual = 0;
   assert(!strcmp(registro, "Ttt1:2:3;A"));
   registro[0] = 0;
   cacheboost_backend_cache(512);

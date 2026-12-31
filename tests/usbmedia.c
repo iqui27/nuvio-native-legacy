@@ -6,6 +6,11 @@
 
 static void parseBasico(void) {
   UsbMediaNome n;
+  // O separador e o ultimo caractere juntos precisam de espaco para o NUL.
+  char longo[USBMEDIA_TITULO + 8];
+  memset(longo, 'a', USBMEDIA_TITULO - 2);
+  strcpy(longo + USBMEDIA_TITULO - 2, ".b.mkv");
+  assert(!usbmedia_nome_parse(longo, "", &n));
 
   assert(usbmedia_nome_parse("Movie.Name.2023.2160p.WEB-DL.x265.mkv", "", &n));
   assert(!strcmp(n.titulo, "Movie Name"));

@@ -698,6 +698,13 @@ static int fioConsulta(void *arg) {
   body[0] = 0;
 #ifdef NV_VIDAA
   SDL_LockMutex(mtx);
+  // Sem consulta, mas ela TEM de encerrar: senao "Procurando…" fica ate fechar
+  // o app e o OK seguinte e ignorado.
+  ultFalhou = 0;
+  busca = ATUALIZACAO_BUSCA_EM_DIA;
+  manualPendente = 0; manualAchou = 0;
+  consultas++;
+  emCurso = 0;
   pronto = 1;
   SDL_UnlockMutex(mtx);
   return 0;  // hosted app e sempre current

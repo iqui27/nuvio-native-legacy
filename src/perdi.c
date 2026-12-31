@@ -89,7 +89,8 @@ char *perdi_trecho(const LegendaCue *v, int n, double posSeg, int atrasoMs,
       out = novo;
     }
     if (mk) {
-      tempo(m, sizeof m, v[i].inicio);
+      // Relogio do VIDEO (cue - atraso): e para ele que o momento salta.
+      tempo(m, sizeof m, v[i].inicio - atrasoMs / 1000.0);
       len += (size_t)snprintf(out + len, cap - len, "[%s]\n", m);
       marca = v[i].inicio;
     }

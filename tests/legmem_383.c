@@ -107,6 +107,34 @@ int main(void) {
   nLeg = 1; faixa(0, "en", 1, LING_LEG_COMUM);
   assert(abrir(-1) == -1);
 
+  // 5. FAIXA SEM ETIQUETA DE IDIOMA escolhida a mao: nao ha "idioma dela" para
+  // o episodio seguinte; sem a exata valem Ajustes, senao a ultima escolha.
+  { LegMem m; int o;
+    memset(&m, 0, sizeof m); m.tipo = 'e';
+    assert(!strcmp(legmem_preferencia("pt", &m, "en", &o), "pt") && o == LEGMEM_DE_TITULO);
+    assert(!strcmp(legmem_preferencia("", &m, "en", &o), "en") && o == LEGMEM_DE_TITULO);
+    assert(!strcmp(legmem_preferencia("none", &m, "en", &o), "en") && o == LEGMEM_DE_TITULO);
+    // Sem idioma nenhum para usar: como antes, nao desliga a faixa do arquivo.
+    assert(!legmem_preferencia("none", &m, "none", &o)[0] && o == LEGMEM_DE_TITULO);
+    snprintf(m.idioma, sizeof m.idioma, "none");
+    assert(!strcmp(legmem_preferencia("pt", &m, "en", &o), "none") && o == LEGMEM_DE_TITULO); }
+  ling_local_legenda("pt");
+  titulo("tt0111161:1:1");
+  nLeg = 2; faixa(0, "en", 1, LING_LEG_COMUM); faixa(1, "", 2, LING_LEG_COMUM);
+  aberta = 1; faixas_escolher_embutida(1); aberta = 0;
+  titulo("tt0111161:1:2");
+  faixa(0, "en", 5, LING_LEG_COMUM); faixa(1, "por", 6, LING_LEG_COMUM);
+  r = abrir(-1);
+  printf("faixa sem etiqueta escolhida, episodio seguinte: %d\n", r);
+  assert(r == 1);
+  // O mesmo episodio reaberto: a faixa "und" escolhida volta, nao a pt de Ajustes.
+  { LegMem m; int num[2] = {6, 2}; const char *idi[2] = {"por", "und"}, *nom[2] = {"", "Faixa"};
+    memset(&m, 0, sizeof m); m.tipo = 'e'; m.numero = 2; snprintf(m.nome, sizeof m.nome, "Faixa");
+    assert(legmem_exata(&m, num, idi, nom, 2, NULL, 0) == 1);
+    nom[1] = "Outra";
+    assert(legmem_exata(&m, num, idi, nom, 2, NULL, 0) == -1); }
+  ling_local_legenda("");
+
   puts("#383: a escolha a mao deste titulo vence o #287 no episodio seguinte ok");
   return 0;
 }

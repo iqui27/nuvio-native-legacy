@@ -1,0 +1,33 @@
+Nuvio Play 2.1 — seleção do Próximo e cartão de erro
+Prova de lógica em Linux ARM64 na VM IBM em 30/12/2026
+
+Resultado
+Em aa40147a8 a lista de prova com um vídeo de 2160p em reprodução oferecia 1080p como próxima tentativa automática. Em 8cfdecc69 bloquear a perda de qualidade também escondia a troca a pedido da pessoa. Em 22b150cc8 a tentativa automática continua bloqueada e o cartão volta a oferecer a troca explícita. Nos três casos a ação específica do cenário foi pedir uma fonte sem DTS.
+
+Revisão      stream_proxima_vod(0)   erroTemProxima   erroBotoesN   Ação
+aa40147a8              1                   1              4          10
+8cfdecc69             -1                   0              3          10
+22b150cc8             -1                   1              4          10
+
+Os valores coincidem em Linux e Android simulado. A prova de 8cf falhou em ambos na asserção do quarto botão, que permaneceu intacta. O 22b distingue as duas decisões em src/player.c (erroTemProxima) e src/streams.c (stream_farol_tem_proxima). O CSV cartao-diagnostico.csv também registra a comparação com o teste original. O índice -1 representa a etapa inicial de desenho. Os índices 0 e 1 antecedem o desenho das ações sem DTS e fonte menor. Nessas etapas os contadores de rótulos e alvos ainda estão zerados.
+
+Bateria de preferência e reprodução
+Em 8cfdecc69 e 22b150cc8, cada configuração NV_STREAMS_LG passou em 65 casos automáticos, 19 manuais, 77 de lançamento, 83 de preferência e 26 de arquivo. A prova MP4 passou em 2 cenários fora da LG e 15 com a regra LG. Houve 14 contratos textuais e 2 cenários de sessão aprovados em cada revisão. Passaram o worker, fila, IA e os dois executáveis de ação do Farol. A prova de 4K verificou a escolha de uma cópia elegível do episódio seguinte e o bloqueio da promoção se áudio, legendas, identidade do episódio, provedor ou rota mudassem.
+Em 22b150cc8 e 4dfdf63fb o cartão corrigido passou com os roteiros literais em GCC 15.2.0 e Clang 21.1.8, Linux e Android simulado. Cada execução registrou quatro grupos de verificações por alvo, inclusive foco, texto, troca, toque, Xtream e falhas sem candidata.
+Em 8cfdecc69, 22b150cc8 e 4dfdf63fb o teste direto app_next_manual registrou 9 linhas PASS. A matriz teve 277 processos sem falha, sendo 1 controle e 276 combinações distintas por versão. Todas as combinações previstas foram verificadas. Dos 276 cenários, 144 entregaram o episódio 2 ao dublê do vídeo, 120 abriram a lista de fontes e 12 cancelaram. As 120 consultas ao grupo são um indicador adicional dos mesmos cenários. O CSV é idêntico nas três versões, SHA256 701e4c17449365ab2ae2f644c954816a9d65c6116907aee33bdfdb207a17c332. O log de saída já filtrado pelo roteiro da matriz tem SHA256 acd777f3cd7dd4d8ca9580b4ef039582851c07b2a9556b4db68b056a1125c0c5.
+
+Ressalvas do cartão
+Os roteiros antigos esbarravam em M_PI no Linux. Após habilitar -D_DEFAULT_SOURCE faltavam 36 símbolos em Clang e outros 44 em GCC -O1. GCC -O0 exigiu mais 7. As funções adicionais surgem na ligação de caminhos auxiliares do player. O teste corrigido isola essas dependências e observa as linhas efetivamente desenhadas, inclusive o peso usado no foco do Android. A captura antiga registrava 0 rótulos com 3 alvos reais no Android. A nova registra 3 e 3. Foram preservadas as checagens de ações, foco e botões. A divergência de texto desde b77ebf69e ficou coberta separando o conselho da regra e a frase do player que abre Fontes.
+No controle auxiliar do cartão original em aa40147a8, vincular o grafo inteiro sobrepôs os dublês fracos de debrid. O resultado nesse cenário foi código 19, ação 0 e dois botões. Ao dar precedência aos dublês fracos e fortes, o mapa de link confirmou ambas as funções do teste e o programa avançou até a divergência de L2 já identificada. Uma tentativa de link desse diagnóstico terminou com sinal 7 e a repetição foi concluída após liberar temporários. O cartão original de Android ainda parava na captura de texto. Esse diagnóstico complementar foi mantido separado dos roteiros corrigidos.
+
+Escopo e reprodução
+Sem rede externa nas provas. GCC 15.2.0 e Clang 21.1.8 com ASan e UBSan nos executáveis C principais. Houve avisos de compilação, inclusive possível truncamento em snprintf. Sem diagnóstico dos sanitizadores nas provas aprovadas. O Python de sessão usa substitutos próprios. O controle direto de app_next_manual.c reutiliza objetos com opções de instrumentação. O roteiro da matriz foi executado em modo --rodar. Os procedimentos, as opções e as diferenças de execução estão em comandos.txt.
+Os ensaios cobrem lógica de roteamento e interface com dados sintéticos. Eles não medem latência até a primeira imagem, capacidade de decodificação, vazão ou qualidade percebida no aparelho. Não houve testes em TVs nesta rodada.
+
+Identificação
+aa40147a87dc0199937ec92a7deea636de0546ea  versão anterior ao Play
+bab6edf2f00fe9cbe5b10a7b1a99abf75966cb40  controle antes da mudança no grupo
+8cfdecc69959486c17d53d2553a9948d55d26f40  teste misto de mesma edição e resolução
+22b150cc81fcf1b2589c7dca34e097c7be356fda  separação da ação explícita
+4dfdf63fb9905c58faaaee0507b4934dda975091  integração com Continuar
+Os arquivos origens-sha256.txt (8cf), origens-22b.txt e origens-4df.txt registram SHA256 dos principais fontes e testes, antes da sobreposição dos três testes do cartão documentados em comandos.txt. O resumo bateria.csv distingue provas, cenários, linhas de saída e alvos. Não somar unidades distintas como testes independentes.

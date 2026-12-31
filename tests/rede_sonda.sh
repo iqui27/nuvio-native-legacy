@@ -11,13 +11,32 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_GET(self):
         caminho = self.path.split("?")[0]
-        if caminho in ("/redirect", "/ref-redirect", "/long"):
+        if caminho in ("/redirect", "/ref-redirect", "/long", "/redirect-lento"):
             alvo = "/referer" if caminho == "/ref-redirect" else "/media"
             if caminho == "/long": alvo += "?q=" + "x" * 2000
+            if caminho == "/redirect-lento": alvo = "/partial-late"
             self.send_response(302); self.send_header("Location", alvo)
             self.send_header("Content-Length", "512"); self.end_headers()
             try: self.wfile.write(b"r" * 512)
             except (BrokenPipeError, ConnectionResetError): pass
+            return
+        if caminho in ("/partial-late", "/partial-stalled"):
+            if self.headers.get("Range") != "bytes=0-63":
+                self.send_error(416)
+                return
+            self.send_response(206)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Range", "bytes 0-63/1024")
+            self.send_header("Content-Length", "64")
+            self.end_headers()
+            if caminho == "/partial-stalled":
+                self.wfile.write(b"m" * 7)
+                self.wfile.flush()
+                time.sleep(6)
+                self.close_connection = True
+            else:
+                time.sleep(2.4)
+                self.wfile.write(b"m" * 64)
             return
         if caminho == "/delay": time.sleep(2)
         elif caminho == "/delay6-mp4": time.sleep(6)

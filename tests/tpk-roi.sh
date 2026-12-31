@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 san=()
 if [[ ${SANITIZE:-0} == 1 ]]; then san=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
-SDL="-I/opt/homebrew/include $(sdl2-config --cflags) $(sdl2-config --libs)"
+SDL="-I/opt/homebrew/include $(sdl2-config --cflags) $(sdl2-config --libs) -lm"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-card-hole.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 # Compile the production bodies against the instrumented GL boundary.
@@ -25,7 +25,7 @@ out.write_text('\n'.join(parts))
 PY
 cc "${san[@]}" -O1 -g -Wall -DNV_TPK -Isrc -I"$work" tests/tpk-card-hole.c src/video_tpk.c src/tpk45.c -DNV_DOADOR_TEST src/dts/doador_tpk.c src/farolerro.c src/farolanel.c src/fontesonda.c tests/doador_tpk_stub.c src/audioext.c src/video_modo.c src/mkvfix.c -DNV_MKVFIX_SEM_REDE src/vazao.c src/velocidade.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/capmkv.c src/mkv.c tests/capmkv_stub.c tests/dts_tpk_stub.c -lpthread $SDL -o "$work/hole"
 "$work/hole"
-cc "${san[@]}" -O1 -g -Wall -DNV_TPK -Isrc tests/tpk-roi.c src/video_tpk.c src/tpk45.c -DNV_DOADOR_TEST src/dts/doador_tpk.c src/farolerro.c src/farolanel.c src/fontesonda.c tests/doador_tpk_stub.c src/audioext.c src/video_modo.c src/mkvfix.c -DNV_MKVFIX_SEM_REDE src/vazao.c src/velocidade.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/capmkv.c src/mkv.c tests/capmkv_stub.c tests/dts_tpk_stub.c -lpthread $SDL -o ${TMPDIR:-/tmp}/nuvio-tpk-roi
-${TMPDIR:-/tmp}/nuvio-tpk-roi
-cc "${san[@]}" -O1 -g -Wall -DNV_TPK -DNV_TPK_ZOOM_ROI=1 -Isrc tests/tpk-roi.c src/video_tpk.c src/tpk45.c -DNV_DOADOR_TEST src/dts/doador_tpk.c src/farolerro.c src/farolanel.c src/fontesonda.c tests/doador_tpk_stub.c src/audioext.c src/video_modo.c src/mkvfix.c -DNV_MKVFIX_SEM_REDE src/vazao.c src/velocidade.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/capmkv.c src/mkv.c tests/capmkv_stub.c tests/dts_tpk_stub.c -lpthread $SDL -o ${TMPDIR:-/tmp}/nuvio-tpk-roi-canario
-${TMPDIR:-/tmp}/nuvio-tpk-roi-canario
+cc "${san[@]}" -O1 -g -Wall -DNV_TPK -Isrc tests/tpk-roi.c src/video_tpk.c src/tpk45.c -DNV_DOADOR_TEST src/dts/doador_tpk.c src/farolerro.c src/farolanel.c src/fontesonda.c tests/doador_tpk_stub.c src/audioext.c src/video_modo.c src/mkvfix.c -DNV_MKVFIX_SEM_REDE src/vazao.c src/velocidade.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/capmkv.c src/mkv.c tests/capmkv_stub.c tests/dts_tpk_stub.c -lpthread $SDL -o "$work/nuvio-tpk-roi"
+"$work/nuvio-tpk-roi"
+cc "${san[@]}" -O1 -g -Wall -DNV_TPK -DNV_TPK_ZOOM_ROI=1 -Isrc tests/tpk-roi.c src/video_tpk.c src/tpk45.c -DNV_DOADOR_TEST src/dts/doador_tpk.c src/farolerro.c src/farolanel.c src/fontesonda.c tests/doador_tpk_stub.c src/audioext.c src/video_modo.c src/mkvfix.c -DNV_MKVFIX_SEM_REDE src/vazao.c src/velocidade.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/capmkv.c src/mkv.c tests/capmkv_stub.c tests/dts_tpk_stub.c -lpthread $SDL -o "$work/nuvio-tpk-roi-canario"
+"$work/nuvio-tpk-roi-canario"

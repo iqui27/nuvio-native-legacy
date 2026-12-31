@@ -444,6 +444,11 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 - Issues: **24 abertas** (#1287 fechada — implementada pela #1598 validada na TCL). #342 e #1624 entraram na fila com aprovação de Bob; #1393 permanece aberta (parcialmente coberta pela #1600).
 - Backend de produção continua bloqueado sem credencial Cloudflare; nenhuma escrita em D1/Workers. Artefatos de release: kit preparado na #1634, nada publicado até ordem explícita de Bob.
 
+### Vídeos USB #1286 — 2026-12-30
+
+- `devin/1798655000-usb-list`, código `fb985f738` sobre `0265724f4`. Experimento desligado de fábrica. Definir `NUVIO_USB_MEDIA` com a pasta absoluta do volume e pressionar OK em Ajustes › Esta TV › Armazenamento › Lugares › Pendrive. Prévia de até seis títulos, leitura em segundo plano com prazo cooperativo de 500 ms. Voltar restaura o cartão de espaço.
+- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. Descoberta automática, busca e reprodução seguem na #1286.
+
 ### Cache direto USB (#764) — 30/12/2026
 
 - `devin/1798655005-764-cache-prefixo`, código `0e8cbeaa6` sobre `0265724f4`. Módulo POSIX experimental fora do player. Só libera intervalos inteiros dentro do prefixo publicado pelo produtor. Passaram no Linux com ASan/UBSan `dc_prefixo`, `d1_764_dirigido` e `d1_direct_cache_usb`. Pendentes contrato de seek/fallback, proxy HTTP e primeira reprodução com USB em Samsung Tizen 10.

@@ -226,7 +226,7 @@ static void rolagemTemporadas(float y, float a) {
   // mesma politica das molas de foco e secao.
   if (anim_politica_reduzida) rolagemTempDesl = dest;
   else {
-    rolagemTempDesl += (dest - rolagemTempDesl) * .35f;
+    rolagemTempDesl += (dest - rolagemTempDesl) * anim_fracao_quadro(.35f);
     if (fabsf(dest - rolagemTempDesl) < .5f) rolagemTempDesl = dest;
   }
   GfxRecorteAnt recorte = gfx_recorte_dentro(ROL_X, y - 4, ROL_TEMP_DIR - ROL_X, 56 + 8);
@@ -438,7 +438,7 @@ static GfxRect rolagemRect(int r, float docY, float distancia, float f) {
       passo=624; w=800-420*fminf(d,1); h=320;
       y=280+175*fminf(d,1); break;
   }
-  return detalheEscala((GfxRect){NV_TELA_W*.5f+distancia*passo-w*.5f,docY+y,w,h},f,NV_FOCUS_SCALE-1);
+  return detalheEscala((GfxRect){NV_TELA_W*.5f+distancia*passo-w*.5f,docY+y,w,h},f,FOCO_ZOOM);
 }
 
 static int rolagemMostraRotulo(GfxRect r) {

@@ -89,6 +89,8 @@ char *android_http_seguro(const char *verbo, const char *url, const char *cabs,
                           const char *corpo, int prazoMs, int *status, int *retryAfter,
                           long *n, char *erro, size_t nErro);
 void android_quadro(void);
+// Taxa nominal do modo atual do painel, ou 0 enquanto a atividade nao avisou.
+int android_taxa_tela(void);
 // Nivel (nice) do fio que chama; e o do fio de desenho, uma vez, no main.
 void android_prioridade(int nice);
 void android_prioridade_desenho(void);

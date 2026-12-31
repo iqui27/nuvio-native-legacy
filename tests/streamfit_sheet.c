@@ -387,8 +387,8 @@ int main(void) {
   stream_fit_duracao("tt2:1:1",NAN,SF_DUR_MEDIA);stream_folha_abrir();assert(fitFotoSeg==0);
   streamfit_rede(2);stream_folha_abrir();assert(stream_fit_folha_estado(0,NULL)==SF_DESCONHECIDA);
   // --- F03 runtime provenance per exact target ------------------------------
-  streamfit_rede(3);int pspeed[8]={8000,8000,8000,8000,8000,8000,8000,8000};
-  assert(streamfitpassiva_test_ok(streamfit_passiva(3,"https://media.invalid",pspeed,8,fakeNow)==8));
+  streamfit_rede(3);int pspeed[10]={8000,8000,8000,8000,8000,8000,8000,8000,8000,8000};
+  assert(streamfitpassiva_test_ok(streamfit_passiva(3,"https://media.invalid",pspeed,10,fakeNow)==10));
   stream_fit_fonte_metadados(catalogRuntime);
   // Catalog lookup is asked for the EXACT target and only when nothing was pushed.
   lookupValue=7200;stream_definir_alvo("tt3");stream_definir_lista(sources,5);stream_folha_abrir();

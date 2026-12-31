@@ -86,6 +86,10 @@ class NuvioActivity : SDLActivity() {
         options.inScaled = false
         options.inPremultiplied = false
         options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        // Arte com perfil (Adobe RGB, P3) sai em sRGB; antes da 26 quem converte e jpegrapido.c.
+        if (Build.VERSION.SDK_INT >= 26)
+            options.inPreferredColorSpace =
+                android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
         return try {
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } catch (_: OutOfMemoryError) { null }
@@ -395,6 +399,7 @@ class NuvioActivity : SDLActivity() {
         if (redeSequencia == Long.MAX_VALUE) {
             // An exhausted observer cannot represent any more identities.
             PassivoMedidor.redeGlobal = 0L
+            NvPlayer.redeParaPreparo(0L)
             nativeRedeAlterou(redeSequencia, false)
             return
         }
@@ -403,6 +408,13 @@ class NuvioActivity : SDLActivity() {
             redeCap?.let { (it and 3) == 3 } == true && !redeBloqueada
         // The passive StreamFit meter tags its windows with the same epoch.
         PassivoMedidor.redeGlobal = if (conhecida) redeSequencia else 0L
+        val cap = redeCap ?: 0
+        fun transporte(tipo: Int) = cap and (1 shl (tipo + 4)) != 0
+        NvPlayer.redeParaPreparo(PartidaPlayer.redeLivre(
+            PassivoMedidor.redeGlobal, semFranquia = cap and 4 != 0, semVpn = cap and 8 != 0,
+            wifiOuCabo = transporte(NetworkCapabilities.TRANSPORT_WIFI) ||
+                transporte(NetworkCapabilities.TRANSPORT_ETHERNET),
+            celular = transporte(NetworkCapabilities.TRANSPORT_CELLULAR)))
         nativeRedeAlterou(redeSequencia, conhecida)
     }
 
@@ -533,6 +545,20 @@ class NuvioActivity : SDLActivity() {
             }
             votarTaxaInterface(holder)
         }
+    }
+
+    // A taxa do painel para as animacoes. O ajuste de taxa do video troca o modo sem
+    // mudar o tamanho, e o SDL so le a taxa em surfaceChanged.
+    private external fun nativeTaxaTela(hz: Float)
+    private val ouvinteTela = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) { if (id == windowManager.defaultDisplay.displayId) avisarTaxaTela() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun avisarTaxaTela() {
+        try { nativeTaxaTela(windowManager.defaultDisplay.mode.refreshRate) } catch (_: UnsatisfiedLinkError) { }
     }
 
     @Suppress("DEPRECATION")
@@ -850,6 +876,9 @@ class NuvioActivity : SDLActivity() {
         aplicarOrientacaoTouch()
         telaCheiaTouch()
         vigia?.frente(true)
+        getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.registerDisplayListener(ouvinteTela, android.os.Handler(android.os.Looper.getMainLooper()))
+        avisarTaxaTela()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -862,6 +891,7 @@ class NuvioActivity : SDLActivity() {
     // 2.0.3). Direto no logcat: o printf do C passa por um pipe e pode esperar.
     override fun onPause() {
         trimResumida = false
+        getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(ouvinteTela)
         checkpoint()
         val ini = SystemClock.elapsedRealtime()
         vigia?.frente(false)
@@ -985,7 +1015,11 @@ class NuvioActivity : SDLActivity() {
             val metrics = android.util.DisplayMetrics()
             @Suppress("DEPRECATION")
             windowManager.defaultDisplay.getRealMetrics(metrics)
-            if (metrics.xdpi > 0 && metrics.ydpi > 0)
+            // Muita TV repete aqui a densidade do Android (160, 213, 240, 320, 640) em vez da
+            // medida do painel: 160 em 4K daria 27 polegadas numa TV de 65. Isso nao conta.
+            val densidade = metrics.xdpi == metrics.ydpi &&
+                (metrics.xdpi == metrics.densityDpi.toFloat() || metrics.xdpi.toInt() in setOf(120, 160, 213, 240, 320, 480, 640))
+            if (metrics.xdpi > 0 && metrics.ydpi > 0 && !densidade)
                 kotlin.math.hypot((metrics.widthPixels / metrics.xdpi).toDouble(),
                     (metrics.heightPixels / metrics.ydpi).toDouble())
             else 0.0

@@ -131,9 +131,10 @@ int   addons_aceita_id(int i, const char *t, const char *id) { (void)i; (void)t;
 // Acao/Comedia/Drama/Terror — a variedade e o que deixa a regra de
 // diversidade do motor montar uma fileira de 6+.
 static _Atomic int pedidosCatalogo;
+static _Atomic int T_porCat = 4;
 static const char *const GENEROS[4] = { "Action", "Comedy", "Drama", "Horror" };
 char *rede_baixar(const char *url, int t) {
-  char buf[900];
+  char buf[1800];
   const char *p;
   char id[16] = "";
   (void)t;
@@ -144,17 +145,13 @@ char *rede_baixar(const char *url, int t) {
   pedidosCatalogo++;
   if (id[4] < 'a' || id[4] > 'f') return strdup("{\"metas\":[]}");
   {
-    int g1 = (id[4] - 'a') % 4, g2 = (id[4] - 'a' + 1) % 4;
-    snprintf(buf, sizeof buf,
-             "{\"metas\":["
-             "{\"id\":\"tt%s1\",\"type\":\"movie\",\"name\":\"Titulo %s 1\",\"poster\":\"p.jpg\",\"genres\":[\"%s\"]},"
-             "{\"id\":\"tt%s2\",\"type\":\"movie\",\"name\":\"Titulo %s 2\",\"poster\":\"p.jpg\",\"genres\":[\"%s\"]},"
-             "{\"id\":\"tt%s3\",\"type\":\"movie\",\"name\":\"Titulo %s 3\",\"poster\":\"p.jpg\",\"genres\":[\"%s\"]},"
-             "{\"id\":\"tt%s4\",\"type\":\"movie\",\"name\":\"Titulo %s 4\",\"poster\":\"p.jpg\",\"genres\":[\"%s\"]}]}",
-             id + 4, id, GENEROS[g1],
-             id + 4, id, GENEROS[g2],
-             id + 4, id, GENEROS[(id[4] - 'a' + 2) % 4],
-             id + 4, id, GENEROS[(id[4] - 'a' + 3) % 4]);
+    int k, o = snprintf(buf, sizeof buf, "{\"metas\":[");
+    for (k = 0; k < T_porCat; k++)
+      o += snprintf(buf + o, sizeof buf - (size_t)o,
+                    "%s{\"id\":\"tt%s%d\",\"type\":\"movie\",\"name\":\"Titulo %s %d\","
+                    "\"poster\":\"p.jpg\",\"genres\":[\"%s\"]}",
+                    k ? "," : "", id + 4, k + 1, id, k + 1, GENEROS[(id[4] - 'a' + k) % 4]);
+    snprintf(buf + o, sizeof buf - (size_t)o, "]}");
   }
   return strdup(buf);
 }
@@ -859,6 +856,47 @@ int main(void) {
     farolcompor_esquecer();
     T_diaN = 0;
     T_visivel = 1;
+  }
+
+
+  // ---------- "Trocar titulos" vale so para o perfil que pediu ----------
+  T_visivel = 0;
+  T_salvoN = 0;
+  modeloGosto();
+  {
+    char fora[FAROL_ITENS_MAX][64];
+    const CatFileira *f;
+    int n, k, voltou = 0;
+    T_porCat = 8;                           // sobra candidato: a troca nao esgota a lista
+    volta();
+    f = cat_fileira(idxFil("farol_gosto1"));
+    n = f->n < FAROL_ITENS_MAX ? f->n : FAROL_ITENS_MAX;
+    for (k = 0; k < n; k++)
+      snprintf(fora[k], sizeof fora[0], "%s", cat_item(f->ini + k)->imdb);
+    assert(n > 0 && farol_trocar_titulos("farol_gosto1"));
+    volta();
+    for (r = 0; r < cat_n_fileiras(); r++) {
+      f = cat_fileira(r);
+      if (strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) continue;
+      for (i = 0; i < f->n; i++)
+        for (k = 0; k < n; k++) assert(strcmp(cat_item(f->ini + i)->imdb, fora[k]));
+    }
+    T_perfil = 2; T_visivel = 0;            // perfil novo, fora da Home
+    T_porCat = 4;                           // 12 candidatos para os 12 lugares
+    modeloGosto();                          // mesmo gosto
+    volta();
+    for (r = 0; r < cat_n_fileiras(); r++) {
+      f = cat_fileira(r);
+      if (strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) continue;
+      for (i = 0; i < f->n; i++)
+        for (k = 0; k < n; k++) voltou |= !strcmp(cat_item(f->ini + i)->imdb, fora[k]);
+    }
+    assert(voltou);
+    T_perfil = 1; T_visivel = 0; T_porCat = 4;
+    modeloGosto();
+    volta();
+    assert(idxFil("farol_gosto1") >= 0);
+    puts("ok  trocar titulos: nao passa para o outro perfil");
   }
 
   printf("farol_home: tudo ok\n");

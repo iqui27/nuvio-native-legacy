@@ -39,6 +39,10 @@ int st_ime_abrir(int d, const char *s, int max) {
   return stOpen = imeOk;
 }
 void st_ime_tipo(int t) { assert(t == ST_IME_TEXTO); }
+#ifndef NV_FV_RENDER
+void st_ime_rotulo(const char *s) { assert(s && s[0]); }
+const char *i18n(const char *s) { return s; }
+#endif
 void st_fechar(int d) { assert(d == ST_BUSCA); stOpen = stResult = 0; }
 int st_evento(const SDL_Event *e) { (void)e; return 0; }
 const char *st_aviso(void) { return ""; }

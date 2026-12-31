@@ -160,6 +160,12 @@ static int            extraTentado[TXT_FAMILIA_N][2];
 // txt_encerrar.
 static SDL_RWops     *rwFonteCam[TXT_NCAM][TXT_FAMILIA_N][TXT_NFONTES];
 #define rwFonte (rwFonteCam[camada])
+// IDENTIDADE DO GLIFO. Duas camadas abrem a mesma face da Inter no mesmo tamanho
+// em pixels e o atlas, chaveado pelo TTF_Font, subia a mesma letra de novo. A
+// chave passa a ser peso efetivo + corpo, gravada na abertura; impar, para nunca
+// coincidir com um ponteiro. 0 = sem identidade (vale o ponteiro).
+static unsigned identInter[TXT_NCAM][TXT_NFONTES];
+static unsigned identDe(int peso, int corpo) { return ((unsigned)(peso + 1) << 24) | ((unsigned)corpo << 8) | 1u; }
 // A JetBrains Mono do registro (PESO_MONO_R/B): dois arquivos lidos uma vez, na
 // primeira familia que abrir um estilo TXT_MONO*, e vivos ate txt_encerrar.
 // O TERCEIRO e o numeral fino do relogio da tela de descanso (PESO_FINO,
@@ -247,7 +253,8 @@ typedef struct {
 } AtlasPagina;
 
 typedef struct {
-  TTF_Font *fonte;
+  uintptr_t chave;   // identidade do glifo (atlasChave) ou o TTF_Font
+  TTF_Font *fonte;   // quem rasterizou (vive enquanto o atlas viver)
   Uint16 cp;
   unsigned char pagina;
   unsigned char ocupado;
@@ -456,7 +463,24 @@ static double msTeto = TXT_MS_QUADRO;
 
 void txt_movimento(int andando) { emMovimento = andando; }
 
+// CONTEXTO NOVO (gfx_encerrar + gfx_iniciar): os nomes guardados sao do contexto
+// morto. Esquece sem apagar (o nome ja pode ser de outra textura) e refaz tudo.
+static unsigned ctxTxt;
+static void fdEsquecer(void);
+static void contextoConferir(void) {
+  if (ctxTxt == gfx_ctx_geracao()) return;
+  ctxTxt = gfx_ctx_geracao();
+  for (int p = 0; p < ATLAS_MAX_PAGINAS; p++) atlasPaginas[p].tex = 0;
+  for (int i = 0; i < MAX_LINHAS; i++) {
+    if (cache[i].atlasOk) cache[i].fallbackTex = 0;
+    else cache[i].linha.tex = 0;
+  }
+  limparCacheTexto();
+  fdEsquecer();
+}
+
 void txt_novo_quadro(void) {
+  contextoConferir();
   if (!emMovimento) msTeto = TXT_MS_QUADRO;
   else if (recusouNoQuadro) msTeto = SDL_min(msTeto * 2.0, TXT_MS_QUADRO);
   else msTeto = TXT_MS_MOVIMENTO;
@@ -1082,8 +1106,13 @@ void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
 }
 
 // One base per style, shared by measuring and rasterizing. Legacy 100% stays exact.
+// Uma camada que ja nasce ampliada (Agenda 120%, Spotlight 130%) so recebe o que
+// falta para o degrau. A legenda tem o tamanho que a pessoa escolheu.
+static float degrauTxt = 1.0f;
 static float corpoAtual(int style) {
   float size=pisoCam[camada] ? ui_size_text(ESTILOS[style].corpo, escCam) : ESTILOS[style].corpo;
+  if (degrauTxt > 1.0f && !(style >= TXT_LEG_50 && style <= TXT_LEG_300))
+    size = ui_size_degrau(size, camada && escCam > 1.0f ? degrauTxt / escCam : degrauTxt);
 #ifdef NV_DESKTOP_UI
   // 22.5 layout units at the 1.5 desktop scale are 15 window points.
   if(layout_desktop_ativo() && (style==TXT_HERO_META || style==TXT_CW_META || style==TXT_DET_META2 || style==TXT_CALLOUT))
@@ -1837,6 +1866,7 @@ static void fecharEstilos(int c, int f) {
       rwFonteCam[c][f][i] = NULL;
     }
   memset(fontesCam[c][f], 0, sizeof fontesCam[c][f]);
+  if (f == TXT_FAMILIA_INTER) memset(identInter[c], 0, sizeof identInter[c]);
 }
 
 static void liberarFamilia(TxtFamilia familia) {
@@ -1949,6 +1979,7 @@ static int carregarFamilia(TxtFamilia familia) {
       ? TTF_OpenFontRW(rw, 0, (int)(corpoAtual(i) * ESC_T + 0.5f))
       : NULL;
     rwFonte[familia][i] = rw;
+    if (familia == TXT_FAMILIA_INTER) identInter[camada][i] = identDe(peso, (int)(corpoAtual(i) * ESC_T + 0.5f));
     if (!fontes[familia][i]) {
       if (rw) SDL_FreeRW(rw);
       rwFonte[familia][i] = NULL;
@@ -1982,6 +2013,7 @@ static void abrirEstiloCamada(TxtFamilia familia, int i) {
     if (rwFonte[familia][j] && ESTILOS[j].peso == peso &&
         (int)(corpoAtual(j) * ESC_T + 0.5f) == corpo) {
       fontes[familia][i] = fontes[familia][j];
+      if (familia == TXT_FAMILIA_INTER) identInter[camada][i] = identInter[camada][j];
       return;
     }
   // A mono do registro: os mesmos bytes que carregarFamilia leu (ou, sem o
@@ -1993,6 +2025,7 @@ static void abrirEstiloCamada(TxtFamilia familia, int i) {
   fontes[familia][i] = TTF_OpenFontRW(rw, 0, corpo);
   if (!fontes[familia][i]) { SDL_FreeRW(rw); return; }
   rwFonte[familia][i] = rw;
+  if (familia == TXT_FAMILIA_INTER) identInter[camada][i] = identDe(peso, corpo);
   if ((familia == TXT_FAMILIA_LG || familia == TXT_FAMILIA_DROID) && peso == PESO_BOLD)
     TTF_SetFontStyle(fontes[familia][i], TTF_STYLE_BOLD);
 }
@@ -2054,6 +2087,8 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   c3AtualizarArq();
   if (escala < 0.5f) escala = 1.0f;
   escalaTxt = escala;
+  { const char *t = getenv("NUVIO_DEGRAU_TEXTO"); if (t && *t) degrauTxt = (float)atof(t); }
+  ctxTxt = gfx_ctx_geracao();
   if (TTF_Init() != 0) { printf("TTF_Init: %s\n", TTF_GetError()); return 0; }
   // The SDL_ttf linked at run time (the firmware's on the LG) decides whether
   // TTF_STYLE_ITALIC is usable: its italic spacing was fixed in 2.0.18.
@@ -2225,6 +2260,36 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   marco("fontes: nenhuma carregou");
   TTF_Quit();
   return 0;
+}
+
+// O degrau mudou em Ajustes: toda fonte aberta esta no corpo antigo. Os arquivos
+// continuam em memoria; cada estilo reabre no proximo uso, ja no corpo novo.
+void txt_degrau_definir(float k) {
+  static int fixo = -1;   // NUVIO_DEGRAU_TEXTO (capturas): Ajustes nao sobrescreve
+  if (fixo < 0) { const char *t = getenv("NUVIO_DEGRAU_TEXTO"); fixo = t && *t; }
+  if (fixo || !(k >= 1.0f && k <= 1.3f) || k == degrauTxt) return;
+  degrauTxt = k;
+  addonLayoutFechar();
+  for (int c = 0; c < TXT_NCAM; c++) importadasFechar(c);
+  importadasRevisao = 0;
+  arabeBoldFechar();
+  limparCacheTexto();
+  for (int c = 0; c < TXT_NCAM; c++)
+    for (int f = 0; f < TXT_FAMILIA_N; f++) { fecharNegrito(c, f); fecharEstilos(c, f); }
+  for (int c = 1; c < TXT_NCAM; c++) fecharCamadaAmpliada(c);
+  for (int e = 0; e < ESC_N; e++)
+    for (int c = 0; c < RES_CAND; c++)
+      for (int i = 0; i < TXT_NFONTES; i++)
+        if (reservasCam[0][e][c][i]) { TTF_CloseFont(reservasCam[0][e][c][i]); reservasCam[0][e][c][i] = NULL; }
+  memset(reservaFalhouCam[0], 0, sizeof reservaFalhouCam[0]);
+  atlasLimparSlots();
+  fdEsquecer();
+}
+float txt_degrau(void) { return degrauTxt; }
+float txt_degrau_sobe(TxtEstilo estilo) {
+  if (degrauTxt <= 1.0f || estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+  camadaAtualizar();
+  return floorf((corpoAtual(estilo) - (float)ESTILOS[estilo].corpo) * 1.21f * 0.5f + 0.5f);
 }
 
 void txt_encerrar(void) {
@@ -2824,15 +2889,24 @@ static void atlasEnviar(void) {
   atlasLote++;
 }
 
-static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
-  uintptr_t fp = (uintptr_t)fonte;
+// A chave do glifo de `f`, aberta como `estilo` de `familia`. So a Inter do app:
+// reserva, importada e as outras familias ficam no ponteiro.
+static uintptr_t atlasChave(TTF_Font *f, TxtFamilia familia, TxtEstilo estilo) {
+  static int ligado = -1;   // NUVIO_OPT_OFF=glifoid: um glifo por TTF_Font
+  if (ligado < 0) ligado = !gfx_opt_fora("glifoid");
+  if (ligado && familia == TXT_FAMILIA_INTER && f == fontes[familia][estilo] && identInter[camada][estilo])
+    return identInter[camada][estilo] | ((unsigned)TTF_GetFontStyle(f) << 1);
+  return (uintptr_t)f;
+}
+
+static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, uintptr_t fp, Uint16 cp, int *cheio) {
   unsigned h = (unsigned)((fp >> 4) ^ (fp >> 16) ^ ((unsigned)cp * 2654435761u));
   int livre = -1;
   *cheio = 0;
   for (int k = 0; k < ATLAS_GLIFOS_MAX; k++) {
     int idx = (int)((h + (unsigned)k) & (ATLAS_GLIFOS_MAX - 1));
     if (!atlasGlifos[idx].ocupado) { livre = idx; break; }
-    if (atlasGlifos[idx].fonte == fonte && atlasGlifos[idx].cp == cp)
+    if (atlasGlifos[idx].chave == fp && atlasGlifos[idx].cp == cp)
       return &atlasGlifos[idx];
   }
   if (livre < 0 || atlasNGlifos >= (ATLAS_GLIFOS_MAX * 3) / 4) {
@@ -2863,6 +2937,7 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
 
   AtlasGlifo *g = &atlasGlifos[livre];
   memset(g, 0, sizeof *g);
+  g->chave = fp;
   g->fonte = fonte;
   g->cp = cp;
   g->adv = (short)adv;
@@ -2961,8 +3036,8 @@ static int atlasPublicar(int slot, TxtEstilo estilo, const char *s, TxtFamilia f
   cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
   cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
   cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
-  cache[slot].linha.pw = camada ? lineW : 0;
-  cache[slot].linha.ph = camada ? lineH : 0;
+  cache[slot].linha.pw = lineW;
+  cache[slot].linha.ph = lineH;
   txt_c3_atlas_linhas++;
   return 1;
 }
@@ -3063,10 +3138,11 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamili
   int lineW = 0, lineH = 0;
   if (TTF_SizeUTF8(fonte, s, &lineW, &lineH) != 0 || lineW <= 0 || lineH <= 0) return 0;
   AtlasGlifo *gs[ATLAS_MAX_LINHA_CPS];
+  const uintptr_t chave = atlasChave(fonte, familia, estilo);
   int nVis = 0, recuoY = 0;
   for (int i = 0; i < nCps; i++) {
     int cheio = 0;
-    gs[i] = atlasObterGlifo(fonte, cps[i], &cheio);
+    gs[i] = atlasObterGlifo(fonte, chave, cps[i], &cheio);
     if (!gs[i]) {
       // As linhas ja devolvidas continuam validas ate txt_novo_quadro().
       if (cheio) atlasResetPendente = 1;
@@ -3128,7 +3204,7 @@ static int atlasMontarTracking(int slot, TxtEstilo estilo, const char *s, TxtFam
     if (!f || f != fonte || cpComplexoAtlas(cp) || !TTF_GlyphIsProvided(f, (Uint16)cp) ||
         TTF_GetFontStyle(f) & (TTF_STYLE_ITALIC | TTF_STYLE_UNDERLINE | TTF_STYLE_STRIKETHROUGH) ||
         TTF_SizeUTF8(f, c, &lw, &lh) != 0) return 0;
-    l[n].g = atlasObterGlifo(f, (Uint16)cp, &cheio);
+    l[n].g = atlasObterGlifo(f, atlasChave(f, familia, estilo), (Uint16)cp, &cheio);
     if (!l[n].g) {
       if (cheio) atlasResetPendente = 1;
       return 0;
@@ -3213,7 +3289,7 @@ void txt_aquecer(double ms) {
         atlasEnviar();
         return;
       }
-      atlasObterGlifo(f, COMUNS[aquecido[c][e]++], &cheio);
+      atlasObterGlifo(f, atlasChave(f, fam, (TxtEstilo)e), COMUNS[aquecido[c][e]++], &cheio);
     }
   }
   camada = antes;
@@ -3579,10 +3655,10 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   cache[slot].linha.tex = texturaLinha(cv);
   cache[slot].linha.w = (int)(cv->w / ESC_T + 0.5f);
   cache[slot].linha.h = (int)(cv->h / ESC_T + 0.5f);
-  // Tamanho da textura, so na camada ampliada: la o quad e desenhado no pixel
-  // exato do glifo (txt_desenhar_alpha), e nao em w*s arredondado.
-  cache[slot].linha.pw = camada ? cv->w : 0;
-  cache[slot].linha.ph = camada ? cv->h : 0;
+  // Tamanho da textura: o quad e desenhado no pixel exato do glifo (naGrade), e
+  // nao em w*s arredondado.
+  cache[slot].linha.pw = cv->w;
+  cache[slot].linha.ph = cv->h;
   cache[slot].larg = w;
   if (larg) *larg = w;
   txt_rasterizadas++;
@@ -4078,10 +4154,26 @@ static float encaixa(float v) {
   return (float)((int)(v * e + (v < 0.0f ? -0.5f : 0.5f))) / e;
 }
 
+// Onde a linha cai quando desenhada no tamanho dela. Fora de 1080p a escala nao e
+// inteira e difere nos dois eixos (1366x768): origem E tamanho vao a grade fisica,
+// senao o GL_LINEAR reamostra o glifo. O tamanho nao depende da posicao: andando,
+// a linha so salta de pixel em pixel, sem mudar de forma.
+static GfxRect naGrade(TxtLinha l, float x, float y) {
+  GfxRect r = {encaixa(x), encaixa(y), (float)l.w, (float)l.h};
+  float ex, ey;
+  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  else if (!camada && l.pw > 0 && gfx_texto_grade(&ex, &ey) && fabsf(ex - ESC_T) < 0.0001f) {
+    const float v = y * ey;
+    r.y = (float)(int)(v + (v < 0.0f ? -0.5f : 0.5f)) / ey;
+    r.w = (float)l.pw / ex; r.h = (float)l.ph / ey;
+  }
+  return r;
+}
+
 float txt_base_desenhada(TxtLinha l, float y) {
   camadaAtualizar();
-  float h = (camada && l.pw > 0) ? (float)l.ph / ESC_T : (float)l.h;
-  return encaixa(y) + h;
+  GfxRect r = naGrade(l, 0.0f, y);
+  return r.y + r.h;
 }
 
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
@@ -4094,11 +4186,10 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
   if (!l.tex || alpha <= 0.0f) return;
   corDaLinha(&l, &cr, &cg, &cb);
   camadaAtualizar();
-  float x0 = encaixa(x);
+  GfxRect r = naGrade(l, x, y);
+  float x0 = r.x;
   float d1 = peso > .05f ? encaixa(x + peso * .5f) - x0 : -1;
   float d2 = peso > .9f ? encaixa(x + peso) - x0 : -1;
-  GfxRect r = {x0, encaixa(y), (float)l.w, (float)l.h};
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0) return;
@@ -4152,8 +4243,7 @@ void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float alpha) {
 void txt_prata(TxtLinha l, float x, float y, float u, float largura, float brilho, float alpha) {
   if (!l.tex || alpha <= 0 || largura <= 0) return;
   camadaAtualizar();
-  GfxRect r = { encaixa(x), encaixa(y), (float)l.w, (float)l.h };
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  GfxRect r = naGrade(l, x, y);
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0 || !(l.tex = atlasFallback(slot))) {
@@ -4168,8 +4258,7 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   // Layout probes use alpha zero to measure cached lines without drawing.
   if (!l.tex || alpha <= 0.0f) return;
   camadaAtualizar();
-  GfxRect r = { encaixa(x), encaixa(y), (float)l.w, (float)l.h };
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  GfxRect r = naGrade(l, x, y);
 #ifdef ESTATVIVO_TESTE
   extern void estatvivo_teste_texto(GfxRect r);
   if (alpha > 0.5f) estatvivo_teste_texto(r);

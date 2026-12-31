@@ -417,11 +417,18 @@ static unsigned agora;
 static double estadoAv[EST_N];      // o "estado" que a getState relataria
 static const char *erroAvplay;      // o S.erro do JS ("" = sem erro)
 static int dispAvplay = 1;          // webapis.avplay existe
+static int buscasAv, leiturasFaixasAv, diagnosticosAv;
 
 Uint32 SDL_GetTicks(void) { return agora; }
 void marco(const char *nome) { (void)nome; }
 const char *i18n(const char *s) { return s; }
 const char *ling_nome(const char *codigo) { return codigo; }
+const char *ling_do_nome(const char *nome) { (void)nome; return NULL; }
+int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t n) {
+  (void)codec; (void)canais; (void)atmos;
+  if (n) out[0] = 0;
+  return 0;
+}
 const char *ling_audio(void) { return ""; }
 const char *audioesc_origem_nome(int origem) { (void)origem; return ""; }
 int audioesc_dts_truehd(const char *codec, const char *rotulo) { (void)codec; (void)rotulo; return 0; }
@@ -473,7 +480,10 @@ double nv_av(const char *cmd, const char *txt, double a, double b,
   (void)txt; (void)a; (void)b; (void)c; (void)d;
   if (!cmd) return 0;
   if (!strcmp(cmd, "disp")) return dispAvplay;
-  if (!strcmp(cmd, "abrir")) { erroAvplay = NULL; return 1; }
+  if (!strcmp(cmd, "abrir")) { erroAvplay = NULL; estadoAv[EST_AVANCO_MS] = -1; return 1; }
+  if (!strcmp(cmd, "buscar")) { buscasAv++; estadoAv[EST_AVANCO_MS] = -1; return 1; }
+  if (!strcmp(cmd, "faixas")) { leiturasFaixasAv++; return 0; }
+  if (!strcmp(cmd, "infofluxo")) { diagnosticosAv++; return 0; }
   if (!strcmp(cmd, "estado")) {
     if (!dst || dstTam < (int)sizeof estadoAv) return 0;
     memcpy(dst, estadoAv, sizeof estadoAv);
@@ -484,8 +494,7 @@ double nv_av(const char *cmd, const char *txt, double a, double b,
     snprintf(dst, (size_t)dstTam, "%s", erroAvplay);
     return 1;
   }
-  if (!strcmp(cmd, "faixas") || !strcmp(cmd, "infofluxo") ||
-      !strcmp(cmd, "playinfo")) return 0;
+  if (!strcmp(cmd, "playinfo")) return 0;
   return 1;   // rect, roi, parar, pausar, buscar, encerrar, leg_mudo...
 }
 
@@ -496,9 +505,38 @@ int main(void) {
   memset(estadoAv, 0, sizeof estadoAv);
 
   assert(video_iniciar() == 1);
+  video_definir_mp4(1);
+  assert(video_tocar("http://tv.local/retomar.mp4") == 1);
+  video_buscar(123);
+  agora = 1000;
+  video_bombear();
+  assert(!buscasAv && !video_tizen_avancou());
+  estadoAv[EST_ABERTO] = estadoAv[EST_PRONTO] = estadoAv[EST_TOCANDO] = 1;
+  estadoAv[EST_AGUARDA_FAIXAS] = 1;
+  estadoAv[EST_PREPARO_MS] = 750;
+  estadoAv[EST_AVANCO_MS] = 800; // inicio do arquivo antes do seek pendente
+  video_bombear();
+  assert(!video_tizen_avancou() && !leiturasFaixasAv && !diagnosticosAv);
+  estadoAv[EST_POS] = estadoAv[EST_POS_CRUA] = 123;
+  estadoAv[EST_AGUARDA_FAIXAS] = 0;
+  video_bombear();
+  assert(buscasAv == 1 && leiturasFaixasAv == 1);
+  assert(video_pos_amostra(NULL) == 123 && !video_tizen_avancou());
+  estadoAv[EST_AVANCO_MS] = 1150;
+  estadoAv[EST_POS] = estadoAv[EST_POS_CRUA] = 123.150;
+  video_bombear();
+  video_bombear();
+  assert(video_tizen_avancou());
+#ifdef NV_AVPLAY_DIAG_FLUXO
+  assert(diagnosticosAv == 1);
+#else
+  assert(diagnosticosAv == 0);
+#endif
+  memset(estadoAv, 0, sizeof estadoAv);
   video_definir_reconexao(1);
   video_definir_mp4(1);                       // sem a sonda MKV (evita o fio)
   assert(video_tocar("http://tv.local/f.mp4") == 1);
+  assert(!video_pronto() && !video_tizen_avancou());
 
   // Quadro pronto e andando: ainda nenhum evento no anel.
   agora = 2000;

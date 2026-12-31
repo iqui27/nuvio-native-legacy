@@ -128,6 +128,7 @@ static double credFinal(const IntroTrecho *v, int n) {
 static pthread_mutex_t fakeTrava = PTHREAD_MUTEX_INITIALIZER;
 static char ultimaUrl[400], ultimaAni[400], ultimaBackup[400];
 static int fakeStatus500;
+static int aniFora;   // so o AniSkip responde 500
 static int mapPedidos, aniPedidos, dbPedidos, mapFora, backupPedidos;
 static int backupErro,backupBloquear,backupEntrou,backupLiberar;
 static pthread_cond_t backupCond=PTHREAD_COND_INITIALIZER;
@@ -181,6 +182,7 @@ static int fakeBuscar(const char *url, char **corpo, int *status) {
       "{\"imdb_id\":[\"tt5607616\",\"tt5607617\"],\"mal_id\":42203,\"themoviedb_id\":{\"tv\":65942},\"season\":{\"tvdb\":2,\"tmdb\":1},\"episode_offset\":{\"tvdb\":13,\"tmdb\":38}}]");
     return *status;
   }
+  if (aniFora && strstr(url, "api.aniskip.com")) { *status = 500; return 500; }
   if (strstr(url, "skip-times/494/1?")) {
     *corpo = strdup(
       "{\"results\":["
@@ -320,6 +322,41 @@ static void testarIdentidadeAni(void){
   assert(!intro_identidade_aniskip(INTRO_ABERTURA,&mal,&ep,id,subtipo));
   intro_desligar();
   puts("ok  AniSkip: identidade do vencedor, empate, UUID invalido, capitulo e troca de episodio");
+}
+
+// AniSkip pedido SEM a duracao aceita qualquer corte: o botao aparece, mas o
+// pulo automatico espera a resposta filtrada pela duracao deste arquivo.
+static void testarAutoAniSemDuracao(void){
+  double fim;int tipo;
+  intro_definir_duracao(0,0);
+  intro_pedir("mal:494",1,1);
+  assert(esperar(3)==3);
+  assert(intro_ativo(20,&fim,&tipo)&&tipo==INTRO_ABERTURA);
+  assert(!intro_auto_ativo(20,&fim,&tipo));
+  // A duracao chega: o pedido e refeito e o automatico volta.
+  intro_definir_duracao(1500,0);
+  for(int i=0;i<300&&!intro_auto_ativo(20,&fim,&tipo);i++)usleep(10000);
+  assert(intro_auto_ativo(20,&fim,&tipo)&&tipo==INTRO_ABERTURA&&fim==100);
+  // Outra fonte: os trechos da anterior ficam no botao, sem pular sozinhos.
+  aniFora=1;
+  intro_trocar_fonte();
+  usleep(200000);
+  assert(intro_ativo(20,&fim,&tipo));
+  assert(!intro_auto_ativo(20,&fim,&tipo));
+  // E com a duracao nova falhando tambem (5xx): continua sem pular.
+  intro_definir_duracao(1420,0);
+  usleep(200000);
+  assert(!intro_auto_ativo(20,&fim,&tipo));
+  aniFora=0;
+  // Duracao conhecida ANTES do pedido: o quadro seguinte refaz com ela.
+  intro_definir_duracao(1500,0);
+  intro_pedir("mal:494",1,1);
+  assert(esperar(3)==3&&!intro_auto_ativo(20,&fim,&tipo));
+  intro_definir_duracao(1500,0);
+  for(int i=0;i<300&&!intro_auto_ativo(20,&fim,&tipo);i++)usleep(10000);
+  assert(intro_auto_ativo(20,&fim,&tipo)&&fim==100);
+  intro_desligar();intro_definir_duracao(0,0);
+  puts("ok  AniSkip sem duracao: so o botao; com duracao, pula sozinho");
 }
 
 static void testarBackup(void){
@@ -723,6 +760,7 @@ int main(int argc,char **argv) {
   }
   intro_definir_buscador(fakeBuscar);
   testarIdentidadeAni();
+  testarAutoAniSemDuracao();
   { IntroTrecho t[8]; int nt;
     // One Piece pelo TMDB (o par confirmado pelo TMDB, T4E92): marcadores proprios.
     intro_pedir_ids("tt0388629", 37854, 4, 92, 0, 0);

@@ -291,7 +291,8 @@ check('hero e detalhe escolhem pela regra do ajuste "Fonte do trailer"',
 check('detalhe nao tem mais "com som -> YouTube primeiro"',
   !/if \(som && k < extras_n_trailers\(\)/.test(detail) && !/trailerFonte\(foco\.coluna, 1\)/.test(detail));
 check('tela cheia segue o ajuste unico de som (#509)',
-  /trailer_abrir\(u, tela, ajustes_trailer_som\(\), 1\);/.test(detail));
+  /static int tocarTrailerCheio\(int k\) \{\s*return tocarTrailerCheioSom\(k, ajustes_trailer_som\(\)\);/.test(detail) &&
+  /static int tocarTrailerCheioSom\(int k, int som\) \{(?:(?!\n\})[\s\S])*trailer_abrir\(u, tela, som, 1\);/.test(detail));
 {
   const i = trailer.indexOf('void trailer_abrir(const char *fonte');
   const trava = trailer.indexOf('if (!trailerfonte_com_som(trailerfonte_tizen())) som = 0;', i);
@@ -374,7 +375,7 @@ check('detalhe: OK no cartao sem fonte toca o YouTube do cartao dentro do app na
   // perfilsel_concluido stayed 0 and the hero gate sat on top-overlay forever.
   const app = fs.readFileSync('src/app.c', 'utf8');
   check('arranque sem escolha de perfil conclui a escolha (#228)',
-    /if \(perfis_precisa_escolher\(\)\) \{\s*tela = TELA_ESCOLHA_PERFIL;[\s\S]{0,120}perfilsel_iniciar_arranque\(\);\s*\} else \{[\s\S]{0,900}perfilsel_continuar_ativo\(\);/.test(app));
+    /if \(perfis_precisa_escolher\(\) \|\| \(layout_tv_ativo\(\) && perfis_arranque_automatico_pronto\(\)\)\) \{\s*tela = TELA_ESCOLHA_PERFIL;[\s\S]{0,140}perfilsel_iniciar_arranque\(\);\s*\} else \{[\s\S]{0,900}perfilsel_continuar_ativo\(\);/.test(app));
   check('gate do hero diz qual camada bloqueia (#228)',
     /return "profile-choice";/.test(app) &&
     /home_trailer_passo\(porque == NULL, dt, agora\)/.test(app) &&

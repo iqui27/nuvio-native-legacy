@@ -26,6 +26,11 @@ unsigned fontepref_revisao(void) { return 0; }
 int farolacao_fonte_filtro_temporario(FonteFiltroConfig *out) { (void)out; return 0; }
 int farolacao_fonte_filtro_temporario_definir(const FonteFiltroConfig *cfg) { (void)cfg; return 1; }
 void farolacao_fonte_encerrar(void) {}
+int farolacao_fonte_abandonada(unsigned geracao, int indice) {
+  (void)geracao; (void)indice; return 0;
+}
+float f10_streams_sala_bloco_h(void) { return 0; }
+int player_osd_novo(void) { return 0; }
 
 int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_folha_classica(void) { return 0; }
@@ -108,7 +113,10 @@ char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
 }
 int ajustes_selos_coloridos(void) { return 0; }
 int ajustes_idioma(void) { return IDIOMA_EN; }
+uint64_t perfis_sessao_geracao(void) { return 0; }
 int perfis_sessao_atual(uint64_t geracao) { (void)geracao; return 1; }
+int perfis_sessao_travar(uint64_t geracao) { return perfis_sessao_atual(geracao); }
+void perfis_sessao_destravar(void) {}
 void selospacote_colorido(int ligado) { (void)ligado; }
 int selospacote_embutidos_ok(void) { return 0; }
 const SeloFiltro *selospacote_filtro(unsigned short id) { (void)id; return NULL; }
@@ -144,6 +152,15 @@ void debrid_dica_fonte(const char *h, int i, const char *a, const char *f) { (vo
 int p2p_ativo(void) { return 0; }
 const char *ajustes_p2p_url(void) { return ""; }
 float gfx_escala_ui(void) { return 1; }
+// GCC mantém os medidores da folha nesta unidade mesmo sem abrir o desenho.
+float gfx_escala(void) { return 1; }
+float gfx_escala_entrar(void) { return 1; }
+void gfx_escala_sair(float anterior) { (void)anterior; }
+int ajustes_fonte_texto_completo(void) { return 0; }
+float txt_addon_altura(TxtEstilo estilo, const char *texto, float largura, int linhas) {
+  (void)estilo; (void)texto; (void)largura; (void)linhas;
+  abort(); // O cenário de ordenação não deve medir cartões.
+}
 float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b,
                 float x, float y, float w, float leading, float alpha, int max) {
   (void)e; (void)s; (void)r; (void)g; (void)b;
@@ -164,6 +181,10 @@ static void conferir(const int *esperada, int qtd) {
   // montar() passou a recalcular melhorFolha pelo cache (d28ff9e77); esta fixture injeta
   // melhorFolha a mao, entao confere o montador sem cache.
   montarBase(-1);
+  if (nOrdem != qtd) {
+    fprintf(stderr, "FAIL modo=%d filtro=%d soMp4=%d melhor=%d linhas=%d esperado=%d\n",
+            modo, filtro, soMp4, melhorFolha, nOrdem, qtd);
+  }
   assert(nOrdem == qtd);
   for (int i = 0; i < qtd; i++) {
     if (ordem[i] != esperada[i]) {
@@ -225,9 +246,10 @@ int main(void) {
   // Nem melhor fonte nem StreamFit podem retirar uma fonte da ordem do addon.
   melhorFolha = 2; fitAtualizar(); fitClasses[4] = SF_PESADA;
   conferir(addon, 6);
-  filtro = 1; const int apenasA[] = {3,4,5}; conferir(apenasA, 3);
+  // A aba já assentou. A atualização dos provedores mantém esta seleção.
+  filtro = abaAlvo = 1; const int apenasA[] = {3,4,5}; conferir(apenasA, 3);
   soMp4 = 1; const int mp4A[] = {3,4}; conferir(mp4A, 2);
-  soMp4 = 0; filtro = 0; melhorFolha = -1; fitClasses[4] = SF_DESCONHECIDA;
+  soMp4 = 0; filtro = abaAlvo = 0; melhorFolha = -1; fitClasses[4] = SF_DESCONHECIDA;
   modo = 0; conferir(qualidade, 6);
   stream_definir_lista(NULL, 0); modo = 1; conferir(NULL, 0);
   // #402: cache negativo conhecido vai ao fim, desconhecido conserva a ordem.

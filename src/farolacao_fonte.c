@@ -230,15 +230,23 @@ static uint64_t bitsDaAcao(int acao, int *categoria) {
   return 0;
 }
 
-int farolacao_fonte_executar(int acao, int persistir) {
+static int executarAcao(int acao, int persistir, int automatica) {
   FarolFonteLinha linhas[FAROL_FONTE_MAX];
   unsigned geracao = 0;
   int cat = -1, ok = 0;
   uint64_t bits;
   if (!farolacao_fonte_acao_valida(acao)) return 0;
   farol_registrar_acao(acao);
-  int n = stream_farol_fontes(linhas, FAROL_FONTE_MAX, &geracao);
-  int indice = n > 0 ? farolacao_fonte_escolher(acao, linhas, n, geracao) : -1;
+  int n = 0, indice = -1;
+  // O conserto automático só roda depois de uma falha real: primeiro as que
+  // não perdem nada, depois as de qualidade menor.
+  if (automatica) for (int nivel = 0; indice < 0 && nivel < FONTEFALHA_NIVEIS; nivel++) {
+    n = stream_farol_fontes_auto(linhas, FAROL_FONTE_MAX, &geracao, nivel);
+    indice = n > 0 ? farolacao_fonte_escolher(acao, linhas, n, geracao) : -1;
+  } else {
+    n = stream_farol_fontes(linhas, FAROL_FONTE_MAX, &geracao);
+    indice = n > 0 ? farolacao_fonte_escolher(acao, linhas, n, geracao) : -1;
+  }
   if (indice < 0) { farol_registrar_resultado(acao, 0); return 0; }
 
   // Filtro desta reproducao ANTES da troca: a falha seguinte da sessao ja nasce
@@ -269,3 +277,5 @@ int farolacao_fonte_executar(int acao, int persistir) {
   farol_registrar_resultado(acao, ok);
   return ok;
 }
+int farolacao_fonte_executar(int acao, int persistir) { return executarAcao(acao, persistir, 0); }
+int farolacao_fonte_executar_auto(int acao) { return executarAcao(acao, 0, 1); }

@@ -33,17 +33,57 @@ static unsigned long dg;
 static void dTxt(const char *s) { dg = (dg * 31UL + ltv_hash(s ? s : "(nulo)")) & 0xffffffffUL; }
 static void dInt(long v) { dg = (dg * 16777619UL + (unsigned long)v) & 0xffffffffUL; }
 
+// Desde 195793b0a "Ação+ 5 HD" aparece como "Ação+5". Em 7160bd3ef era
+// "Ação 5". A troca de nome tambem muda a chave e a posicao dos doadores
+// de logo. Confira a ordem publicada ANTES de ordenar uma copia com as
+// chaves antigas. A lista que a tela ve nao e modificada pelo teste.
+static void dLogos(const GLogoK *v, int n, int incluiId, const unsigned long long *chaveAntes) {
+  GLogoK *antes = malloc((size_t)n * sizeof *antes);
+  assert(n > 0 && antes && v);
+  for (int k = 0; k < n; k++) {
+    int i = v[k].i;
+    assert(i >= 0 && i < nCanais);
+    assert(canais[i].logo && canais[i].logo[0]);
+    assert(v[k].h == canais[i].logoNome || (incluiId && v[k].h == canais[i].logoId));
+    if (k) assert(v[k - 1].h < v[k].h || (v[k - 1].h == v[k].h && v[k - 1].i < i));
+    antes[k] = v[k];
+    if (v[k].h == canais[i].logoNome) antes[k].h = chaveAntes[i];
+  }
+  qsort(antes, (size_t)n, sizeof *antes, cmpLogoK);
+  dInt(n);
+  for (int k = 0; k < n; k++) dInt(antes[k].i);
+  free(antes);
+}
+
 // Tudo o que a tela le: canais na ordem, grupos, variantes, favoritos, linhas, zap,
 // chaves de logo, contas por fonte e o foco.
 static unsigned long digesto(void) {
+  int comMais = 0;
+  unsigned long long *chaveAntes = malloc((size_t)nCanais * sizeof *chaveAntes);
+  assert(nCanais > 0 && chaveAntes);
   dg = 2166136261UL;
   dInt(nCanais); dInt(nCats); dInt(nLtvF); dInt(variantesAtivas);
   for (int i = 0; i < nCanais; i++) {
     const GCanal *c = &canais[i];
-    dTxt(c->id); dTxt(c->nome); dTxt(c->nomeGrupo); dTxt(c->logo); dTxt(c->epgId); dTxt(c->url);
+    const char *grupo = c->nomeGrupo;
+    char antes[64], base[64], atual[64];
+    unsigned numero;
+    chaveAntes[i] = c->logoNome;
+    if (sscanf(c->nome, "Ação+ %u", &numero) == 1) {
+      // Valores esperados derivados da entrada, sem chamar nv_nome_limpo.
+      comMais++;
+      snprintf(atual, sizeof atual, "Ação+%u", numero);
+      snprintf(base, sizeof base, "acao+%u", numero);
+      assert(grupo && !strcmp(grupo, atual) && c->logoNome == hLogo("n", base));
+      snprintf(antes, sizeof antes, "Ação %u", numero);
+      snprintf(base, sizeof base, "acao %u", numero);
+      grupo = antes;
+      chaveAntes[i] = hLogo("n", base);
+    }
+    dTxt(c->id); dTxt(c->nome); dTxt(grupo); dTxt(c->logo); dTxt(c->epgId); dTxt(c->url);
     dInt(c->cat); dInt(c->fav); dInt(c->numero); dInt(c->fonte);
     dInt(c->varianteGrupo); dInt(c->varianteProxima);
-    dInt((long)(c->logoNome & 0x7fffffff)); dInt((long)(c->logoId & 0x7fffffff));
+    dInt((long)(chaveAntes[i] & 0x7fffffff)); dInt((long)(c->logoId & 0x7fffffff));
   }
   for (int i = 0; i < nCats; i++) { dTxt(cats[i].nome); dInt(cats[i].fonte); dInt(catIni[i]); dInt(catN[i]); }
   for (int i = 0; i < nLtvF; i++) {
@@ -52,8 +92,10 @@ static unsigned long digesto(void) {
   dInt(nFavOrd); for (int i = 0; i < nFavOrd; i++) dInt(favOrd[i]);
   dInt(nVis); for (int i = 0; i < nVis; i++) dInt(vis[i]);
   dInt(nZapL); for (int i = 0; i < nZapL; i++) dInt(zapL[i]);
-  dInt(nLogoM3u); for (int i = 0; i < nLogoM3u; i++) dInt(logoM3u[i].i);
-  dInt(nLogoVar); for (int i = 0; i < nLogoVar; i++) dInt(logoVar[i].i);
+  assert(comMais > 0);
+  dLogos(logoM3u, nLogoM3u, 1, chaveAntes);
+  dLogos(logoVar, nLogoVar, 0, chaveAntes);
+  free(chaveAntes);
   dTxt(guia_id_focado()); dInt(focoLin); dInt(focoCol);
   return dg;
 }

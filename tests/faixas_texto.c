@@ -33,13 +33,11 @@ void video_escolher_audio(int i) { (void)i; }
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
 static VideoFaixa faixa;
 static int nativa, ordinal;
-#ifdef NV_ANDROID
-void mkvass_iniciar(const char *u, int i) { assert(*u && i == faixa.stream_id && i > 0); }
-#endif
 const VideoFaixa *video_legenda(int i) { assert(i == 2); return &faixa; }
 void video_escolher_legenda(int i) { nativa = i; }
 const char *video_url_atual(void) { return "https://example.test/texto.mkv"; }
 void mkvass_iniciar_ordinal(const char *url, int ord) { assert(*url); ordinal = ord; }
+void mkvass_iniciar(const char *url, int numero) { assert(*url && numero == faixa.stream_id && numero > 0); }
 
 // Handoff do 1o cue (#8 revisao): faixa de TEXTO nao pode tostar "o app
 // voltou a desenhar" — o app nunca tinha deixado de desenhar. O toast so
@@ -137,6 +135,9 @@ int video_velocidade_suportada(void) { return 1; }
 // (escolha estendida). Inertes: este teste so olha a faixa de texto do MKV.
 int stream_n(void) { return 0; }
 int stream_atual(void) { return -1; }
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora) {
+  (void)idioma; (void)escolhidaAgora;
+}
 const Stream *stream_item(int i) { (void)i; return NULL; }
 unsigned stream_lista_geracao(void) { return 0; }
 int stream_lista_do_alvo_atual(void) { return 0; }
@@ -168,7 +169,10 @@ int main(void) {
   strcpy(faixa.codec, "S_TEXT/UTF8");
 #ifdef NV_ANDROID
   assert(!vaiOverlay(&faixa));  // sem TrackNumber o ordinal nao e seguro
-  faixa.stream_id = 7;
+  tbqAtivoT = 1;
+  assert(!vaiOverlay(&faixa)); // Só o ordinal é insuficiente sem o TrackNumber.
+  faixa.stream_id = 11;
+  tbqAtivoT = 0;
   assert(!vaiOverlay(&faixa)); // Media3 ja fornece o texto.
   tbqAtivoT = 1; assert(vaiOverlay(&faixa)); tbqAtivoT = 0;   // TorBox's stream has no text tracks
 #else

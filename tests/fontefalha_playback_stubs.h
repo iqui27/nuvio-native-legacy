@@ -8,6 +8,7 @@
 
 static int esperarFolha, folhas, contextos, recuperarInicial, guias;
 static int resultadoRec, leiturasRec, cancelamentosRec;
+void player_inicio_conferencia(int conferindo) { (void)conferindo; }
 int addons_busca_parcial(void) { return coletaParcial; }
 AddEstado addons_estado(void) { return coletaParcial ? ADD_BUSCANDO : ADD_PRONTO; }
 void juntos_preferir_reserva(void) {}
@@ -78,6 +79,7 @@ void player_passivo_armar(void) { foraDoCenario(__func__); }
 void player_passivo_repor(int minhaNoite, int passiva) { foraDoCenario(__func__); }
 void player_recomecar(void) { foraDoCenario(__func__); }
 int player_recomeco_ativo(void) { foraDoCenario(__func__); }
+int player_guarda_arquivo(void) { foraDoCenario(__func__); }
 void player_registrar_erro_farol_silencioso(void) { assert(reservaSense); }
 int player_tocou_real(double *pos) { foraDoCenario(__func__); }
 int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
@@ -86,7 +88,18 @@ int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
 int stalker_e_id(const char *id) { foraDoCenario(__func__); }
 int stream_automatico_excluir_aviso(int indice) { foraDoCenario(__func__); }
 void stream_definir_alvo(const char *id) { foraDoCenario(__func__); }
-int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) { foraDoCenario(__func__); }
+static int rotasRestantes, consultasRota;
+int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) {
+  (void)sessao; (void)lista;
+  consultasRota++;
+  return rotasRestantes;
+}
+int stream_falha_tem_saida(const FonteFalhaSessao *sessao, unsigned lista) {
+  return stream_falha_tem_proxima(sessao, lista);
+}
+#ifndef FONTEFALHA_TESTA_PROXIMA
+int stream_proxima_mesma(int atual) { foraDoCenario(__func__); }
+#endif
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   assert(reservaSense && max >= 3);
   *geracao = lista;
@@ -94,6 +107,10 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   dst[1] = (FarolFonteLinha){ .indice = 1, .ok = 0 };
   dst[2] = (FarolFonteLinha){ .indice = 2, .ok = 1 };
   return 3;
+}
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel) {
+  (void)nivel;
+  return stream_farol_fontes(dst, max, geracao);
 }
 int stream_farol_trocar(int indice, unsigned geracao) {
   assert(geracao == lista && indice == 2 && !trocaSense);

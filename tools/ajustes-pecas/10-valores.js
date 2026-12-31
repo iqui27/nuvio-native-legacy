@@ -153,7 +153,7 @@ const VALEM={
  RELOGIO_12H:{'24 horas':()=>[cT('21:20',16)],'12 horas (AM/PM)':()=>[T(2,5,60,'9:20',16,L,1,700,'center'),T(2,25,60,'PM',9,AZ,1,700,'center')]},
  RELOGIO_PESO:{'Normal':()=>[T(2,10.320,60,'21:20',16,L,1,500,'center')],'Negrito':()=>[cT('21:20',16)]},
  ANIM:{'Completas':()=>[fu(MAG),C(16,20,8,L,.18),C(26,20,8,L,.38),C(42,20,8,L)],'Reduzidas':()=>[fu(CZ),C(32,20,9,L)]},
- PAGINA_ESTILO:{'Órbita':()=>[O(32,20,15,L,1.600,.35),C(32,20,6,MAG),C(46,14,3.500,L),C(19,28,3,L,.6)],'Abas':()=>[R(8,8,14,6,3,L),R(25,8,14,6,3,L,.3),R(42,8,14,6,3,L,.3),fr(8,18,48,16,L,.25)],'Palco':()=>[fr(8,5,48,22,MAG,.8),fr(18,31,28,4)],'Vitrine':()=>[fr(6,11,11,18,L,.3),fr(20,5,24,30,AZ),fr(47,11,11,18,L,.3)]},
+ PAGINA_ESTILO:{'Fluxo':()=>[fr(9,5,18,4),fr(9,12,46,2,L,.65),fr(9,17,36,2,L,.65),seq(4).map(i=>C(14+i*12,29,5,L,i?.65:1))],'Abas':()=>[R(8,8,14,6,3,L),R(25,8,14,6,3,L,.3),R(42,8,14,6,3,L,.3),fr(8,18,48,16,L,.25)],'Palco':()=>[fr(8,5,48,22,MAG,.8),fr(18,31,28,4)],'Vitrine':()=>[fr(6,11,11,18,L,.3),fr(20,5,24,30,AZ),fr(47,11,11,18,L,.3)]},
  DET_PROG_TRILHA:{'Barras':()=>[seq(3).map(i=>[R(10,9+i*9,44,4,2,L,.25),R(10,9+i*9,[44,30,12][i],4,2,MAG)])],'Trilha':()=>[l2('M8 20H56',.35),seq(5).map(i=>C(10+i*11,20,3.800,i<3?MAG:L,i<3?1:.4))]},
  ABERTURA:{'Padrão':iC('sparkles',MAG),'Só esmaece':iC('blend',AZ),'Direto':iC('zap',AM)},
  DESCANSO_ESTILO:{'Vitrine':iC('images',MAG),'Relógio':iC('clock',AZ),'Só escurecer':iC('moon',CZ)},
@@ -186,6 +186,17 @@ const VALEM={
  PLR_INFO_POS:{'Ao lado':scr([fr(13,18,38,2),fr(15,24,15,4,MAG),seq(3).map(i=>C(37+i*6,26,2.4,L))]),
                'Acima':scr([fr(13,18,38,2),fr(35,11,15,4,MAG),seq(3).map(i=>C(37+i*6,26,2.4,L))])},
  BUSCA_CELULAR:{'Perguntar':iC('circle-help',AM),'Sempre':iC('smartphone',VE),'Nunca':iC('ban',CZ)},
+ // A Automática já usa a varinha de '*'. As demais seguem a prévia pvCartoes.
+ CARTAO_FORMA:{
+   'Pôsteres':()=>seq(3).map(i=>fr(5+i*19,8,16,24,L,i==1?1:.5)),
+   'Rico':()=>seq(2).map(i=>[fr(12+i*22,8,18,14,L,i ? .5 : 1),
+                              R(12+i*22,24,11,3,1.5,L,i ? .5 : 1),R(12+i*22,30,16,2,1,L,i ? .5 : .75)]),
+   'Pôster grande':()=>[fr(20,4,24,32,L,1),R(23,18,12,4,2,K,.9),R(23,25,18,2,1,K,.8),R(23,29,14,2,1,K,.8)],
+   'Paisagem média':()=>[fr(6,13.25,24,13.5,L,1),fr(34,13.25,24,13.5,L,.5)],
+   'Faixa com título':()=>[fr(8,6.5,48,27,L,.9),R(12,25,28,4,2,K,.9)],
+   'Destaque 4:3':()=>[fr(14,6.5,36,27,L,.9),C(41,13,2.5,K,.8),F('M18 30L28 17L35 25L39 21L46 30Z',K,.8)],
+   'Palco':()=>[fr(5,14,8,12,L,.5),fr(16,11,32,18,L,1),fr(51,14,8,12,L,.5)],
+ },
 };
 // Aqui a cor e a informacao: fica como esta.
 const COR_PROPRIA='EPG_PAIS FUNDO_DIN ARTE_TOM FUNDO VIDRO VIDRO_FOSCO SUAVIZAR_DEGRADES NT_EP HERO_FUNDO TRAILER_FONTE CW_FONTE SALVOS_DEST'.split(' ');

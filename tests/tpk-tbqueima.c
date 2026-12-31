@@ -13,6 +13,7 @@
 #include <string.h>
 #include <math.h>
 #include "video.h"
+#include "tpk_ling_stub.h"
 int video_tocar_retomada(const char *, double, double);
 #include <SDL2/SDL.h>
 #include <stdlib.h>
