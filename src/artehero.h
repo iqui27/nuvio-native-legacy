@@ -151,7 +151,7 @@ const char *artehero_logo_sessao_observar(const CatItem *item);
 // ja ter escolhido o antigo. `localizado` avisa, de qualquer fio; no desenho,
 // `troca` devolve o que esperar para ESTE item (NULL = nada, ou logo escolhido a
 // mao) e `trocar` o assume. Assim a Home so troca com a textura nova pronta.
-void artehero_logo_sessao_localizado(const char *imdb, const char *logo);
+void artehero_logo_sessao_localizado(const char *imdb, const char *tipo, const char *logo);
 const char *artehero_logo_sessao_troca(const CatItem *item);
 void artehero_logo_sessao_trocar(const CatItem *item, const char *url);
 // Usa o snapshot quando ele pertence ao item; fora dele mantém a política de

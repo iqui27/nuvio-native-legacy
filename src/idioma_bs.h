@@ -1087,6 +1087,7 @@
   T("8 seções. Cada escolha mostra o valor atual antes de você abrir.", "8 sekcija. Svaki izbor prikazuje trenutnu vrijednost prije otvaranja."),
   T("9 itens técnicos · log de texto desligado", "9 tehničkih stavki · tekstualni zapis isključen"),
   T("9 itens técnicos · log de texto ligado", "9 tehničkih stavki · tekstualni zapis uključen"),
+  T("90% deixa tudo menor e mostra mais na tela. 115% aumenta os textos pequenos. Automático usa 115% em TVs de até 43 polegadas. Vale só nesta TV.", "90% sve smanjuje i prikazuje više na ekranu. 115% uvećava sitne tekstove. Automatski koristi 115% na televizorima do 43 inča. Vrijedi samo na ovom televizoru."),
   T("<!doctype html><html lang='pt-BR'><meta charset='utf-8'>", "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"),
   T("</style><main><h1>%s</h1><p>%s</p>", "</style><main><h1>%s</h1><p>%s</p>"),
   T("<b>Jellyfin</b> (login ou Quick Connect), <b>Emby</b> e <b>Plex</b> (login por PIN) como fontes da sua casa.", "<b>Jellyfin</b> (prijava ili Quick Connect), <b>Emby</b> i <b>Plex</b> (prijava PIN-om) kao izvori iz vašeg doma."),

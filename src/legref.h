@@ -76,6 +76,11 @@ void legref_destruir(LegRef *r);          // cancela e faz join
 // (TrackNumber), preferindo `idioma`. Substitui o pedido anterior. 0 = recusado.
 uint64_t legref_pedir(LegRef *r, const char *url, uint64_t sessao, const char *idioma,
                       const int *excluidas, int nExcluidas, const LegRefOrcamento *orc);
+// Igual, mas ESTE pedido usa so o indice (ver MODO SO INDICE abaixo), em
+// qualquer plataforma: nunca le bloco de legenda (sem indice = SEM_INDICE) e
+// nao consulta a fonte local. O orcamento vale como teto.
+uint64_t legref_pedir_indice(LegRef *r, const char *url, uint64_t sessao, const char *idioma,
+                             const int *excluidas, int nExcluidas, const LegRefOrcamento *orc);
 void legref_cancelar(LegRef *r);
 // Cabecalhos da fonte ("Nome: valor" por linha), lidos a cada legref_pedir na
 // thread de quem pede. Sem eles o CDN que exige Referer/Authorization responde
@@ -99,7 +104,8 @@ const char *legref_motivo(LegRefMotivo m);   // ingles estavel, para log
 // (os tempos filtrados para o dialogo: sem rajada de karaoke, sem evento curto
 // ou longo demais) e PGS (exibe + limpa viram um intervalo, so quando a
 // contagem das faixas de texto confirma o par). Android/LG/web seguem lendo os
-// blocos como antes (modo desligado). Testes ligam/desligam por aqui.
+// blocos como antes (modo desligado). Testes ligam/desligam por aqui. A chave
+// so define o padrao de legref_pedir, lida na hora do pedido.
 void legref_modo_indice(int ligado);
 int legref_modo_indice_ativo(void);
 

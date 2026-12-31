@@ -9,6 +9,7 @@ int player_modo_canal_usado(void);
 // VideoLegendaEstilo vem daqui: o estilo da legenda e guardado nas
 // preferencias do player, mas quem o define e o modulo de video.
 #include "video.h"
+#include "playmotivo.h"
 #include "catalogo.h"
 #include "farolerro.h"
 #include "player_recuperacao.h"
@@ -25,12 +26,20 @@ int player_modo_canal_usado(void);
 void player_abrir(int indiceCatalogo, const char *url);
 // A chamada imediatamente anterior à abertura identifica uma intenção nova.
 // As tentativas automáticas não repetem o pedido nem reiniciam o cronômetro.
-typedef enum { PLR_INICIO_ASSISTIR, PLR_INICIO_RETOMAR, PLR_INICIO_PROXIMO } PlrEntrada;
+typedef enum { PLR_INICIO_ASSISTIR, PLR_INICIO_RETOMAR, PLR_INICIO_PROXIMO,
+               PLR_INICIO_EPISODIO, PLR_INICIO_SALA, PLR_INICIO_BIBLIOTECA,
+               PLR_INICIO_GUIA, PLR_INICIO_REPARO } PlrEntrada;
 void player_inicio_pedido(Uint32 inicio, PlrEntrada entrada, int preparado, int emCurso);
 void player_inicio_cancelar(void);
 void player_inicio_conferencia(int conferindo);
 void player_inicio_falha(void);
 void player_inicio_decisao(int parcial);
+// Medicao do Play (playmotivo.h): nada disto muda a reproducao.
+void player_inicio_manter(void);   // a proxima reabertura continua a mesma intencao
+void player_inicio_soltar(void);   // a reabertura falhou: conclui a observacao
+void player_inicio_saida(PlaySaida s);
+void player_inicio_folha(void);
+void player_inicio_motivo(PlayMotivo m);
 // A3: o logo e o Play do detalhe neste quadro; a abertura que comeca logo
 // depois parte deles (o logo vai ao centro, o Play vira o anel).
 void player_morph_de(GfxRect logo, GfxRect play);

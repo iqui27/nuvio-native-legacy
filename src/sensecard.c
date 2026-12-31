@@ -304,8 +304,11 @@ void sensecard_abrir(const FarolDica *d, const SenseCardFil *f, GfxRect origem, 
   char b[96];
   if (S.aberta || !d || !d->ativa || !f || origem.w < 40.0f || origem.h < 40.0f) return;
   memset(&S, 0, sizeof S);
-  S.d = *d; S.f = *f; S.origem = origem; S.raio = raio * origem.h; S.abre = origem.w >= sensecard_largura(0, origem.h) * 0.96f;
-  S.destino = (GfxRect){ anim_clamp(origem.x, 48.0f, NV_TELA_W - VW - 48.0f), (NV_TELA_H - VH) * 0.5f + 46.0f, VW, VH };
+  const float u = gfx_escala();   // a Home chama na camada dela; o verso desenha em px reais
+  S.d = *d; S.f = *f; S.abre = origem.w >= sensecard_largura(0, origem.h) * 0.96f;
+  S.raio = raio * origem.h * u;
+  S.origem = (GfxRect){ origem.x * u, origem.y * u, origem.w * u, origem.h * u };
+  S.destino = (GfxRect){ anim_clamp(S.origem.x, 48.0f, NV_TELA_W - VW - 48.0f), (NV_TELA_H - VH) * 0.5f + 46.0f, VW, VH };
   S.aberta = 1; S.ult = SDL_GetTicks();
   if (!d->alvo[0]) por(0, SC_PRINCIPAL, "aj_sparkles", i18n(FT_ACHAR_O_QUE_VER));
   else {
@@ -473,7 +476,12 @@ void sensecard_desenhar(int congelado) {
   const GfxRect o = S.origem, v = S.destino;
   GfxRect r = { anim_mistura(o.x, v.x, p), anim_mistura(o.y, v.y, p), anim_mistura(o.w, v.w, p), anim_mistura(o.h, v.h, p) };
   const float raio = anim_mistura(S.raio, VRAIO, p);
-  if (p <= 0.0f) { frente(&S.d, &S.f, o, S.raio, 1.0f, S.abre, 1.0f, sai); return; }
+  if (p <= 0.0f) {   // o resumo no lugar: a mesma camada da Home, com a letra do mesmo tamanho
+    const float u = gfx_escala_txt(), e = gfx_escala_txt_entrar();
+    frente(&S.d, &S.f, (GfxRect){ o.x / u, o.y / u, o.w / u, o.h / u }, S.raio / u, 1.0f, S.abre, 1.0f, sai);
+    gfx_escala_sair(e);
+    return;
+  }
   GLuint t; float asp;
   if (!arteDe(S.d.alvo[0] ? S.d.alvoFundo : S.f.capa[0], 720.0f, &t, &asp) && S.d.alvo[0]) arteDe(S.d.alvoPoster, 480.0f, &t, &asp);
   const float a = red ? entra : 1.0f, pi = 3.14159265f, meia = p * pi;

@@ -918,3 +918,6 @@ int main(void) {
   printf("f09_c3_core: 0 FAIL\n");
   return 0;
 }
+
+// Escala da tela (gfx.c): neste teste a interface fica em 100%.
+float gfx_escala_txt(void) { return 1.0f; }
