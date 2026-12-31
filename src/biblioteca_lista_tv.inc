@@ -136,7 +136,7 @@ static void bibListaLinhaTv(const CatItem *ci, float y, float f, float a) {
       TxtLinha l = txt_linha_bruta(TXT_VOD_16S, qual, GFX_TOK_BYTES(cPri), 255);
       float sw = fminf(colQualW, (float)l.w + 20.0f * K), sh = 25.0f * K;
       GfxRect sr = { dirFim - sw, y + (BIB_TL_H - sh) * 0.5f, sw, sh };
-      if (tInk > 0.5f) gfx_cor(sr, 8.0f * K / sh, 0.043f, 0.047f, 0.055f, 0.10f * a);
+      if (tInk > 0.5f) gfx_cor(sr, 8.0f * K / sh, GFX_TOK_RGB(NV_C_GLASS_BG), 0.10f * a);
       else gfx_cor(sr, 8.0f * K / sh, 1.0f, 1.0f, 1.0f, 0.14f * a);
       txt_desenhar_alpha(l, sr.x + (sr.w - (float)l.w) * 0.5f, sr.y + (sr.h - (float)l.h) * 0.5f, a);
     } else if (nf == 0 && bibSabeDisponivel()) {
@@ -222,7 +222,7 @@ static void bibListaPreviaTv(Uint32 agora) {
     } else if (cat_visto(ci)) {
       // Selo de check em vidro no canto superior direito do cartaz (40x40)
       GfxRect vs = { po.x + po.w - 12.0f - 40.0f, po.y + 12.0f, 40.0f, 40.0f };
-      gfx_cor(vs, 0.5f, 0.039f, 0.039f, 0.047f, 0.52f * a0);
+      gfx_cor(vs, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.52f * a0);
       gfx_anel(vs, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 0.28f * a0);
       gfx_icone((GfxRect){ vs.x + 11.0f, vs.y + 11.0f, 18.0f, 18.0f }, "aj_check", 1.0f, 1.0f, 1.0f, a0);
     }
@@ -257,7 +257,7 @@ static void bibListaPreviaTv(Uint32 agora) {
       snprintf(rot, sizeof rot, "IMDb %s", nota);
       TxtLinha l = txt_linha_bruta(TXT_VOD_16S, rot, 17, 17, 17, 255);
       GfxRect br = { sx, cy, (float)l.w + 24.0f, 30.0f };
-      gfx_cor(br, 8.0f / 30.0f, 0.961f, 0.773f, 0.094f, a2);
+      gfx_cor(br, 8.0f / 30.0f, GFX_TOK_RGB(NV_C_GOLD), a2);
       txt_desenhar_alpha(l, br.x + 12.0f, br.y + (30.0f - (float)l.h) * 0.5f, a2);
       sx += br.w + 8.0f;
     }
