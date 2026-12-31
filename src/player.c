@@ -746,6 +746,14 @@ void player_inicio_motivo(PlayMotivo m) {
   durTrocaMesma = m == PM_REPETE || m == PM_INTERNET;
   playinicio_marca(&inicioPlay, SDL_GetTicks(), playmotivo_evento(m));
 }
+#if NV_QUALIDADE_ADAPTAVEL
+// A versao menor (ou a volta) abre outro decoder: uma carga nova da mesma sessao.
+void player_inicio_qualidade(PlayMotivo m) {
+  Uint32 agora = SDL_GetTicks();
+  playinicio_marca(&inicioPlay, agora, playmotivo_evento(m));
+  playinicio_carga(&inicioPlay, agora);
+}
+#endif
 void player_inicio_conferencia(int conferindo) {
   if (inicioPlay.ativo) inicioPlay.conferindo = conferindo;
 }

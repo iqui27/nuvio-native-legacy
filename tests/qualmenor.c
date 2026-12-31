@@ -4,6 +4,7 @@
 #include "badges.h"
 #include "debrid.h"
 #include "partes.h"
+#include "playmotivo.h"
 #include "qualadapt.h"
 #include "qualmenor.h"
 #include "rede.h"
@@ -136,6 +137,8 @@ static int hPreparar(const char *u, int ms, int kbps) {
 static int hEstado(void) { return h.estado; }
 static void hCancelar(void) { h.cancelou++; h.estado = 0; }
 static void hSegurar(int s) { h.segura = s; }
+static PlayMotivo motivoPlay; static int cargasPlay;
+void player_inicio_qualidade(PlayMotivo m) { motivoPlay = m; cargasPlay++; assert(cargasPlay == h.abriu + 1); }
 static void hAbrir(int ms, double alvo, int preparado, int audio, int legenda) {
   if (preparado) assert(ms == h.ms);
   h.abriu++; h.ms = ms; h.alvo = alvo; h.preparado = preparado; h.audio = audio; h.legenda = legenda; h.segura = 0; h.estado = 0;
@@ -145,7 +148,7 @@ static QaVista v0;
 static Stream *fonte;
 static void nova(int modo, int item) {
   char u[200];
-  memset(&h, 0, sizeof h); itemConta = item; servico = DEBRID_TB;
+  memset(&h, 0, sizeof h); motivoPlay = PM_NENHUM; cargasPlay = 0; itemConta = item; servico = DEBRID_TB;
   snprintf(u, sizeof u, "%s/original.mkv", base);
   qa_ligar(&hospede, modo);
   snprintf(fonte->url, sizeof fonte->url, "%s", u); fonte->badges = 0; fonte->tamanhoBytes = 1500000000;
@@ -174,6 +177,7 @@ static void preventiva(void) {
   double ini = v0.pos; v0.vazaoKbps = -1;
   while (!h.abriu && v0.pos < ini + 20) { v0.reservaMs -= 1000; seg(1); }
   assert(h.abriu == 1 && h.preparado && h.preparos == 3 && !h.segura && qa_ativa());
+  assert(motivoPlay == PM_ADAPT_PREVENTIVA && cargasPlay == 1);
   assert(strstr(qa_url_player(), "/hls/ok/4/") && qa_kbps() == 4500);
   assert(v0.reservaMs >= 3000 && v0.pos >= h.alvo && v0.pos - h.alvo <= 1.0);
   assert(abs(h.ms + qa_correcao_ms() - (int)(h.alvo * 1000)) <= 2);
@@ -184,10 +188,11 @@ static void preventiva(void) {
   v0.vazaoKbps = 60000; v0.reservaMs = 40000; v0.dur = 6000;
   for (int i = 0; i < 400 && h.abriu < 2; i++) { seg(1); if (h.segura) v0.reservaMs -= 1000; }
   assert(h.abriu == 2 && h.preparado && !h.url[0] && !qa_ativa() && !qa_correcao_ms() && h.ms == (int)(h.alvo * 1000));
+  assert(motivoPlay == PM_ADAPT_VOLTA && cargasPlay == 2);
 
   // Outro audio na menor: volta na hora, com a escolha.
   nova(2, 1); deficit(); while (!h.abriu) { v0.reservaMs -= 500; seg(1); }
-  qa_voltar(0, -1); assert(h.abriu == 2 && h.audio == 0 && !qa_ativa());
+  qa_voltar(0, -1); assert(h.abriu == 2 && h.audio == 0 && !qa_ativa() && motivoPlay == PM_ADAPT_VOLTA);
   // Erro na menor: sem internet nao e com ela; com internet volta ao original e nao tenta mais.
   nova(2, 1); deficit(); while (!h.abriu) { v0.reservaMs -= 500; seg(1); }
   assert(!qa_erro_menor(1) && qa_ativa()); assert(qa_erro_menor(0) && !qa_ativa() && h.abriu == 2);
@@ -203,7 +208,7 @@ static void falhaReal(void) {
     double pos = v0.pos;
     assert(!qa_falha_real(0, 1));                       // ha outra de mesma qualidade
     for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
-    assert(h.abriu == 1 && !h.preparado && h.alvo == pos && qa_ativa());
+    assert(h.abriu == 1 && !h.preparado && h.alvo == pos && qa_ativa() && motivoPlay == PM_ADAPT_FALHA);
     assert(!qa_falha_real(0, 0));                       // ja na menor: a regra de sempre
     assert(!qa_erro_menor(0) && !qa_ativa() && h.abriu == 1);   // ela tambem falhou: segue a troca de fonte
     assert(!qa_falha_real(0, 0));

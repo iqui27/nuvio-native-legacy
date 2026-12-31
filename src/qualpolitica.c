@@ -7,14 +7,17 @@ void qp_zerar(Qp *q, QpModo modo) {
   q->vazao = -1;
 }
 
-const char *qp_causa_nome(QpCausa c) {
+PlayMotivo qp_causa_motivo(QpCausa c) {
   switch (c) {
-    case QP_C_FALHA:        return "adaptavel_apos_falha";
-    case QP_C_PREVENTIVA:   return "adaptavel_preventiva";
+    case QP_C_FALHA:        return PM_ADAPT_FALHA;
+    case QP_C_PREVENTIVA:   return PM_ADAPT_PREVENTIVA;
     case QP_C_ESTAVEL:
-    case QP_C_MENOR_FALHOU: return "adaptavel_volta";
-    default:                return "nenhuma";
+    case QP_C_MENOR_FALHOU: return PM_ADAPT_VOLTA;
+    default:                return PM_NENHUM;
   }
+}
+const char *qp_causa_nome(QpCausa c) {
+  return c == QP_C_NENHUMA ? "nenhuma" : playmotivo_evento(qp_causa_motivo(c));
 }
 
 static void medirDeNovo(Qp *q) { q->vazao = -1; q->deficitMs = 0; q->nHist = 0; }

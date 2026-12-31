@@ -18,6 +18,7 @@
 #ifndef NV_QUALPOLITICA_H
 #define NV_QUALPOLITICA_H
 #include <stdint.h>
+#include "playmotivo.h"
 
 typedef enum { QP_DESLIGADA = 0, QP_SO_FALHA = 1, QP_PREVENTIVA = 2 } QpModo;
 typedef enum {
@@ -100,5 +101,6 @@ QpAcao qp_passo(Qp *q, const QpAmostra *a, QpCausa *causa);
 QpAcao qp_menor_falhou(Qp *q, uint64_t agoraMs);
 // O motivo no registro: adaptavel_apos_falha (a), adaptavel_preventiva (b) ou
 // adaptavel_volta (de volta ao original).
+PlayMotivo qp_causa_motivo(QpCausa c);   // o mesmo nome vai ao registro do Play
 const char *qp_causa_nome(QpCausa c);
 #endif

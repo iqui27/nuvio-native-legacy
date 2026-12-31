@@ -2,6 +2,7 @@
 #if NV_QUALIDADE_ADAPTAVEL
 #include "badges.h"
 #include "debrid.h"
+#include "player.h"
 #include "qualmenor.h"
 #include "qualpolitica.h"
 #include "tbabrir.h"
@@ -104,6 +105,7 @@ static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, i
   ativa = paraMenor; corrMs = paraMenor ? (int)lround(corr * 1000) : 0;
   prep = PREP_NAO; prepPronto = 0; relogioPediu = 0; falhaDesde = 0;
   segurando = 0;   // a carga segurada morre com o player antigo
+  player_inicio_qualidade(qp_causa_motivo(c));
   host.abrir(ms, alvo, preparado, audio, legenda);
 }
 
