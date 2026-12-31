@@ -60,7 +60,9 @@ int  ialegtrad_fluxo(void);
 /* Captura para a UI e os testes. O total da embutida cresce durante a leitura. */
 typedef struct {
   int cuesTotal;        // cues reconhecidos no corpo alimentado
-  int cuesTraduzidos;   // com traducao aplicada no documento publicado
+  int cuesTraduzidos;   // com traducao aplicada no documento publicado (clampado no total)
+  int cuesTraduzidosBruto; // o contador SEM o clamp: traduzida sempre entra no denominador,
+                           // entao bruto > total denuncia conta furada — o clamp esconderia
   int publicacoes;      // quantas vezes a segunda faixa foi (re)publicada
   int pedidos;          // janelas enviadas ao worker
 } IaLegTradStats;
