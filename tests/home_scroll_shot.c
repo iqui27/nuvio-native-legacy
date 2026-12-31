@@ -84,7 +84,6 @@ static void checkDirection(const char *prefix) {
   ponteiro_desenhar();
   GfxRect mirrored = target(0, 0), neighbor = target(0, 1);
   assert(fabsf(first.x + first.w + mirrored.x - homeConteudoX() - homeConteudoDireita()) < 1);
-  shot(prefix, 0, "AUTO-RTL");
   assert(neighbor.x + neighbor.w < mirrored.x);
   assert(fabsf(ancoraFoco.x - mirrored.x) < 1 && foco.coluna == 0);
   shot(prefix, 0, "RTL");
