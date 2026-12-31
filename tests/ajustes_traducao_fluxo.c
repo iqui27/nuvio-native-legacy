@@ -58,7 +58,7 @@ int main(void) {
     assert(fonte);
     while (fgets(linha, sizeof linha, fonte)) {
       if (strstr(linha, "focoOp == AJ_PERDI_CHAVE")) noGemini = 1;
-      if (noGemini && strstr(linha, "teclado_segredo(1)")) viuSegredo = 1;
+      if (noGemini && strstr(linha, "teclado_mascarar(1)")) viuSegredo = 1;
       if (noGemini && strstr(linha, "return;")) noGemini = 0;
       if (strstr(linha, "geminiDefinir(teclado_texto())")) {
         if (fgets(linha, sizeof linha, fonte) && strstr(linha, "teclado_esquecer()"))

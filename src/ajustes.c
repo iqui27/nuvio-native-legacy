@@ -14338,7 +14338,9 @@ static void eventoTela(const SDL_Event *e) {
       stCampo = focoOp;
       teclado_abrir_com("Chave do Gemini", "Chave pessoal: aistudio.google.com/apikey. Vazio apaga.",
                         80, PST_ALFA_GEMINI, NULL);
-      teclado_segredo(1);
+      // So os pontos: teclado_segredo tiraria "Digitar pelo celular", e a chave
+      // tem ~40 caracteres para digitar no controle.
+      teclado_mascarar(1);
       teclado_ocultar_contador(1);
       teclado_permitir_vazio(1);
       return;
