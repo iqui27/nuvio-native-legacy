@@ -457,7 +457,7 @@ float biblioteca_veu(void) { return anim_clamp(veuQuadro, 0.0f, 1.0f); }
 #define BIB_SEG_PAD        5.0f
 #define BIB_SEG_ITEM_PADX 22.0f
 #define BIB_SEG_ITEM_GAP   4.0f
-#define BIB_CHIP_H        NV_CTRL_H   // .vid dos filtros: 12 + 21 + 12
+#define BIB_CHIP_H        (bibTv() ? PN_FINO_H : NV_CTRL_H)   // 44 fino na TV (DESIGN.md)
 #define BIB_CHIP_PADX     20.0f
 #define BIB_FAIXA_GAP     16.0f   // entre seletor, fio e chips
 #define BIB_GRADE_Y      388.0f   // faixa + 36
@@ -1293,7 +1293,7 @@ static float gradeY(void) {
   if (listasTv()) return ANC(BIB_LC_TV_TOPO);
   if (sagasTv()) return ANC(BIB_SAGA_TOPO);
   if (listaAbertaTv()) return ANC(272.0f);
-  if (bibTv() && modoLinha() && estado() == EST_TITULOS) return ANC(236.0f);
+  if (bibTv() && modoLinha() && estado() == EST_TITULOS) return ANC(242.0f);
   if (bibTv() && !modoLinha() && estado() == EST_TITULOS) return ANC(272.0f);
   // A tabela de titulos comeca mais baixo para caber o cabecalho de colunas
   // (mockup: etiqueta em ~395, primeira linha em ~433).
@@ -5241,6 +5241,10 @@ static float pickerLarguraNat(int p) {
   if (modo != MODO_LISTAS && p >= bibViewStart()) return bibTv() ? 60.0f : BIB_VIS_W;
   const char *rot, *val;
   pickerTexto(p, &rot, &val);
+  if (bibTv()) {
+    return (float)txt_linha(TXT_VOD_16S, rot, BIB_FG, 255).w + 8.0f
+         + (float)txt_linha(TXT_CB_20B, val, BIB_FG, 255).w + 18.0f * 2.0f + 22.0f;
+  }
   return (float)txt_linha(TXT_PAPEL_BODY_L, rot, BIB_FG, 255).w + BIB_CHIP2_GAP
        + (float)txt_linha(TXT_PAPEL_T22B, val, BIB_FG, 255).w + BIB_CHIP2_PADX * 2.0f;
 }
@@ -5343,14 +5347,14 @@ static void desenhaPicker(int p, float f) {
   float v = anim_clamp(f, 0.0f, 1.0f);
   int vid = ajustes_vidro();
   if (bibTv() && modo != MODO_LISTAS && p >= bibViewStart()) {
-    // Vista (B1-01/B1-02): a escolhida e o icone em tinta cheia, sem superficie.
+    // Vista (44px): ícones compactos alinhados com os filtros de 44px.
     int grid = p == bibViewStart(), sel = grid != modoLinha();
-    if (grid) bibTrilhoFundo((GfxRect){ r.x - 6.0f, r.y, 136.0f, BIB_CHIP_H }, 1.0f);
-    r = (GfxRect){ r.x, r.y + 6.0f, 60.0f, 44.0f };
+    if (grid) bibTrilhoFundo((GfxRect){ r.x - 4.0f, r.y, 128.0f, BIB_CHIP_H }, 1.0f);
+    r = (GfxRect){ r.x, r.y, 58.0f, BIB_CHIP_H };
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroPicker, NULL, p, 0);
     bibFocoControle(r, v, 1.0f);
     BibTom ti = bibTomFoco(v, NV_C_GLASS_FG);
-    GfxRect ic = { r.x + 19.0f, r.y + 11.0f, 22.0f, 22.0f };
+    GfxRect ic = { r.x + 19.0f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f };
     const char *nome = grid ? "aj_layout-grid" : "aj_list";
     gfx_icone(ic, nome, ti.r, ti.g, ti.b, anim_mistura(bibCorA(sel ? NV_C_GLASS_FG : NV_C_GLASS_FG_38), 1.0f, v));
     return;
@@ -5411,27 +5415,36 @@ static void desenhaPicker(int p, float f) {
   else { plrui_material_plano(r, r.h * 0.5f, 1.0f - v); bibFocoPlano(r, 0.5f, v); }
   { BibTom ti = bibTomFoco(v, NV_C_GLASS_FG);
     TxtLinha tr, tv;
-    float x = r.x + BIB_CHIP2_PADX;
+    float padX = bibTv() ? 18.0f : BIB_CHIP2_PADX;
+    float gap = bibTv() ? 8.0f : BIB_CHIP2_GAP;
+    float x = r.x + padX;
     pickerTexto(p, &rot, &val);
     if (bibRetrato()) {
-      float util = r.w - BIB_CHIP2_PADX * 2.0f;
+      float util = r.w - padX * 2.0f;
       tr = txt_linha_corta(TXT_PAPEL_BODY_L, rot, 255, 255, 255, 255, util * .55f);
-      tv = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, val, 255, 255, 255, 255, util - (float)tr.w - BIB_CHIP2_GAP);
+      tv = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, val, 255, 255, 255, 255, util - (float)tr.w - gap);
+    } else if (bibTv()) {
+      tr = bibLinha(TXT_VOD_16S, rot);
+      tv = bibLinha(TXT_CB_20B, val);
     } else {
       tr = bibLinha(TXT_PAPEL_BODY_L, rot);
       tv = bibLinha(TXT_PAPEL_T22B, val);
     }
     bibLinhaTom(tr, x, r.y + (r.h - (float)tr.h) * 0.5f, ti, anim_mistura(BIB_FG66, 1.0f, v));
-    x += (float)tr.w + BIB_CHIP2_GAP;
+    x += (float)tr.w + gap;
     if (bibTv() && p < ACAO_MAX && bibChipVal(p)->ms < 240.0f) {
       const BibChipVal *c = &chipVal[p];
-      GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y, r.w - 8.0f, r.h);
+      GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y, r.w - 28.0f, r.h);
       float sai = 1.0f - anim_clamp(c->ms / 80.0f, 0.0f, 1.0f);
-      if (sai > 0.0f) bibLinhaTom(bibLinha(TXT_PAPEL_T22B, c->sai), x, r.y + (r.h - (float)tv.h) * 0.5f, ti, sai);
+      if (sai > 0.0f) bibLinhaTom(bibLinha(TXT_CB_20B, c->sai), x, r.y + (r.h - (float)tv.h) * 0.5f, ti, sai);
       bibLinhaTom(tv, x, r.y + (r.h - (float)tv.h) * 0.5f, ti, anim_clamp((c->ms - 60.0f) / 160.0f, 0.0f, 1.0f));
       gfx_recorte_voltar(rec);
     } else
-      bibLinhaTom(tv, x, r.y + (r.h - (float)tv.h) * 0.5f, ti, 1.0f); }
+      bibLinhaTom(tv, x, r.y + (r.h - (float)tv.h) * 0.5f, ti, 1.0f);
+    if (bibTv()) {
+      gfx_icone((GfxRect){ r.x + r.w - 30.0f, r.y + (r.h - 16.0f) * 0.5f, 16.0f, 16.0f },
+                "aj_chevron-down", ti.r, ti.g, ti.b, anim_mistura(0.66f, 1.0f, v));
+    } }
 }
 
 // Barra de acoes de uma lista aberta: fixar, levar para a Home e trocar o tipo
@@ -7554,12 +7567,17 @@ static void desenhaOrigensPilula(Uint32 agora) {
     om.scroll = origemOverlayScroll;
     for (int i = 0; i < om.n; i++) {
       const char *name, *description, *icon, *logo; int count;
-      origemDados(origVis[i], &name, &description, &count, &icon, &logo);
+      int log = origVis[i];
+      origemDados(log, &name, &description, &count, &icon, &logo);
       snprintf(om.itens[i].rotulo, sizeof om.itens[i].rotulo, "%s", i18n(name));
-      if (count >= 0) snprintf(om.itens[i].contagem, sizeof om.itens[i].contagem, "%d", count);
+      if (description && description[0])
+        snprintf(om.itens[i].subtitulo, sizeof om.itens[i].subtitulo, "%s", i18n(description));
+      if (count > 0) snprintf(om.itens[i].contagem, sizeof om.itens[i].contagem, "%d", count);
       om.itens[i].icone = icon;
       om.itens[i].logo = logo;
-      om.itens[i].valor = origVis[i];
+      om.itens[i].apagado = (modo == MODO_LISTAS && log == FONTE_MDBLIST && !extras_mdblist_tem_chave()) ||
+                            (modo != MODO_LISTAS && count < 0 && description && !strcmp(description, "Não configurado"));
+      om.itens[i].valor = log;
     }
     om.tIni = agora > (Uint32)(p * PN_MENU_ABRIR_MS) ? agora - (Uint32)(p * PN_MENU_ABRIR_MS) : 1u;
     if (!om.aberto) { om.aberto = 0; om.fechando = 1; om.tIni = agora > (Uint32)((1.0f - p) * PN_MENU_FECHAR_MS) ? agora - (Uint32)((1.0f - p) * PN_MENU_FECHAR_MS) : 1u; }
