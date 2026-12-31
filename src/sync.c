@@ -864,6 +864,8 @@ static void puxarCredenciais(void) {
   temMdb = 1;
   introdbKey[0] = 0;
   temIntrodb = 1;
+  tmdbKey[0] = 0;
+  temTmdb = 1;
 
   // Trakt, debrid e mdblist compartilham as MESMAS RPC, separados so pelo campo
   // `provider`. Uma leitura serve para os tres.
@@ -883,8 +885,7 @@ static void puxarCredenciais(void) {
       }
     }
     else if (!strcmp(prov, "tmdb")) {
-      if (js_texto(cred, cred + strlen(cred), "api_key", tmdbKey, sizeof tmdbKey))
-        temTmdb = 1;
+      js_texto(cred, cred + strlen(cred), "api_key", tmdbKey, sizeof tmdbKey);
     }
     else if (!strcmp(prov, "mdblist")) {
       js_texto(cred, cred + strlen(cred), "api_key", mdbKey, sizeof mdbKey);

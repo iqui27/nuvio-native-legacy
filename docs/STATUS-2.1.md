@@ -3,6 +3,11 @@
 
 Atualizado em **2026-12-30 13:20 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
+## Skip scene #342 — fatia do temporizador · 2026-12-31
+
+- Branch `cursor/skip-scene-timer-fd4d`, código `738e03381` sobre `17778e713`. Continuação da #1639: o cartão isolado some em 10 s sem foco; o OK só vale enquanto o último quadro o deixou visível. Sem fonte de horários, persistência, UI ou seek no app.
+- `tests/cenasensivel.sh` falhou antes (API ausente) e passou depois, inclusive ASan/UBSan. `tests/intro.sh` e `tests/intro_contrib.sh` passaram. Portable strict-hex: `PASS=37 WARN=0 SKIP=0 FAIL=0`. Pendentes: decisão da fonte de horários, integração no player e validação visual/TV.
+
 ## Regras de continuidade — não negociáveis
 
 1. Trabalhar sempre sobre `origin/integracao/2.1`; nunca modificar `master`; nunca force-push em `integracao/2.1`.

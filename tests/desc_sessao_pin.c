@@ -16,6 +16,7 @@
 #include <stdint.h>
 #define NV_PERFIL_SESSAO_FORTE
 #define NV_TEST_SESSAO_PROPRIA
+#define NV_TEST_FONTE_PROPRIA
 static void *montar(void *u);
 static int testeCriar(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg);
 #define pthread_create(t, a, f, arg) testeCriar(t, a, f, arg)
@@ -25,8 +26,12 @@ static int testeCriar(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *),
 #undef pthread_create
 
 static _Atomic uint64_t sessaoG = 1;
+static uint64_t baseG = 1;
 uint64_t perfis_sessao_geracao(void) { return atomic_load(&sessaoG); }
 int perfis_sessao_atual(uint64_t g) { return g == perfis_sessao_geracao(); }
+int perfis_fonte_atual(uint64_t g) { return g >= baseG && g <= perfis_sessao_geracao(); }
+int perfis_fonte_travar(uint64_t g) { return perfis_fonte_atual(g); }
+uint64_t perfis_fonte_base(void) { return baseG; }
 int perfis_sessao_travar(uint64_t g) { return perfis_sessao_atual(g); }
 void perfis_sessao_destravar(void) {}
 
@@ -61,6 +66,19 @@ int main(void) {
   desc_abrir_sessao();
   desc_sessao_preparada();
   CONFERE(atomic_load(&montares) == 2, "sessao aberta: a volta recomeca (foram %d)", atomic_load(&montares));
+  // A chave da conta fica quando so o token renova e sai com outro dono.
+  const char *conta = "0123456789abcdef0123456789abcdef";
+  snprintf(tmdbChavePacote, sizeof tmdbChavePacote, "pacote");
+  desc_tmdb_definir(conta);
+  atomic_fetch_add(&sessaoG, 1);
+  desc_abrir_sessao();
+  CONFERE(!strcmp(desc_chave_tmdb_reserva(), conta), "token renovado: a chave TMDB da conta fica");
+  desc_tmdb_definir("");
+  CONFERE(!strcmp(desc_chave_tmdb_reserva(), "pacote"), "chave removida da conta: volta a do pacote");
+  desc_tmdb_definir(conta);
+  baseG = atomic_fetch_add(&sessaoG, 1) + 1;
+  desc_abrir_sessao();
+  CONFERE(!strcmp(desc_chave_tmdb_reserva(), "pacote"), "outro dono: volta a chave do pacote");
   printf(falhas ? "desc_sessao_pin: %d falha(s)\n" : "desc_sessao_pin: ok\n", falhas);
   return falhas ? 1 : 0;
 }

@@ -28,7 +28,7 @@ Path(sys.argv[1]).with_name('player_close.h').write_text(
 # Every flagged build uses the same exit sink; verify lifecycle routes there too.
 start = source.index('void player_ciclo_evento(')
 end = source.index('\nvoid player_validar_retido(', start)
-assert 'if (aberto && juntos_no_player()) player_encerrar();' in source[start:end]
+assert 'if (tipo != SDL_APP_LOWMEMORY && aberto && juntos_no_player()) player_encerrar();' in source[start:end]
 app = Path('src/app.c').read_text()
 for caller in ('static void abrirParte(', 'static void tocarFonteInterno('):
     start = app.index(caller)
