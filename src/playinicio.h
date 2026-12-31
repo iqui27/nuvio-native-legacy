@@ -16,6 +16,12 @@ typedef struct {
   // desmentido continua valendo ate a proxima carga, como antes da medicao.
   int desmentido, visto;
   double tocado;
+  // Primeiro minuto, a parte dos 30 s: soma o avanco desde o primeiro quadro
+  // e nao zera em parada nem em nova carga. So medicao.
+  double minuto;
+  int minutoFeito, travado, erroTardio;
+  int espera;   // carga tardia ou salto: ate a imagem andar nao e trava
+  int lenta;    // a proxima falha e troca por rede lenta: nao e erro tardio
 } PlayInicio;
 
 static inline void playinicio_evento(const PlayInicio *p, uint32_t agora, const char *evento) {
@@ -25,9 +31,24 @@ static inline void playinicio_evento(const PlayInicio *p, uint32_t agora, const 
          p->tentativa ? (unsigned)(agora - p->carga) : 0u);
 }
 
+// Os guardas do player: falta o primeiro minuto ou a confirmacao dos 30 s.
+static inline int playinicio_observando(const PlayInicio *p) {
+  return p->ativo && p->primeiro && (!p->minutoFeito || !p->estavel);
+}
+
+// Pausa, salto, dialogo, fundo ou nova carga: a trava fica sem duracao.
+static inline void playinicio_trava_corte(PlayInicio *p) { p->travado = 0; }
+
+// Salto enviado ao video: encher o buffer no ponto novo nao e trava.
+static inline void playinicio_salto(PlayInicio *p) {
+  p->travado = 0;
+  if (p->quadro) p->espera = 1;
+}
+
 static inline void playinicio_fechar(PlayInicio *p, uint32_t agora, int troca) {
   if (!p->ativo) return;
   if (troca) {
+    p->travado = 0;
     p->troca = 1;
     p->saida = PS_NENHUMA;
     return;
@@ -56,7 +77,16 @@ static inline void playinicio_abrir(PlayInicio *p, uint32_t agora, int novo, int
 }
 
 static inline void playinicio_carga(PlayInicio *p, uint32_t agora) {
-  if (!p->ativo || p->estavel) return;
+  if (!p->ativo) return;
+  p->travado = p->erroTardio = p->lenta = 0;
+  if (p->estavel) {
+    // Depois dos 30 s a tentativa nao muda: so a linha, ate o minuto.
+    if (p->minutoFeito) return;
+    p->espera = 1;
+    playinicio_evento(p, agora, "carga_tardia");
+    return;
+  }
+  p->espera = 0;
   p->carga = agora;
   p->tentativa++;
   p->quadro = p->falha = p->interrompido = 0;
@@ -70,6 +100,7 @@ static inline void playinicio_carga(PlayInicio *p, uint32_t agora) {
 // retinha um quadro, não publicá-lo com data anterior à pergunta. Um
 // quadro já confirmado continua valendo no relógio original do pedido.
 static inline void playinicio_dialogo(PlayInicio *p, uint32_t agora, const char *evento) {
+  p->travado = 0;
   if (!p->ativo || p->estavel) return;
   if (!p->quadro) p->sinal = p->sinalEm = 0;
   playinicio_evento(p, agora, evento);
@@ -100,6 +131,12 @@ static inline int playinicio_imagem(PlayInicio *p, uint32_t agora, int sinal) {
 
 // 0 = nada novo; 1 = falha de uma tentativa; -1 = falha antes de haver fonte.
 static inline int playinicio_falha(PlayInicio *p, uint32_t agora) {
+  int lenta = p->lenta;
+  p->travado = p->lenta = 0;
+  if (p->ativo && p->estavel && !p->minutoFeito && !p->erroTardio && !lenta) {
+    p->erroTardio = 1;
+    playinicio_evento(p, agora, "erro_tardio");
+  }
   if (!p->ativo || p->estavel || p->falha) return 0;
   p->falha = 1;
   playinicio_evento(p, agora, "erro");
@@ -115,7 +152,8 @@ static inline void playinicio_desmentir(PlayInicio *p, uint32_t agora) {
 }
 
 static inline void playinicio_fundo(PlayInicio *p, uint32_t agora) {
-  if (!p->ativo || p->estavel || p->fundo) return;
+  p->travado = 0;
+  if (!p->ativo || (p->estavel && p->minutoFeito) || p->fundo) return;
   p->fundo = 1;
   playinicio_evento(p, agora, "fundo");
 }
@@ -131,17 +169,39 @@ static inline void playinicio_marca(PlayInicio *p, uint32_t agora, const char *e
   if (p->ativo && !p->estavel) playinicio_evento(p, agora, evento);
 }
 
-static inline void playinicio_parada(PlayInicio *p, uint32_t agora) {
+// A primeira interrupcao antes dos 30 s: e a que tira a amostra positiva.
+static inline void playinicio_parada_aviso(PlayInicio *p, uint32_t agora) {
   if (!p->ativo || !p->quadro || p->falha || p->estavel || p->interrompido) return;
   p->interrompido = 1;
   playinicio_evento(p, agora, "parada");
 }
 
+// Parada da imagem: alem do aviso, cada trava do primeiro minuto, com inicio
+// aqui e fim no proximo avanco real.
+static inline void playinicio_parada(PlayInicio *p, uint32_t agora) {
+  playinicio_parada_aviso(p, agora);
+  if (!p->ativo || !p->quadro || p->falha || p->minutoFeito || p->espera ||
+      p->erroTardio || p->travado) return;
+  p->travado = 1;
+  playinicio_evento(p, agora, "trava");
+}
+
 // Somente intervalos de avanço confirmado pelo player. Pausa e salto não
 // acrescentam segundos. Uma fonte que travou nunca vira amostra positiva.
+// Devolve 1 so no instante de "estavel".
 static inline int playinicio_avanco(PlayInicio *p, uint32_t agora, double segundos) {
-  if (!p->ativo || !p->quadro || p->falha || p->estavel || p->interrompido ||
-      !(segundos > 0 && segundos <= 2.0)) return 0;
+  // Sem o quadro desta carga pode ser um aviso do provedor: nao soma.
+  if (!p->ativo || !p->quadro || p->falha || !(segundos > 0 && segundos <= 2.0)) return 0;
+  p->espera = p->erroTardio = 0;
+  if (p->travado) {
+    p->travado = 0;
+    playinicio_evento(p, agora, "destrava");
+  }
+  if (!p->minutoFeito && (p->minuto += segundos) >= 60.0) {
+    p->minutoFeito = 1;
+    playinicio_evento(p, agora, "minuto");
+  }
+  if (p->estavel || p->interrompido) return 0;
   p->tocado += segundos;
   if (p->tocado < 30.0) return 0;
   p->estavel = 1;

@@ -39,7 +39,7 @@ static void recolher(void) {
   fclose(saida);
 }
 extern int historicoQuadros, historicoResultados;
-void medicao_avancar(double segundos);
+void medicao_avancar(double segundos), medicao_parar(void);
 static int contar(const char *trecho) {
   int n = 0;
   for (const char *p = registro; (p = strstr(p, trecho)); p += strlen(trecho)) n++;
@@ -346,6 +346,57 @@ int main(void) {
   assert(contar("evento=pedido ") == 2 && contar("evento=alvo_android ") == 2);
   assert(contar("evento=fim ") == 1 && contar("evento=fim_sem_quadro ") == 1);
   puts("ok medicao: historico igual, sala estavel e alvo em todo pedido");
+
+  // PRIMEIRO MINUTO. "estavel" no 30o segundo, nem antes nem depois, com o
+  // mesmo aviso ao historico; o erro tardio nao avalia nada de novo.
+  historicoResultados = 0;
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+  abrir("fixture-minuto", "movie", 0, 0, 0); fonteAbrir();
+  pronto = 1; ack = 1; quadro(); quadro();
+  medicao_avancar(29); assert(!historicoResultados);
+  medicao_avancar(1); assert(historicoResultados == 1);
+  medicao_avancar(14); player_inicio_falha(); player_inicio_falha();
+  medicao_avancar(30); player_inicio_falha();
+  assert(historicoResultados == 1);
+  player_encerrar();
+  recolher();
+  assert(contar("evento=estavel ") == 1 && contar("evento=minuto ") == 1);
+  assert(contar("evento=erro_tardio ") == 1 && !contar("evento=erro "));
+  assert(contar("evento=fim ") == 1);
+  // Duas trocas antes dos 30 s: o minuto chega primeiro e nao pode calar o
+  // "estavel" da terceira carga, que sai como sempre saiu.
+  historicoResultados = 0;
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+  abrir("fixture-trocas", "movie", 0, 0, 0); fonteAbrir();
+  pronto = 1; ack = 1; quadro(); quadro(); medicao_avancar(29);
+  for (int i = 0; i < 2; i++) {
+    player_definir_retomada_fonte(60); player_voltar_a_esperar();
+    player_definir_fonte(i ? "https://example.invalid/e.mp4" : "https://example.invalid/d.mp4");
+    pronto = 1; ack = 1; quadro(); quadro(); quadro();
+    medicao_avancar(29);
+  }
+  assert(!historicoResultados);
+  medicao_avancar(1); assert(historicoResultados == 1);
+  player_encerrar();
+  recolher();
+  assert(contar("evento=minuto ") == 1 && contar("evento=estavel ") == 1);
+  assert(strstr(registro, "evento=minuto ") < strstr(registro, "evento=estavel "));
+  // Salto e troca por rede lenta depois de estavel: nem trava nem erro.
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+  abrir("fixture-salto", "movie", 0, 0, 0); fonteAbrir();
+  pronto = 1; ack = 1; quadro(); quadro(); medicao_avancar(31);
+  player_juntos_buscar(300); medicao_parar();
+  medicao_avancar(1); medicao_parar(); medicao_avancar(1);
+  player_inicio_motivo(PM_LENTA); player_inicio_falha();
+  player_encerrar();
+  recolher();
+  assert(contar("evento=estavel ") == 1 && !contar("evento=parada "));
+  assert(contar("evento=trava ") == 1 && contar("evento=destrava ") == 1);
+  assert(!contar("evento=erro_tardio "));
+  puts("ok medicao: primeiro minuto sem mexer no historico");
 
   // Diferenca de duracao: A, B que nao abre, C. Uma linha, de A para C.
   capturar();

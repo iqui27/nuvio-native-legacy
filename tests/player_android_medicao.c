@@ -13,3 +13,4 @@ void conta_abrir(const struct Stream *s, const char *url) { (void)s; (void)url; 
 void conta_quadro(unsigned ms) { (void)ms; historicoQuadros++; }
 void conta_resultado(int estavel) { (void)estavel; historicoResultados++; }
 void medicao_avancar(double segundos) { for (; segundos > 0; segundos -= 1) inicioAvancou(1); }
+void medicao_parar(void) { playinicio_parada(&inicioPlay, SDL_GetTicks()); }

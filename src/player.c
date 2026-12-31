@@ -744,6 +744,7 @@ void player_inicio_folha(void) {
 }
 void player_inicio_motivo(PlayMotivo m) {
   durTrocaMesma = m == PM_REPETE || m == PM_INTERNET;
+  inicioPlay.lenta = m == PM_LENTA;
   playinicio_marca(&inicioPlay, SDL_GetTicks(), playmotivo_evento(m));
 }
 void player_inicio_conferencia(int conferindo) {
@@ -1532,8 +1533,7 @@ static double credAvisadoEm, credAvisadoDur;
 //   durCurtaAvisado/durPassouAvisado   uma linha de log cada, por reproducao.
 static int duracaoReal, durCurtaAvisado, durPassouAvisado;
 static void inicioAvancou(double segundos) {
-  if (!inicioPlay.ativo || !inicioPlay.quadro || inicioPlay.estavel ||
-      inicioPlay.interrompido || !duracaoReal || duracaoSeg < 120.0) return;
+  if (!playinicio_observando(&inicioPlay) || !duracaoReal || duracaoSeg < 120.0) return;
   if (playinicio_avanco(&inicioPlay, SDL_GetTicks(), segundos) && !inicioPlay.desmentido)
     playhistorico_resultado(1);
 }
@@ -2836,6 +2836,7 @@ static int retomadaPreparada(double alvo) {
 // traducao so no envio do salto ao video, sem remover as falas ja prontas.
 static void buscarConfirmado(double alvo) {
   ialegtrad_invalidar();
+  playinicio_salto(&inicioPlay);   // so medicao
   video_buscar(alvo);
 }
 
@@ -9739,7 +9740,7 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
     if (t && !preparo && inicioPlay.quadro && !pausaPessoa && !scrubbing &&
         !retomarDialogo && !durDivDialogo && !buscaEmVoo() && !video_pausa_confirmada())
-      playinicio_parada(&inicioPlay, SDL_GetTicks());
+      playinicio_parada_aviso(&inicioPlay, SDL_GetTicks());
     recuperacaoAtualizar(agora, t, preparo);
     if (t && t != reconVisto && !recuperacao.ativa) {
       // Arquivo sendo preparado para o seek (mkvfix): nao e a rede.
@@ -9927,9 +9928,9 @@ void player_atualizar(float dt, Uint32 agora) {
       static Uint32 vodCarga;
       int suspenso = pausaPessoa || scrubbing || retomarDialogo || durDivDialogo ||
                      !retomadaAplicada || buscaEmVoo() || (comVideo && !tocando && video_pausa_confirmada());
-      int medirParada = inicioPlay.ativo && inicioPlay.quadro && !inicioPlay.estavel &&
-                        !inicioPlay.interrompido && comVideo && !suspenso;
+      int medirParada = playinicio_observando(&inicioPlay) && comVideo && !suspenso;
       if (medirParada && buf >= 250u) playinicio_parada(&inicioPlay, agora);
+      if (suspenso) playinicio_trava_corte(&inicioPlay);
       // Uma pausa longa ou uma troca de fonte não envelhece o relógio de parada.
       if (suspenso || !comVideo || !video_pronto() || ehCanal() || vodCarga != loadEm) {
         vodPos = pos; vodPosEm = agora; vodLogado = 0; vodCarga = loadEm;
