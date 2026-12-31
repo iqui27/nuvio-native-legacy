@@ -97,11 +97,12 @@ static int b3Ativo = -1;
 // programa sozinho quando os uniforms garantem o MESMO pixel (varEscolher).
 enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_FUNDO_VEU, PV_JANELA_VEUS, PV_FUNDO_TAB,
        PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_COPIA, PV_GRAD, PV_GRAD_LEVE,
-       PV_RADIAL, PV_RADIAL_LEVE, PV_CANTO, PV_CANTO_LEVE, PV_CARD_FOCO, PV_GRAD_TAB, PV_N };
+       PV_RADIAL, PV_RADIAL_LEVE, PV_CANTO, PV_CANTO_LEVE, PV_CARD_FOCO, PV_GRAD_TAB, PV_FOLHA, PV_N };
 static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_COPIA]     = { GFX_COPIA,    "#define NV_VAR_COPIA 1\n" },
   [PV_CARD]     = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n" },
   [PV_CARD_VEU] = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n#define NV_VAR_VEU 1\n" },
+  [PV_FOLHA]    = { GFX_MINI,      "#define NV_VAR_FOLHA 1\n" },
   [PV_CARD_FOCO] = { GFX_CARD,     "#define NV_VAR_FOCO 1\n" },
   [PV_FUNDO]    = { GFX_FUNDO_DIN, "#define NV_VAR_OPACO 1\n" },
   [PV_SOMBRA]   = { GFX_SOMBRA_CX, "#define NV_VAR_TABELA 1\n#define NV_SOMBRA_R 2.9\n" },
@@ -135,6 +136,7 @@ static struct { GLuint tex; float chave[17]; int leve, falhou; } leitura;   // v
 // Ver gfx_veu_luz. `pend`: a luz espera a arte que vem (gfx_veu_luz_juntar); 2 = saiu com ela.
 static struct { GLuint tex; GfxVeuLuz forma; float c[4][4], p[4]; int pend; } veuLuz;
 unsigned gfx_var_desligadas;   // bit n = PV_n desligada (testes e medida na TV)
+static int folhaPedida;        // gfx_folha_desenhar: o proximo GFX_MINI e a janela da folha pronta
 static int janelaVeusPedido;   // gfx_janela_veus: o proximo GFX_JANELA leva as duas rampas
 static int arteVeuPedido;      // gfx_arte_cover_veu: o proximo GFX_ARTE_M6 leva o degrade
 static int vitrineLado;        // gfx_vitrine_desliza: 1 e 2 = os dois lados da troca que empurra, opacos
@@ -1921,13 +1923,26 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "}\n",
 
   // GFX_MINI — o alvo de uma miniatura (gfx_mini_*): a textura e um FBO
-  // (origem embaixo), recortada pelos cantos.
+  // (origem embaixo), recortada pelos cantos. uFoco = quanto da altura dela,
+  // a partir do alto, cabe no rect (1 = toda).
+  // Variante da folha pronta (gfx_folha_desenhar): duas imagens lado a lado vistas pela
+  // janela uJan, uFoco entre elas; uPar.x = meio texel, para uma nao vazar na outra.
+  "#ifdef NV_VAR_FOLHA\n"
+  "void main(){\n"
+  "  NV_HP vec2 u = uJan.xy + vUv * uJan.zw;\n"
+  "  u = vec2(clamp(u.x, 0.0, 1.0) * 0.5, 1.0 - u.y);\n"
+  "  NV_HP float e = clamp(u.x, uPar.x * 0.5, 0.5 - uPar.x * 0.5);\n"
+  "  vec3 c = mix(texture2D(uTex, vec2(e, u.y), NV_NIT).rgb, texture2D(uTex, vec2(e + 0.5, u.y), NV_NIT).rgb, uFoco);\n"
+  "  gl_FragColor = nv_dither(c, uCor.a * bordaR(vUv, uRaio, uAspect));\n"
+  "}\n"
+  "#else\n"
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
   "  vec4 t = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y), NV_NIT);\n"
   "  gl_FragColor = nv_dither(t.rgb / max(t.a, 0.004), t.a * uCor.a * m);\n"
-  "}\n",
+  "}\n"
+  "#endif\n",
 
   // GFX_TEXTURA — a pilula/barra feita do MATERIAL do titulo (cor de destaque
   // "Textura", acentos-mockup.html quadros 8-10). uJan = recorte da textura em
@@ -4629,6 +4644,8 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
       if (foco > 0.004f) v = PV_CARD_FOCO;
       else v = u[1] > 0.0f || u[3] > 0.0f ? PV_CARD_VEU : PV_CARD;
     }
+  } else if (modo == GFX_MINI) {
+    if (folhaPedida) v = PV_FOLHA;
   } else if (modo == GFX_SOMBRA_CX) {
     if (gfxG4c[0][1] <= 0.0f && gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
   } else if (modo == GFX_GRAD4) {
@@ -5365,7 +5382,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
   int miolo = 0;
   { int v = varEscolher(modo, r, raio, foco, parx, pary, (const float[3]){ cr, cg, cb }, ca, &tex);
-    miolo = (v == PV_CARD || v == PV_CARD_VEU || v == PV_CARD_FOCO || v == PV_ARTE || v == PV_ARTE_VEU) && varMiolo(r, raio, ca);
+    miolo = (v == PV_CARD || v == PV_CARD_VEU || v == PV_CARD_FOCO || v == PV_FOLHA || v == PV_ARTE || v == PV_ARTE_VEU) && varMiolo(r, raio, ca);
     if (v >= 0) { P = &progsVar[v]; progId = GFX_NMODOS + 2 + v; } }
   if (modo == GFX_LUZ_DIN && viaLuz != LUZ_ORIGINAL) {
     P = &luzDinAnalitica;
@@ -6355,10 +6372,12 @@ static const char *SMAT_FS =
   "if(uMat<0.5)m_seda(); else if(uMat<1.5)m_fluido(); else if(uMat<2.5)m_rim(); else if(uMat<3.5)m_ilha(); else if(uMat<4.5)m_veu(); else if(uMat<5.5)m_painel(); else m_pano();\n"
   "}\n";
 
+static Uint32 smatAtraso;
+void gfx_sense_relogio_segurar(unsigned ms) { smatAtraso += ms; }
 float gfx_sense_relogio(void) {
   // Relogio visivel compartilhado (segundos, monotonico); volta a cada ~70 min
   // para o float do shader nao perder precisao.
-  return (float)(SDL_GetTicks() & 0x3FFFFFu) / 1000.0f;
+  return (float)((SDL_GetTicks() - smatAtraso) & (4u * 1024u * 1024u - 1u)) / 1000.0f;
 }
 static GLint smatQ, smatAlt;
 static float smatAltV = 640.0f;
@@ -9681,6 +9700,48 @@ int gfx_piso_copiar(void) {
   // O nome da textura fica, o conteudo mudou: nenhum vidro reaproveita captura.
   gfx_vidro_sujar();
   GFX_OUTRO_FIM();
+  return 1;
+}
+int gfx_folha_copiar(GfxMini *m, GfxRect r, int qual) {
+  float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;
+  int x = (int)floorf(r.x * ex + 0.5f), y = (int)floorf(r.y * ey + 0.5f);
+  int w = (int)floorf(r.w * ex + 0.5f), h = (int)floorf(r.h * ey + 0.5f);
+  if (!progsVar[PV_FOLHA].prog || snapAtivo || miniAtiva || giroOn || gfxTr.on || escAtiva != 1.0f || telaW <= 0 || telaH <= 0 ||
+      gfx_opacidade_grupo != 1.0f || gfx_osd_mult != 1.0f || gfx_hdr_ui != 1.0f ||
+      x < 0 || y < 0 || w < 1 || h < 1 || w > 2048 || x + w > telaW || y + h > telaH) return 0;
+  gfx_ambiente_descarregar();
+  dinDescarregar();
+  GFX_OUTRO_INI();
+  if (m->fbo) gfx_mini_liberar(m);
+  glActiveTexture(GL_TEXTURE0);
+  if (!m->tex) glGenTextures(1, &m->tex);
+  if (!m->tex) { GFX_OUTRO_FIM(); return 0; }
+  glBindTexture(GL_TEXTURE_2D, m->tex);
+  if (m->w != 2 * w || m->h != h) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 2 * w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    m->w = 2 * w; m->h = h;
+  }
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, qual ? w : 0, 0, x, telaH - y - h, w, h);
+  gfx_tex_esquecer(0);
+  vidroEsquecerFonte(m->tex);   // a tela nao mudou: o desfoque capturado segue valendo
+  GFX_OUTRO_FIM();
+  return 1;
+}
+int gfx_folha_desenhar(const GfxMini *m, GfxRect r, GfxRect lugar, float raioPx, float cheia, float a) {
+  float ant[4];
+  if (!m->tex || !progsVar[PV_FOLHA].prog || r.w < 1.0f || r.h < 1.0f || lugar.w < 1.0f || lugar.h < 1.0f) return 0;
+  memcpy(ant, gfx_janela_atual, sizeof ant);
+  gfx_janela_atual[0] = (r.x - lugar.x) / lugar.w; gfx_janela_atual[1] = (r.y - lugar.y) / lugar.h;
+  gfx_janela_atual[2] = r.w / lugar.w;             gfx_janela_atual[3] = r.h / lugar.h;
+  gfx_tex_aspect_atual = 0.0f;
+  folhaPedida = 1;
+  gfx_rect(r, m->tex, GFX_MINI, fmaxf(0.0f, fminf(1.0f, cheia)), 1.0f / (float)m->w, 0, raioPx / r.h, 1, 1, 1, a);
+  folhaPedida = 0;
+  memcpy(gfx_janela_atual, ant, sizeof ant);
   return 1;
 }
 void gfx_piso_desenhar(void) {

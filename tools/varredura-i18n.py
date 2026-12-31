@@ -1065,9 +1065,11 @@ IGNORAR = {
 # Exceções por arquivo, conferidas no consumidor de cada literal. Palavras
 # comuns do parser podem ser texto de UI em outros pontos do app.
 IGNORAR_POR_ARQUIVO = {
-    # EDICOES reconhece "sem cortes" no nome do arquivo. O token só participa
-    # da comparação, o nome canônico da edição é "Uncut".
-    "src/streams.c": {"sem"},
+    # EDICOES reconhece "sem cortes" e "Versão do Diretor" no nome do arquivo.
+    # Os termos só participam da comparação; o nome canônico da edição é outro
+    # campo da linha ("Uncut", "Director's Cut").
+    "src/streams.c": {"sem", "versão", "versÃo", "versión", "versiÓn",
+                      "do diretor", "do realizador", "de cinema"},
     # comentario() compara estes termos com o nome da faixa de áudio para
     # desempatar a escolha automática. Nunca são desenhados.
     "src/audioescolha.c": {"sem", "comentÁrio", "comentÁrios"},

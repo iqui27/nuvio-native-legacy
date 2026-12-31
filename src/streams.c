@@ -6685,6 +6685,8 @@ static int temFrase(const Stream *s, const char *a, const char *b) {
   if (!temNoTexto(s, a)) return 0;
   for (int i = 0; sep[i]; i++) {
     snprintf(f, sizeof f, "%s%c%s", a, sep[i], b);
+    // `b` pode trazer duas palavras ("do diretor"): mesmo separador.
+    for (char *p = f; *p; p++) if (*p == ' ') *p = sep[i];
     if (temNoTexto(s, f)) return 1;
   }
   return 0;
@@ -6696,6 +6698,24 @@ static const struct { const char *a, *b, *nome; int corte; } EDICOES[] = {
   { "director’s", "cut", "Director's Cut", 1 }, { "sem", "cortes", "Uncut", 1 },
   { "director", "cut", "Director's Cut", 1 }, { "final", "cut", "Final Cut", 1 },
   { "ultimate", "cut", "Ultimate Cut", 1 }, { "unrated", NULL, "Unrated", 1 }, { "uncut", NULL, "Uncut", 1 },
+  // Português e espanhol. strncasecmp não dobra UTF-8: a maiúscula com
+  // acento ("VERSÃO", "VERSIÓN") precisa da própria linha.
+  { "versão", "do diretor", "Director's Cut", 1 }, { "versÃo", "do diretor", "Director's Cut", 1 },
+  { "versao", "do diretor", "Director's Cut", 1 }, { "corte", "do diretor", "Director's Cut", 1 },
+  { "montagem", "do diretor", "Director's Cut", 1 },
+  { "versão", "do realizador", "Director's Cut", 1 }, { "versÃo", "do realizador", "Director's Cut", 1 },
+  { "versao", "do realizador", "Director's Cut", 1 }, { "montagem", "do realizador", "Director's Cut", 1 },
+  { "versión", "del director", "Director's Cut", 1 }, { "versiÓn", "del director", "Director's Cut", 1 },
+  { "version", "del director", "Director's Cut", 1 }, { "corte", "del director", "Director's Cut", 1 },
+  { "montaje", "del director", "Director's Cut", 1 },
+  { "extendida", NULL, "Extended", 1 }, { "extendido", NULL, "Extended", 1 },
+  // Só com "versión": "Reproducción sin cortes" fala da rede, não do filme.
+  { "versión", "sin cortes", "Uncut", 1 }, { "versiÓn", "sin cortes", "Uncut", 1 },
+  { "version", "sin cortes", "Uncut", 1 },
+  { "sin", "censura", "Uncut", 1 }, { "sem", "censura", "Uncut", 1 },
+  { "versão", "de cinema", "Theatrical", 1 }, { "versÃo", "de cinema", "Theatrical", 1 },
+  { "versao", "de cinema", "Theatrical", 1 },
+  // Selos por último: "IMAX Versão do Diretor" é o corte, não o selo.
   { "imax", NULL, "IMAX", 0 }, { "remastered", NULL, "Remastered", 0 },
 };
 static int edicaoDe(const Stream *s) {
@@ -12203,6 +12223,14 @@ static int perdaNaRecuperacao(int origem, int destino) {
   return playcontinuidade_mesma_versao(ref, nova) ? FONTEFALHA_MENOR : FONTEFALHA_OUTRA_VERSAO;
 }
 
+// Montagem declarada dos dois lados. IMAX e Remastered são selos, e um corte
+// declarado só de um lado não equivale ao Theatrical implícito de corteDe.
+static int mesmaMontagem(const Stream *a, const Stream *b) {
+  int ea = edicaoDe(a), eb = edicaoDe(b);
+  int ca = ea >= 0 && EDICOES[ea].corte, cb = eb >= 0 && EDICOES[eb].corte;
+  return ca == cb && (!ca || !strcmp(EDICOES[ea].nome, EDICOES[eb].nome));
+}
+
 // Sob verTrava, com o filme andando: a outra não perde nada da que TOCA. A
 // continuidade guarda a original, e o automático pode já ter descido dela.
 static int mantemAtual(int destino) {
@@ -12215,22 +12243,18 @@ static int mantemAtual(int destino) {
   if (a->infoHash[0] && a->fileIdx >= 0 && a->fileIdx == b->fileIdx && !strcasecmp(a->infoHash, b->infoHash))
     return playcontinuidade_audio(ref, nova) != PLAY_TROCA_PERDA;
   if (ref.faixa >= PLAY_FAIXA_HDR && nova.faixa == PLAY_FAIXA_INCERTA) return 0;
+  if ((ref.altura > 0 && !nova.altura) || !mesmaMontagem(a, b)) return 0;
   return playcontinuidade_comparar(ref, nova) != PLAY_TROCA_PERDA;
 }
 
 // Sob verTrava. Uma troca antecipada precisa de evidência positiva.
-// A mesma linha pode ser servida por outro debrid. Entre linhas, um corte
-// declarado só de um lado não equivale ao Theatrical implícito de corteDe.
-// IMAX e Remastered são selos, não identificam uma montagem diferente.
+// A mesma linha pode ser servida por outro debrid.
 static int trocaCurtaCompativel(int origem, int destino) {
   if (origem < 0 || origem >= n || origem != atual || destino < 0 || destino >= n) return 0;
   const Stream *a = &lista[origem], *b = &lista[destino];
   if (a->filtro.naoVod || b->filtro.naoVod || !stream_filtro_permite(b) || passaDoTeto(a, b)) return 0;
   if (avaliarTroca(origem, destino) != PLAY_TROCA_COMPATIVEL) return 0;
-  if (origem == destino) return 1;
-  int ea = edicaoDe(a), eb = edicaoDe(b);
-  int ca = ea >= 0 && EDICOES[ea].corte, cb = eb >= 0 && EDICOES[eb].corte;
-  return ca == cb && (!ca || !strcmp(EDICOES[ea].nome, EDICOES[eb].nome));
+  return origem == destino || mesmaMontagem(a, b);
 }
 int stream_troca_sem_perda(unsigned geracao, int origem, int destino) {
   pthread_mutex_lock(&verTrava);
