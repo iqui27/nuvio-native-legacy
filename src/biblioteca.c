@@ -65,6 +65,7 @@
 #include "fundo.h"
 #include "padrao_nuvio.h"
 #include "pn_menu.h"
+#include "pn_dica.h"
 #include "biblioteca.h"
 #include "buscanorm.h"
 #include "ordemtitulo.h"
@@ -3780,6 +3781,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
     }
     return;
   }
+  if (e->type == SDL_KEYDOWN) pn_dica_fechar(SDL_GetTicks());
   if (bibMenuFiltro.aberto && e->type == SDL_KEYDOWN) {
     int r = pn_menu_evento(&bibMenuFiltro, e->key.keysym.sym, nv_tecla_voltar(e), SDL_GetTicks());
     if (r == 2) {
@@ -8972,6 +8974,16 @@ void biblioteca_desenhar(Uint32 agora) {
   gfx_opacidade_grupo *= animTela;
   gfx_transformar(0, 0, 1, 0, bibReduzido() ? 0 : (1 - animTela) * NV_ENTRA_DY);
   biblioteca_desenhar_(agora);
+  if (bibTv() && !temAberta && !origensAbertas && !bibMenuFiltro.aberto && pilulaRect.w > 0.0f) {
+    GfxRect anc = { pilulaRect.x * bibHS(), pilulaRect.y * bibHS(), pilulaRect.w * bibHS(), pilulaRect.h * bibHS() };
+    pn_dica_armar("bib-source", "aj_layers",
+                  i18n("Troque a origem aqui"),
+                  i18n("Escolha Todas, Nuvio, Trakt ou Simkl sem sair da Biblioteca."),
+                  anc, agora);
+    pn_dica_atualizar_ancora("bib-source", anc);
+    if (focoPilula) pn_dica_fechar(agora);
+    pn_dica_desenhar(agora, bibReduzido());
+  }
   if (origensOverlay()) {
     float hs = gfx_escala();
     gfx_escala_sair(bibHS());
