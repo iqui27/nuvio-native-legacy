@@ -125,7 +125,7 @@ int main(int argc, char **argv) {
   // Ampliado = "Tamanho da interface" em 115% (a Escala do texto antiga nao tem efeito).
   { char cam[700]; snprintf(cam, sizeof cam, "%s/ajustes.txt", getenv("NUVIO_DADOS"));
     FILE *f = fopen(cam, "w"); assert(f);
-    fprintf(f, "tamanhoUiVersaoLocal 2\ntamanhoUiLocal %d\n", ampliado ? 7 : 0); fclose(f); }
+    fprintf(f, "idioma 0\nidiomaAutoLocal 0\ntamanhoUiVersaoLocal 2\ntamanhoUiLocal %d\n", ampliado ? 7 : 0); fclose(f); }
   ajustes_dir(getenv("NUVIO_DADOS")); ajustes_iniciar();
   txt_degrau_definir(ajustes_degrau_texto());
   if (classica) assert(ajustes_shot_valor("folhaFonteLocal", 1) && ajustes_folha_classica());
