@@ -6602,6 +6602,12 @@ static float abasLarguraD1(void) {
   int n = abasD1N();
   return D1_PAD * 2.0f + (float)n * faixaMist(D1_ITEM_W, 50.0f) + (float)(n - 1) * D1_GAP;
 }
+// O simbolo do Sense fica FORA da imagem pronta da Dock (folhaPreparar): na C9
+// (Mali-G71) ele saia da pintura da folha como um quadrado cheio em 13% dos
+// preparos, e a copia repetia o defeito em toda reabertura. Ali so se guarda o
+// lugar dele, e a abertura o desenha vivo por cima da imagem.
+static int folhaPintando;
+static GfxRect folhaSense;     // na pose final, sem deslize; w = 0: sem simbolo
 static void desenhaAbas(float dx, float a, float larguraDisp) {
   static char donoFoco;
   (void)larguraDisp;
@@ -6626,7 +6632,8 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     dkFocoSeg(p, 24.0f, fz, a);
     unsigned tinta = tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, liga);
     float py = p.y + (p.h - 21.0f) * 0.5f, ix = p.x + (p.w - 21.0f) * 0.5f;
-    if (i == SP_ABA_SENSE) senseMarca((GfxRect){ ix, py, 21.0f, 21.0f }, a);
+    if (i == SP_ABA_SENSE && folhaPintando) folhaSense = (GfxRect){ ix - dx, py, 21.0f, 21.0f };
+    else if (i == SP_ABA_SENSE) senseMarca((GfxRect){ ix, py, 21.0f, 21.0f }, a);
     else dkIconeFoco(lapis ? "aj_pencil" : iconeAba(i), ix, py, 21.0f, tinta, fz, a);
     x += p.w + D1_GAP;
   }
@@ -10208,6 +10215,7 @@ static void folhaPreparar(Uint32 agora, int vid) {
   { const float e = entrada, ep = entradaP;
     const int pisoEstava = pisoNaTela;
     entrada = entradaP = 1.0f; folhaPintando = 1; folhaOk = 0; pisoNaTela = 0;
+    folhaSense.w = 0.0f;
     desenharPainel(agora);
     entrada = e; entradaP = ep; folhaPintando = 0; pisoNaTela = pisoEstava; }
   gfx_sem_recorte();
@@ -10378,6 +10386,11 @@ static void desenharPainel(Uint32 agora) {
         gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
       }
       foraFim(&miolo);
+      if (folhaSense.w > 0.0f) {   // preso a janela que cresce, com o alfa do conteudo
+        gfx_recorte(p.x, p.y, p.w, p.h);
+        senseMarca((GfxRect){ folhaSense.x + x, folhaSense.y, folhaSense.w, folhaSense.h }, deIlha ? a * as : as);
+        gfx_sem_recorte();
+      }
       return;
     }
     if (vid) {

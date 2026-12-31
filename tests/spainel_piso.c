@@ -133,7 +133,7 @@ static void comparar(const char *rotulo) {
 // A FOLHA PRONTA da abertura: a imagem que viaja tem de ser a do painel vivo. No meio do
 // fade o grupo inteiro cede junto, e nao camada por camada, entao so a chegada e cobrada.
 static void comparar_folha(const char *rotulo, int ilha) {
-  int q, k, usadas = 0, ultimo = -1, copias = spainel_n_folhas();
+  int q, k, usadas = 0, ultimo = -1, simbolo = -1, copias = spainel_n_folhas();
   if (ilha) spainel_abrir_de(1717, 36, 155, 56); else spainel_abrir();
   for (q = 0; q < 30; q++) {
     int m = 0, onde = 0; long n = 0;
@@ -156,6 +156,11 @@ static void comparar_folha(const char *rotulo, int ilha) {
            com[onde * 4], com[onde * 4 + 1], com[onde * 4 + 2], sem[onde * 4], sem[onde * 4 + 1], sem[onde * 4 + 2], n,
            fVivo, fFolha, gVivo, gFolha, mVivo, mFolha, rVivo, rFolha, pVivo, pFolha, bVivo, bFolha);
     ultimo = (int)n;
+    // O simbolo do Sense na faixa (Salvos: 21 x 21 em 1625,89) e desenhado por cima da
+    // folha. Sumido ou quadrado ele caberia na tolerancia da tela inteira: conta a parte.
+    { int x, y; simbolo = 0;
+      for (y = 87; y < 113; y++) for (x = 1623; x < 1649; x++) for (k = 0; k < 3; k++) {
+        const int o = ((1079 - y) * 1920 + x) * 4 + k; simbolo += abs(com[o] - sem[o]) > 40; } }
     if (getenv("PISO_PPM") && *getenv("PISO_PPM") && ilha && (usadas == 3 || usadas == 5)) {
       char nome[600]; FILE *f; int x, y, l;
       for (l = 0; l < 2; l++) {
@@ -168,6 +173,7 @@ static void comparar_folha(const char *rotulo, int ilha) {
     }
   }
   if (!usadas || spainel_n_folhas() != copias) { printf("FALHA %s: a folha entrou em %d quadros, %d copias novas\n", rotulo, usadas, spainel_n_folhas() - copias); falhas++; }
+  if (simbolo) { printf("FALHA %s: na chegada o simbolo do Sense difere do vivo (%d canais)\n", rotulo, simbolo); falhas++; }
   // Tolerado: a borda de letras e selos (menos de um milesimo da tela) acima de 12 niveis.
   if (ultimo > 1920 * 1080 * 3 / 1000) { printf("FALHA %s: na chegada a folha difere do painel vivo (%d canais)\n", rotulo, ultimo); falhas++; }
 }
