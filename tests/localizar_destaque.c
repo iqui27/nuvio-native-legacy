@@ -184,6 +184,37 @@ int main(int argc, char **argv) {
               "\"posters\":[{\"iso_639_1\":\"en\",\"file_path\":\"/en.jpg\"},"
               "{\"iso_639_1\":\"pt\",\"file_path\":\"/pt.jpg\"}]}}";
 
+  // O mesmo numero pode ser filme e serie. A serie sem resposta nao
+  // bloqueia o filme vizinho, e nenhum dos dois passa pelo /find do IMDb.
+  static CatItem linha[4];
+  const char *ids[] = { "tmdb:278:1:2", "tmdb:278", "tmdb:t278", "tmdb:278x" };
+  for (int i = 0; i < 4; i++) {
+    item(&linha[i], ids[i]);
+    strcpy(linha[i].origem, "org.addon");
+  }
+  strcpy(linha[0].tipo, "series");
+  cat_definir_tudo(linha, 4, NULL, 0);
+  desc_localizar_destaque((int[]){0, 1, 2, 3}, 4);
+  esperar();
+  assert(nPedidos == 2 && strstr(pedidos[0], "/tv/278?") && strstr(pedidos[1], "/movie/278?"));
+  assert(strstr(pedidos[1], "language=pt-BR"));
+  igualIngles(cat_item(0));
+  igualIngles(cat_item(2));
+  igualIngles(cat_item(3));
+  assert(!strcmp(cat_item(1)->sinopse, "Sinopse em portugues."));
+  assert(!strcmp(cat_item(1)->logo, LOGO_PT));
+  posterprov_hook_estado(estadoPosterTeste);
+  estado = 1;
+  assert(!strcmp(cartaz(cat_item(1)), optIn ? POSTER_PT : "x"));
+  posterprov_hook_estado(NULL);
+  estado = 0;
+  CatLocalizado atrasado = { .indice = 1, .imdb = "tmdb:278", .tipo = "series", .titulo = "Outra obra" };
+  assert(!cat_aplicar_localizado_lote(&atrasado, 1));
+  aplicarLocTexto(linha, 4);
+  igualIngles(&linha[0]);
+  assert(!strcmp(linha[1].sinopse, "Sinopse em portugues."));
+  nPedidos = 0;
+
   item(&v[0], "tt0000201");
   strcpy(v[0].origem, "org.addon");
   strcpy(v[0].poster, "https://a.test/original.jpg");

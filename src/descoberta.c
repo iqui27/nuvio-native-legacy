@@ -7428,7 +7428,18 @@ static int textoDoAddon(const char *tipo, const char *id, char *tit, size_t nt,
   return 0;
 }
 
-// Titulo e sinopse do TMDB no idioma configurado: /find + /tv|movie/<id>.
+// Id base do addon: tmdb:278, tmdb:m278 ou tmdb:t1399. Filme e serie
+// usam espacos numericos distintos. Nunca adivinhar um tipo ambiguo.
+static long ldNumeroTmdb(const char *tipo, const char *id) {
+  const char *numero = id + 5;  // depois de "tmdb:"
+  char *fim;
+  if (*numero == (!strcmp(tipo, "series") ? 't' : 'm')) numero++;
+  if (*numero < '1' || *numero > '9') return 0;
+  long long n = strtoll(numero, &fim, 10);
+  return !*fim && n <= INT_MAX ? (long)n : 0;
+}
+
+// Titulo e sinopse no idioma configurado. So o IMDb precisa do /find.
 // `logo` (pode ser NULL): com "Arte localizada" ligada, o logo do TMDB NO
 // IDIOMA dos metadados, no mesmo pedido (append_to_response=images). So o do
 // idioma: o sem idioma e o ingles sao o que o Continuar ja tem (metahub).
@@ -7441,13 +7452,17 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
   long idT = 0;
   if (logo && nl) logo[0] = 0;
   if (!chave[0] || (!ajustes_tmdb_basico() && !querLogo)) return 0;
-  snprintf(url, sizeof url, "%s/find/%s?api_key=%s&external_source=imdb_id",
-           TMDB, id, chave);
-  c = rede_baixar(url, 8);
-  if (!c) return 0;
-  { const char *p = js_array(c, NULL, serie ? "tv_results" : "movie_results");
-    if (p) idT = (long)js_num(p, js_fim(p), "id", 0.0); }
-  free(c);
+  if (!strncmp(id, "tmdb:", 5)) {
+    idT = ldNumeroTmdb(tipo, id);
+  } else {
+    snprintf(url, sizeof url, "%s/find/%s?api_key=%s&external_source=imdb_id",
+             TMDB, id, chave);
+    c = rede_baixar(url, 8);
+    if (!c) return 0;
+    { const char *p = js_array(c, NULL, serie ? "tv_results" : "movie_results");
+      if (p) idT = (long)js_num(p, js_fim(p), "id", 0.0); }
+    free(c);
+  }
   if (idT <= 0) return 0;
   const char *idioma = desc_tmdb_idioma();
   { char incImg[80] = "";
@@ -7825,6 +7840,24 @@ static int locChaveDoItem(const CatItem *c, char *id, size_t nid, const char **t
   return 1;
 }
 
+// So a Home de TV consulta diretamente ids TMDB de addons. As filas de
+// /meta e do Continuar continuam com a regra de IMDb de locChaveDoItem.
+static int ldChaveDoItem(const CatItem *c, char *id, size_t nid, const char **tipo) {
+#ifndef NV_TOUCH_UI
+  if (c && c->origem[0] && !strncmp(c->imdb, "tmdb:", 5)) {
+    int serie = !strcmp(c->tipo, "series");
+    size_t base = idbase_len(c->imdb);
+    if ((!serie && strcmp(c->tipo, "movie")) || base >= nid) return 0;
+    if (c->imdb[base] && (!serie || !idbase_sufixo_ep(c->imdb + base, 1))) return 0;
+    idbase_copiar(c->imdb, id, nid);
+    if (!ldNumeroTmdb(c->tipo, id)) return 0;
+    *tipo = c->tipo;
+    return 1;
+  }
+#endif
+  return locChaveDoItem(c, id, nid, tipo);
+}
+
 // Resolve (com rede) titulo e sinopse localizados. Num idioma que nao e o
 // ingles, o TMDB primeiro e o addon quando ele nao tem (#209). Em ingles, a
 // ordem e a da preferencia:
@@ -7978,7 +8011,7 @@ static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, s
   char id[24];
   const char *tipo;
   int r;
-  if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
+  if (!ldChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   locLerDisco();
   r = locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf);
   // Tipo incerto ("anime", por exemplo) entra aqui como series pelo
@@ -8349,13 +8382,13 @@ static int ldFalta(const CatItem *c, int *rede) {
   const char *tipo;
   int ok = 0, mostrar;
   *rede = 0;
-  if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
+  if (!ldChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   mostrar = ldValores(c, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo);
   locChave(chave, sizeof chave, tipo, id);
   if (!ldLogoPendente(chave) &&
       (mostrar || locLerEx(chave, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
                            fundo, sizeof fundo, &ok, 1))) return mostrar;
-  snprintf(neg, sizeof neg, "l:%.21s", id);
+  snprintf(neg, sizeof neg, "%c:%.21s", tipo[0], id);
   if (hsNegativo(neg)) return mostrar;
   *rede = 1;
   return 1;
@@ -8372,6 +8405,7 @@ static int ldPronto(CatLocalizado *p, const CatItem *e, int indice) {
   char tit[160], sin[900], logo[512];
   if (!ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) return 0;
   p->indice = indice;
+  snprintf(p->tipo, sizeof p->tipo, "%s", e->tipo);
   snprintf(p->imdb, sizeof p->imdb, "%s", e->imdb);
   snprintf(p->titulo, sizeof p->titulo, "%s", tit);
   snprintf(p->sinopse, sizeof p->sinopse, "%s", sin);
@@ -8416,11 +8450,11 @@ static void *fioLocalizarDestaque(void *u) {
         const char *tipo;
         SDL_Delay(HSIN_PAUSA_MS);          // quem so passa pelo card nao gera pedido
         if (ldMudou()) { free(e); break; }
-        locChaveDoItem(e, id, sizeof id, &tipo);
+        ldChaveDoItem(e, id, sizeof id, &tipo);
         locChave(chave, sizeof chave, tipo, id);
         tit[0] = sin[0] = logo[0] = 0;
         if (!textoDoTmdb(tipo, id, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) {
-          snprintf(neg, sizeof neg, "l:%.21s", id);
+          snprintf(neg, sizeof neg, "%c:%.21s", tipo[0], id);
           DESC_PUBLICAR(hsNegGuardar(neg));
         } else {
           if (!sin[0]) tit[0] = 0;
