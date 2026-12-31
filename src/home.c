@@ -2684,9 +2684,10 @@ static float deslocamentoSlot(int r, int c) {
 }
 // #260: fileiras da Home clássica de TV.
 // Índices, molas e pedidos de textura continuam em coordenadas lógicas.
-static int homeRtlExperimental;
+static int homeRtlEnv = -1;   // -1: seguir o ajuste do perfil
 static int homeRtl(void) {
-  return homeRtlExperimental && layout_tv_ativo() && !m6_ativo();
+  int rtl = homeRtlEnv < 0 ? ajustes_home_rtl() : homeRtlEnv;
+  return rtl && layout_tv_ativo() && !m6_ativo();
 }
 static int fileiraRtl(int r) {
   return homeRtl() && r >= 0 && r < nFileiras;
@@ -3532,7 +3533,7 @@ static void homePreviewRestaurarLocal(void) {
 
 int home_iniciar(const char *dirArte) {
   const char *rtl = getenv("NUVIO_HOME_RTL");
-  homeRtlExperimental = rtl && !strcmp(rtl, "1");
+  homeRtlEnv = rtl ? !strcmp(rtl, "1") : -1;
   snprintf(homeDirArte, sizeof homeDirArte, "%s", dirArte ? dirArte : "");
   extras_carregar(dirArte);
   col_carregar(dirArte);

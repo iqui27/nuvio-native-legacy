@@ -6,6 +6,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_KIT_HOME: return "aj_layout-dashboard";
     case AJ_KIT_HOME_REMOVER: return "aj_trash-2";
     case AJ_HOME_LAYOUT: return "aj_layout-dashboard";
+    case AJ_HOME_RTL: return "aj_arrow-left-right";
     case AJ_LANDSCAPE: return "aj_layout-dashboard";
     case AJ_HERO: return "aj_layout-dashboard";
     case AJ_HERO_CHEIO: return "aj_layout-dashboard";

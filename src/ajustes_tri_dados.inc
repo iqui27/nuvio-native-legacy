@@ -536,6 +536,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_TIMESHIFT_LOCAL, 51, "aj_tv" },
   { AJ_LIVETV_TURBO, 51, "aj_wifi" },
   { AJ_HOME_LAYOUT, 52, "aj_panels-top-left" },
+  { AJ_HOME_RTL, 52, "aj_arrow-left-right" },
   { AJ_LANDSCAPE, 52, "aj_image" },
   { AJ_HERO, 52, "aj_sliders-horizontal" },
   { AJ_HERO_CHEIO, 52, "aj_palette" },
