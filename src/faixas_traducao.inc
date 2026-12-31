@@ -75,6 +75,8 @@ static const char *trResumo(void) {
   if (tradBasePendente && ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA) return i18n("Aguardando as falas…");
   switch (ialegtrad_disponibilidade()) {
     case IALEGTRAD_BLOQUEADA: return NULL;
+    // Sem faixa a escolha da base esta aberta (#1538): nao e "Indisponivel".
+    case IALEGTRAD_SEM_FAIXA:
     case IALEGTRAD_DISPONIVEL: return i18n("Desativada");
     case IALEGTRAD_OCUPADA: return i18n("Segunda legenda");
     case IALEGTRAD_FALHA: return i18n("Falhou");
