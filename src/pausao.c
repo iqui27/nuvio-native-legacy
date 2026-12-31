@@ -817,12 +817,12 @@ static void desenharLinhaSense(float x, float y, float w, float a, float t, cons
   txt_desenhar_alpha(lNome, tx, cy - (float)lNome.h * 0.5f, (0.94f + 0.06f * f) * a);
   tx += (float)lNome.w + 12.0f;
 
-  // Ponto de estado (NV_C_AMBER / token warn).
+  // Ponto de estado (NV_C_PRESSURE_WARN / token warn).
   { float dotD = 6.0f;
     float glowA = (alerta ? 0.60f : 0.35f) * (1.0f + 0.45f * plrOnda(t, 3.5f));
     gfx_rect((GfxRect){ tx - 4.0f, cy - dotD * 0.5f - 4.0f, dotD + 8.0f, dotD + 8.0f }, 0, GFX_SOMBRA,
-             1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_AMBER), glowA * a);
-    gfx_cor((GfxRect){ tx, cy - dotD * 0.5f, dotD, dotD }, 0.5f, GFX_TOK_RGB(NV_C_AMBER), a);
+             1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_WARN), glowA * a);
+    gfx_cor((GfxRect){ tx, cy - dotD * 0.5f, dotD, dotD }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_WARN), a);
     tx += dotD + 10.0f; }
 
   // Texto de estado truncado antes do chevron.

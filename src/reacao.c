@@ -1245,8 +1245,8 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
 
   if (c.p5cSalvo) {
     // Pos-voto: Salvo + Desfazer (4 s).
-    gfx_cor((GfxRect){ x, y, 44.0f, 44.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), 0.16f * a);
-    gfx_icone((GfxRect){ x + 10.0f, y + 10.0f, 24.0f, 24.0f }, "aj_check", GFX_TOK_RGB(NV_C_STATUS_GREEN), a);
+    gfx_cor((GfxRect){ x, y, 44.0f, 44.0f }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), 0.16f * a);
+    gfx_icone((GfxRect){ x + 10.0f, y + 10.0f, 24.0f, 24.0f }, "aj_check", GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
     { TxtLinha ls = txt_linha(TXT_ILHA_TITULO, i18n("Salvo"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       txt_desenhar_alpha(ls, x + 56.0f, y + (44.0f - (float)ls.h) * 0.5f, a); }
     y += 58.0f;
@@ -1256,7 +1256,7 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
     { float frac = 0.0f;
       if (c.p5cSalvoAte > ultimoAgora)
         frac = anim_clamp((float)(c.p5cSalvoAte - ultimoAgora) / (float)REACAO_P5C_SALVO_MS, 0.0f, 1.0f);
-      plrui_trilho((GfxRect){ x, y, w, 3.0f }, frac, GFX_TOK_RGB(NV_C_STATUS_GREEN), 0.65f * a); }
+      plrui_trilho((GfxRect){ x, y, w, 3.0f }, frac, GFX_TOK_RGB(NV_C_PRESSURE_OK), 0.65f * a); }
     return;
   }
 

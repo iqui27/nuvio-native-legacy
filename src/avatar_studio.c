@@ -814,8 +814,8 @@ static void desenharMobile(float a) {
   if (erroSalvar) {
     TxtLinha err = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG,
                                          i18n("Não foi possível salvar o avatar."),
-                                         GFX_TOK_BYTES(NV_C_STATUS_RED), 255, colW);
-    txt_desenhar_alpha(err, cx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_STATUS_RED));
+                                         GFX_TOK_BYTES(NV_C_PRESSURE_CRIT), 255, colW);
+    txt_desenhar_alpha(err, cx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_PRESSURE_CRIT));
     ny += (float)err.h + 12.0f;
   }
 
@@ -987,8 +987,8 @@ static void desenharStudio(void) {
   if (erroSalvar) {
     TxtLinha err = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG,
                                          i18n("Não foi possível salvar o avatar."),
-                                         GFX_TOK_BYTES(NV_C_STATUS_RED), 255, ST_ESQ_W - 24.0f);
-    txt_desenhar_alpha(err, esqCx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_STATUS_RED));
+                                         GFX_TOK_BYTES(NV_C_PRESSURE_CRIT), 255, ST_ESQ_W - 24.0f);
+    txt_desenhar_alpha(err, esqCx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_PRESSURE_CRIT));
   }
 
   // --- Coluna direita (x=946, y=99, w=860) ---

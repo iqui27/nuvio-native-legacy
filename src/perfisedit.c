@@ -123,7 +123,7 @@ static const unsigned CORES[] = {
 #define PEX_NOVO_PASSO     84.0f
 #define PEX_NOVO_KIDS_Y   465.0f   // centro da linha «Perfil infantil»
 #define PEX_NOVO_BOTAO_Y  504.0f
-#define PEX_INTERRUPTOR_W  52.0f   // largura de ajustes_ui_interruptor
+#define PEX_INTERRUPTOR_W  64.0f   // largura de ajustes_ui_interruptor (PN_CHAVE_W)
 
 // G-10: o teclado compacto do nome, 10×3 caracteres e a fileira de ações.
 #define PEX_TEC_W         1080.0f
@@ -1275,10 +1275,10 @@ static void desenharAcoes(GfxRect painel, float a) {
     if (fluxo00) r = itemTV(painel, i, linhas, f, a);
     else if (focada) perfis_ui_cor(r, NV_R_TILE, superficieFoco(), a);
     unsigned tinta = fluxo00 ? perfis_ui_meio(NV_C_GLASS_FG_88, NV_C_P8_MANAGE_INK, f) :
-                     remover ? NV_C_STATUS_RED : focada ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
+                     remover ? NV_C_PRESSURE_CRIT : focada ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
     float ix = r.x + (fluxo00 ? NV_SP_FLOW00_COMPACT : NV_SP_BLOCKS), lado = fluxo00 ? 48 : PEX_ICONE;
     GfxRect caixa = { ix, r.y + (r.h - lado) * 0.5f, lado, lado };
-    if (fluxo00) caixaIconeTV(caixa, icones[i], remover ? NV_C_STATUS_RED : perfis_ui_meio(NV_C_GLASS_FG, NV_C_P8_MANAGE_INK, f), f, a);
+    if (fluxo00) caixaIconeTV(caixa, icones[i], remover ? NV_C_PRESSURE_CRIT : perfis_ui_meio(NV_C_GLASS_FG, NV_C_P8_MANAGE_INK, f), f, a);
     else perfis_ui_icone(caixa, icones[i], tinta, a);
     float tx = ix + lado + NV_SP_ITEMS;
     float direita = i == PEX_MUDAR_COR ? PEX_ACAO_PONTO + 2 * NV_SP_BLOCKS : NV_SP_BLOCKS;
@@ -1388,7 +1388,7 @@ static void desenharConfirmaTV(GfxRect painel, float a) {
     float f = focoItemTV(i, foco == i);
     if (f < 1.0f) perfis_ui_cor(b, b.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
     if (f > 0.004f) { fluxo00_luz(b, a * f); fluxo00_papel(b, b.h * 0.5f, a * f); }
-    unsigned tinta = i ? NV_C_STATUS_RED : perfis_ui_meio(NV_C_GLASS_FG_88, NV_C_P8_MANAGE_INK, f);
+    unsigned tinta = i ? NV_C_PRESSURE_CRIT : perfis_ui_meio(NV_C_GLASS_FG_88, NV_C_P8_MANAGE_INK, f);
     TxtLinha leve = txt_linha_corta_bruta(fluxo00_txt(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), rotulos[i],
                                           255, 255, 255, 255, bw - 2 * NV_SP_ITEMS);
     TxtLinha forte = txt_linha_corta_bruta(fluxo00_txt(NV_TXT_LABEL_SIZE, NV_TXT_SECTION_WEIGHT), rotulos[i],
@@ -1582,9 +1582,9 @@ static void desenharEspera(GfxRect painel, Uint32 agora, float a) {
   float cx = painel.x + painel.w * 0.5f;
   const float lado = NV_SP_FLOW00_PANEL;
   if (erro) perfis_ui_icone((GfxRect){ cx - lado * 0.5f, painel.y + 158.5f, lado, lado },
-                             "aj_wifi-off", NV_C_STATUS_RED, a);
+                             "aj_wifi-off", NV_C_PRESSURE_CRIT, a);
   else perfis_ui_spinner(cx, painel.y + 180.5f, lado, agora, ajustes_animacoes_reduzidas(), a);
-  unsigned cor = erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88;
+  unsigned cor = erro ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_88;
   const char *mensagem = i18n("Salvando...");
   if (erro) mensagem = pexCriacaoPendente ? i18n("OK para tentar de novo · Voltar para fechar")
                                         : i18n(fluxo00 ? "Sem conexão. Suas alterações não foram salvas."

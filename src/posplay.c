@@ -877,18 +877,18 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
                               float foco, float a, float limite) {
   int tv = serie && layout_tv_ativo();
   float f = anim_clamp(foco, 0.0f, 1.0f);
-  float w0 = fminf(limite, (float)txt_largura(TXT_PAPEL_BODY_L, rotulo) + 96.0f); // 32+22+10+texto+32
-  float w1 = fminf(limite, (float)txt_largura(TXT_PAPEL_T22B, rotulo) + 96.0f);
-  float w = tv ? fmaxf(w0, w1) : anim_mistura(w0, w1, f);
-  GfxRect r = { x, y, w, 60.0f };
-  TxtLinha l0 = txt_linha_corta(TXT_PAPEL_BODY_L, rotulo, 255, 255, 255, 255, w0 - 56.0f);
-  TxtLinha l1 = (tv || f > 0.002f) ? txt_linha_corta(TXT_PAPEL_T22B, rotulo, 255, 255, 255, 255, w1 - 56.0f) : l0;
-  float textoW = tv ? fmaxf((float)l0.w, (float)l1.w) : anim_mistura((float)l0.w, (float)l1.w, f);
+  float w0 = fminf(limite, (float)txt_largura(TXT_CB_22B, rotulo) + 80.0f); // 22+22+10+texto+26
+  float w1 = w0;
+  float w = w0;
+  GfxRect r = { x, y, w, PLR_ACAO_H };
+  TxtLinha l0 = txt_linha_corta(TXT_CB_22B, rotulo, 255, 255, 255, 255, w0 - 54.0f);
+  TxtLinha l1 = l0;
+  float textoW = (float)l0.w;
   float tx = x + (w - textoW - 32.0f) * 0.5f;
   if (tv) {
     unsigned tinta = plr_botao_acetinado(r, f, a);
-    gfx_icone((GfxRect){ tx, y + 19.0f, 22.0f, 22.0f }, icone, GFX_TOK_RGB(tinta), a);
-    plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 30.0f, GFX_TOK_RGB(tinta), a);
+    gfx_icone((GfxRect){ tx, y + 17.0f, 22.0f, 22.0f }, icone, GFX_TOK_RGB(tinta), a);
+    plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 28.0f, GFX_TOK_RGB(tinta), a);
     return w;
   }
   float cr = plrTokMistura(NV_C_GLASS_FG, NV_C_GLASS_BG, f, 0), cg = plrTokMistura(NV_C_GLASS_FG, NV_C_GLASS_BG, f, 1),
@@ -903,8 +903,8 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
     gfx_anel(r, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ra);
   }
-  gfx_icone((GfxRect){ tx, y + 19.0f, 22.0f, 22.0f }, icone, cr, cg, cb, a);
-  plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 30.0f, cr, cg, cb, a);
+  gfx_icone((GfxRect){ tx, y + 17.0f, 22.0f, 22.0f }, icone, cr, cg, cb, a);
+  plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 28.0f, cr, cg, cb, a);
   return w;
 }
 
@@ -1087,9 +1087,9 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
             if (p->on) { ativos++; if (pronto) prontos++; }
             rec_avatar((GfxRect){ mx, my, 26.0f, 26.0f }, p->av, p->nome, p->id, (p->on ? 1.0f : 0.45f) * cardA);
             gfx_cor((GfxRect){ mx + 18.0f, my + 18.0f, 8.0f, 8.0f }, 0.5f,
-                    !p->on ? 0.5f : pronto ? GFX_TOK_R(NV_C_STATUS_GREEN) : GFX_TOK_R(NV_C_AMBER),
-                    !p->on ? 0.5f : pronto ? GFX_TOK_G(NV_C_STATUS_GREEN) : GFX_TOK_G(NV_C_AMBER),
-                    !p->on ? 0.5f : pronto ? GFX_TOK_B(NV_C_STATUS_GREEN) : GFX_TOK_B(NV_C_AMBER), cardA);
+                    !p->on ? 0.5f : pronto ? GFX_TOK_R(NV_C_PRESSURE_OK) : GFX_TOK_R(NV_C_PRESSURE_WARN),
+                    !p->on ? 0.5f : pronto ? GFX_TOK_G(NV_C_PRESSURE_OK) : GFX_TOK_G(NV_C_PRESSURE_WARN),
+                    !p->on ? 0.5f : pronto ? GFX_TOK_B(NV_C_PRESSURE_OK) : GFX_TOK_B(NV_C_PRESSURE_WARN), cardA);
             mx += 32.0f;
           }
           { char mst[64];
@@ -1183,7 +1183,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
                                       extras_relacionado_poster(i));
       GLuint t = po[0] ? tex_obter_larg(po, 420.0f) : 0;
       float f = foco_vivo(&foco, i, i == foco);   // o cartaz sobe e desce no lugar
-      float k = red ? 1.0f : anim_mistura(1.0f, NV_FOCUS_SCALE, f);
+      float k = red ? 1.0f : anim_mistura(1.0f, 1.08f, f);
       float baseW = telefoneui_ativo() ? 182.0f : 384.0f;
       float baseH = telefoneui_ativo() ? 273.0f : 216.0f;
       float gapC = telefoneui_ativo() ? 30.0f : 28.0f;

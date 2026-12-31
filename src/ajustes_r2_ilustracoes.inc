@@ -18,8 +18,8 @@ static void psAvatar(GfxRect r, float a) {
 static void psIdentidade(GfxRect r, float foco, float a) {
   int estado = sync_estado(), completo = sync_resumo_completo();
   float x = r.x + 10, w = r.w - 20;
-  unsigned cor = completo ? NV_C_V3_OK : estado == SYNC_FALHOU || sync_servidor_fora() ? NV_C_V3_ERRO :
-                 estado == SYNC_RODANDO || estado == SYNC_PRONTO ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_38;
+  unsigned cor = completo ? NV_C_PRESSURE_OK : estado == SYNC_FALHOU || sync_servidor_fora() ? NV_C_PRESSURE_CRIT :
+                 estado == SYNC_RODANDO || estado == SYNC_PRONTO ? NV_C_PRESSURE_WARN : NV_C_GLASS_FG_38;
   psLegenda(TXT_VOD_38B, textoLeitura(AJ_PERFIL_ATIVO), x, r.y + 39, w, a, 0);
   gfx_cor((GfxRect){x, r.y + 75, 10, 10}, 0.5f, GFX_TOK_RGB(cor), estado == SYNC_PRONTO || estado == SYNC_FALHOU || estado == SYNC_RODANDO ? a : 0.35f*a);
   psLegenda(TXT_AJ_18, completo && foco < 0.5f ? i18n("Tudo sincronizado com a sua conta") :
@@ -41,7 +41,7 @@ static void psVotos(GfxRect r, float a) {
     gfx_cor((GfxRect){l,y,144*k,288*k}, 0.095f, 0,0,0, a);
     psArte((GfxRect){l+8*k,y+9*k,128*k,209*k}, 1, 19*k, a);
     gfx_icone((GfxRect){l+24*k,y+237*k,29*k,29*k}, "aj_x", GFX_TOK_RGB(NV_C_GLASS_FG), .62f*a);
-    gfx_icone((GfxRect){l+88*k,y+236*k,30*k,30*k}, "aj_heart", GFX_TOK_RGB(NV_C_V3_OK), a);
+    gfx_icone((GfxRect){l+88*k,y+236*k,30*k,30*k}, "aj_heart", GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
   }
   ajIcone("aj_arrow-right", x+378*k, y+124*k, 40*k, .82f*a);
   psArte((GfxRect){x+450*k,y+23*k,430*k,242*k}, 0, 18*k, a);
@@ -70,7 +70,7 @@ static void psComparar(GfxRect b, float a) {
     for (j = 0; j < 3; j++) {
       float l = x + j*col + (j ? 20 : 0);
       if (i < 2 && j) {
-        gfx_icone((GfxRect){l,y+passo/2-13,26,26}, "aj_check", GFX_TOK_RGB(NV_C_V3_OK), a);
+        gfx_icone((GfxRect){l,y+passo/2-13,26,26}, "aj_check", GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
         l += 36;
       }
       psLegenda(j ? TXT_AJ_TEXTO : TXT_G23B, i18n(linhas[i][j]), l, y+passo/2, x+(j+1)*col-l-12, a, 0);
@@ -103,7 +103,7 @@ static void psDiagrama(float x, float y, float w, int servidor, float a) {
     }
   }
   for (i = 1; i <= 2; i++) ajIcone("aj_arrow-right", x+i*col-16, y+38, 32, .8f*a);
-  gfx_cor((GfxRect){centro-54,y+2,108,104}, .22f, GFX_TOK_RGB(NV_C_STATUS_YELLOW), a);
+  gfx_cor((GfxRect){centro-54,y+2,108,104}, .22f, GFX_TOK_RGB(NV_C_PRESSURE_WARN), a);
   gfx_icone((GfxRect){centro-29,y+25,58,58}, servidor ? "aj_server" : "aj_cloud", GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), a);
   psArte((GfxRect){centro+col-76,y+9,152,86}, 0, 10, a);
   for (i = 0; i < 3; i++) {

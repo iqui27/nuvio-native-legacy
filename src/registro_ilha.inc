@@ -1261,7 +1261,7 @@ static void desenhaQrFolha(int mostrarRelogio) {
     if (qrUrl) {
       const char *curta = !strncmp(qrUrl, "http://", 7) ? qrUrl + 7
                         : !strncmp(qrUrl, "https://", 8) ? qrUrl + 8 : qrUrl;
-      txt_desenhar_alpha(txt_linha_corta_bruta(TXT_MONO13, curta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, mw),
+      txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_MIN, curta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, mw),
                          mx, qy + 166.0f, GFX_TOK_A(NV_C_GLASS_FG_45) * ca);
     }
   }

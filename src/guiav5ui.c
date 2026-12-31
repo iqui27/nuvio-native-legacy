@@ -1,5 +1,6 @@
 /* Approved Guide v5, native renderer. No network work in drawing. */
 #include "ilha.h"
+#include "padrao_nuvio.h"
 #include "guiav5ui.h"
 #include "canallista.h"
 #include "memtemp.h"

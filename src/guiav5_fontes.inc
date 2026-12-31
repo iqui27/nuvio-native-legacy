@@ -117,7 +117,7 @@ static void fn_gerenciar(void){
   int tot,ocu=fn_ocultas(&tot);char a1[24];snprintf(a1,sizeof a1,"%s",gd_int(tot-ocu));
   snprintf(v,sizeof v,i18n("%s de %s"),a1,gd_int(tot));
   gf_linha(FN_CATS,"aj_folder",i18n("Categorias visíveis"),NULL,v,GF_SETA,FN_X,y,FN_W);
-  if(message[0])gd_tx(GD_PAPEL(20,500),message,NV_C_STATUS_RED,FN_X,y+76,FN_W);
+  if(message[0])gd_tx(GD_PAPEL(20,500),message,NV_C_PRESSURE_CRIT,FN_X,y+76,FN_W);
 
   static int f0;if(!sem_foco)f0=focus;
   const char *chave="";float claro=1;t[0]=e[0]=0;
@@ -213,11 +213,11 @@ static void fn_xmltv(void){
    gd_tx(es,s[0]?s:i18n("Nenhum link ainda"),s[0]?NV_C_GLASS_FG:NV_C_GLASS_FG_66,FN_X+20,279+dy,FN_W-40);}
   const char *ti=est==1?"Verificando o guia…":est==2?"Guia adicionado":est==3?"Não foi possível ler o guia":draft.xmltv[0]?"Guia em uso":"Sem guia extra";
   const char *te=est==1?"Lendo os horários e comparando com seus canais.":est==2?"Ele será atualizado junto com suas fontes.":est==3?"Confira o link e tente de novo.":draft.xmltv[0]?"Atualiza junto com suas fontes.":"Cole o link que o seu provedor enviou.";
-  gd_cor((GfxRect){FN_X,342+dy,56,56},17,NV_C_GLASS_SEG,1);
-  if(est==1)plrui_anel_solto(FN_X+28,370+dy,13,SDL_GetTicks(),.9f);
-  else gd_icone(est==3?"aj_triangle-alert":est==2||draft.xmltv[0]?"aj_check":"aj_calendar",FN_X+14,356+dy,28,est==3?NV_C_HOME21_C_F3C27A:est==2?NV_C_MINT:NV_C_GLASS_FG);
-  gd_tx(GD_PAPEL(24,700),i18n(ti),NV_C_TEXT_PRIMARY,FN_X+74,342+dy,FN_W-74);
-  gd_tx(GD_PAPEL(20,400),i18n(te),NV_C_GLASS_FG_88,FN_X+74,375+dy,FN_W-74);
+  gd_cor((GfxRect){FN_X,342,56,56},17,NV_C_GLASS_SEG,1);
+  if(est==1)plrui_anel_solto(FN_X+28,370,13,SDL_GetTicks(),.9f);
+  else gd_icone(est==3?"aj_triangle-alert":est==2||draft.xmltv[0]?"aj_check":"aj_calendar",FN_X+14,356,28,est==3?NV_C_HOME21_C_F3C27A:est==2?NV_C_PRESSURE_OK:NV_C_GLASS_FG);
+  gd_tx(GD_PAPEL(24,700),i18n(ti),NV_C_TEXT_PRIMARY,FN_X+74,342,FN_W-74);
+  gd_tx(GD_PAPEL(20,400),i18n(te),NV_C_GLASS_FG_88,FN_X+74,375,FN_W-74);
   float x=FN_X;
   if(est==1)gf_pilula(50,"aj_x",i18n("Cancelar"),x,423+dy);
   else if(est==2)gf_pilula(50,"aj_check",i18n("Concluir"),x,423+dy);

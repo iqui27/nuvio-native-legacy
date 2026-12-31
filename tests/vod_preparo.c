@@ -51,6 +51,7 @@ static void aguardarEReabrir(const char *erro) {
   assert(fonteVODDesde == agora && fonteVODTentativas == 1);
 }
 
+void player_inicio_motivo(PlayMotivo m) { (void)m; }
 int main(void) {
   iniciar();
   esperaTV = (PlrRecuperacao){ .tocou = 1, .ativa = 1 };

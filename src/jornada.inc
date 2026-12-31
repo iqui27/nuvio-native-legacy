@@ -584,7 +584,7 @@ static void jor_opcao(Item it, const CacaInfo *ci, float a) {
                       : it.id == B_SW_DOC ? "aj_film" : it.id == B_SW_CURTA ? "aj_clapperboard"
                       : it.id == B_FIL_FALTA ? "aj_eye-off" : "aj_square";
   pn_foco(r, PN_CARTAO_R, pn_luz(f) * a);
-  Tinta t = pn_tinta(it.id == B_SW_PARAR ? NV_C_STATUS_RED : PRI, f);
+  Tinta t = pn_tinta(it.id == B_SW_PARAR ? NV_C_PRESSURE_CRIT : PRI, f);
   gfx_icone((GfxRect){r.x + 24, r.y + 28, 28, 28}, icone, GFX_TOK_RGB(t), a);
   if (it.id == B_SW_PARAR) { texto(PN_NOME, i18n("Parar"), r.x + 76, r.y + 25, 520, t, a); return; }
   // O nome diz a opcao; a palavra e a chave dizem se ela esta ligada.

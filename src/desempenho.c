@@ -177,7 +177,7 @@ static void painel(GfxRect r, float a) {
       else gfx_cor((GfxRect){ bx, gy + gh - hh, pw - 2, hh }, 0, 0.953f, 0.949f, 0.937f, 0.18f * a);
     }
     for (dx = 0; dx < gw; dx += 10) gfx_cor((GfxRect){ gx + dx, ly, 4, 1 }, 0, 1, 1, 1, 0.22f * a);
-    { TxtLinha l = dsT(TXT_AJ_MINI12, "33 ms"); txt_desenhar_alpha(l, gx + 4, ly - 6 - l.h, 0.45f * a); }
+    { TxtLinha l = dsT(TXT_PAPEL_MIN, "33 ms"); txt_desenhar_alpha(l, gx + 4, ly - 6 - l.h, 0.45f * a); }
     y += 90 + 6; }
   { char ha[48];
     TxtLinha la, lb;

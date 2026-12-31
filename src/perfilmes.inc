@@ -263,7 +263,7 @@ static void pmMes(Uint32 agora, float a) {
   if (erroB || velho) {
     if (velho) formatarTempoAtras(syncEpochAtivo, s, sizeof s);
     else snprintf(s, sizeof s, "%s", erro[0] ? i18n(erro) : i18n("Não foi possível carregar seu Perfil"));
-    gfx_icone((GfxRect){ x, 266.0f + dy, 28.0f, 28.0f }, "aj_cloud-off", GFX_TOK_RGB(NV_C_STATUS_YELLOW), a * u);
+    gfx_icone((GfxRect){ x, 266.0f + dy, 28.0f, 28.0f }, "aj_cloud-off", GFX_TOK_RGB(NV_C_PRESSURE_WARN), a * u);
     x += 44.0f + escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_88, x + 44.0f, 262.0f + dy, 1000.0f, a * u) + 24.0f;
     const char *rot = i18n("Tentar de novo");
     GfxRect r = { x, 252.0f + dy, pmBotaoW(rot, NULL, NULL), PM_BTN_H };
@@ -864,7 +864,7 @@ static void pmAmigosCorpo(float a) {
       corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * u);
       gfx_icone((GfxRect){ cx - 26.0f, cy - 26.0f + dy, 52.0f, 52.0f }, "aj_plus", GFX_TOK_RGB(NV_C_GLASS_FG), a * u);
     }
-    if (p && p->agora) gfx_cor((GfxRect){ r.x + d * .80f, r.y + d * .80f, 26.0f, 26.0f }, .5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a * u);
+    if (p && p->agora) gfx_cor((GfxRect){ r.x + d * .80f, r.y + d * .80f, 26.0f, 26.0f }, .5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), a * u);
     float w = fminf((float)txt_largura_familia(papelTitle(), nome, txt_fonte_interface()), passo - 30.0f);
     GfxRect pl = { cx - w * .5f - 20.0f, 570.0f + dy, w + 40.0f, 44.0f };
     pn_material(pl, 1, 0, f, a * u);
