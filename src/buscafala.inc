@@ -134,6 +134,9 @@ static void falaAoAbrir(const char *texto, int consultarAddons) {
 static void falaAoReabrirFonte(int alvo, int titulo) {
   if (buscaFala.texto[0] && buscaFala.idx == alvo) {
     buscaFala.idx = titulo;
+    // O prazo de 12 s conta da fonte nova: sem zerar o inicio, a demora da
+    // abertura desconta da busca e ela expira no primeiro quadro da fonte.
+    buscaFala.inicio = buscaFala.tentativas = 0;
     player_recomecar();
   }
 }
