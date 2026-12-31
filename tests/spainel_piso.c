@@ -215,7 +215,7 @@ int main(void) {
   { char caminho[700]; FILE *f;
     snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dir);
     f = fopen(caminho, "w"); assert(f);
-    fprintf(f, "idioma 0\nperformanceAutoVersaoLocal 1\nanimacoes 1\n"); fclose(f);
+    fprintf(f, "idioma 0\nperformanceAutoVersaoLocal 1\nvidroLocal 1\nanimacoes 1\n"); fclose(f);
     ajustes_dir(dir); }
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
@@ -236,6 +236,9 @@ int main(void) {
   tex_iniciar(getenv("SLOTS") ? atoi(getenv("SLOTS")) : 64);
   gfx_icones_dir("deploy/app/art");
   assert(home_iniciar("deploy/app/art"));
+#ifdef NV_SHOT_HOOKS
+  home_teste_carrossel_parado(1);   // Mesma Home nas tres leituras do piso, como em salvospainel_perf.
+#endif
   salvos_iniciar();
   for (k = 0; k < 80; k++) gfx_aquecer();   // o programa da folha pronta monta com a tela parada
   povoar();

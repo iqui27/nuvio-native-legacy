@@ -50,6 +50,8 @@ typedef struct {
   GLint margem;  // uMargem do VS: 1 px de folga no quad dos modos de SDF
   GLint jan;     // uJan: janela do GFX_JANELA
   GLint peso;    // uPeso: GFX_TEXTO faux-bold scale/offsets in highp
+  GLint origemRuido;
+  float origemRuidoAtual;
   GLint dither;  // uDither: amplitude, 0 disables colour and alpha noise
   GLint azul;    // uAzul: ruido azul dos degrades escuros (unidade 4)
   GLint veuTex;  // uVeu: o veu assado do destaque, na troca (unidade 5)
@@ -136,6 +138,7 @@ static struct { GLuint tex; float chave[17]; int leve, falhou; } leitura;   // v
 // Ver gfx_veu_luz. `pend`: a luz espera a arte que vem (gfx_veu_luz_juntar); 2 = saiu com ela.
 static struct { GLuint tex; GfxVeuLuz forma; float c[4][4], p[4]; int pend; } veuLuz;
 unsigned gfx_var_desligadas;   // bit n = PV_n desligada (testes e medida na TV)
+static float folhaRuidoX;    // deslocamento do material vazio em pixels
 static int folhaPedida;        // gfx_folha_desenhar: o proximo GFX_MINI e a janela da folha pronta
 static int janelaVeusPedido;   // gfx_janela_veus: o proximo GFX_JANELA leva as duas rampas
 static int arteVeuPedido;      // gfx_arte_cover_veu: o proximo GFX_ARTE_M6 leva o degrade
@@ -654,8 +657,14 @@ static const char *FS_CABECA =
   "#else\n"
   "#define NV_HP mediump\n"
   "#endif\n"
+  "#ifdef NV_MATERIAL_FOLHA\n"
+  "uniform NV_HP float uOrigemRuido;\n"
+  "#define NV_PIXEL (gl_FragCoord.xy + vec2(uOrigemRuido, 0.0))\n"
+  "#else\n"
+  "#define NV_PIXEL gl_FragCoord.xy\n"
+  "#endif\n"
   "float nv_ruido_bayer(){\n"
-  "  NV_HP vec2 g = gl_FragCoord.xy;\n"
+  "  NV_HP vec2 g = NV_PIXEL;\n"
   "  NV_HP vec2 qh = fract(g * 0.25);\n"
   "  mediump vec2 q = qh;\n"
   "  mediump vec2 b1 = step(0.5, q);\n"
@@ -670,7 +679,7 @@ static const char *FS_CABECA =
   "#else\n"
   "#ifdef NV_TEM_HIGHP\n"
   "float nv_ruido(){\n"
-  "  NV_HP vec2 g = gl_FragCoord.xy;\n"
+  "  NV_HP vec2 g = NV_PIXEL;\n"
   "  highp float f = fract(dot(g, vec2(0.06711056, 0.00583715)));\n"
   "  return fract(52.9829189 * f);\n"
   "}\n"
@@ -686,7 +695,7 @@ static const char *FS_CABECA =
   // full-screen veil paid ~4 ms for the dither alone. With a 1/255 amplitude
   // four levels already break the band into steps the eye does not resolve.
   "float nv_ruido_leve(){\n"
-  "  NV_HP vec2 g = gl_FragCoord.xy;\n"
+  "  NV_HP vec2 g = NV_PIXEL;\n"
   "  NV_HP vec2 f = fract(g * 0.5);\n"
   "  vec2 p = step(0.5, f);\n"
   "  return 0.5 * p.x + 0.75 * p.y - p.x * p.y + 0.125;\n"
@@ -1926,13 +1935,14 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // (origem embaixo), recortada pelos cantos. uFoco = quanto da altura dela,
   // a partir do alto, cabe no rect (1 = toda).
   // Variante da folha pronta (gfx_folha_desenhar): duas imagens lado a lado vistas pela
-  // janela uJan, uFoco entre elas; uPar.x = meio texel, para uma nao vazar na outra.
+  // janela uJan, uFoco entre elas. Atlas alinhado no canto superior direito:
+  // uPar = tamanho normalizado de cada imagem, uCor.rg = meio texel.
   "#ifdef NV_VAR_FOLHA\n"
   "void main(){\n"
   "  NV_HP vec2 u = uJan.xy + vUv * uJan.zw;\n"
-  "  u = vec2(clamp(u.x, 0.0, 1.0) * 0.5, 1.0 - u.y);\n"
-  "  NV_HP float e = clamp(u.x, uPar.x * 0.5, 0.5 - uPar.x * 0.5);\n"
-  "  vec3 c = mix(texture2D(uTex, vec2(e, u.y), NV_NIT).rgb, texture2D(uTex, vec2(e + 0.5, u.y), NV_NIT).rgb, uFoco);\n"
+  "  u = clamp(u * uPar, uCor.rg, uPar - uCor.rg);\n"
+  "  NV_HP vec2 cheia = vec2(1.0 - uPar.x + u.x, 1.0 - u.y);\n"
+  "  vec3 c = mix(texture2D(uTex, cheia - vec2(uPar.x, 0.0), NV_NIT).rgb, texture2D(uTex, cheia, NV_NIT).rgb, uFoco);\n"
   "  gl_FragColor = nv_dither(c, uCor.a * bordaR(vUv, uRaio, uAspect));\n"
   "}\n"
   "#else\n"
@@ -3152,8 +3162,9 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
   GLuint vs = vsProg;
   char fonte[20000];
   const char *cabSemPref = FS_CABECA + (sizeof(NV_GLSL_PREFIXO) - 1);
-  snprintf(fonte, sizeof fonte, "%s%s%s%s%s%s%s%s%s%s",
+  snprintf(fonte, sizeof fonte, "%s%s%s%s%s%s%s%s%s%s%s",
            NV_GLSL_PREFIXO, defs,
+           (m == GFX_GRAD4 || m == GFX_MINI) ? "#define NV_MATERIAL_FOLHA 1\n" : "",
            gfxVtex ? "#define NV_VTEX 1\n" : "",
            (m == GFX_ANEL || m == GFX_ANEL_GRAD) ? "#define NV_INICIO_ARCO 1\n" : "",
            usarBayer ? "#define NV_DITHER_BAYER 1\n" : "",
@@ -3210,6 +3221,8 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
   dst->alfaB  = glGetUniformLocation(p, "uAlfaB");
   dst->alt    = glGetUniformLocation(p, "uAlt");
   dst->margem = glGetUniformLocation(p, "uMargem");
+  dst->origemRuidoAtual = 0.0f;
+  dst->origemRuido = glGetUniformLocation(p, "uOrigemRuido");
   dst->dither = glGetUniformLocation(p, "uDither");
   dst->azul = glGetUniformLocation(p, "uAzul");
   dst->dose = glGetUniformLocation(p, "uDose");
@@ -5547,6 +5560,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     float d = ajustes_suavizar_degrades();
     azulLigar(azulVivo && !miniAtiva && !snapAtivo ? (int)(azulQuadro & 3u) : 0);
     glUniform1f(P->dose, d == 0.0f ? 0.0f : (1.0f + 0.5f * d) / 255.0f);
+  }
+  if (P->origemRuido >= 0 && P->origemRuidoAtual != folhaRuidoX) {
+    glUniform1f(P->origemRuido, folhaRuidoX);
+    P->origemRuidoAtual = folhaRuidoX;
   }
   if (P->dither >= 0) {
     float amplitude = ajustes_suavizar_degrades();
@@ -9702,13 +9719,60 @@ int gfx_piso_copiar(void) {
   GFX_OUTRO_FIM();
   return 1;
 }
-int gfx_folha_copiar(GfxMini *m, GfxRect r, int qual) {
+static int folhaArea(GfxRect r, GLint area[4]) {
   float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;
   int x = (int)floorf(r.x * ex + 0.5f), y = (int)floorf(r.y * ey + 0.5f);
   int w = (int)floorf(r.w * ex + 0.5f), h = (int)floorf(r.h * ey + 0.5f);
   if (!progsVar[PV_FOLHA].prog || snapAtivo || miniAtiva || giroOn || gfxTr.on || escAtiva != 1.0f || telaW <= 0 || telaH <= 0 ||
       gfx_opacidade_grupo != 1.0f || gfx_osd_mult != 1.0f || gfx_hdr_ui != 1.0f ||
       x < 0 || y < 0 || w < 1 || h < 1 || w > 2048 || x + w > telaW || y + h > telaH) return 0;
+  area[0] = x; area[1] = telaH - y - h;
+  area[2] = w; area[3] = h;
+  return 1;
+}
+
+// O mesmo atlas de gfx_folha_desenhar, sem ler a tela. Nao entrar em
+// miniAtiva: mudaria o fade do rodape e a resolucao da seda do Sense.
+int gfx_folha_assar(GfxMini *m, GfxRect r, void (*pintar)(int, Uint32), Uint32 agora) {
+  GLint area[4], vp[4];
+  if (!folhaArea(r, area)) return 0;
+  int x = area[0], w = area[2];
+  // -1 pede a copia antiga. 0 recusa o preparo pelos gates comuns.
+  if (x < w || x + w > 4096 || r.w * ((float)telaW / NV_TELA_W) != (float)w) return -1;
+  gfx_ambiente_descarregar();
+  dinDescarregar();
+  glActiveTexture(GL_TEXTURE0);
+  // Manter a metade cheia nas coordenadas exatas da tela preserva a
+  // interpolacao, as sombras e a tesoura. A altura do alvo nao muda por aba.
+  if (!gfx_mini_alvo(m, x + w, area[1] + area[3]) || !m->tex || !m->fbo) return -1;
+  GLint ant = fboLigado();
+  glGetIntegerv(GL_VIEWPORT, vp);
+  int blend = blendLigado;
+  GfxRecorteAnt rec = { recorteAtivo, { recorteBox[0], recorteBox[1], recorteBox[2], recorteBox[3] } };
+  int furo = furoAtivo;
+  furoAtivo = 0;
+  glBindFramebuffer(GL_FRAMEBUFFER, m->fbo);
+  gfx_sem_recorte();
+  glClear(GL_COLOR_BUFFER_BIT);
+  glViewport(0, 0, telaW, telaH);
+  pintar(1, agora);
+  gfx_recorte(r.x - r.w, r.y, r.w, r.h);
+  folhaRuidoX = (float)w;
+  pintar(0, agora);
+  folhaRuidoX = 0.0f;
+  furoAtivo = furo;
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)ant);
+  glViewport(vp[0], vp[1], vp[2], vp[3]);
+  gfx_recorte_voltar(rec);
+  gfxBlend(blend);
+  vidroEsquecerFonte(m->tex);
+  return 1;
+}
+
+int gfx_folha_copiar(GfxMini *m, GfxRect r, int qual) {
+  GLint area[4];
+  if (!folhaArea(r, area)) return 0;
+  int w = area[2], h = area[3];
   gfx_ambiente_descarregar();
   dinDescarregar();
   GFX_OUTRO_INI();
@@ -9725,7 +9789,7 @@ int gfx_folha_copiar(GfxMini *m, GfxRect r, int qual) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     m->w = 2 * w; m->h = h;
   }
-  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, qual ? w : 0, 0, x, telaH - y - h, w, h);
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, qual ? w : 0, 0, area[0], area[1], w, h);
   gfx_tex_esquecer(0);
   vidroEsquecerFonte(m->tex);   // a tela nao mudou: o desfoque capturado segue valendo
   GFX_OUTRO_FIM();
@@ -9738,8 +9802,10 @@ int gfx_folha_desenhar(const GfxMini *m, GfxRect r, GfxRect lugar, float raioPx,
   gfx_janela_atual[0] = (r.x - lugar.x) / lugar.w; gfx_janela_atual[1] = (r.y - lugar.y) / lugar.h;
   gfx_janela_atual[2] = r.w / lugar.w;             gfx_janela_atual[3] = r.h / lugar.h;
   gfx_tex_aspect_atual = 0.0f;
+  float w = m->fbo ? floorf(lugar.w * ((float)telaW / NV_TELA_W) + 0.5f) / m->w : 0.5f;
+  float h = m->fbo ? floorf(lugar.h * ((float)telaH / NV_TELA_H) + 0.5f) / m->h : 1.0f;
   folhaPedida = 1;
-  gfx_rect(r, m->tex, GFX_MINI, fmaxf(0.0f, fminf(1.0f, cheia)), 1.0f / (float)m->w, 0, raioPx / r.h, 1, 1, 1, a);
+  gfx_rect(r, m->tex, GFX_MINI, fmaxf(0.0f, fminf(1.0f, cheia)), w, h, raioPx / r.h, 0.5f / m->w, 0.5f / m->h, 1, a);
   folhaPedida = 0;
   memcpy(gfx_janela_atual, ant, sizeof ant);
   return 1;
