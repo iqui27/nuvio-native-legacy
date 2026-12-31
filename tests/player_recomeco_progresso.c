@@ -34,6 +34,13 @@ static void filmeComPonto(const char *id, double pos, double duracao, int pct) {
   nTrakt = nVisto = 0; dur = duracao; creditos = 0;
 }
 
+static void filmeSemPonto(const char *id, double duracao) {
+  CatItem c = {0};
+  strcpy(c.imdb, id); strcpy(c.tipo, "movie"); c.progresso = 0;
+  cat_definir(&c, 1);
+  nTrakt = nVisto = 0; dur = duracao; creditos = 0;
+}
+
 static void serieRewatch(const char *id, int parcial) {
   CatItem c = {0}; CatEp ep = {0};
   strcpy(c.imdb, id); strcpy(c.tipo, "series");
@@ -167,6 +174,84 @@ int main(void) {
   tocar(40, 1);
   player_encerrar();
   assert(fabs(pontoLocal("tt90004807") - 40) < 2.0);
+
+  // Ponto SÓ no arquivo de partes: sem registro local nem % no catálogo.
+  // Seek recusado e saída aos 40 s não podem baixar os 4800 s do arquivo.
+  filmeSemPonto("tt90004808", 7200);
+  guardarArquivo("tt90004808", 4800);
+  pos = 0; seekRecusado = 1; seekDesistiu = 0;
+  player_abrir(0, fonte); quadro(); quadro();
+  seekDesistiu = 1; quadro();
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoArquivo("tt90004808") - 4800) < 1.0);
+  seekRecusado = seekDesistiu = 0;
+  partes_arquivo_limpar();
+
+  // Start over confirmado com ponto só no arquivo: a saída cedo conserva
+  // 4800 s; passar do ponto grava a posição real.
+  filmeSemPonto("tt90004809", 7200);
+  guardarArquivo("tt90004809", 4800);
+  player_abrir(0, fonte); quadro(); quadro();
+  player_recomecar();
+  quadro();
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoArquivo("tt90004809") - 4800) < 1.0);
+  partes_arquivo_limpar();
+
+  filmeSemPonto("tt90004810", 7200);
+  guardarArquivo("tt90004810", 4800);
+  player_abrir(0, fonte); quadro(); quadro();
+  player_recomecar();
+  quadro();
+  tocar(4900, 1);
+  player_encerrar();
+  assert(fabs(pontoArquivo("tt90004810") - 4900) < 2.0);
+  partes_arquivo_limpar();
+
+  // Outra fonte: arquivoAntigoSoltar não pode apagar o ponto só do arquivo
+  // enquanto a sessão ainda está antes dos 4800 s.
+  filmeSemPonto("tt90004811", 7200);
+  guardarArquivo("tt90004811", 4800);
+  partes_arquivo_limpar();
+  pos = 0; seekRecusado = 1; seekDesistiu = 0;
+  player_abrir(0, fonte); quadro(); quadro();
+  seekDesistiu = 1; quadro();
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoArquivo("tt90004811") - 4800) < 1.0);
+  seekRecusado = seekDesistiu = 0;
+
+  // API legada com ponto só no arquivo: sem guarda, a saída grava 40 s.
+  filmeSemPonto("tt90004812", 7200);
+  guardarArquivo("tt90004812", 4800);
+  player_abrir(0, fonte);
+  player_do_inicio();
+  quadro(); quadro();
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoArquivo("tt90004812") - 40) < 2.0);
+  partes_arquivo_limpar();
+
+  // Retroceder depois de passar do ponto: o guarda se desfez na passagem,
+  // entao sair aos 100 s grava 100 s — reler o ponto regravado pela propria
+  // sessao (ou o original) bloquearia a saida para sempre.
+  filmeSemPonto("tt90004813", 7200);
+  guardarArquivo("tt90004813", 4800);
+  player_abrir(0, fonte); quadro(); quadro();
+  player_recomecar();
+  quadro();
+  tocar(4900, 1);
+  // Os checkpoints de 30 s da reproducao real teriam rodado muito antes dos
+  // 4900 s: e neles que o guarda do arquivo se desfaz na passagem.
+  player_shot_checkpoint();
+  pos = 100; quadro(); quadro();
+  player_encerrar();
+  fprintf(stderr, "retrocesso: arquivo=%.0f local=%.0f\n",
+          pontoArquivo("tt90004813"), pontoLocal("tt90004813"));
+  assert(fabs(pontoArquivo("tt90004813") - 100) < 2.0);
+  partes_arquivo_limpar();
 
   SDL_Quit();
   puts("PASS: seek recusado e rewatch preservam o ponto salvo; Start over legitimo continua");
