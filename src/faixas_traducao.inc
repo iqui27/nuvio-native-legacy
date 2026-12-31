@@ -42,25 +42,37 @@ static const char *trProgresso(int titulo) {
 // traducao — as falas ainda nao existem (addon baixando, embutida em
 // extracao) e abrir a folha na hora caia na pagina "escolha em ingles" ou a
 // virada de geracao a fechava sem traduzir. Quando a base passa a valer, a
-// folha abre no fluxo certo; com a folha fechada e tudo consentido, traduz
-// direto.
+// folha abre no fluxo certo — e e sempre a folha: consentimento so nasce na
+// tela "Permitir o envio das falas?", nunca num atalho por fora.
+// O pedido morre junto com o gesto: fechar a folha ou sair da coluna de
+// legendas, escolher outra faixa (ou Desligada) e o estouro da espera
+// cancelam; enquanto espera, o resumo da linha avisa.
+#define TR_BASE_ESPERA_MS 45000
 static int tradBasePendente;
+static Uint32 tradBasePendenteDesde;
 
-static void trAgendarBase(void) { tradBasePendente = 1; }
+static void trAgendarBase(void) { tradBasePendente = 1; tradBasePendenteDesde = SDL_GetTicks(); }
 static void trBasePendenteCancelar(void) { tradBasePendente = 0; }
 static int trBasePendenteVivo(void) { return tradBasePendente; }
 
 static void trBasePendenteQuadro(void) {
+  int disp;
   if (!tradBasePendente) return;
-  int disp = ialegtrad_disponibilidade();
+  // Sem a folha de legendas aberta nao ha onde mostrar o consentimento:
+  // melhor cancelar do que disparar a traducao minutos depois do gesto.
+  if (!aberta || !modo || SDL_GetTicks() - tradBasePendenteDesde > TR_BASE_ESPERA_MS) {
+    tradBasePendente = 0;
+    return;
+  }
+  disp = ialegtrad_disponibilidade();
   if (disp == IALEGTRAD_SEM_FAIXA) return;
   tradBasePendente = 0;
-  if (aberta && modo) trAbrir();
-  else if (disp == IALEGTRAD_DISPONIVEL) ialegtrad_permitir(1);
+  trAbrir();
 }
 
 static const char *trResumo(void) {
   if (player_id_canal()[0]) return NULL;
+  if (tradBasePendente && ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA) return i18n("Aguardando as falas…");
   switch (ialegtrad_disponibilidade()) {
     case IALEGTRAD_BLOQUEADA: return NULL;
     case IALEGTRAD_DISPONIVEL: return i18n("Desativada");

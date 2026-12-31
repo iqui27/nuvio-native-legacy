@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Väntar på godkännande · återstår %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Väntar på godkännande · gäller %d min till"),
   T("Aguardando aprovação · vale por mais %d s", "Väntar på godkännande · gäller %d s till"),
+  T("Aguardando as falas…", "Väntar på dialogen…"),
   T("Aguardando atividade em comum", "Väntar på gemensam aktivitet"),
   T("Aguardando celular", "Väntar på telefon"),
   T("Aguardando confirmação…", "Väntar på bekräftelse…"),

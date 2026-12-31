@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Se așteaptă aprobarea · mai durează %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Se așteaptă aprobarea · valabil încă %d min"),
   T("Aguardando aprovação · vale por mais %d s", "Se așteaptă aprobarea · valabil încă %d s"),
+  T("Aguardando as falas…", "Astept dialogul…"),
   T("Aguardando atividade em comum", "Se așteaptă activitate comună"),
   T("Aguardando celular", "Se așteaptă telefonul"),
   T("Aguardando confirmação…", "Se așteaptă confirmarea…"),

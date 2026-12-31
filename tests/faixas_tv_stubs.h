@@ -28,7 +28,7 @@ int legenda2_traduzida(void) { return 0; }
 #ifndef NV_TESTE_TRADUCAO_UI
 void legendasui_abrir_segunda(void) {}
 void legendasui_abrir_todas(void) {}
-void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void)) { (void)s; (void)a; }
+void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void), void (*g)(void), void (*x)(void)) { (void)s; (void)a; (void)g; (void)x; }
 void ialegtrad_stats(IaLegTradStats *s) { *s = (IaLegTradStats){0}; }
 int ialegtrad_disponibilidade(void) { return IALEGTRAD_BLOQUEADA; }
 int ialegtrad_permitir(int v) { (void)v; return 0; }

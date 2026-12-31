@@ -16,6 +16,8 @@
 #include "tex_cache.h"
 #include "episodios.h"
 #include "streams.h"
+#include "ialegenda.h"
+#include "legendasui.h"
 #include "plrilha.h"
 #include "video.h"
 #include "addons.h"
@@ -144,13 +146,18 @@ static void estado(int controles) {
 }
 
 
-// A traducao depende de servico de IA alcancavel; na captura o wrap do linker
-// responde pelos portoes e o estado real decide o resto.
-int __wrap_farolsinal_recomendar(void) { return 1; }
-int __wrap_ialegenda_servico_disponivel(void) { return 1; }
+// A traducao depende de servico de IA alcancavel. Sem wrap de linker (o ld64
+// do macOS nao tem --wrap): a compilacao usa NV_TESTE_IALEGENDA, que dispensa
+// o farol, e uma chave Gemini de mentira torna o servico disponivel.
+static int chaveGeminiCaptura(char *dst, size_t cap) {
+  if (!dst || cap < 16) return 0;
+  snprintf(dst, cap, "chave-de-captura");
+  return 1;
+}
 
 int main(int argc, char **argv) {
   Legenda add[6];
+  ialegenda_definir_chavegemini(chaveGeminiCaptura);
   saida = argc > 1 ? argv[1] : nvt("/nv-legendas-tv-base-shot");
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
@@ -210,6 +217,13 @@ int main(int argc, char **argv) {
   tecla(SDLK_DOWN);
   quadros(40);
   salvar("ltv-base-traducao-foco");
+  // A lista por idioma (o cartao da linha Legendas do hub) tambem mostra as
+  // bases no topo, antes dos grupos.
+  tecla(SDLK_AC_BACK);
+  quadros(30);
+  legendasui_abrir_idiomas(0);
+  quadros(50);
+  salvar("ltv-idiomas-base");
   fprintf(stderr, "capturas da escolha da base na TV prontas\n");
   return 0;
 }

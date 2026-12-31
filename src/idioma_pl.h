@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Oczekiwanie na zatwierdzenie · pozostaje %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Czekamy na zatwierdzenie · ważny jeszcze %d min"),
   T("Aguardando aprovação · vale por mais %d s", "Czekamy na zatwierdzenie · ważny jeszcze %d s"),
+  T("Aguardando as falas…", "Czekam na dialog…"),
   T("Aguardando atividade em comum", "Oczekiwanie na wspólną aktywność"),
   T("Aguardando celular", "Oczekiwanie na telefon"),
   T("Aguardando confirmação…", "Oczekiwanie na potwierdzenie…"),

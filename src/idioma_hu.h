@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Jóváhagyásra vár · hátramaradt %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Jóváhagyásra vár · még %d percig érvényes"),
   T("Aguardando aprovação · vale por mais %d s", "Jóváhagyásra vár · még %d mp-ig érvényes"),
+  T("Aguardando as falas…", "Várjuk a párbeszédet…"),
   T("Aguardando atividade em comum", "Várakozás közös tevékenységre"),
   T("Aguardando celular", "Várakozás a telefonra"),
   T("Aguardando confirmação…", "Várakozás megerősítésre…"),

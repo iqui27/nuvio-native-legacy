@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Menunggu persetujuan · tersisa %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Menunggu persetujuan · berlaku %d mnt lagi"),
   T("Aguardando aprovação · vale por mais %d s", "Menunggu persetujuan · berlaku %d dtk lagi"),
+  T("Aguardando as falas…", "Di tunggu dialognya…"),
   T("Aguardando atividade em comum", "Menunggu aktivitas bersama"),
   T("Aguardando celular", "Menunggu ponsel"),
   T("Aguardando confirmação…", "Menunggu konfirmasi…"),

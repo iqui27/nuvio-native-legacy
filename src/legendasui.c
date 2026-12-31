@@ -281,10 +281,12 @@ typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_IDI
 static const char *(*tradResumo)(void);
 static void (*tradAbrir)(void);
 static void (*tradAgendar)(void);
-void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void), void (*agendar)(void)) {
+static void (*tradCancelar)(void);
+void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void), void (*agendar)(void), void (*cancelar)(void)) {
   tradResumo = resumo;
   tradAbrir = abrir;
   tradAgendar = agendar;
+  tradCancelar = cancelar;
 }
 typedef struct {
   LuiTipo tipo;
@@ -425,6 +427,8 @@ static int baseTraducaoOferecivel(void) {
   disp = ialegtrad_disponibilidade();
   return disp == IALEGTRAD_SEM_FAIXA || disp == IALEGTRAD_DISPONIVEL;
 }
+
+int legendasui_base_traducao_oferecida(void) { return baseTraducaoOferecivel(); }
 
 static void linhasBaseTraducao(const char *prefixo) {
   int idx[6], n, i;
@@ -865,6 +869,10 @@ static void escolher(int slot, const LegUiCand *c) {
   char prim[24];
   if (c && repeticao(slot, c)) return;
   if (slot == 0) {
+    // Mexer na faixa principal — outra escolha ou Desligada — desfaz um
+    // pedido de traducao ainda aguardando as falas (#1538): a base dele
+    // deixou de valer. O OK na propria base reagenda logo depois.
+    if (tradCancelar) tradCancelar();
     const char *s = legenda2_identidade();
     // A main in the second's language makes it one subtitle: the second goes
     // (dono, 06/11). Not for a Signs & Songs main: signs + dialogue below.

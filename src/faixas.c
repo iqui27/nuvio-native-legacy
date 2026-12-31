@@ -854,7 +854,7 @@ void faixas_abrir_em(int col) {
   // abria com "Legenda 1..N" e sem selo ASS, e a escolha ia a TV.
   if (modo) {
     video_sondar_mkv_agora();
-    legendasui_definir_traducao(trResumo, trAbrir, trAgendarBase);
+    legendasui_definir_traducao(trResumo, trAbrir, trAgendarBase, trBasePendenteCancelar);
     legendasui_abrir();
   }
   // Clamp nas duas colunas. A lista de legendas CRESCE durante a sessao (as do

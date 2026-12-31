@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Warte auf Freigabe · noch %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Warten auf Freigabe · noch %d Min. gültig"),
   T("Aguardando aprovação · vale por mais %d s", "Warten auf Freigabe · noch %d s gültig"),
+  T("Aguardando as falas…", "Warten auf den Dialog…"),
   T("Aguardando atividade em comum", "Warte auf gemeinsame Aktivität"),
   T("Aguardando celular", "Warte auf Mobilgerät"),
   T("Aguardando confirmação…", "Warten auf Bestätigung…"),

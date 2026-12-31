@@ -164,6 +164,8 @@ static int tradVezes, tradBloqueada, tradAgendamentos, tradDisp = IALEGTRAD_DISP
 static const char *tradEstadoTeste(void) { return tradBloqueada ? NULL : "Traduzindo…"; }
 static void tradAbrirTeste(void) { tradVezes++; }
 static void tradAgendarTeste(void) { tradAgendamentos++; }
+static int tradCancelamentos;
+static void tradCancelarTeste(void) { tradCancelamentos++; }
 int ialegtrad_disponibilidade(void) { return tradDisp; }
 
 int main(void) {
@@ -708,7 +710,7 @@ int main(void) {
 
   // A lista compacta e a completa abrem o mesmo painel. O slot secundario
   // e o perfil restrito nao oferecem uma segunda entrada de traducao.
-  legendasui_definir_traducao(tradEstadoTeste, tradAbrirTeste, tradAgendarTeste);
+  legendasui_definir_traducao(tradEstadoTeste, tradAbrirTeste, tradAgendarTeste, tradCancelarTeste);
   snprintf(sec, sizeof sec, "traduzida");
   assert(!strcmp(idiomaSegunda(), "por"));
   legendasui_abrir_segunda();
@@ -759,7 +761,14 @@ int main(void) {
     focar(linha);
     int extAntes = escolhidasExt;
     assert(tecla(SDLK_RETURN) == LEGUI_TRATADO);
-    assert(escolhidasExt == extAntes + 1 && tradAgendamentos == antes + 2); }
+    assert(escolhidasExt == extAntes + 1 && tradAgendamentos == antes + 2);
+    // Escolher outra faixa (ou Desligada) cancela o pedido agendado (#1538).
+    { int cancAntes = tradCancelamentos, k2 = -1;
+      for (k = 0; k < nLinhasV; k++) if (linhas[k].tipo == LR_NENHUMA) { k2 = k; break; }
+      assert(k2 >= 0);
+      focar(k2);
+      assert(tecla(SDLK_RETURN) == LEGUI_TRATADO);
+      assert(tradCancelamentos > cancAntes); } }
   // Com a traducao ativa as bases nao aparecem.
   snprintf(sec, sizeof sec, "traduzida");
   legendasui_abrir();
@@ -804,7 +813,7 @@ int main(void) {
   tradBloqueada = 1;
   legendasui_abrir();
   assert(linhaDe("traducao") < 0);
-  legendasui_definir_traducao(NULL, NULL, NULL);
+  legendasui_definir_traducao(NULL, NULL, NULL, NULL);
   puts("legendasui: traducao acessivel nas duas listas e ausente no perfil restrito");
   puts("legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, main/second language rules, Signs & Songs, second row in Recommended, offsets, AutoSync, settings, active-outside-recommendations, track titles, manual online search and candidate cache OK");
   return 0;

@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Wachten op goedkeuring · nog %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Wachten op goedkeuring · nog %d min geldig"),
   T("Aguardando aprovação · vale por mais %d s", "Wachten op goedkeuring · nog %d s geldig"),
+  T("Aguardando as falas…", "Wachten op de dialoog…"),
   T("Aguardando atividade em comum", "Wachten op gedeelde activiteit"),
   T("Aguardando celular", "Wachten op telefoon"),
   T("Aguardando confirmação…", "Wachten op bevestiging…"),

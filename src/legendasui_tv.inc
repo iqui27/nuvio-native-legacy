@@ -47,6 +47,14 @@ int legendasui_idiomas_tv(const LegUiCand **ativa) {
 static void ltvIdiomas(void) {
   int atual = ltvAtual(), ord[LEGUI_MAX_CAND];
   ltvPor(LT_NENHUMA, 0, 0);
+  // A escolha da base da traducao tambem aparece na lista por idioma (#1538).
+  if (baseTraducaoOferecivel()) {
+    int idxB[6], nb = ialegtrad_base_listar(cand, nCand, idxB, 6);
+    if (nb > 0) {
+      ltvPor(LT_CAB, -2, nb);
+      for (int z = 0; z < nb; z++) ltvPor(LT_TBASE, idxB[z], 0);
+    }
+  }
   for (int g = 0; g < nGruposV; g++) {
     const char *cod = grupos[g].cod;
     int n, pos = -1, emUso = 0;

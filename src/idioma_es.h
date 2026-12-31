@@ -2014,6 +2014,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Esperando aprobación · quedan %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Esperando aprobación · válido %d min más"),
   T("Aguardando aprovação · vale por mais %d s", "Esperando aprobación · válido %d s más"),
+  T("Aguardando as falas…", "Esperando el diálogo…"),
   T("Aguardando atividade em comum", "Esperando actividad en común"),
   T("Aguardando celular", "Esperando al móvil"),
   T("Aguardando confirmação…", "Esperando confirmación…"),
