@@ -134,6 +134,8 @@ void avisos_teste_queda(const char *texto);
 int   avisos_lista_n(void);
 // Revisao do conteudo (itens e marcas de lido): a chave da folha da Dock.
 unsigned avisos_revisao(void);
+// FNV-1a do conteudo montado da lista: a chave da folha da Dock.
+unsigned long long avisos_lista_assinatura(void);
 // Fluxo 04: a aba Avisos da Dock pede o desenho da prancha; colX = foco no X.
 void  avisos_lista_estilo_dock(int on, int colX);
 void  avisos_lista_confirmar(int estado);   // D5-07: 0 fechada, 1 Cancelar, 2 Dispensar todos
