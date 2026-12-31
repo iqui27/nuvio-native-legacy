@@ -1389,7 +1389,7 @@
   { "A origem não foi informada", "Origin unavailable" },
   { "A outra versão termina aqui: o áudio deste arquivo continua", "The other version ends here: this file's own audio plays on" },
   { "A partir da posição atual", "From the current position" },
-  { "A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "From the current position translates only what is still ahead and uses less quota. Whole episode translates what is ahead first and then what was left behind. Applies only to this TV." },
+  { "A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "From the current position translates only what is still ahead and uses less quota. Whole episode also translates what was left behind, so going back already finds the translation. Applies only to this TV." },
   { "A partir de %s", "Starting from %s" },
   { "A partir de 1 GB já serve. 32 GB ou mais é melhor.", "1 GB is enough. 32 GB or more is better." },
   { "A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "How much of an episode counts as watched, so resuming moves on to the next one." },

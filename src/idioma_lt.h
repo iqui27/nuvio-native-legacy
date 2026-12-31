@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Kilmė nepasiekiama"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Kita versija čia baigiasi: toliau skamba šio failo garsas"),
   T("A partir da posição atual", "Nuo dabartinės vietos"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Nuo dabartinės vietos verčia tik tai, kas dar bus, ir naudoja mažiau kvotos. Visas epizodas pirmiausia verčia tai, kas priekyje, o paskui tai, kas liko už nugaros. Galioja tik šiame televizoriuje."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Nuo dabartinės vietos verčia tik tai, kas dar bus, ir naudoja mažiau kvotos. Visas epizodas verčia ir tai, kas liko už nugaros, kad grįžus vertimas jau būtų. Galioja tik šiame televizoriuje."),
   T("A partir de %s", "Pradedant nuo %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Pakanka nuo 1 GB. Geriau rinktis 32 GB ar daugiau."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Kiek serijos laikoma peržiūrėta, kad tęsiant būtų pereita prie kitos."),

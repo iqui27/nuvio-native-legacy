@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Kaynak mevcut değil"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Diğer sürüm burada bitiyor: bu dosyanın sesi devam ediyor"),
   T("A partir da posição atual", "Geçerli konumdan"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Geçerli konumdan yalnızca henüz gelmemiş olanı çevirir ve daha az kota kullanır. Tüm bölüm önce ileridekini, sonra geride kalanı çevirir. Yalnızca bu TV'de geçerlidir."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Geçerli konumdan yalnızca henüz gelmemiş olanı çevirir ve daha az kota kullanır. Tüm bölüm geride kalanı da çevirir; geri dönünce çeviri hazır olur. Yalnızca bu TV'de geçerlidir."),
   T("A partir de %s", "%s ile başlayarak"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "1 GB yeterli. 32 GB veya üstü daha iyi."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Bir bölümün ne kadarı izlenince izlenmiş sayılır ve devam etme sonrakine geçer."),

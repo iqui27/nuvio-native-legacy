@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Nguồn gốc không có sẵn"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Phiên bản kia kết thúc tại đây: âm thanh của tệp này tiếp tục phát"),
   T("A partir da posição atual", "Từ vị trí hiện tại"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Từ vị trí hiện tại chỉ dịch phần còn phía trước và tốn ít hạn mức hơn. Cả tập dịch trước phần phía trước, rồi phần đã qua. Chỉ áp dụng trên TV này."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Từ vị trí hiện tại chỉ dịch phần còn phía trước và tốn ít hạn mức hơn. Cả tập cũng dịch phần đã qua, để khi quay lại bản dịch đã sẵn. Chỉ áp dụng trên TV này."),
   T("A partir de %s", "Bắt đầu từ %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Từ 1 GB là đủ. 32 GB trở lên sẽ tốt hơn."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Xem bao nhiêu phần tập thì tính là đã xem và phần xem tiếp chuyển sang tập sau."),

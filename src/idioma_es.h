@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Origen no disponible"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "La otra versión termina aquí: sigue el audio de este archivo"),
   T("A partir da posição atual", "Desde la posición actual"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Desde la posición actual traduce solo lo que aún va a pasar y gasta menos cuota. El episodio entero traduce primero lo que está adelante y después lo que quedó atrás. Vale solo en esta TV."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Desde la posición actual traduce solo lo que aún va a pasar y gasta menos cuota. El episodio entero también traduce lo que quedó atrás, para que al volver ya esté la traducción. Vale solo en esta TV."),
   T("A partir de %s", "A partir de %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Con 1 GB es suficiente. 32 GB o más es mejor."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "A partir de cuánto de un episodio cuenta como visto y la reanudación pasa al siguiente."),

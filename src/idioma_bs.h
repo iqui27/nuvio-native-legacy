@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Porijeklo nije dostupno"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Druga verzija se ovdje završava: nastavlja se zvuk ovog fajla"),
   T("A partir da posição atual", "Od trenutne pozicije"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Od trenutne pozicije prevodi samo ono što tek dolazi i troši manje kvote. Cijela epizoda prvo prevodi ono što je ispred, a zatim ono što je ostalo iza. Važi samo na ovom TV-u."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Od trenutne pozicije prevodi samo ono što tek dolazi i troši manje kvote. Cijela epizoda prevodi i ono što je ostalo iza, da povratak već nađe prijevod. Važi samo na ovom TV-u."),
   T("A partir de %s", "Polazeći od: %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Dovoljno je od 1 GB. 32 GB ili više je bolje."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Od kojeg dijela epizoda važi kao odgledana i nastavak prelazi na sljedeću."),

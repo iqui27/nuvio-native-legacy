@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Произходът не е наличен"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Другата версия свършва тук: продължава звукът на този файл"),
   T("A partir da posição atual", "От текущата позиция"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "От текущата позиция превежда само това, което още предстои, и харчи по-малко квота. Целият епизод първо превежда това, което е напред, а после това, което е останало назад. Важи само на този телевизор."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "От текущата позиция превежда само това, което още предстои, и харчи по-малко квота. Целият епизод превежда и това, което е останало назад, за да намери връщането вече превода. Важи само на този телевизор."),
   T("A partir de %s", "Тръгвайки от %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "От 1 GB е достатъчно. 32 GB или повече е по-добре."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "От каква част епизодът се брои за гледан и продължението минава към следващия."),

@@ -50,7 +50,8 @@ void ialegtrad_invalidar(void);
 void ialegtrad_encerrar(void);
 
 /* 0 = so da posicao atual em diante (padrao, gasta menos cota).
- * 1 = episodio inteiro: primeiro o que esta a frente, depois o que ficou atras. */
+ * 1 = episodio inteiro: a frente no ritmo da janela e, no mesmo pedido,
+ * o que ficou para tras e ainda nao foi traduzido. */
 enum { IALEGTRAD_FLUXO_POSICAO = 0, IALEGTRAD_FLUXO_EPISODIO = 1 };
 void ialegtrad_definir_fluxo(int fluxo);
 int  ialegtrad_fluxo(void);

@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Η προέλευση δεν είναι διαθέσιμη"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Η άλλη έκδοση τελειώνει εδώ: συνεχίζει ο ήχος αυτού του αρχείου"),
   T("A partir da posição atual", "Από την τρέχουσα θέση"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Από την τρέχουσα θέση μεταφράζει μόνο ό,τι έρχεται ακόμα και ξοδεύει λιγότερο όριο. Ολόκληρο το επεισόδιο μεταφράζει πρώτα ό,τι είναι μπροστά και μετά ό,τι έμεινε πίσω. Ισχύει μόνο σε αυτή την TV."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Από την τρέχουσα θέση μεταφράζει μόνο ό,τι έρχεται ακόμα και ξοδεύει λιγότερο όριο. Ολόκληρο το επεισόδιο μεταφράζει και ό,τι έμεινε πίσω, ώστε η επιστροφή να βρίσκει ήδη τη μετάφραση. Ισχύει μόνο σε αυτή την TV."),
   T("A partir de %s", "Με αφετηρία: %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Από 1 GB αρκεί. Τα 32 GB ή περισσότερα είναι καλύτερα."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Από πόσο ένα επεισόδιο μετράει ως προβεβλημένο και η συνέχεια περνά στο επόμενο."),

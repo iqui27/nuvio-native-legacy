@@ -413,20 +413,14 @@ static int planejarJanela(const LegendaCue *linhas, const unsigned short *ordem,
   return nf;
 }
 
-// Episodio inteiro: so depois de esgotar o que ainda esta a frente.
-static int aindaAdiante(const LegendaCue *linhas, const unsigned short *ordem,
-                        int total, double pos) {
-  for (int i = 0; i < total; i++) {
-    if (ordem[i] || !ialegenda_fala_valida(linhas[i].texto)) continue;
-    if (linhas[i].fim >= pos - TRAD_ANTES) return 1;
-  }
-  return 0;
-}
-
+// Episodio inteiro: o passado entra no mesmo pedido, mesmo com futuro pendente.
+// A frente continua primeiro, no ritmo da janela; o que sobra do lote cobre
+// o trecho que ficou para tras, para a volta no tempo ja achar traducao.
 static int planejarAtras(const LegendaCue *linhas, const unsigned short *ordem,
-                         int total, double pos, IaLegFala *falas, int *indices) {
-  int nf = 0;
+                         int total, double pos, IaLegFala *falas, int *indices,
+                         int nf) {
   size_t maxBytes = 1024;
+  for (int i = 0; i < nf; i++) maxBytes += strlen(falas[i].texto) * 2 + 96;
   for (int i = 0; i < total && nf < TRAD_JANELA; i++) {
     if (ordem[i] || linhas[i].fim >= pos - TRAD_ANTES) continue;
     if (!ialegenda_fala_valida(linhas[i].texto)) continue;
@@ -444,10 +438,8 @@ static int planejarFluxo(const LegendaCue *linhas, const unsigned short *ordem,
                          int total, int repor, double pos, IaLegFala *falas,
                          int *indices, double *proxima) {
   int nf = planejarJanela(linhas, ordem, total, repor, pos, falas, indices, proxima);
-  if (nf || ialegtrad_fluxo() != IALEGTRAD_FLUXO_EPISODIO) return nf;
-  if (aindaAdiante(linhas, ordem, total, pos)) return 0;
-  *proxima = INFINITY;
-  return planejarAtras(linhas, ordem, total, pos, falas, indices);
+  if (ialegtrad_fluxo() != IALEGTRAD_FLUXO_EPISODIO) return nf;
+  return planejarAtras(linhas, ordem, total, pos, falas, indices, nf);
 }
 
 int ialegtrad_planejar(const IaLegTradLote *lote, double pos,

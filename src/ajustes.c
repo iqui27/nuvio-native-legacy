@@ -1100,8 +1100,8 @@ typedef enum {
   AJ_CW_RETOMAR_AUTO,
   AJ_TMDB_POSTER,
   // #1538: quanto da legenda a traducao IA cobre. 0 = da posicao atual em
-  // diante (padrao, menos cota); 1 = episodio inteiro, frente e depois o
-  // trecho que ficou para tras. LOCAL, append-only.
+  // diante (padrao, menos cota); 1 = episodio inteiro, frente e o trecho
+  // que ficou para tras no mesmo ritmo. LOCAL, append-only.
   AJ_TRAD_FLUXO,
   AJ_N
 } OpcaoId;
@@ -11121,7 +11121,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_CAPITULOS: return "Mostra os capítulos do arquivo no player: uma marca na barra em cada capítulo, o nome do capítulo atual e, com Para cima na barra, a fileira de capítulos para pular com Esquerda/Direita. Abertura, resumo, encerramento e pós-créditos aparecem na barra mesmo desligado.";
     case AJ_PERDI: return "Botão no player que resume o que aconteceu até o minuto atual. Envia ao Google Gemini, com a sua chave, só o texto da legenda até esse ponto. Precisa da Chave do Gemini e de uma legenda de texto.";
     case AJ_PERDI_CHAVE: return "Sua chave pessoal do Google Gemini: aistudio.google.com/apikey. O uso conta na sua cota. Fica só nesta TV, aparece mascarada e só é enviada ao Google. A tradução de legendas usa a mesma chave.";
-    case AJ_TRAD_FLUXO: return "A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.";
+    case AJ_TRAD_FLUXO: return "A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.";
     case AJ_ANIMESKIP_ID: return "Seu Client ID do Anime-Skip, mais uma fonte de abertura e encerramento de anime. Vazio usa o da sua conta Nuvio. Fica só nesta TV e aparece mascarado.";
     case AJ_INTRO_ENVIO: return "Depois de você pular uma abertura, resumo ou créditos manualmente, pergunta se aquele trecho pode ser enviado ao TheIntroDB e, em anime, ao AniSkip. Nada é enviado sem a sua confirmação.";
     case AJ_INTRODB_CHAVE: return "Sua chave pessoal do TheIntroDB, gerada em theintrodb.org. Ela é validada por um pedido vazio, fica mascarada nesta TV e também pode ser guardada na sua conta Nuvio para os outros aparelhos.";
@@ -14338,6 +14338,7 @@ static void eventoTela(const SDL_Event *e) {
       stCampo = focoOp;
       teclado_abrir_com("Chave do Gemini", "Chave pessoal: aistudio.google.com/apikey. Vazio apaga.",
                         80, PST_ALFA_GEMINI, NULL);
+      teclado_segredo(1);
       teclado_ocultar_contador(1);
       teclado_permitir_vazio(1);
       return;
@@ -14730,7 +14731,10 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         memset(chaveTmp, 0, sizeof chaveTmp);
         memset(credJson, 0, sizeof credJson);
       }
-      else if (stCampo == AJ_PERDI_CHAVE)     geminiDefinir(teclado_texto());
+      else if (stCampo == AJ_PERDI_CHAVE) {
+        geminiDefinir(teclado_texto());
+        teclado_esquecer();
+      }
       else if (stCampo == AJ_SENSE_BYOK_CHAVE) {
         char chaveTmp[SENSE_BYOK_CHAVE_MAX + 4];
         snprintf(chaveTmp, sizeof chaveTmp, "%s", teclado_texto());
@@ -14836,6 +14840,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       if (stCampo == PF_CAMPO) pfPinCancelado();
       if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) { teclado_esquecer(); memset(jfUsuario, 0, sizeof jfUsuario); }
       if (stCampo == AJ_SENSE_BYOK_CHAVE) { teclado_esquecer(); }
+      if (stCampo == AJ_PERDI_CHAVE) { teclado_esquecer(); }
       stCampo = 0;
       if(tipo) { teclado_esquecer();ajIptvListaAbrir(tipo); }
     } }

@@ -49,5 +49,27 @@ int main(void) {
   const char *ajuda = ajudaOpcaoTv(AJ_PERDI_CHAVE);
   assert(strstr(ajuda, "tradução") || strstr(ajuda, "Tradução") || strstr(ajuda, "legendas"));
   puts("PASS: fluxo da traducao persiste e a chave do Gemini cobre a traducao");
+
+  /* A chave e digitada em modo segredo e o buffer some ao confirmar ou cancelar. */
+  {
+    FILE *fonte = fopen("src/ajustes.c", "r");
+    char linha[512];
+    int noGemini = 0, viuSegredo = 0, viuEsquecerPronto = 0, viuEsquecerCancela = 0;
+    assert(fonte);
+    while (fgets(linha, sizeof linha, fonte)) {
+      if (strstr(linha, "focoOp == AJ_PERDI_CHAVE")) noGemini = 1;
+      if (noGemini && strstr(linha, "teclado_segredo(1)")) viuSegredo = 1;
+      if (noGemini && strstr(linha, "return;")) noGemini = 0;
+      if (strstr(linha, "geminiDefinir(teclado_texto())")) {
+        if (fgets(linha, sizeof linha, fonte) && strstr(linha, "teclado_esquecer()"))
+          viuEsquecerPronto = 1;
+      }
+      if (strstr(linha, "stCampo == AJ_PERDI_CHAVE") && strstr(linha, "teclado_esquecer()"))
+        viuEsquecerCancela = 1;
+    }
+    fclose(fonte);
+    assert(viuSegredo && viuEsquecerPronto && viuEsquecerCancela);
+  }
+  puts("PASS: chave do Gemini abre mascarada e o teclado esquece o texto");
   return 0;
 }

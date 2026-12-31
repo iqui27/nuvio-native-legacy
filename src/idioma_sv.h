@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Ursprung ej tillgängligt"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Den andra versionen slutar här: ljudet i den här filen fortsätter"),
   T("A partir da posição atual", "Från den aktuella positionen"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Från den aktuella positionen översätts bara det som fortfarande kommer och mindre kvot används. Hela avsnittet översätter först det som ligger framåt och sedan det som blev kvar bakom. Gäller bara på den här tv:n."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Från den aktuella positionen översätts bara det som fortfarande kommer och mindre kvot används. Hela avsnittet översätter också det som blev kvar bakom, så att ett hopp bakåt redan hittar översättningen. Gäller bara på den här tv:n."),
   T("A partir de %s", "Utifrån %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Från 1 GB räcker det. 32 GB eller mer är bättre."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Hur mycket av ett avsnitt som räknas som sett, så att fortsättningen går till nästa."),

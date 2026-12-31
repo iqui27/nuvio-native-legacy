@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "الأصل غير متوفر"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "تنتهي النسخة الأخرى هنا: يستمر صوت هذا الملف"),
   T("A partir da posição atual", "من الموضع الحالي"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "من الموضع الحالي تُترجم فقط ما سيأتي ويُستهلك قدر أقل من الحصة. الحلقة كاملة تترجم أولاً ما هو أمامك ثم ما تبقّى خلفك. يسري على هذا التلفاز فقط."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "من الموضع الحالي تُترجم فقط ما سيأتي ويُستهلك قدر أقل من الحصة. الحلقة كاملة تترجم أيضاً ما تبقّى خلفك حتى تجد الترجمة عند الرجوع. يسري على هذا التلفاز فقط."),
   T("A partir de %s", "انطلاقًا من %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "يكفي 1 GB. والأفضل 32 GB أو أكثر."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "كم من الحلقة يُحسب مشاهدًا، لتنتقل المتابعة إلى الحلقة التالية."),

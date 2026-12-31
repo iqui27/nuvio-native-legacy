@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Herkomst niet beschikbaar"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "De andere versie eindigt hier: het geluid van dit bestand speelt verder"),
   T("A partir da posição atual", "Vanaf de huidige positie"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Vanaf de huidige positie vertaalt alleen wat nog komt en gebruikt minder quotum. De hele aflevering vertaalt eerst wat vooruit ligt en daarna wat achterbleef. Geldt alleen op deze tv."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Vanaf de huidige positie vertaalt alleen wat nog komt en gebruikt minder quotum. De hele aflevering vertaalt ook wat achterbleef, zodat terugspoelen de vertaling al vindt. Geldt alleen op deze tv."),
   T("A partir de %s", "Vanaf %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "1 GB is genoeg. 32 GB of meer is beter."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Vanaf welk deel een aflevering als bekeken telt, zodat hervatten naar de volgende gaat."),

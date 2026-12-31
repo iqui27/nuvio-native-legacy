@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Eredet nem elérhető"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "A másik változat itt véget ér: ennek a fájlnak a hangja szól tovább"),
   T("A partir da posição atual", "A jelenlegi pozíciótól"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "A jelenlegi pozíciótól csak azt fordítja, ami még hátravan, és kevesebb kvótát használ. A teljes epizód először az előtte lévőt fordítja, aztán azt, ami hátramaradt. Csak ezen a tévén érvényes."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "A jelenlegi pozíciótól csak azt fordítja, ami még hátravan, és kevesebb kvótát használ. A teljes epizód a hátramaradt részt is lefordítja, hogy a visszatekerés már megtalálja a fordítást. Csak ezen a tévén érvényes."),
   T("A partir de %s", "Kiindulópont: %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Már 1 GB is elég. A 32 GB vagy több jobb."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Egy epizód mekkora része számít megnézettnek, hogy a folytatás a következőre lépjen."),

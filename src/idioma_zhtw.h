@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "來源不詳"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "另一版本在此結束：繼續播放本檔案的音訊"),
   T("A partir da posição atual", "從目前位置開始"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "從目前位置只翻譯尚未播放的內容，並節省配額。整集先翻譯前面的內容，再翻譯落下的部分。僅在這台電視上生效。"),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "從目前位置只翻譯尚未播放的內容，並節省配額。整集也會翻譯落下的部分，以便回看時已經有譯文。僅在這台電視上生效。"),
   T("A partir de %s", "從《%s》出發"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "1 GB 就夠了，32 GB 以上更好。"),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "一集看到多少算已觀看，繼續觀看會跳到下一集。"),

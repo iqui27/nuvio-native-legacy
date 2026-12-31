@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Původ nedostupný"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Druhá verze tady končí: dál hraje zvuk tohoto souboru"),
   T("A partir da posição atual", "Od aktuální pozice"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Od aktuální pozice se překládá jen to, co ještě přijde, a spotřebuje se méně kvóty. Celý díl nejdřív přeloží to, co je vpředu, a potom to, co zůstalo vzadu. Platí jen na této TV."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Od aktuální pozice se překládá jen to, co ještě přijde, a spotřebuje se méně kvóty. Celý díl přeloží i to, co zůstalo vzadu, aby návrat už našel překlad. Platí jen na této TV."),
   T("A partir de %s", "Vychází z: %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Stačí 1 GB. Lepší je 32 GB nebo víc."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Od jaké části se díl počítá jako zhlédnutý a pokračování přejde na další."),

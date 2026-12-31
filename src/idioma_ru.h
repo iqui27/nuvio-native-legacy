@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Происхождение недоступно"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Другая версия здесь заканчивается: дальше звучит звук этого файла"),
   T("A partir da posição atual", "С текущей позиции"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "С текущей позиции переводит только то, что ещё впереди, и тратит меньше квоты. Весь эпизод сначала переводит то, что впереди, а потом то, что осталось позади. Только на этом телевизоре."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "С текущей позиции переводит только то, что ещё впереди, и тратит меньше квоты. Весь эпизод также переводит то, что осталось позади, чтобы при возврате перевод уже был. Только на этом телевизоре."),
   T("A partir de %s", "Начиная с %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "1 ГБ уже достаточно. 32 ГБ или больше — лучше."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Какая часть серии считается просмотренной, чтобы продолжение переходило к следующей."),

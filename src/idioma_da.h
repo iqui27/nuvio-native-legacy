@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Oprindelse er ikke tilgængelig"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Den anden version slutter her: lyden i denne fil fortsætter"),
   T("A partir da posição atual", "Fra den aktuelle position"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Fra den aktuelle position oversættes kun det, der stadig kommer, og der bruges mindre kvote. Hele episoden oversætter først det, der ligger foran, og derefter det, der blev efterladt. Gælder kun på dette tv."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Fra den aktuelle position oversættes kun det, der stadig kommer, og der bruges mindre kvote. Hele episoden oversætter også det, der blev efterladt, så et hop tilbage allerede finder oversættelsen. Gælder kun på dette tv."),
   T("A partir de %s", "Ud fra %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "1 GB er nok. 32 GB eller mere er bedre."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Hvor meget af et afsnit der tæller som set, så genoptagelse går videre til det næste."),

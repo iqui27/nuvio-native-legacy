@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Asal tidak tersedia"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Versi lain berakhir di sini: audio file ini terus diputar"),
   T("A partir da posição atual", "Dari posisi saat ini"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "Dari posisi saat ini hanya menerjemahkan yang masih akan datang dan memakai lebih sedikit kuota. Episode utuh menerjemahkan dulu yang di depan, lalu yang tertinggal. Berlaku hanya di TV ini."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "Dari posisi saat ini hanya menerjemahkan yang masih akan datang dan memakai lebih sedikit kuota. Episode utuh juga menerjemahkan yang tertinggal, agar saat kembali terjemahannya sudah ada. Berlaku hanya di TV ini."),
   T("A partir de %s", "Berawal dari %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "Mulai 1 GB sudah cukup. 32 GB atau lebih lebih baik."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Mulai seberapa banyak episode dianggap ditonton, sehingga lanjutan pindah ke berikutnya."),

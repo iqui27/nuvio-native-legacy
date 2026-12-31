@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "発信元が利用できません"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "もう一方のバージョンはここで終わります。このファイルの音声が続きます"),
   T("A partir da posição atual", "現在位置から"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "現在位置からは、これから来る部分だけを翻訳し、割り当てを少なく使います。エピソード全体は、先に前方を翻訳し、そのあと残った後方を翻訳します。このテレビでのみ有効です。"),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "現在位置からは、これから来る部分だけを翻訳し、割り当てを少なく使います。エピソード全体は残った後方も翻訳し、戻ったときに訳が揃うようにします。このテレビでのみ有効です。"),
   T("A partir de %s", "%sから"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "1 GBあれば十分です。32 GB以上がおすすめです。"),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "エピソードをどこまで見たら視聴済みとし、続きを次のエピソードへ進めるか。"),

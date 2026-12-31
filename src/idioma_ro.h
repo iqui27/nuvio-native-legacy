@@ -1389,7 +1389,7 @@
   T("A origem não foi informada", "Originea nu este disponibilă"),
   T("A outra versão termina aqui: o áudio deste arquivo continua", "Cealaltă versiune se termină aici: continuă sunetul acestui fișier"),
   T("A partir da posição atual", "De la poziția actuală"),
-  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro traduz primeiro o que está à frente e depois o que ficou para trás. Vale só nesta TV.", "De la poziția actuală traduce doar ce urmează și consumă mai puțin din cotă. Episodul întreg traduce întâi ce e înainte și apoi ce a rămas în urmă. Vale doar pe acest televizor."),
+  T("A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.", "De la poziția actuală traduce doar ce urmează și consumă mai puțin din cotă. Episodul întreg traduce și ce a rămas în urmă, ca revenirea să găsească deja traducerea. Vale doar pe acest televizor."),
   T("A partir de %s", "Pornind de la %s"),
   T("A partir de 1 GB já serve. 32 GB ou mais é melhor.", "De la 1 GB e suficient. 32 GB sau mai mult e mai bine."),
   T("A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.", "Cât dintr-un episod contează ca vizionat, astfel încât reluarea trece la următorul."),
