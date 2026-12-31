@@ -2682,15 +2682,12 @@ static float deslocamentoSlot(int r, int c) {
     x += M6_DIV_PAINEL_W * m6EscalaFil(r) + M6_DIV_VAO;
   return x;
 }
-// #260: somente a primeira fileira de pôsteres da Home clássica de TV.
+// #260: fileiras de pôsteres em pé da Home clássica de TV.
 // Índices, molas e pedidos de textura continuam em coordenadas lógicas.
 static int homeRtlExperimental;
 static int fileiraRtl(int r) {
-  if (!homeRtlExperimental || r < 0 || r >= nFileiras ||
-      fileiras[r].tipo != FILEIRA_POSTER || !layout_tv_ativo() || m6_ativo()) return 0;
-  for (int i = 0; i < r; i++)
-    if (fileiras[i].tipo == FILEIRA_POSTER) return 0;
-  return 1;
+  return homeRtlExperimental && r >= 0 && r < nFileiras &&
+         fileiras[r].tipo == FILEIRA_POSTER && layout_tv_ativo() && !m6_ativo();
 }
 
 static float homeFileiraX(int r, int c) {
