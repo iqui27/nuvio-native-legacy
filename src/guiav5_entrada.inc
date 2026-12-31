@@ -138,9 +138,7 @@ static void en_linha(int id,const char *ic,const char *t,const char *s,int fim,f
   else if(fim==2)gd_icone("aj_check",r.x+r.w-42,r.y+20,24,ink);
   else if(fim>2){
     static char dono;float on=gv_ff_de(&dono,id,fim==4);
-    GfxRect p={r.x+r.w-80,r.y+15,60,34};
-    gd_cor(p,17,gd_mistura(NV_C_GLASS_SEG_ON,GD_COM_ALFA(GD_PAPEL_TINTA,110),v),1-on);gd_cor(p,17,gd_mistura(NV_C_TEXT_PRIMARY,GD_PAPEL_TINTA,v),on);
-    gd_cor((GfxRect){p.x+4+26*on,p.y+4,26,26},13,gd_mistura(NV_C_TEXT_PRIMARY,gd_mistura(GD_PAPEL_TINTA,NV_C_TEXT_PRIMARY,v),on),1);
+    pn_chave(r.x+r.w-84,r.y+14,on,f,1.0f);
   }
   mn_fim();
   if(id>=0)en_reg(id,a);
