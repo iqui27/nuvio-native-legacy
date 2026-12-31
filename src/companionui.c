@@ -61,20 +61,23 @@ enum { SAIDA_PEDIDO, SAIDA_LIGADO, SAIDA_AVULSA };
 #define NV_CP_FONE_W     216.0f
 #define NV_CP_FONE_H     440.0f
 #define NV_CP_ACOES_Y    800.0f
+// Sobra da tela virtual (0 em 100%): a 90% o que encosta embaixo ou a direita acompanha.
+#define NV_CP_DX         (NV_TELA_W - NV_LAYOUT_REAL_W)
+#define NV_CP_DY         (NV_TELA_H - NV_LAYOUT_REAL_H)
 #define NV_CP_QR_X       NV_CP_SAFE_X
 #define NV_CP_QR_Y       176.0f
 #define NV_CP_QR_L       560.0f
 #define NV_CP_TXT_X      (NV_CP_QR_X + NV_CP_QR_L + NV_SP_FLOW00_IME)
 #define NV_CP_TXT_Y      NV_CP_QR_Y
 #define NV_CP_TXT_W     1000.0f
-#define NV_CP_RODAPE_Y   944.0f
+#define NV_CP_RODAPE_Y   (944.0f + NV_CP_DY)
 #define NV_CP_VAZIO_W       900.0f
 #define NV_CP_LINHA          29.0f
 #define NV_CP_ESC_Y         474.0f
 #define NV_CP_TENTAR_Y      372.0f
 #define NV_CP_VALIDADE_Y    400.0f
 #define NV_CP_PRIVACIDADE_Y (NV_CP_QR_Y + NV_CP_QR_L + NV_SP_COLUMNS)
-#define NV_CP_TOAST_Y       880.0f
+#define NV_CP_TOAST_Y       (880.0f + NV_CP_DY)
 #define NV_CP_QR_VENCIDO    .18f
 #define NV_CP_TITULO_Y       86.0f
 
@@ -1487,7 +1490,7 @@ static void desenhar_convite(Camada c) {
   const float a = c.a, x = 120 + c.dx;
   const float chega = red ? 1 : f07_curva_expo(f07_jan(U.conviteMs, 0, 430));
   const float pulso = red ? 0 : sinf(U.conviteMs * .0015f);
-  const float cx = 1448 + c.dx, cy = 576 + (1 - chega) * NV_MOTION_ENTER_DY + 5 * pulso;
+  const float cx = 1448 + NV_CP_DX + c.dx, cy = 576 + NV_CP_DY * .5f + (1 - chega) * NV_MOTION_ENTER_DY + 5 * pulso;
   GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
   GLuint fundo = arte_convite("marcas/companion-noite.jpg", 1440);
   GLuint marca = arte_convite("marcas/companion-512.png", 384);
@@ -1518,8 +1521,8 @@ static void desenhar_convite(Camada c) {
   char nome[COMP_NOME_MAX] = {0};
   if (companion_perfil_atual_nome(nome, sizeof nome) && nome[0]) {
     float w = fminf(500, txt_largura(TXT_VOD_30M, nome) + 4);
-    linha(TXT_VOD_30M, nome, 1732 - w + c.dx, 110, w, NV_C_GLASS_FG, a);
-    menu_avatar_d21(1752 + c.dx, 78, 64, a);
+    linha(TXT_VOD_30M, nome, 1732 + NV_CP_DX - w + c.dx, 110, w, NV_C_GLASS_FG, a);
+    menu_avatar_d21(1752 + NV_CP_DX + c.dx, 78, 64, a);
   }
   float y = 278 + (1 - chega) * NV_MOTION_ENTER_DY;
   linha(TXT_VOD_22B, "NUVIO COMPANION", x, y + 8, 700, NV_C_P8_HALO_CYAN, a);
@@ -1560,7 +1563,8 @@ static void desenhar_folha(Camada c, float a, const char *nome, int casa, int li
   const char *rot[2] = { ligado ? i18n("Ver celulares") : i18n("Agora não"), ligado ? i18n("Fechar") : i18n("Permitir") };
   const char *ico[2] = { ligado ? "aj_smartphone" : NULL, ligado ? NULL : "aj_check" };
   int aguardando = !avulsa && !ligado && U.parInfo.estado == COMP_PAR_CONFIRMANDO;
-  const float x = 800, w = 960;
+  const float ox = NV_CP_DX * .5f, oy = NV_CP_DY * .5f;
+  const float x = 800 + ox, w = 960;
   char tit[384], texto[1024];
   if (ligado) {
     snprintf(tit, sizeof tit, i18n("%s está pronto"), quem);
@@ -1573,7 +1577,7 @@ static void desenhar_folha(Camada c, float a, const char *nome, int casa, int li
   f07_social_fundo(a);
   if (c.ptr) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   float k = U.folha.red ? 1 : .94f + .06f * fminf(1, a), fw = 255 * k, fh = 520 * k;
-  GfxRect fone = { 470 + (255 - fw) * .5f, 250 + (520 - fh) * .5f, fw, fh };
+  GfxRect fone = { 470 + ox + (255 - fw) * .5f, 250 + oy + (520 - fh) * .5f, fw, fh };
   desenhar_fone(fone, 1, a);
   if (ligado) {
     GfxRect ck = { fone.x + fone.w - 48, fone.y + fone.h - 70, 72, 72 };
@@ -1582,7 +1586,7 @@ static void desenhar_folha(Camada c, float a, const char *nome, int casa, int li
   }
   TxtEstilo est = txt_largura(TXT_VOD_60B, tit) <= w ? TXT_VOD_60B : TXT_VOD_40B;
   float h = txt_bloco_bruto(TXT_VOD_26M, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 0, w, 36, 0, 5);
-  float y = 510 - (100 + h + (ligado ? 40 : 106) + NV_CTRL_H) * .5f;
+  float y = 510 + oy - (100 + h + (ligado ? 40 : 106) + NV_CTRL_H) * .5f;
   linha(est, tit, x, y + 34, w, NV_C_GLASS_FG, c.a);
   txt_bloco_bruto(TXT_VOD_26M, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 86, w, 36, c.a * GFX_TOK_A(NV_C_GLASS_FG_88), 5);
   y += 100 + h + 26;

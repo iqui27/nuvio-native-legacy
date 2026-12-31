@@ -733,9 +733,9 @@ static float  trailerFade = 0.0f;
 // Fora da Dinamica, ou aberto de outro lugar que nao uma fileira de titulos,
 // `carro` fica 0 e a pagina e a de sempre, byte a byte.
 #define CAR_MAX        96
-#define CAR_X         130.0f   // margem lateral do cartao (medida no video: ~6,8%)
-#define CAR_Y          26.0f
-#define CAR_BAIXO      26.0f
+#define CAR_X         ANC(130.0f)   // margem lateral do cartao (medida no video: ~6,8%)
+#define CAR_Y         ANC(26.0f)
+#define CAR_BAIXO     ANC(26.0f)
 #define CAR_VAO        34.0f   // entre um cartao e o vizinho
 #define CAR_RAIO       40.0f   // canto do cartao, em pixels
 #define CAR_RAIO_HOME  22.0f   // canto do cartaz da fileira, de onde ele abre
@@ -8219,7 +8219,7 @@ static int heroSpec(float a, float desloc, int sala) {
     // de titulos e a mola do texto carTxt, ja com os 72 da borda do cartao;
     // o desloc ja traz os 64 que ela sobe). heroDx conta a coluna antiga em
     // 96; a do Hero e 120 (DHV_X). Uma transformacao so.
-    float dx = (estiloPalco() ? 40.0f : 0.0f) + (carro ? heroDx - (120.0f - 96.0f) * carTxt : 0.0f);
+    float dx = (estiloPalco() ? 40.0f : 0.0f) + (carro ? heroDx - (ANC(120.0f) - 96.0f) * carTxt : 0.0f);
     int move = (dx != 0.0f || desloc != 0.0f) && !gfx_transformado();
     if (move) gfx_transformar(0, 0, 1, dx, desloc);
     dethero_desenhar(&d, a, &heroSpecSaida);
@@ -8227,12 +8227,12 @@ static int heroSpec(float a, float desloc, int sala) {
   for (b = 0; b < DET_HERO_N; b++) {
     heroSpecSaida.botao[b].y += desloc;
     if (estiloPalco()) heroSpecSaida.botao[b].x += 40.0f;
-    if (carro) heroSpecSaida.botao[b].x += heroDx - (120.0f - 96.0f) * carTxt;
+    if (carro) heroSpecSaida.botao[b].x += heroDx - (ANC(120.0f) - 96.0f) * carTxt;
   }
   maisAncora = heroSpecSaida.botao[DET_HERO_MAIS];
   // A abertura do player continua este quadro: o logo vai ao centro e a linha
   // de progresso se curva ate virar o anel (sem linha, o Play vira o anel).
-  { float dx = (estiloPalco() ? 40.0f : 0.0f) + (carro ? heroDx - (120.0f - 96.0f) * carTxt : 0.0f);
+  { float dx = (estiloPalco() ? 40.0f : 0.0f) + (carro ? heroDx - (ANC(120.0f) - 96.0f) * carTxt : 0.0f);
     GfxRect lg = heroSpecSaida.logo, tr = heroSpecSaida.trilho;
     lg.x += dx; lg.y += desloc; tr.x += dx; tr.y += desloc;
     if (a > 0.3f) {
@@ -11635,7 +11635,7 @@ static void menuDeVisto(Uint32 agora) {
       menuOrigemA = 1.0f; }
   }
   if (menuOrigem.w > 8.0f && (foco.fileira == SEC_EPISODIOS || foco.fileira == SEC_TEMPORADAS)) {
-    float e = gfx_escala_ui();
+    float e = gfx_escala_ui() / gfx_escala_txt();   // menuOrigem ja esta na camada de texto
     episodios_menu_ancora((GfxRect){ menuOrigem.x / e, menuOrigem.y / e, menuOrigem.w / e, menuOrigem.h / e });
   }
   episodios_menu_desenhar();
@@ -12794,7 +12794,7 @@ static void detail_desenhar_(Uint32 agora) {
   if (studioBrowse && vertudo_aberta()) { ponteiro_camada(); vertudo_desenhar(agora); }
   if (comInteiro>=0) {
     int ep=ehSerie() && comentEp;
-    GfxRect folha={240,220,1440,640};
+    GfxRect folha={240+(NV_TELA_W-NV_LAYOUT_REAL_W)*0.5f,220+(NV_TELA_H-NV_LAYOUT_REAL_H)*0.5f,1440,640};
     gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,0,0,.42f*s);
     plrui_material(folha,30,0,s);
     const char *nome=ep ? extras_comentario_ep_usuario(comInteiro) : extras_comentario_usuario(comInteiro);

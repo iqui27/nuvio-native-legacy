@@ -28,7 +28,7 @@
 #endif
 
 // ---- geometria da prancha srj7l (px a 1080p) ------------------------------
-#define DH_X            120.0f   // a coluna
+#define DH_X            (120.0f / gfx_escala_tela_txt())   // a coluna, sempre a 120 px reais da borda
 #define DH_LOGO_Y       600.0f   // caixa do logo
 #define DH_LOGO_W       640.0f
 #define DH_LOGO_H       122.0f
@@ -92,7 +92,7 @@ static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
 // (vao 16, primario com 43 de lado), linha do episodio em 757 com o tempo
 // restante alinhado a direita, trilho 760x8 em 801 e a sinopse em 835 (3
 // linhas, entrelinha 35). Substitui a coluna de topo do Showcase (pWA1G).
-#define DHV_X         120.0f
+#define DHV_X         DH_X
 // CF-01 (Blade Runner 2049, sinopse em 3 linhas) e CB-01 (Ruptura, 2 linhas):
 // a coluna e ancorada na base. Com sinopse mais curta tudo desce 30 por linha
 // que falta (cbLinhasDesce). O logo cabe em 640 x 180 com a base 26 acima da
@@ -867,7 +867,7 @@ void dethero_nota_desenhar(const DetHeroNota *n, float a) {
 #define DH_TR_VEU_BASE_Y  740.0f
 #define DH_TR_TITULO_Y    72.0f
 #define DH_TR_CONTROLES_Y 900.0f
-#define DH_TR_CONTROLES_W 1680.0f
+#define DH_TR_CONTROLES_W (1680.0f / gfx_escala_tela_txt())
 #define DH_TR_TRILHO_H    6.0f
 
 void dethero_tempo(char *buf, size_t cap, double seg) {

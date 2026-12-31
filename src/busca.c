@@ -189,7 +189,9 @@ static float buTopoEsq(void) {
 #define BU_MAX_CONSULTA 48
 
 // --- Coluna da direita --------------------------------------------------------
-#define BU_RES_X       (buUmaColuna() ? buX() : buX() + ANC(BU_COL_BASE + BU_COL_GAP))
+// A coluna da esquerda e o vao: ancora acima de 100%, encolhem junto a 90%.
+#define BU_COL_AVANCO  fminf(BU_COL_BASE + BU_COL_GAP, ANC(BU_COL_BASE + BU_COL_GAP))
+#define BU_RES_X       (buUmaColuna() ? buX() : buX() + BU_COL_AVANCO)
 #define BU_RES_Y       buResY()
 #define BU_DIR         buDir()
 // Na largura toda as dicas do rodape ficam sob os resultados: eles param antes delas.
@@ -1945,8 +1947,9 @@ static float buPasso(void) {
   } else {
     // Campo no topo ("Do sistema"): o mesmo passo da tela de duas colunas, e
     // a largura a mais mostra mais cartazes em vez de abrir vaos entre eles.
-    if (buCampoTopo()) larg -= ANC(BU_COL_BASE + BU_COL_GAP);
-    float passo = (larg - 4.0f * 22.0f) / 5.0f + 22.0f;
+    if (buCampoTopo()) larg -= BU_COL_AVANCO;
+    // A 90% o passo encolhe junto do cartaz, e entra mais um na fileira.
+    float passo = (larg * fminf(1.0f, gfx_escala_txt()) - 4.0f * 22.0f) / 5.0f + 22.0f;
     return gfx_escala_txt() != 1.0f ? fmaxf(passo, BU_CARTAZ_W + 22.0f) : passo;
   }
 }
@@ -2517,15 +2520,15 @@ static void buArte(GfxRect r, const char *url, float raioPx, float a) {
 static GfxRect buCampoRect(void) {
   GfxRect c = { buX(), buTopoEsq(), BU_COL_W, BU_CAMPO_H };
   if (buCampoTopo()) {   // metade da largura, centrado sobre os resultados
-    c.w = fminf(c.w, celLivre ? 800.0f : ANC(960.0f));
+    c.w = fminf(c.w, celLivre ? 800.0f : fminf(960.0f, ANC(960.0f)));
     c.x = (buX() + buDir() - c.w) * 0.5f;
     // A ilha do relogio cresce com um aviso (e mais ainda aberta): a ponta direita do
     // campo recua com ela, no mesmo passo, e o texto nao sai do lugar.
     float ix, iy, iw, ih;
     if (layout_tv_ativo() && ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih)) {
-      const float e = gfx_escala_txt();   // a ilha vem em px reais
-      if (ix > NV_LAYOUT_REAL_W * 0.5f && iy < (c.y + c.h) * e && iy + ih > c.y * e)
-        c.w = fmaxf(420.0f, fminf(c.w, ix / e - 20.0f - c.x));
+      // A 90% a ilha e a pagina medem na mesma camada (ilha_rect nao e px real).
+      if (ix > NV_TELA_W * 0.5f && iy < c.y + c.h && iy + ih > c.y)
+        c.w = fmaxf(420.0f, fminf(c.w, ix - 20.0f - c.x));
     }
   }
   return c;

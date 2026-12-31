@@ -13217,7 +13217,7 @@ void player_desenhar(Uint32 agora) {
     pd.modal = 1;
     pd.w = w;
     pd.h = h;
-    pd.destino = (GfxRect){ (NV_VTELA_W - w) * 0.5f, 398.0f, w, h };
+    pd.destino = (GfxRect){ (NV_VTELA_W - w) * 0.5f, 398.0f + (NV_VTELA_H - NV_LAYOUT_REAL_H) * 0.5f, w, h };
     pd.corpo = corpoContrib;
     plrilha_pedir(&pd);
   }
@@ -13569,7 +13569,8 @@ void player_desenhar(Uint32 agora) {
       double ringFill = juntosui_anel_carga_player(0u, &ringA);
       if (ringFill > 0.001 && ringA > 0.001) {
         ESCALA_INI();
-        GfxRect anel = { 1810.0f, 41.0f, 44.0f, 44.0f };
+        GfxRect anel = { 1810.0f + NV_VTELA_W - NV_LAYOUT_REAL_W + REL_MARGEM_D - REL_MARGEM_D / gfx_escala_txt(),
+                         REL_TOPO / gfx_escala_txt() + 6.0f, 44.0f, 44.0f };
         gfx_anel(anel, 0.5f, 3.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
                  GFX_TOK_A(NV_C_GLASS_DIVIDER) * (float)ringA * entrada);
         gfx_arco(anel, 3.0f, 0.0f, (float)ringFill,
@@ -13603,7 +13604,8 @@ void player_desenhar(Uint32 agora) {
     double ringFill = juntosui_anel_carga_player(0u, &ringA);
     if (ringFill > 0.001 && ringA > 0.001) {
       ESCALA_INI();
-      GfxRect anel = { 1810.0f, 41.0f, 44.0f, 44.0f };
+      GfxRect anel = { 1810.0f + NV_VTELA_W - NV_LAYOUT_REAL_W + REL_MARGEM_D - REL_MARGEM_D / gfx_escala_txt(),
+                         REL_TOPO / gfx_escala_txt() + 6.0f, 44.0f, 44.0f };
       gfx_anel(anel, 0.5f, 3.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
                GFX_TOK_A(NV_C_GLASS_DIVIDER) * (float)ringA * entrada);
       gfx_arco(anel, 3.0f, 0.0f, (float)ringFill,
@@ -14176,7 +14178,7 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   GfxRect orig;
   juntosui_cancelar_pressao_foco();
   if (!plrilha_rect(&orig) || orig.w <= 0.0f)
-    orig = (GfxRect){ NV_VTELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };
+    orig = (GfxRect){ NV_VTELA_W - REL_MARGEM_D / gfx_escala_txt() - REL_W, REL_TOPO / gfx_escala_txt(), REL_W, REL_H };
   opcoes.voltarAtivo = 0;
   opcoes.voltarT = 0.0f;
   opcoes.scroll = opcoes.scrollV = 0.0f;
