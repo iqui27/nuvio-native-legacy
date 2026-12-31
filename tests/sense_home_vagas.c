@@ -16,6 +16,9 @@ const CatItem *cat_item(int i) { return i >= 0 && i < 14 ? &itens[i] : NULL; }
 int cat_n_fileiras(void) { return nHome; }
 const CatFileira *cat_fileira(int i) { return i == 0 ? &casa : NULL; }
 int cat_visto(const CatItem *c) { (void)c; return 0; }
+static ProgRegistro aberto;
+int prog_ler(ProgRegistro *d, int n) { if (n < 1 || !aberto.durSeg) return 0; d[0] = aberto; return 1; }
+int farol_fileira(const char *c) { (void)c; return 1; }
 int cat_indice_por_imdb(const char *id) { for (int i = 0; i < 14; i++) if (!strcmp(itens[i].imdb, id)) return i; return -1; }
 int faroldica_permitido(const char *i, const char *t) { (void)i; (void)t; return 1; }
 int farolacha_minutos_meta(const char *m) { (void)m; return 90; }
@@ -70,5 +73,10 @@ int main(void) {
   emSeguro = 1; assert(prometidas() == 0); emSeguro = 0;
   // A vaga sumiu entre a pagina abrir e o aceite: a fileira nova cede, a da pessoa fica.
   daPessoa(4); assert(prometidas() == 2); daPessoa(6); hoAplicar(); assert(Des.nN == 0 && minhas() == 6 && !strcmp(usr[0], "minha_0"));
+  // "Sua noite": o filme deixado pela metade não volta como filme inteiro.
+  snprintf(aberto.contentId, sizeof aberto.contentId, "%s", itens[0].imdb); snprintf(aberto.tipo, sizeof aberto.tipo, "movie");
+  aberto.durSeg = 9000; aberto.posSeg = 6600; aberto.lastWatchedMs = (long long)time(NULL) * 1000;
+  assert(noMontarAte(1, 300) == 2 && !strcmp(Nt.b[0][0].t.imdb, itens[0].imdb) && Nt.nOp[1] == 3);
+  for (int j = 0; j < Nt.nOp[1]; j++) assert(strcmp(Nt.b[1][j].t.imdb, itens[0].imdb));
   puts("sense_home_vagas: ok"); return 0;
 }

@@ -35,7 +35,7 @@ static int noMontarAte(int pf, int limite) {
   { const int cabe = resta - soma, k = Nt.n;
     for (int f = 0; f < cat_n_fileiras() && Nt.nOp[k] < 3; f++) { const CatFileira *q = cat_fileira(f); if (!q || !farol_fileira(q->chave)) continue;
       for (int i = 0; i < q->n && Nt.nOp[k] < 3; i++) { const CatItem *c = cat_item(q->ini + i); int m, rep = 0; Bloco *b; if (!c || strcmp(c->tipo, "movie") || cat_visto(c)) continue; m = farolacha_minutos_meta(c->meta); if (m < 60 || m > cabe || !faroldica_permitido(c->imdb, c->tipo)) continue;
-        for (int j = 0; j < Nt.nOp[k]; j++) rep |= !strcmp(Nt.b[k][j].t.imdb, c->imdb); if (rep) continue; b = &Nt.b[k][Nt.nOp[k]++]; deItem(&b->t, c); b->min = m; snprintf(b->frase, sizeof b->frase, "%s", c->titulo); } }
+        for (int a = 0; a <= k; a++) for (int j = 0; j < Nt.nOp[a]; j++) rep |= !strcmp(Nt.b[a][j].t.imdb, c->imdb); if (rep) continue; b = &Nt.b[k][Nt.nOp[k]++]; deItem(&b->t, c); b->min = m; snprintf(b->frase, sizeof b->frase, "%s", c->titulo); } }
     if (Nt.nOp[k]) { Nt.filme = k; Nt.n++; } }
   return Nt.n;
 }
