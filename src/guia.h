@@ -255,6 +255,9 @@ int guia_fonte_url_ler(int i, char *url, size_t n);
 int guia_fonte_url_trocar(int i, const char *url, char *nova, size_t n);
 int guia_vod_item(int i,G5Item *out);
 const char *guia_vod_origem(const char *source);
+/* 1 antes e 0 depois de passar por TODOS os canais no mesmo quadro: guarda, so nesse
+ * intervalo, quais fontes estao ligadas e quais categorias estao ocultas. */
+void guia_lote(int ligar);
 int  guia_canal_campos(int i, const char **id, const char **nome, const char **logo,
                        const char **cat, const char **base);
 /* Unfiltered metadata for the authenticated parental rule editor only. */

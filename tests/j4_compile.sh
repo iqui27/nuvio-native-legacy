@@ -17,7 +17,7 @@ if [ "$source_test" = tests/pessoas_shot.c ]; then flags+=('-DNV_REC_URL="http:/
 for source in src/*.c src/dts/*.c "$source_test"; do
   case "$source" in src/main.c) continue;; esac
   case "$source_test:$source" in
-    tests/guiapreview.c:src/guia.c|tests/guiapreview.c:src/guiav5ui.c|tests/esportes_v5_shot.c:src/guia.c|tests/esportes_v5_shot.c:src/guiav5ui.c|tests/esportes_v5_shot.c:src/esportes.c|tests/nav21.c:src/app.c|tests/pessoas_shot.c:src/pessoas.c|tests/pessoas_shot.c:src/recomenda.c|tests/social_tela_shot.c:src/social.c|tests/filmografia_shot.c:src/filmodados.c) continue;;
+    tests/guia_lista_grande.c:src/guia.c|tests/guia_lista_grande.c:src/guiav5ui.c|tests/guiapreview.c:src/guia.c|tests/guiapreview.c:src/guiav5ui.c|tests/esportes_v5_shot.c:src/guia.c|tests/esportes_v5_shot.c:src/guiav5ui.c|tests/esportes_v5_shot.c:src/esportes.c|tests/nav21.c:src/app.c|tests/pessoas_shot.c:src/pessoas.c|tests/pessoas_shot.c:src/recomenda.c|tests/social_tela_shot.c:src/social.c|tests/filmografia_shot.c:src/filmodados.c) continue;;
   esac
   object="$work/$(basename "$source" .c).o"
   "${compiler[@]}" -c "$source" -o "$object" -O1 -g -Isrc \
