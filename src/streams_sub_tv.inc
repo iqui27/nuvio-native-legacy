@@ -173,7 +173,7 @@ static void fonTvSubOcultas(GfxRect c, float X, float dt, int pt, float a) {
     ftv_icone(l[j].ic, r.x + 22, cy, 28, f, 1, a);
     ftv_texto(TXT_V2_LN, l[j].nome, r.x + 72, cy, b[0] ? 380 : 520, 0, f, 1, a);
     ftv_texto(TXT_G20M, b, r.x + r.w - 98, cy, 140, 1, f, .66f, a);
-    ftv_chave(r.x + r.w - 80, cy, sub.chave[j].x, f, a);
+    ftv_chave(r.x + r.w - 86, cy, sub.chave[j].x, f, a);
     ftv_item_fim();
   }
   ftv_texto(TXT_G20M, i18n("Desligue um para ver o que ele esconde."), X + 36, y + 64.0f * q + 28, 688, 0, 0, .66f, a);
@@ -220,7 +220,7 @@ static void fonTvSubPartes(GfxRect c, float X, float dt, int pt, Uint32 agora, f
       ftv_texto(TXT_V2_LN, i18n(ptAirMsg[0] ? ptAirMsg : "Guardar no Airlock"), r.x + 72, cy, 520, 0, f, 1, a);
       if (!sub.quais) { sub.chave[0].x = (float)ptL.airlock; sub.quais = 1; }
       anim_mola_exata(&sub.chave[0].x, &sub.chave[0].v, (float)(ptAirOcupado ? !ptL.airlock : ptL.airlock), dt, 20.0f, .8f);
-      ftv_chave(r.x + r.w - 80, cy, sub.chave[0].x, f, a * (ptAirOcupado ? .6f : 1));
+      ftv_chave(r.x + r.w - 86, cy, sub.chave[0].x, f, a * (ptAirOcupado ? .6f : 1));
     } else if (ln->tipo == PR_COPIA) {
       const ParteCopia *q = &ptL.copias[ln->idx]; char t[64]; float w;
       if (formatarGB(q->epBytes, gb, sizeof gb)) snprintf(gb + strlen(gb), sizeof gb - strlen(gb), " GB");

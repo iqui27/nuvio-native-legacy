@@ -193,6 +193,7 @@ typedef struct {
   char url[4096], idioma[24], cabs[2048];
   int excl[16], nExcl;
   LegRefOrcamento orc;
+  int soIndice;            // copiado no pedido: nao muda no meio do trabalho
   LegendaDocumento *(*local)(const char *, uint64_t, const int *, int);
 } Pedido;
 
@@ -1248,7 +1249,7 @@ static LegendaDocumento *coletar(Job *j, LegRefStatus *st) {
   }
   (void)posInfo;
   // .tpk 6+: a referencia sai so do indice (ver coletarIndice).
-  if (modoIndice) { doc = coletarIndice(j, st, fx, nF, segData, posCues, escala); goto fim; }
+  if (j->p.soIndice) { doc = coletarIndice(j, st, fx, nF, segData, posCues, escala); goto fim; }
   // 2. As faixas candidatas: texto, nao letreiro, nao comentario, nao
   // excluidas; em ordem de preferencia (ordenar).
   {
@@ -1414,7 +1415,7 @@ static void *trabalhar(void *u) {
     // Modo so indice: o indice ja da a faixa INTEIRA em 2-4 Ranges; a janela
     // local do mkvass (so um trecho) fica para o modo de sempre.
     atomic_fetch_add(&emRede, 1);
-    doc = j.p.local && !modoIndice ? j.p.local(j.p.url, j.p.sessao, j.p.excl, j.p.nExcl) : NULL;
+    doc = j.p.local && !j.p.soIndice ? j.p.local(j.p.url, j.p.sessao, j.p.excl, j.p.nExcl) : NULL;
     if (doc) {
       const LegendaDocumentoInfo *info = legenda_documento_info(doc);
       int n = 0, faixa = 0; legenda_documento_dados(doc, &n);
@@ -1575,8 +1576,8 @@ static LegendaDocumento *(*fonteLocal)(const char *, uint64_t, const int *, int)
 void legref_fonte_local(LegendaDocumento *(*f)(const char *, uint64_t, const int *, int)) { fonteLocal = f; }
 void legref_fonte_cabecalhos(const char *(*f)(void)) { fonteCabs = f; }
 
-uint64_t legref_pedir(LegRef *r, const char *url, uint64_t sessao, const char *idioma,
-                      const int *excluidas, int nExcluidas, const LegRefOrcamento *orc) {
+static uint64_t pedir(LegRef *r, const char *url, uint64_t sessao, const char *idioma,
+                      const int *excluidas, int nExcluidas, const LegRefOrcamento *orc, int soIndice) {
   LegendaDocumento *velho; uint64_t id; int i;
   if (!r || !url || !*url || strlen(url) >= sizeof r->ped.url || !orc ||
       orc->maxBytes <= 0 || orc->maxPedidos <= 0) return 0;
@@ -1585,6 +1586,7 @@ uint64_t legref_pedir(LegRef *r, const char *url, uint64_t sessao, const char *i
   id = ++r->gerador;
   memset(&r->ped, 0, sizeof r->ped);
   r->ped.id = id; r->ped.sessao = sessao; r->ped.orc = *orc; r->ped.local = fonteLocal;
+  r->ped.soIndice = soIndice;
   snprintf(r->ped.url, sizeof r->ped.url, "%s", url);
   snprintf(r->ped.idioma, sizeof r->ped.idioma, "%s", idioma ? idioma : "");
   snprintf(r->ped.cabs, sizeof r->ped.cabs, "%s", fonteCabs && fonteCabs() ? fonteCabs() : "");
@@ -1597,6 +1599,16 @@ uint64_t legref_pedir(LegRef *r, const char *url, uint64_t sessao, const char *i
   pthread_mutex_unlock(&r->m);
   legenda_documento_liberar(velho);
   return id;
+}
+
+uint64_t legref_pedir(LegRef *r, const char *url, uint64_t sessao, const char *idioma,
+                      const int *excluidas, int nExcluidas, const LegRefOrcamento *orc) {
+  return pedir(r, url, sessao, idioma, excluidas, nExcluidas, orc, modoIndice);
+}
+
+uint64_t legref_pedir_indice(LegRef *r, const char *url, uint64_t sessao, const char *idioma,
+                             const int *excluidas, int nExcluidas, const LegRefOrcamento *orc) {
+  return pedir(r, url, sessao, idioma, excluidas, nExcluidas, orc, 1);
 }
 
 void legref_cancelar(LegRef *r) {

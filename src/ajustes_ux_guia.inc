@@ -242,7 +242,7 @@ static float guiaNovoMarca(const char *s, float x, float yc, float a) {
   gfx_cor((GfxRect){ x, yc - 3, 6, 6 }, 0.5f, ar, ag, ab, a);
   { char up[64];
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(s));
-    w = txt_tracking(TXT_AJ_MINI12, up, r, g, b, x + 13, yc - 7.5f, a, 1.56f); }
+    w = txt_tracking(TXT_PAPEL_MIN, up, r, g, b, x + 13, yc - 7.5f, a, 1.56f); }
   return 13 + w;
 }
 // O "Onde fica": cada alternativa numa linha ("ou" na frente da segunda), os
@@ -336,15 +336,15 @@ static float guiaFonteLinha(int foco, const char *mk, int pilula, const char *gb
     char up[64];
     float tw;
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(mk));
-    tw = txt_tracking(TXT_AJ_MINI12, up, 0, 0, 0, -1, 0, 0, 1.44f);
+    tw = txt_tracking(TXT_PAPEL_MIN, up, 0, 0, 0, -1, 0, 0, 1.44f);
     gfx_cor((GfxRect){ x, yy, tw + 22, 23 }, 0.5f, ar, ag, ab, 1);
-    { int t = ajTinta(); txt_tracking(TXT_AJ_MINI12, up, t, t, t, x + 11, yy + 4.5f, 1, 1.44f); }
+    { int t = ajTinta(); txt_tracking(TXT_PAPEL_MIN, up, t, t, t, x + 11, yy + 4.5f, 1, 1.44f); }
     yy += 33;
   } else if (mk) {
     char up[64];
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(mk));
     gfx_cor((GfxRect){ x, yy + 4, 7, 7 }, 0.5f, ar, ag, ab, 1);
-    txt_tracking(TXT_AJ_CAPS13, up, r8, g8, b8, x + 15, yy, 1, 1.56f);
+    txt_tracking(TXT_PAPEL_MIN, up, r8, g8, b8, x + 15, yy, 1, 1.56f);
     yy += 21;
   }
   { TxtLinha n = txt_linha(TXT_G26B, "3 Body Problem", AJ_TX), e = ajTxt(TXT_AJ_18, "Temporada 1 Episódio 3");

@@ -995,15 +995,17 @@ static void contaFocoLinha(GfxRect r, float a) {
 // passo 78. O veu de fundo cobre a tela inteira: o foco da tela de tras some
 // sob ele enquanto o painel tem o input.
 static void contaDesenhar(float a) {
+  TXT_INI();   // a placa segue a interface a 90%; a margem fica no mesmo pixel
+  const float k90 = gfx_escala_txt(), x0 = 48.0f / k90;
   const ContaPerfil *p = perfis_item_ativo();
   const char *rot[CONTA_N] = { i18n("Trocar de perfil"), i18n("Perfil e Stats"), i18n("Ajustes") };
   static const char *const ICO[CONTA_N] = { "aj_users", "aj_chart-column", "aj_settings" };
   float tw = NV_LAYOUT_REAL_W / gfx_escala(), th = NV_LAYOUT_REAL_H / gfx_escala();
-  float vr, vg, vb, va, y = 120.0f + 8.0f * (1.0f - a);
+  float vr, vg, vb, va, y = 120.0f / k90 + 8.0f * (1.0f - a);
   int vidro = ajustes_vidro(), k = 0;
   float pa = anim_clamp(a * 1.8f, 0.0f, 1.0f);   // a placa cobre a da barra antes de ela sair
-  GfxRect painel = { 48.0f, y, 400.0f, 354.0f };
-  GfxRect av = { 76.0f, y + 28.0f, 56.0f, 56.0f };
+  GfxRect painel = { x0, y, 400.0f, 354.0f };
+  GfxRect av = { x0 + 28.0f, y + 28.0f, 56.0f, 56.0f };
   float raio = (float)NV_R_PANEL_LG / painel.h;
 
   contaTok(vidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, &vr, &vg, &vb, &va);
@@ -1057,24 +1059,25 @@ static void contaDesenhar(float a) {
     TxtLinha sub = txt_linha_corta_bruta(TXT_CAPTION2, sessao_logada() ? i18n("Conta Nuvio") : i18n("Sua conta"),
                                          243, 242, 239, 255, 280.0f);
     float alto = nome.h + 2.0f + sub.h, y0 = av.y + (av.h - alto) * 0.5f;
-    txt_desenhar_alpha(nome, 146.0f, y0, a);
-    txt_desenhar_alpha(sub, 146.0f, y0 + nome.h + 2.0f, a * 0.62f); }
+    txt_desenhar_alpha(nome, x0 + 98.0f, y0, a);
+    txt_desenhar_alpha(sub, x0 + 98.0f, y0 + nome.h + 2.0f, a * 0.62f); }
 
   for (int i = 0; i < CONTA_N; i++) {
     GfxRect r;
     float cy;
     if (!contaMostra(i)) continue;
-    r = (GfxRect){ 68.0f, y + 106.0f + (float)k++ * 78.0f, 360.0f, 72.0f };
+    r = (GfxRect){ x0 + 20.0f, y + 106.0f + (float)k++ * 78.0f, 360.0f, 72.0f };
     cy = r.y + r.h * 0.5f;
     { static char dono;
       float f = foco_vivo(&dono, i, i == contaLinha);
       if (f > 0.01f) contaFocoLinha(r, a * f); }
-    gfx_icone((GfxRect){ 93.0f, cy - 12.0f, 24.0f, 24.0f }, ICO[i],
+    gfx_icone((GfxRect){ x0 + 45.0f, cy - 12.0f, 24.0f, 24.0f }, ICO[i],
               NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a);
     { TxtLinha l = txt_linha_corta_bruta(TXT_BODY, rot[i], 255, 255, 255, 255, r.w - 86.0f);
-      txt_desenhar_tom(l, 134.0f, cy - l.h * 0.5f, NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a); }
+      txt_desenhar_tom(l, x0 + 86.0f, cy - l.h * 0.5f, NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a); }
     if (conta) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, contaClique, i, 0);
   }
+  TXT_FIM();
 }
 
 #ifdef NV_SHOT_HOOKS

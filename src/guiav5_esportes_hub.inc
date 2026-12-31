@@ -19,7 +19,7 @@ static void gs_hub_agenda_sync(void) {
     }
   }
   gs_agenda_n = 0;
-  for (int i = 0; i < gs_n && gs_agenda_n < 4; i++) {
+  for (int i = 0; i < gs_n && gs_agenda_n < GS_AGENDA_LIN; i++) {
     gs_agenda_ids[gs_agenda_n++] = i;
   }
   if (gs_agenda_n == 0) {
@@ -104,7 +104,7 @@ static void gs_hub_hold(int id, int unused) {
   }
   if (ev) {
     focus = id;
-    gs_watch_abrir(ev, (GfxRect){48.0f, 208.0f, 1196.0f, 496.0f});
+    gs_watch_abrir(ev, gs_r_hero());
   }
 }
 
@@ -130,6 +130,7 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
   gs_disco((GfxRect){heroR.x + heroR.w - 76.0f, heroR.y + 24.0f, 48.0f, 48.0f}, "aj_volume-x", 22.0f);
   gfx_opacidade_grupo = og * alpha * gs_hub_hero_txt;
 
+  heroR.y += (heroR.h - 496.0f) * 0.5f;   /* daqui para baixo so o texto, no meio da altura */
   float cx = heroR.x + 32.0f, dir = cx + 520.0f;
   float cy = heroR.y + 97.0f;
   const char *stBadge = e->estado == 1 ? i18n("Ao vivo")
@@ -137,7 +138,7 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
                       : i18n("Em breve");
   float bw = gd_larg(GD_MIN, stBadge) + 40.0f;
   gs_cor((GfxRect){cx, cy, bw, 31.0f}, 15.5f, e->estado == 1 ? NV_C_STATUS_RED_TINT : NV_C_GLASS_CHIP, 1.0f);
-  gs_cor((GfxRect){cx + 12.0f, cy + 11.5f, 8.0f, 8.0f}, 4.0f, e->estado == 1 ? NV_C_STATUS_RED : NV_C_GLASS_FG_66, 1.0f);
+  gs_cor((GfxRect){cx + 12.0f, cy + 11.5f, 8.0f, 8.0f}, 4.0f, e->estado == 1 ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_66, 1.0f);
   gd_tx(GD_MIN, stBadge, NV_C_GLASS_FG, cx + 28.0f, cy + 7.0f, 300.0f);
 
   /* Relogio do jogo (oculto com «Ocultar placares») ou dia e hora do inicio. */
@@ -267,7 +268,7 @@ static void gs_hub_draw_inner(int draw_hero) {
   /* 1. Titulo e atalhos (y 116..188). */
   {
     const char *tit = i18n("Esportes");
-    gd_tx(TXT_VOD_40B, tit, NV_C_GLASS_FG, GV_MX, 128.0f, 500.0f);
+    gd_tx(TXT_VOD_40B, tit, NV_C_GLASS_FG, GV_MX, 128.0f + GS_DY, 500.0f);
     struct { int id, lit; const char *t, *ico; } p[5] = {
       {2021, query[0] != 0, query[0] ? query : i18n("Buscar"), "aj_search"},
       {2010, gs_hub_league[0] != 0 || gs_sport >= 0, i18n("Ligas e esportes"), "aj_rows-3"},
@@ -278,8 +279,8 @@ static void gs_hub_draw_inner(int draw_hero) {
     for (int i = 0; i < 5; i++) { w[i] = gs_pilula_w(p[i].t, p[i].ico, 20.0f, 10.0f, 0); if (!i) w[i] = fminf(w[i], 260.0f); x -= w[i]; }
     x -= 24.0f * 4.0f;
     float tw = gd_larg(TXT_VOD_40B, tit);
-    gd_tx(GD_BODYL, i18n("Ao vivo e a seguir"), NV_C_GLASS_MUT, GV_MX + tw + 24.0f, 139.0f, x - (GV_MX + tw + 48.0f));
-    for (int i = 0; i < 5; i++) { gs_pilula(p[i].id, p[i].t, p[i].ico, x, 124.0f, w[i], NV_C_GLASS_CHIP, p[i].lit); x += w[i] + 24.0f; }
+    gd_tx(GD_BODYL, i18n("Ao vivo e a seguir"), NV_C_GLASS_MUT, GV_MX + tw + 24.0f, 139.0f + GS_DY, x - (GV_MX + tw + 48.0f));
+    for (int i = 0; i < 5; i++) { gs_pilula(p[i].id, p[i].t, p[i].ico, x, 124.0f + GS_DY, w[i], NV_C_GLASS_CHIP, p[i].lit); x += w[i] + 24.0f; }
   }
 
   /* 2. Hero (48, 208, 1196, 496) + Agenda column (1268, 208, 604, 496) */
@@ -287,8 +288,8 @@ static void gs_hub_draw_inner(int draw_hero) {
   if (draw_hero && gv_reg && focus < 0 && gs_agenda_n > 0) focus = 2060;
   {
     float heroW = GV_MW * 1196.0f / 1824.0f, midGap = 28.0f;
-    GfxRect heroR = {GV_MX, 208.0f, heroW, 496.0f};
-    GfxRect agR = {GV_MX + heroW + midGap, 208.0f, GV_MW - heroW - midGap, 496.0f};
+    GfxRect heroR = {GV_MX, gs_r_hero().y, heroW, gs_r_hero().h};
+    GfxRect agR = {GV_MX + heroW + midGap, heroR.y, GV_MW - heroW - midGap, heroR.h};
     int est = gs_agenda_n > 0 ? 1 : gs_empty_state("esportes-ligas");
 
     if (draw_hero) {
@@ -302,7 +303,7 @@ static void gs_hub_draw_inner(int draw_hero) {
           gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, 1.0f, spoiler, 1);
         }
       } else {
-        float cx = heroR.x + 32.0f, y = heroR.y + 146.0f;
+        float cx = heroR.x + 32.0f, y = heroR.y + (heroR.h - 496.0f) * 0.5f + 146.0f;
         gs_cor(heroR, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
         if (est > 0) {
           plrui_anel_solto(cx + 22.0f, y + 24.0f, 22.0f, SDL_GetTicks(), 0.85f);
@@ -322,22 +323,23 @@ static void gs_hub_draw_inner(int draw_hero) {
       }
     }
 
-    gd_tx(GD_TITLE, i18n("Hoje"), NV_C_GLASS_FG, agR.x, 211.0f, agR.w * 0.55f);
+    gd_tx(GD_TITLE, i18n("Hoje"), NV_C_GLASS_FG, agR.x, 211.0f + GS_DY, agR.w * 0.55f);
     gs_tx_dir(GD_CAP, gs_hub_league_name[0] ? gs_hub_league_name : gs_data(time(NULL)), NV_C_GLASS_MUT,
-              agR.x + agR.w, 219.0f, agR.w * 0.45f);
+              agR.x + agR.w, 219.0f + GS_DY, agR.w * 0.45f);
     if (gs_agenda_n > 0) {
       for (int i = gs_hub_agenda_ini(), l = 0; i < gs_agenda_n; i++, l++)
-        gs_agenda_linha(&gs_games[gs_agenda_ids[i]], 3000 + i, agR.x, 264.0f + 128.0f * (float)l, agR.w, spoiler, gs_hub_hold);
+        gs_agenda_linha(&gs_games[gs_agenda_ids[i]], 3000 + i, agR.x, 264.0f + GS_DY + 128.0f * (float)l, agR.w, spoiler, gs_hub_hold);
     } else if (est <= 0) {
-      gd_tx(GD_BODYL, i18n("Nenhum resultado"), NV_C_GLASS_MUT, agR.x, 288.0f, agR.w);
+      gd_tx(GD_BODYL, i18n("Nenhum resultado"), NV_C_GLASS_MUT, agR.x, 288.0f + GS_DY, agR.w);
     }
   }
 
   /* 3. «Por modalidade»: 4 cartoes 438x218 a cada 462. */
   {
     int slots[4], ns = gs_hub_sport_slots(slots);
-    gd_tx(GD_TITLE, i18n("Por modalidade"), NV_C_GLASS_FG, GV_MX, 728.0f, 600.0f);
-    float cw = (GV_MW - 72.0f) / 4.0f, ch = 218.0f, cy = 778.0f;
+    float pe = GS_PE(996.0f) - 996.0f;
+    gd_tx(GD_TITLE, i18n("Por modalidade"), NV_C_GLASS_FG, GV_MX, 728.0f + pe, 600.0f);
+    float cw = (GV_MW - 72.0f) / 4.0f, ch = 218.0f, cy = 778.0f + pe;
     for (int i = 0; i < ns; i++) {
       int m = slots[i], id = 2070 + i;
       gs_modalidade_cartao(id, m, (GfxRect){GV_MX + (float)i * (cw + 24.0f), cy, cw, ch}, gs_hub_sport_ligas(m));
@@ -371,7 +373,7 @@ static int gs_hub_activate(void) {
       if (ev->estado == 1 && espcasar_resolver_canal_preferido(ev, cid, sizeof cid, NULL, 0, NULL, 0) && cid[0]) {
         if (guia_pedir_canal_id(cid)) return 1;
       }
-      gs_event_open_origem(ev, 0, 0, GS_ORIGEM_HUB_HERO, (GfxRect){48.0f, 208.0f, 1196.0f, 496.0f});
+      gs_event_open_origem(ev, 0, 0, GS_ORIGEM_HUB_HERO, gs_r_hero());
     }
     return 1;
   }
@@ -379,7 +381,7 @@ static int gs_hub_activate(void) {
     gs_hub_agenda_sync();
     if (gs_agenda_n > 0) {
       gs_event_open_origem(&gs_games[gs_agenda_ids[gs_hero_idx]], 0, 0,
-                           GS_ORIGEM_HUB_HERO, (GfxRect){48.0f, 208.0f, 1196.0f, 496.0f});
+                           GS_ORIGEM_HUB_HERO, gs_r_hero());
     }
     return 1;
   }
@@ -405,12 +407,12 @@ static int gs_hub_activate(void) {
     }
     return 1;
   }
-  if (focus >= 3000 && focus < 3004) {
+  if (focus >= 3000 && focus < 3000 + GS_AGENDA_LIN) {
     int at = focus - 3000;
     gs_hub_agenda_sync();
     if (at < gs_agenda_n) {
       gs_event_open_origem(&gs_games[gs_agenda_ids[at]], 1, 0,
-                           GS_ORIGEM_HUB_AGENDA, (GfxRect){48.0f, 208.0f, 1196.0f, 496.0f});
+                           GS_ORIGEM_HUB_AGENDA, gs_r_hero());
     }
     return 1;
   }

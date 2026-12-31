@@ -216,6 +216,9 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float px, float p
   (void)r; (void)tex; (void)modo; (void)foco; (void)px; (void)py;
   (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
+float gfx_escala_tela_txt(void) { return 1.0f; }
+float gfx_escala_txt_entrar(void) { return 1.0f; }
+void gfx_escala_sair(float a) { (void)a; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }

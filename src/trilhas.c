@@ -25,11 +25,19 @@ __attribute__((weak)) const NotaFicha *nota_filme_ficha(const char *imdb) { (voi
 #include <stdio.h>
 #include <string.h>
 
-#define Q_W 1920.0f
-#define Q_H 1080.0f
-#define MG 96.0f
+// Interface abaixo de 100%: a pagina inteira na tela virtual (1920 / fator), como em
+// conquistas.c. O nome fica preso ao topo, os cartazes ao pe, e o filme entre os dois.
+static float trFator(void) { float k = gfx_escala_txt(); return k < 1.0f ? k : 1.0f; }
+#define TR_ANC(v) ((v) / trFator())             // fica no mesmo pixel real
+#define Q_W TR_ANC(1920.0f)
+#define Q_H TR_ANC(1080.0f)
+#define MG TR_ANC(96.0f)
+#define TOPO_DY (TR_ANC(52.0f) - 52.0f)
+#define PE_DY (TR_ANC(960.0f) - 960.0f)
+#define MEIO_DY ((TOPO_DY + PE_DY) * .5f)
+#define FICHA_X (MG + 340.0f)
 #define CARD_W 136.0f
-#define PASSO_X 350.0f       // cartaz e, ao lado, por que ele esta na lista
+#define PASSO_X ((Q_W - 2 * MG + 22) / VISIVEIS)   // 350 em 100%: cartaz e, ao lado, por que ele esta na lista
 #define VISIVEIS 5
 
 enum { B_VOLTAR = 1, B_RETOMAR, B_BADGE, B_VER, B_VISTO, P_PASSO0 = 100 };
@@ -151,8 +159,8 @@ static unsigned assina(void) {
   return pn_rgb(c, 255);
 }
 static void razao(const char *nome, const char *s, float y) {
-  texto(PN_TXT(BODY_L_STRONG), nome, 436, y, 700, assina());
-  txt_bloco_corta_bruto(PN_TXT(BODY_L), s, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + 436, oy + y + 32, 660, 30, .88f, 3);
+  texto(PN_TXT(BODY_L_STRONG), nome, FICHA_X, y, 700, assina());
+  txt_bloco_corta_bruto(PN_TXT(BODY_L), s, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + FICHA_X, oy + y + 32, 660, 30, .88f, 3);
 }
 int trilhas_poster(const CqPasso *p, char *url, size_t tam) {
   CatItem ci={0};
@@ -175,14 +183,14 @@ static void arte(GfxRect r, const char *url, float a) {
 static void cartao(int i) {
   const CqPasso *p = &tr->p[i];
   float x = MG + (i - primeiro) * PASSO_X, f = pn_vivo(&passo, i, foco == P_PASSO0 + i);
-  GfxRect r = em(x, 756, CARD_W, CARD_W * 1.5f), g = pn_maior(r, 7, 10.5f, f);
+  GfxRect r = em(x, 756 + PE_DY, CARD_W, CARD_W * 1.5f), g = pn_maior(r, 7, 10.5f, f);
   char url[NV_ARTE_URL_MAX], b[24];
   trilhas_poster(p, url, sizeof url);
   gfx_sombra_caixa_sob(g, pn_cartaz_raio(g.w), 0, 6 + 12 * f, 16 + 22 * f, NV_C_PN_SOMBRA_LARGA, .5f + .5f * pn_luz(f));
   if (f > .004f) { GfxRect fio = pn_maior(g, 2, 2, 1); gfx_cor(fio, (pn_cartaz_raio(g.w) + 2) / fio.h, 1, 1, 1, .85f * pn_luz(f)); }
   arte(g, url, visto[i] || i == passo ? 1 : .62f);
   float tx = x + CARD_W + 18, w = PASSO_X - CARD_W - 40;
-  float y = 760 + txt_bloco_corta_bruto(PN_TXT(BODY_L_STRONG), p->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + tx, oy + 760, w, 27, .72f + .28f * pn_luz(f), 3);
+  float y = 760 + PE_DY + txt_bloco_corta_bruto(PN_TXT(BODY_L_STRONG), p->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + tx, oy + 760 + PE_DY, w, 27, .72f + .28f * pn_luz(f), 3);
   snprintf(b, sizeof b, "%d", p->ano);
   texto(PN_TXT(LABEL_S), b, tx, y + 4, w, NV_C_GLASS_FG_66);
   if (visto[i]) { unsigned c = assina(); gfx_icone(em(tx, y + 34, 20, 20), "aj_check", GFX_TOK_RGB(c), 1); }
@@ -194,7 +202,8 @@ void trilhas_desenhar(Uint32 agora) {
   const CqPasso *p = &tr->p[passo];
   char url[NV_ARTE_URL_MAX], b[320];
   int internacional = strcmp(tr->id, "oscar-melhor-filme") != 0;
-  ESCALA_REAL_INI();
+  float ant = gfx_escala();
+  gfx_escala_sair(trFator());
   ox=(NV_TELA_W-Q_W)*.5f; oy=(NV_TELA_H-Q_H)*.5f;
   gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,GFX_TOK_RGB(ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL),1);
   snprintf(b, sizeof b, "https://images.metahub.space/background/medium/%s/img", p->imdb);
@@ -213,29 +222,29 @@ void trilhas_desenhar(Uint32 agora) {
   }
   const char *nome = internacional ? i18n("Oscar de Melhor Filme Internacional") : i18n("Os vencedores do Oscar de Melhor Filme");
   TxtEstilo hero = F00_TXT(DISPLAY);              // o nome grande e o do filme
-  texto(hero, nome, MG, 52, 1200, NV_C_GLASS_FG);
+  texto(hero, nome, MG, 52 + TOPO_DY, 1200, NV_C_GLASS_FG);
   snprintf(b, sizeof b, i18n("%d de %d vistos"), nvistos, tr->n);
-  texto(PN_TXT(BODY_L), b, MG + fminf(1200, (float)txt_largura(hero, nome)) + 22, 68, 360, NV_C_GLASS_FG_66);
-  texto(PN_TXT(SECTION), jortxt_jornada(CACA_TRILHA, 0, tr->id), MG, 110, 1400, NV_C_GLASS_FG_66);
+  texto(PN_TXT(BODY_L), b, MG + fminf(1200, (float)txt_largura(hero, nome)) + 22, 68 + TOPO_DY, 360, NV_C_GLASS_FG_66);
+  texto(PN_TXT(SECTION), jortxt_jornada(CACA_TRILHA, 0, tr->id), MG, 110 + TOPO_DY, 1400, NV_C_GLASS_FG_66);
 
   // O filme escolhido: o que e, por que esta aqui e o que ele tem com a pessoa.
   trilhas_poster(p, url, sizeof url);
-  arte(em(MG, 196, 300, 450), url, 1);
-  texto(F00_TXT(HERO), p->titulo, 436, 190, 1100, NV_C_GLASS_FG);
+  arte(em(MG, 196 + MEIO_DY, 300, 450), url, 1);
+  texto(F00_TXT(HERO), p->titulo, FICHA_X, 190 + MEIO_DY, 1100, NV_C_GLASS_FG);
   const NotaFicha *c = nota_filme_ficha(p->imdb);
   snprintf(b, sizeof b, i18n("Filme %d de %d"), passo + 1, tr->n);
   snprintf(b + strlen(b), sizeof b - strlen(b), " · %d%s%s", p->ano, c && c->direcao[0] ? " · " : "", c ? c->direcao : "");
   if (c && c->minutos) snprintf(b + strlen(b), sizeof b - strlen(b), " · %d h %02d", c->minutos / 60, c->minutos % 60);
-  texto(PN_TXT(SECTION), b, 436, 260, 1100, NV_C_GLASS_FG_66);
+  texto(PN_TXT(SECTION), b, FICHA_X, 260 + MEIO_DY, 1100, NV_C_GLASS_FG_66);
   const char *por = jortxt_porque(tr->id, p->imdb), *voce = jortxt_para_voce(p->imdb);
-  float y = 318;
+  float y = 318 + MEIO_DY;
   if (por) { razao(i18n("Por que está aqui"), por, y); y += 140; }
   if (!voce && nota_filme(p->imdb, NOTA_ANTES)) razao(i18n("Bom saber"), nota_filme(p->imdb, NOTA_ANTES), y);
   else if (voce) razao(i18n("Para você"), voce, y);
-  float x = botao(436, 590, i18n("Assistir"), "aj_play", B_VER);
-  x = botao(x, 590, i18n(visto[passo] ? "Desmarcar como assistido" : "Marcar como visto"), "aj_check", B_VISTO);
-  x = botao(x, 590, i18n("Próximo não visto"), "aj_arrow-right", B_RETOMAR);
-  botao(x, 590, i18n("Ver o cristal"), "aj_award", B_BADGE);
+  float x = botao(FICHA_X, 590 + MEIO_DY, i18n("Assistir"), "aj_play", B_VER);
+  x = botao(x, 590 + MEIO_DY, i18n(visto[passo] ? "Desmarcar como assistido" : "Marcar como visto"), "aj_check", B_VISTO);
+  x = botao(x, 590 + MEIO_DY, i18n("Próximo não visto"), "aj_arrow-right", B_RETOMAR);
+  botao(x, 590 + MEIO_DY, i18n("Ver o cristal"), "aj_award", B_BADGE);
 
   for (int i=primeiro;i<tr->n && i<primeiro+VISIVEIS;i++) cartao(i);
   // Aquece os proximos cartazes depois dos visiveis.
@@ -243,5 +252,5 @@ void trilhas_desenhar(Uint32 agora) {
     trilhas_poster(&tr->p[i],url,sizeof url);
     tex_obter_larg(url,CARD_W);
   }
-  ESCALA_REAL_FIM();
+  gfx_escala_sair(ant);
 }

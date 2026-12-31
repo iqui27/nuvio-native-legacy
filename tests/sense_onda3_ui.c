@@ -135,6 +135,10 @@ static int g_saudeN = 0;
 const char *dados_dir(void) { return g_dadosDir; }
 
 float gfx_tex_aspect_atual = 0.0f;
+float gfx_escala(void) { return 1.0f; }
+float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_entrar(void) { return 1.0f; }
+void gfx_escala_sair(float a) { (void)a; }
 
 /* ---------------- helpers UTF-8 / fonte / medida realista ---------------- */
 

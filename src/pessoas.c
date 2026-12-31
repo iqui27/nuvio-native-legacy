@@ -1,6 +1,8 @@
 // Pessoas (S-06..12 e S-34). A lista, a prévia e as ações leem as mesmas
 // cópias de recomenda.h. As respostas de rede chegam em pessoas_atualizar.
 #include "pessoas.h"
+#define NV_ESCALA_TELA_ATIVA   // antes dos headers f07_*: eles tambem medem a tela
+#include "escala.h"
 #include "f07_social.h"
 #include "f07_motion.h"
 #include "okgesto.h"
@@ -20,8 +22,6 @@
 #include "botoes.h"
 #include "badges.h"
 #include "plrui.h"
-#define NV_ESCALA_TELA_ATIVA   // mede pela tela do fator ativo (escala.h)
-#include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "movimento.h"
@@ -63,7 +63,7 @@
 #define PE_ABAS_Y     136.0f
 #define PE_CORPO_Y    232.0f
 #define PE_LISTA_Y    328.0f   // abaixo do campo de busca (232 + 64 + 32)
-#define PE_LIM_Y     1004.0f   // rodape acima de y 1032
+#define PE_LIM_Y     (1004.0f + (NV_TELA_H - NV_LAYOUT_REAL_H))   // rodape acima de y 1032
 #define PE_PREV_X    1120.0f   // cartao de previa a direita: 704 px, raio 36, pad 40
 #define PE_PREV_Y     232.0f
 
@@ -1568,7 +1568,8 @@ static float janelaFoco(void) {
     return h;
   }
 #endif
-  return janelaH(0);
+  // PE_LIM_Y segue o fator: aqui vale o do desenho.
+  { ESCALA_SE_COUBER_INI(NV_TELA_W, NV_TELA_H); float h = janelaH(0); ESCALA_SE_COUBER_FIM(); return h; }
 }
 
 void pessoas_atualizar(float dt, Uint32 agora) {
@@ -1804,7 +1805,7 @@ static float peAcoes(const PeVista *v, int i, float direita, float cy, Uint32 ag
     int amigo = !strcmp(p->relacao, "amigo");
     const char *rot = amigo ? i18n("Amigos") : i18n("Pedido enviado");
     float x = direita - txt_largura(NV_PE_FONTE(BODY_L), rot), d = NV_TXT_BODY_L_SIZE;
-    unsigned tok = amigo || feito ? NV_C_GREEN : NV_C_GLASS_FG_66;
+    unsigned tok = amigo || feito ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_66;
     peRotulo(NV_PE_FONTE(BODY_L), rot, x, cy, direita - x, NV_C_GLASS_FG, a);
     x -= NV_SP_FLOW00_INSET;
     gfx_icone((GfxRect){x, cy - d * .5f, d, d}, amigo || feito ? "aj_circle-check" : "aj_clock",

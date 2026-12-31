@@ -296,7 +296,7 @@ static float teFolhaPe(TfCena *c, float y) {
     float bw = tfBotaoLarg(i18n("Fechar QR"), "aj_x");
     tfLivre(c, teFolhaQr, (GfxRect){ x, y, 140, 140 }, 0);
     tfTexto(c, TXT_VOD_16M, i18n("Página do Nuvio no celular"), 194, y + 40, 480, NV_C_GLASS_FG_66, TF_ESQ);
-    tfPonto(c, 199, y + 70, NV_C_STATUS_YELLOW);
+    tfPonto(c, 199, y + 70, NV_C_PRESSURE_WARN);
     tfTexto(c, TXT_VOD_22M, i18n(ehSenha ? "Aguardando a chave do celular" : "Aguardando o texto do celular"), 212, y + 70, w - bw - 24 - 212, NV_C_GLASS_FG, TF_ESQ);
     if (s > 60) snprintf(t, sizeof t, i18n("Vale por mais %d min"), (s + 59) / 60);
     else snprintf(t, sizeof t, i18n("Vale por mais %d s"), s > 0 ? s : 0);

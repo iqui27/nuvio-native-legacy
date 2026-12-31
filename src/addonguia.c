@@ -36,6 +36,32 @@
 #include <stdlib.h>
 #include <string.h>
 
+// INTERFACE MENOR QUE 100% (escala.h): a pagina e o miolo da folha desenham com o fator
+// ligado, na tela virtual. Acima de 100% so o texto cresce, como sempre. AG_ANC e AG_DW/DH
+// saem do fator ATIVO: com ele desligado nada muda.
+static float agK(void) { float t=gfx_escala_txt(); return t<1?t:1; }
+static float agLigar(void) { float ant=gfx_escala_txt_entrar(); if(gfx_escala_txt()>=1)gfx_escala_sair(ant); return ant; }
+#define AG_ANC(v) ((v)/gfx_escala_tela_txt())
+#define AG_DW (NV_LAYOUT_REAL_W/gfx_escala_tela_txt()-NV_LAYOUT_REAL_W)
+#define AG_DH (NV_LAYOUT_REAL_H/gfx_escala_tela_txt()-NV_LAYOUT_REAL_H)
+// O texto dentro das caixas fixas: 1 com o fator ligado, que ja encolhe tudo.
+static float agS(void) { return gfx_escala_txt()/gfx_escala_tela_txt(); }
+static TxtLinha agLinha(TxtEstilo estilo,const char *s,int r,int g,int b,int a,float max) {
+  float scale=agS();
+  TXT_INI();
+  TxtLinha l=txt_linha_corta(estilo,s,r,g,b,a,max/scale);
+  TXT_FIM();
+  l.w*=scale;l.h*=scale;
+  return l;
+}
+static void agTexto(TxtLinha l,float x,float y,float a) {
+  float scale=agS();
+  l.w/=scale;l.h/=scale;
+  TXT_INI();
+  txt_desenhar_alpha(l,x/scale,y/scale,a);
+  TXT_FIM();
+}
+
 static int previousFocus;
 static int tela=-1, anterior=AG_MODO, indice, foco, pedido, detalhes, pct=-1, serv, acessoConfig, semCel;
 static int repetirAposDebrid, syncDebridPedido;
@@ -86,8 +112,8 @@ static float entradaDe(int id) {
 }
 static void acentoTexto(const char *s,TxtEstilo estilo,float x,float y) {
   float r,g,b; ajustes_acento(&r,&g,&b);
-  TxtLinha l=t21_texto_linha(estilo,s,(int)(r*255),(int)(g*255),(int)(b*255),255,1920-x);
-  t21_texto_desenhar(l,x,y,1);
+  TxtLinha l=agLinha(estilo,s,(int)(r*255),(int)(g*255),(int)(b*255),255,1920+AG_DW-x);
+  agTexto(l,x,y,1);
 }
 static uint64_t identidade;
 static char nome[96], titulo[160], servico[32];
@@ -109,14 +135,14 @@ static int localDisponivel(void) {
 }
 static int proxima(void) { return stream_proxima_vod(stream_atual())>=0; }
 static void texto(TxtEstilo estilo,const char *s,float x,float y,float w,float a) {
-  float scale=gfx_escala_txt();
+  float scale=agS();
   TXT_INI();
   TxtLinha l=txt_linha_corta(estilo,s,243,242,239,255,w/scale);
   txt_desenhar_alpha(l,x/scale,y/scale,a);
   TXT_FIM();
 }
 static void bloco(const char *s,float x,float y,float w,float a,int linhas) {
-  float scale=gfx_escala_txt();
+  float scale=agS();
   TXT_INI();
   txt_bloco(TXT_ILHA_CORPO,s,243,242,239,x/scale,y/scale,w/scale,35.0f,a,linhas);
   TXT_FIM();
@@ -135,7 +161,7 @@ static void alvo(GfxRect r,int id) {
 }
 static float botaoEm(const char *rot,const char *ic,float x,float y,int id,int pequeno,int primario) {
   (void)pequeno;
-  float scale=gfx_escala_txt(), w=botao_largura(rot,ic,0)*scale;
+  float scale=agS(), w=botao_largura(rot,ic,0)*scale;
   if(x<0)x=-x-w;
   GfxRect r={x/scale,y/scale,w/scale,T21_CTRL_H};
   TXT_INI();
@@ -150,22 +176,21 @@ static float botao(const char *rot,const char *ic,float x,float y,int id) {
 }
 static void kicker(const char *s,float x,float y) {
   char up[240];idioma_maiusc_em(ajustes_idioma(),up,sizeof up,s);
-  float scale=gfx_escala_txt();
+  float scale=agS();
   TXT_INI();
   txt_tracking(TXT_MINI,up,243,242,239,x/scale,y/scale,0.46f,2.1f);
   TXT_FIM();
 }
 static float chip(const char *s,float x,float y,int pequeno) {
-  TxtEstilo estilo=pequeno?TXT_ILHA_HORA:TXT_ILHA_SUB;
-  TxtLinha l=t21_texto_linha(estilo,s,243,242,239,255,1600);
-  float pad=pequeno?10:15,h=pequeno?26:42,extra=pequeno?0:29;
+  TxtLinha l=t21_texto_linha(TXT_VOD_16S,s,243,242,239,255,1600);
+  float pad=14.0f,h=30.0f,extra=pequeno?0:24.0f;
   plrui_botao_repouso((GfxRect){x,y,l.w+pad*2+extra,h},pequeno?.55f:.8f);
   if(!pequeno) {
     const char *ic=!strcmp(s,i18n("Fontes para tocar"))?"aj_play":!strcmp(s,i18n("Torrent / P2P"))?"aj_users":!strcmp(s,i18n("Links diretos"))?"aj_link":!strcmp(s,i18n("Catálogos"))?"aj_layout-grid":!strcmp(s,i18n("Legendas"))?"aj_captions":"aj_file-text";
-    icone(ic,x+pad,y+11,20,0.8f);
+    icone(ic,x+pad,y+7.0f,16.0f,0.8f);
   }
   t21_texto_desenhar(l,x+pad+extra,y+(h-l.h)/2,pequeno?0.64f:0.8f);
-  return l.w+pad*2+extra+(pequeno?9:10);
+  return l.w+pad*2+extra+10.0f;
 }
 static void capacidades(int i,float x,float y,int pequeno) {
   int d,t;addonmodo_fatos(addonmodo_id(addons_base(i)),NULL,NULL,&d,&t);
@@ -185,8 +210,8 @@ static void pergunta(char *s,size_t n) {snprintf(s,n,i18n("Como o %s vai tocar?"
 static void rotas(float x,float y,float w) {
   char s[180]; pergunta(s,sizeof s);
   separador(x,y,w); texto(TXT_ILHA_SECAO,s,x,y+22,w,1);
-  TxtLinha estado=t21_texto_linha(TXT_ILHA_SUB,addonmodo_get(identidade)==AM_AUTO?i18n("Nenhum modo ativo · escolher"):i18n("Mudar o modo"),243,242,239,255,w);
-  t21_texto_desenhar(estado,x+w-estado.w-22,y+24,0.6f);
+  TxtLinha estado=agLinha(TXT_ILHA_SUB,addonmodo_get(identidade)==AM_AUTO?i18n("Nenhum modo ativo · escolher"):i18n("Mudar o modo"),243,242,239,255,w);
+  agTexto(estado,x+w-estado.w-22,y+24,0.6f);
   icone("aj_chevron-right",x+w-16,y+28,16,0.6f);
   float cw=(w-24)/3;
   for(int i=0;i<3;i++) {
@@ -199,12 +224,12 @@ static void rotas(float x,float y,float w) {
     float badge=0;   // mock .route .on: short accent badge with its own lane beside the title
     if(addonmodo_get(identidade)==i+1) {
       char up[64];idioma_maiusc_em(ajustes_idioma(),up,sizeof up,i18n("Em uso"));
-      TxtLinha ativo=t21_texto_linha(TXT_ILHA_APOIO,up,243,242,239,255,cw);
+      TxtLinha ativo=agLinha(TXT_ILHA_APOIO,up,243,242,239,255,cw);
       badge=ativo.w+12;
       acentoTexto(up,TXT_ILHA_APOIO,r.x+cw-ativo.w-18,r.y+20);
     }
     texto(TXT_ILHA_ITEM,i18n(i==0&&ajustes_p2p_url()[0]?"Servidor P2P":MODOS[i]),r.x+48,r.y+16,cw-58-badge,1);
-    float scale=gfx_escala_txt();
+    float scale=agS();
     TXT_INI();
     txt_bloco_corta(TXT_ILHA_SUB,i18n(DESCR[i]),243,242,239,(r.x+18)/scale,(r.y+50)/scale,(cw-30)/scale,24.0f,0.64f,r.h>100?2:1);
     TXT_FIM();
@@ -390,7 +415,7 @@ void addonguia_falha(void) {
 }
 static void detalhe(float x,float y,float w) {
   icone("aj_info",x,y+4,19,0.6f);
-  TxtLinha l=t21_texto_linha(TXT_ILHA_SUB,i18n("Ver detalhes"),243,242,239,255,w);
+  TxtLinha l=agLinha(TXT_ILHA_SUB,i18n("Ver detalhes"),243,242,239,255,w);
   plrui_linha_foco((GfxRect){x-8,y-10,l.w+78,T21_CTRL_H},20,focoDe(20));
   texto(TXT_ILHA_SUB,i18n("Ver detalhes"),x+28,y,w-58,.6f+.4f*focoDe(20));
   icone(detalhes?"aj_chevron-up":"aj_chevron-down",x+36+l.w,y+4,18,0.6f);
@@ -417,53 +442,59 @@ static void configuracao(float x,float y,float w) {
   texto(TXT_ILHA_TEXTO,i18n("Para mudar o serviço, abra o site do próprio addon pelo QR."),x+156,y+96,w-180,0.64f);
 }
 static void moldura(int pagina) {
+  // Fundo na tela real; relogio, trilho e rodape ficam no mesmo pixel.
+  float dx=AG_ANC(48.0f)-48,dy=AG_ANC(36.0f)-36,py=AG_ANC(1011.0f);
   if(pagina) {
+    float e=gfx_escala();gfx_escala_sair(1);
     gfx_cor((GfxRect){0,0,1920,1080},0,13/255.0f,13/255.0f,13/255.0f,1);
     gfx_luz_canto((GfxRect){0,0,1920,1080},0,1632,0,1500,0.18f,0.20f,0.31f,0.30f);
+    gfx_escala_sair(e);
   }
   time_t agora=time(NULL);struct tm hora;localtime_r(&agora,&hora);
   char relogio[8];strftime(relogio,sizeof relogio,"%H:%M",&hora);
-  painel((GfxRect){48,36,170,56},28);
-  texto(TXT_ILHA_NOME,relogio,72,48,86,1);
-  gfx_cor((GfxRect){155,53,1,22},0,1,1,1,0.15f);
+  painel((GfxRect){48+dx,36+dy,170,56},28);
+  texto(TXT_ILHA_NOME,relogio,72+dx,48+dy,86,1);
+  gfx_cor((GfxRect){155+dx,53+dy,1,22},0,1,1,1,0.15f);
   const ContaPerfil *perfil=perfis_item_ativo();
-  if(perfil&&perfil->avatarUrl[0])rec_avatar_estilo((GfxRect){172,47,34,34},perfil->avatarUrl,perfil->nome,perfil->nome,1,TXT_MINI);
+  if(perfil&&perfil->avatarUrl[0])rec_avatar_estilo((GfxRect){172+dx,47+dy,34,34},perfil->avatarUrl,perfil->nome,perfil->nome,1,TXT_MINI);
   else {
     unsigned cor=0;if(perfil)sscanf(perfil->corHex,"#%x",&cor);
-    gfx_cor((GfxRect){172,47,34,34},0.5f,((cor>>16)&255)/255.0f,((cor>>8)&255)/255.0f,(cor&255)/255.0f,1);
+    gfx_cor((GfxRect){172+dx,47+dy,34,34},0.5f,((cor>>16)&255)/255.0f,((cor>>8)&255)/255.0f,(cor&255)/255.0f,1);
     char inicial[8]="?";
     if(perfil&&perfil->nome[0]){size_t n=1;while(n<4&&((unsigned char)perfil->nome[n]&0xc0)==0x80)n++;memcpy(inicial,perfil->nome,n);inicial[n]=0;}
-    TxtLinha l=t21_texto_linha(TXT_MINI,inicial,243,242,239,255,34);t21_texto_desenhar(l,189-l.w/2,64-l.h/2,1);
+    TxtLinha l=agLinha(TXT_MINI,inicial,243,242,239,255,34);agTexto(l,189+dx-l.w/2,64+dy-l.h/2,1);
   }
-  texto(TXT_ILHA_NOME,"nuvio",1775,44,85,0.64f);
+  texto(TXT_ILHA_NOME,"nuvio",AG_ANC(1860.0f)-85,44+dy,85,0.64f);
   if(pagina) {
-    painel((GfxRect){48,112,88,428},44);
+    painel((GfxRect){48+dx,112+dy,88,428},44);
     const char *icons[]={"aj_house","aj_compass","aj_search","aj_library","aj_user-round","aj_sliders-horizontal"};
-    gfx_cor((GfxRect){62,466,60,60},0.5f,1,1,1,0.08f);
-    for(int i=0;i<6;i++)icone(icons[i],80,140+i*68,24,i==5?1:0.64f);
+    gfx_cor((GfxRect){62+dx,466+dy,60,60},0.5f,1,1,1,0.08f);
+    for(int i=0;i<6;i++)icone(icons[i],80+dx,140+dy+i*68,24,i==5?1:0.64f);
     float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
-    gfx_cor((GfxRect){89,512,5,5},0.5f,ar,ag,ab,1);
+    gfx_cor((GfxRect){89+dx,512+dy,5,5},0.5f,ar,ag,ab,1);
   }
-  icone("aj_arrow-left",200,1014,20,0.46f);
-  texto(TXT_ILHA_SUB,i18n("Voltar"),230,1011,300,0.46f);
+  icone("aj_arrow-left",AG_ANC(200.0f),py+3,20,0.46f);
+  texto(TXT_ILHA_SUB,i18n("Voltar"),AG_ANC(200.0f)+30,py,300,0.46f);
   const char *rodape=pagina==2?i18n("Estado da última consulta · mude o modo de tocar quando quiser"):i18n("A escolha do Nuvio não muda a configuração do addon.");
-  TxtLinha l=t21_texto_linha(TXT_ILHA_SUB,rodape,243,242,239,255,1500);
-  t21_texto_desenhar(l,1804-l.w,1011,0.46f);
+  TxtLinha l=agLinha(TXT_ILHA_SUB,rodape,243,242,239,255,1500);
+  agTexto(l,AG_ANC(1804.0f)-l.w,py,0.46f);
 }
 static void modoDesenhar(void) {
   char s[180];pergunta(s,sizeof s);
+  // Margens e topo no mesmo pixel; os tres cartoes dividem a largura (518 a 100%).
+  float x0=AG_ANC(200.0f),x1=AG_ANC(1800.0f),dy=AG_ANC(134.0f)-134,larg=x1-x0-2,cw=(larg-44)/3;
   snprintf(s,sizeof s,"%s › %s",i18n("Meus addons"),nome);
-  kicker(s,200,134);
-  TxtLinha etapa=t21_texto_linha(TXT_ILHA_SUB,i18n("Escolher como tocar"),243,242,239,255,600);
+  kicker(s,x0,134+dy);
+  TxtLinha etapa=agLinha(TXT_ILHA_SUB,i18n("Escolher como tocar"),243,242,239,255,600);
   float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
-  gfx_cor((GfxRect){1800-etapa.w-73,148,65,4},0.5f,ar,ag,ab,1);
-  t21_texto_desenhar(etapa,1800-etapa.w,138,0.64f);
+  gfx_cor((GfxRect){x1-etapa.w-73,148+dy,65,4},0.5f,ar,ag,ab,1);
+  agTexto(etapa,x1-etapa.w,138+dy,0.64f);
   pergunta(s,sizeof s);
-  texto(TXT_ILHA_TITULO,s,200,167,1600,1);
-  bloco(i18n("O addon encontrou o vídeo. O Nuvio cuida de como ele chega até você."),200,232,1600,0.64f,2);
-  texto(TXT_ILHA_TEXTO,i18n("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio."),200,270,1600,0.64f);
+  texto(TXT_ILHA_TITULO,s,x0,167+dy,larg+2,1);
+  bloco(i18n("O addon encontrou o vídeo. O Nuvio cuida de como ele chega até você."),x0,232+dy,larg+2,0.64f,2);
+  texto(TXT_ILHA_TEXTO,i18n("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio."),x0,270+dy,larg+2,0.64f);
   for(int i=0;i<3;i++) {
-    GfxRect r={200+i*540,322,518,416};
+    GfxRect r={x0+i*(cw+22),322+dy,cw,416};
     float alpha=gfx_opacidade_grupo, entry=entradaDe(i);
     gfx_opacidade_grupo=alpha*entry;
     r.y+=(1-entry)*NV_ENTRA_DY;
@@ -496,11 +527,11 @@ static void modoDesenhar(void) {
     }
     gfx_opacidade_grupo=alpha;
   }
-  configuracao(200,760,1598);
+  configuracao(x0,760+dy,larg);
   snprintf(s,sizeof s,i18n("Continuar com %s"),i18n(modoSelecionado==AM_P2P?"P2P":MODOS[modoSelecionado-1]));
-  float bw=botaoEm(s,"aj_arrow-right",200,934,40,0,1);
-  texto(TXT_ILHA_SUB,i18n("Mude depois em Meus addons."),212+bw,951,700,0.46f);
-  detalhe(1560,950,240);
+  float bw=botaoEm(s,"aj_arrow-right",x0,934+dy,40,0,1);
+  texto(TXT_ILHA_SUB,i18n("Mude depois em Meus addons."),x0+12+bw,951+dy,700,0.46f);
+  detalhe(x1-240,950+dy,240);
 }
 static const char *falhaTitulo(int t) {
   switch(t) {
@@ -556,8 +587,8 @@ static void lista_(int f) {
     int ok=catalogo||v, desativado=!addons_ativo(i);
     const char *estado=desativado?i18n("Desligado"):falhou?i18n("Não respondeu"):precisa?i18n("Precisa escolher como tocar"):ok?i18n("Tudo certo"):i18n("conferindo o manifesto…");
     icone(papelIcone(i,falhou),239,y+50,28,0.7f);
-    TxtLinha tit=t21_texto_linha(TXT_ILHA_NOME,addons_nome(i),243,242,239,255,580);
-    t21_texto_desenhar(tit,310,y+17,1);
+    TxtLinha tit=agLinha(TXT_ILHA_NOME,addons_nome(i),243,242,239,255,580);
+    agTexto(tit,310,y+17,1);
     float sx=310+tit.w+16;
     gfx_cor((GfxRect){sx,y+28,8,8},0.5f,falhou?0.698f:precisa?0.878f:ok?0.584f:0.55f,falhou?0.506f:precisa?0.694f:ok?0.729f:0.55f,falhou?0.533f:precisa?0.431f:ok?0.624f:0.55f,1);
     texto(TXT_ILHA_SUB,estado,sx+16,y+18,1380-sx,0.64f);
@@ -590,65 +621,67 @@ static void corpoDesenhar(void) {
   if(tela==AG_MODO){moldura(1);modoDesenhar();return;}
   if(tela==AG_LISTA){lista_(foco);return;}
   if(!desenhandoFolha) moldura(0);
+  float dx=AG_DW/2,dy=AG_DH/2;   // a folha segue centrada na tela virtual
   if(tela==AG_CONECTAR) {
-    painel((GfxRect){380,244,1180,detalhes?770:640},32);
+    painel((GfxRect){380+dx,244+dy,1180,detalhes?770:640},32);
     char caminho[240];snprintf(caminho,sizeof caminho,"%s › %s › %s",i18n("Ajustes"),i18n("Fontes e addons"),i18n("Contas de debrid"));
-    kicker(caminho,432,286);
-    plrui_material((GfxRect){432,314,58,58},18,0,.45f);
-    icone("aj_cloud",447,329,28,.8f);
-    texto(TXT_ILHA_TEXTO,i18n("Uma conta para abrir fontes torrent"),508,331,1000,.64f);
-    texto(TXT_ILHA_TITULO,i18n("Conecte seu serviço pelo celular"),432,390,1076,1);
-    texto(TXT_ILHA_CORPO,i18n("Use sua conta do serviço para preparar o vídeo fora da TV."),432,452,1076,.64f);
-    texto(TXT_ILHA_CORPO,i18n("Quando o arquivo já está pronto, ele costuma abrir mais rápido."),432,487,1076,.64f);
-    float x=432;
-    for(int i=0;i<4;i++)x+=botao(SERVICOS[i],"aj_cloud",x,542,i)+12;
-    separador(432,618,1076);
-    if(celb_embutido(CELB_ADDON))celb_desenhar_em(CELB_ADDON,(GfxRect){432,612,1076,170},1);
+    kicker(caminho,432+dx,286+dy);
+    plrui_material((GfxRect){432+dx,314+dy,58,58},18,0,.45f);
+    icone("aj_cloud",447+dx,329+dy,28,.8f);
+    texto(TXT_ILHA_TEXTO,i18n("Uma conta para abrir fontes torrent"),508+dx,331+dy,1000,.64f);
+    texto(TXT_ILHA_TITULO,i18n("Conecte seu serviço pelo celular"),432+dx,390+dy,1076,1);
+    texto(TXT_ILHA_CORPO,i18n("Use sua conta do serviço para preparar o vídeo fora da TV."),432+dx,452+dy,1076,.64f);
+    texto(TXT_ILHA_CORPO,i18n("Quando o arquivo já está pronto, ele costuma abrir mais rápido."),432+dx,487+dy,1076,.64f);
+    float x=432+dx;
+    for(int i=0;i<4;i++)x+=botao(SERVICOS[i],"aj_cloud",x,542+dy,i)+12;
+    separador(432+dx,618+dy,1076);
+    if(celb_embutido(CELB_ADDON))celb_desenhar_em(CELB_ADDON,(GfxRect){432+dx,612+dy,1076,170},1);
     else if(!celb_disponivel()&&nuvem_base_login()[0]) {
       const char *base=nuvem_base_login(),*p=strstr(base,"://");
       if(p){char u[512];size_t len=(size_t)(p+3+strcspn(p+3,"/?#")-base);
-        if(len<sizeof u){memcpy(u,base,len);u[len]=0;qrPequeno(u,432,620,126);}}
-      bloco(i18n("Conecte seu serviço pelo celular"),590,642,918,0.64f,2);
-      texto(TXT_ILHA_SUB,i18n("Sincronizar addons"),590,712,918,0.64f);
+        if(len<sizeof u){memcpy(u,base,len);u[len]=0;qrPequeno(u,432+dx,620+dy,126);}}
+      bloco(i18n("Conecte seu serviço pelo celular"),590+dx,642+dy,918,0.64f,2);
+      texto(TXT_ILHA_SUB,i18n("Sincronizar addons"),590+dx,712+dy,918,0.64f);
     }
     else {
-      icone("aj_smartphone",432,650,26,.64f);
-      texto(TXT_ILHA_SUB,i18n(semCel?"Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.":"Escolha seu serviço. Você não precisa digitar chaves nesta TV."),476,646,1032,.64f);
-      texto(TXT_ILHA_TEXTO,i18n("Você não precisa digitar chaves nesta tela."),476,678,1032,.9f);
+      icone("aj_smartphone",432+dx,650+dy,26,.64f);
+      texto(TXT_ILHA_SUB,i18n(semCel?"Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.":"Escolha seu serviço. Você não precisa digitar chaves nesta TV."),476+dx,646+dy,1032,.64f);
+      texto(TXT_ILHA_TEXTO,i18n("Você não precisa digitar chaves nesta tela."),476+dx,678+dy,1032,.9f);
     }
-    botao(i18n("Voltar à escolha"),"aj_arrow-left",432,750,4);
-    detalhe(432,836,1076);return;
+    botao(i18n("Voltar à escolha"),"aj_arrow-left",432+dx,750+dy,4);
+    detalhe(432+dx,836+dy,1076);return;
   }
   if(tela==AG_INICIANDO) {
-    painel((GfxRect){380,130,1180,850},32);
-    texto(TXT_ILHA_TEXTO,titulo,432,174,1076,0.64f);
-    TxtLinha cab=t21_texto_linha(TXT_ILHA_TITULO,i18n("Conectando a outras pessoas…"),243,242,239,255,1076);
-    t21_texto_desenhar(cab,960-cab.w/2,310,1);
-    bloco(i18n("A TV recebe os primeiros pedaços para começar. O restante chega enquanto você assiste."),548,372,824,0.64f,2);
+    painel((GfxRect){380+dx,130+dy,1180,850},32);
+    texto(TXT_ILHA_TEXTO,titulo,432+dx,174+dy,1076,0.64f);
+    TxtLinha cab=agLinha(TXT_ILHA_TITULO,i18n("Conectando a outras pessoas…"),243,242,239,255,1076);
+    agTexto(cab,960+dx-cab.w/2,310+dy,1);
+    bloco(i18n("A TV recebe os primeiros pedaços para começar. O restante chega enquanto você assiste."),548+dx,372+dy,824,0.64f,2);
     const char *nodes[]={"aj_users","aj_tv-minimal-play","aj_circle-play"};
     for(int a=0;a<3;a++) {
-      float nx=704+a*180;gfx_cor((GfxRect){nx,210,74,74},24/74.0f,1,1,1,0.06f);
-      icone(nodes[a],nx+21,231,32,0.8f);
-      if(a<2){float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){nx+88,246,78,2},0,ar,ag,ab,0.7f);}
+      float nx=704+dx+a*180;gfx_cor((GfxRect){nx,210+dy,74,74},24/74.0f,1,1,1,0.06f);
+      icone(nodes[a],nx+21,231+dy,32,0.8f);
+      if(a<2){float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){nx+88,246+dy,78,2},0,ar,ag,ab,0.7f);}
     }
     P2pmEstado e;p2pmotor_estado(&e);
 #ifdef NV_SHOT_HOOKS
     if(shot){e.pares=8;e.buffer_pct=68;}
 #endif
     char s[120];snprintf(s,sizeof s,i18n("%u pessoas conectadas"),e.pares);
-    texto(TXT_ILHA_TEXTO,s,740,458,600,0.64f);
-    texto(TXT_ILHA_TEXTO,i18n("Preparando o início do vídeo"),502,540,850,0.8f);
-    if(e.buffer_pct>=0){snprintf(s,sizeof s,"%d%%",e.buffer_pct);texto(TXT_ILHA_TEXTO,s,1340,540,120,0.8f);}
-    gfx_cor((GfxRect){502,578,936,7},0.5f,1,1,1,0.09f);
-    if(e.buffer_pct>=0){float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){502,578,936*e.buffer_pct/100.0f,7},0.5f,ar,ag,ab,1);}
-    texto(TXT_ILHA_SUB,i18n("Não precisa esperar o filme inteiro para começar."),692,605,746,0.46f);
-    botao(i18n("Voltar às fontes"),NULL,850,646,0);
-    rotas(432,730,1076);detalhe(432,920,1076);return;
+    texto(TXT_ILHA_TEXTO,s,740+dx,458+dy,600,0.64f);
+    texto(TXT_ILHA_TEXTO,i18n("Preparando o início do vídeo"),502+dx,540+dy,850,0.8f);
+    if(e.buffer_pct>=0){snprintf(s,sizeof s,"%d%%",e.buffer_pct);texto(TXT_ILHA_TEXTO,s,1340+dx,540+dy,120,0.8f);}
+    gfx_cor((GfxRect){502+dx,578+dy,936,7},0.5f,1,1,1,0.09f);
+    if(e.buffer_pct>=0){float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){502+dx,578+dy,936*e.buffer_pct/100.0f,7},0.5f,ar,ag,ab,1);}
+    texto(TXT_ILHA_SUB,i18n("Não precisa esperar o filme inteiro para começar."),692+dx,605+dy,746,0.46f);
+    botao(i18n("Voltar às fontes"),NULL,850+dx,646+dy,0);
+    rotas(432+dx,730+dy,1076);detalhe(432+dx,920+dy,1076);return;
   }
   int novo=tela>=AG_NOVO_TORRENT&&tela<=AG_NOVO_DIRETO;
   int acesso=tela==AG_NOVO_DIRETO&&acessoConfig;
   int routes=tela==AG_P2P||tela==AG_DEBRID||tela==AG_NOVO_TORRENT;
   float y=tela==AG_NOVO_CATALOGO?238:tela==AG_NOVO_DIRETO?180:novo?140:175;
+  y+=dy;
   float h=routes?610:416;
   if(tela==AG_DEBRID)h=694;
   if(tela==AG_401||tela==AG_403||tela==AG_VAZIO||tela==AG_HDR)h=490;
@@ -656,8 +689,8 @@ static void corpoDesenhar(void) {
   if(tela==AG_NOVO_CATALOGO)h=636;
   if(tela==AG_NOVO_DIRETO)h=650;
   if(tela==AG_INICIANDO)h=780;
-  painel((GfxRect){380,y,1180,h},32);
-  float x=432,cy=y+38;
+  painel((GfxRect){380+dx,y,1180,h},32);
+  float x=432+dx,cy=y+38;
   if(novo) {
     gfx_cor((GfxRect){x,cy,58,58},18/58.0f,1,1,1,0.06f);
     icone(papelIcone(indice,0),x+15,cy+15,28,0.64f);
@@ -735,12 +768,12 @@ static GfxRect folhaDestino(int t) {
   if(t==AG_NOVO_DIRETO)h=650;
   if(t==AG_INICIANDO){y=130;h=850;}
   if(t==AG_CONECTAR){y=244;h=detalhes?770:640;}
-  return (GfxRect){380,y,1180,h};
+  return (GfxRect){380+AG_DW/2,y+AG_DH/2,1180,h};
 }
 static void folhaCorpo(GfxRect r,float a,void *u) {
   (void)r;(void)u;
   float escalaAnterior=gfx_escala(), alpha=gfx_opacidade_grupo;
-  gfx_escala_sair(1);
+  gfx_escala_sair(agK());
   gfx_opacidade_grupo=alpha*a*anim_suave(paginaAlpha);
   int destino=tela; tela=folhaTela;
   desenhandoFolha=1; corpoDesenhar(); desenhandoFolha=0;
@@ -763,10 +796,12 @@ static void desenhar_(void) {
   tfSumir(&agF);
   if(visivel!=AG_MODO && visivel!=AG_LISTA) {
     gfx_cor((GfxRect){0,0,1920,1080},0,0,0,0,T21_VEIL*entry);
+    float ant=agLigar();
     folhaRect=folhaDestino(visivel);
+    gfx_escala_sair(ant);
     if(!saindo) {
       folhaTela=visivel;
-      float scale=gfx_escala_ui();
+      float scale=gfx_escala_ui()/agK();   // da folha para a unidade da ilha
       PlrIlhaPedido p={.centro=1,.modal=1,.semContorno=1,.corpo=folhaCorpo,
         .w=folhaRect.w/scale,.h=folhaRect.h/scale,
         .destino={folhaRect.x/scale,folhaRect.y/scale,folhaRect.w/scale,folhaRect.h/scale}};
@@ -774,11 +809,14 @@ static void desenhar_(void) {
     }
     if(visivel==AG_CONECTAR) {
       gfx_opacidade_grupo=alpha*entry;
-      icone("aj_arrow-left",200,1014,20,.46f);
-      texto(TXT_ILHA_SUB,i18n("Voltar"),230,1011,300,.46f);
+      ant=agLigar();
+      float py=AG_ANC(1011.0f);
+      icone("aj_arrow-left",AG_ANC(200.0f),py+3,20,.46f);
+      texto(TXT_ILHA_SUB,i18n("Voltar"),AG_ANC(200.0f)+30,py,300,.46f);
       const char *rodape=i18n("Ajuda no lugar certo. Você continua no controle.");
-      TxtLinha l=t21_texto_linha(TXT_ILHA_SUB,rodape,243,242,239,255,1400);
-      t21_texto_desenhar(l,1804-l.w,1011,.46f);
+      TxtLinha l=agLinha(TXT_ILHA_SUB,rodape,243,242,239,255,1400);
+      agTexto(l,AG_ANC(1804.0f)-l.w,py,.46f);
+      gfx_escala_sair(ant);
       gfx_opacidade_grupo=alpha;
     }
     // The player owns its island pass; standalone guidance owns this pass.
@@ -786,11 +824,13 @@ static void desenhar_(void) {
     return;
   }
   gfx_opacidade_grupo=alpha*entry*anim_suave(paginaAlpha);
+  float ant=gfx_escala();
+  if(visivel==AG_MODO)agLigar();   // a lista (AG_LISTA) segue inteira em 100%
   deslocamento=(1-entry)*NV_ENTRA_DY;
   if(deslocamento) gfx_transformar(0,0,1,0,deslocamento);
   int destino=tela; tela=visivel; corpoDesenhar(); tela=destino;
   if(deslocamento)gfx_sem_transformar();
-  deslocamento=0; gfx_opacidade_grupo=alpha;
+  deslocamento=0; gfx_opacidade_grupo=alpha; gfx_escala_sair(ant);
   if(!player_aberto()) plrilha_desenhar(1+(Uint32)(folhaTempo*1000));
 }
 #ifdef NV_SHOT_HOOKS

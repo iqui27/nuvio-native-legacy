@@ -21,6 +21,8 @@
 #include "tex_cache.h"
 #include "text.h"
 #include "artechega.h"
+#define NV_ESCALA_TELA_ATIVA   // desenhado dentro da camada de quem chama (escala.h)
+#include "escala.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
