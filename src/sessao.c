@@ -1269,7 +1269,14 @@ int sessao_token_copiar(char *dst, size_t n) {
   if (precisa && renovarToken(NULL, 60, &st) <= 0) return 0;
   pthread_mutex_lock(&tokTrava);
   tem = acesso[0] != 0 && !anonima;
-  snprintf(dst, n, "%s", tem ? acesso : "");
+  if (tem && snprintf(dst, n, "%s", acesso) >= (int)n) {
+    // Um token cortado e um 401 certo em TODA rota, sem explicacao: melhor
+    // falhar aqui, onde o log ainda diz o tamanho, do que cortar em silencio.
+    printf("[sessao] token (%zu) maior que o buffer do chamador (%zu): recusado\n",
+           strlen(acesso), n);
+    dst[0] = 0;
+    tem = 0;
+  }
   pthread_mutex_unlock(&tokTrava);
   return tem && dst[0];
 }

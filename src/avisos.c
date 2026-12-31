@@ -401,8 +401,9 @@ static int idHead(const char **cab, char *aut, size_t nAut, char *via, size_t nV
     snprintf(via, nVia, "X-Nuvio-Auth: trakt");
   } else if (sessao_token_copiar(tok, sizeof tok)) {
     // Pela COPIA (#203): a renovacao reescreve o token em outro fio.
-    snprintf(aut, nAut, "Authorization: Bearer %s", tok);
+    int cortou = snprintf(aut, nAut, "Authorization: Bearer %s", tok) >= (int)nAut;
     memset(tok, 0, sizeof tok);
+    if (cortou) return 0;   // cabecalho cortado vira 401 mudo: melhor nao enviar
     snprintf(via, nVia, "X-Nuvio-Auth: nuvio");
   } else return 0;
   cab[0] = aut; cab[1] = via; cab[2] = "Content-Type: application/json"; cab[3] = NULL;
@@ -467,7 +468,7 @@ static int extrairRegistroId(const char *json, char *dst, unsigned tam) {
 
 int avisos_enviar_diagnostico(const char *execucao_id, const char *relatorio,
                               char *registro_id, unsigned tam_registro_id) {
-  char aut[2200], via[40], chave[160], *esc = NULL, *corpo = NULL, *resp = NULL;
+  char aut[NV_AUT_TAM], via[40], chave[160], *esc = NULL, *corpo = NULL, *resp = NULL;
   const char *cab[5];
   char url[300];
   int status = 0, ok = 0;
@@ -554,7 +555,7 @@ static char *logAtual;
 static unsigned ultimoHashAuto;   // so muda depois de um envio que o servidor aceitou
 static void *enviarRegistro(void *u) {
   unsigned hAuto = 0;
-  static char aut[2200], via[40], chave[160];
+  static char aut[NV_AUT_TAM], via[40], chave[160];
   const char *cab[5];
   char *texto = NULL, *corpo, *resp;
   size_t nTexto = 0;
