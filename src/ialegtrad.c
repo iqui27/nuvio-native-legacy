@@ -533,6 +533,7 @@ void ialegtrad_stats(IaLegTradStats *s) {
   }
   int traduzidas = publicadas();
   s->cuesTotal = total;
+  s->cuesTraduzidosBruto = traduzidas;
   s->cuesTraduzidos = traduzidas > total ? total : traduzidas;
   s->publicacoes = publicacoes;
   s->pedidos = pedidos;

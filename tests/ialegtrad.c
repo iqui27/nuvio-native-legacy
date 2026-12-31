@@ -588,6 +588,9 @@ int main(void) {
     reproduzir(0, 60, 1.0);
     IaLegTradStats st; ialegtrad_stats(&st);
     // A invariante que o clamp esconde: numerador nunca passa do denominador.
+    // Compara o contador SEM clamp — o clampado nunca falha, stats() o aplica
+    // antes de devolver; se a conta furar (bruto > total) este assert pega.
+    assert(st.cuesTraduzidosBruto <= st.cuesTotal);
     assert(st.cuesTraduzidos <= st.cuesTotal);
     assert(st.cuesTotal == 6);
     printf("PASS: fala traduzida longa fica no denominador (%d/%d)\n",
