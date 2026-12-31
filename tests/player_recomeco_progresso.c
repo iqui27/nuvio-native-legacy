@@ -253,6 +253,63 @@ int main(void) {
   assert(fabs(pontoArquivo("tt90004813") - 100) < 2.0);
   partes_arquivo_limpar();
 
+  // Filme em duas partes, ponto na parte 2 (arquivo 102) aos 1000 s. Na parte
+  // 1 a 1500 s os segundos crus ja passam de 1000, mas a parte 2 nem comecou:
+  // o guarda nao pode se desfazer — sem o conserto a saida grava a posicao da
+  // parte 1 por cima do ponto da parte 2.
+  filmeSemPonto("tt90004815", 6000);
+  { static PartesLista mpl;
+    static ParteArq mpArq[2];
+    memset(&mpl, 0, sizeof mpl);
+    memset(mpArq, 0, sizeof mpArq);
+    mpl.arq = mpArq;
+    mpl.usenet = 0; mpl.item = 1; mpl.n = 2;
+    mpl.arq[0].id = 101; mpl.arq[0].bytes = 300000000; mpl.arq[0].tipo = PARTE_EP;
+    mpl.arq[1].id = 102; mpl.arq[1].bytes = 300000000; mpl.arq[1].tipo = PARTE_EP;
+    partes_sessao_iniciar("tt90004815", &mpl, 0);
+    partes_arquivo_definir("tt90004815", 0, 1, 102);
+    PartesPonto mpp = { 0, 1, 102, 1000 };
+    partes_ponto_guardar("tt90004815", sessao_usuario(), perfis_ativo(), &mpp);
+    player_abrir(0, fonte); quadro(); quadro();
+    player_recomecar();
+    quadro();
+    tocar(1500, 1);
+    player_shot_checkpoint();
+    player_encerrar();
+    double mpa = pontoArquivo("tt90004815");
+    printf("multipartes-parte1: arquivo=%.0f\n", mpa);
+    assert(mpa == 1000.0);
+    partes_sessao_parar("fim do teste"); }
+
+  // Colisao de file_id ENTRE ITENS (o P1 da revisao): o ponto e da copia do
+  // item 99 (file 101, 4800 s) e o Start over toca a copia do item 1, que
+  // repete o numero 101 na parte 1. Na parte 2 a 200 s o casamento so por
+  // file_id dizia "passou" e a saida gravava 200 por cima dos 4800; casando
+  // item e usenet, o ponto alheio cai nos segundos crus e o guarda segura.
+  filmeSemPonto("tt90004816", 6000);
+  { static PartesLista cpl;
+    static ParteArq cpArq[2];
+    memset(&cpl, 0, sizeof cpl);
+    memset(cpArq, 0, sizeof cpArq);
+    cpl.arq = cpArq;
+    cpl.usenet = 0; cpl.item = 1; cpl.n = 2;
+    cpl.arq[0].id = 101; cpl.arq[0].bytes = 300000000; cpl.arq[0].tipo = PARTE_EP;
+    cpl.arq[1].id = 102; cpl.arq[1].bytes = 300000000; cpl.arq[1].tipo = PARTE_EP;
+    partes_sessao_iniciar("tt90004816", &cpl, 1);
+    partes_arquivo_definir("tt90004816", 0, 1, 102);
+    PartesPonto cpp = { 0, 99, 101, 4800 };
+    partes_ponto_guardar("tt90004816", sessao_usuario(), perfis_ativo(), &cpp);
+    player_abrir(0, fonte); quadro(); quadro();
+    player_recomecar();
+    quadro();
+    tocar(200, 1);
+    player_shot_checkpoint();
+    player_encerrar();
+    double cpa = pontoArquivo("tt90004816");
+    printf("multipartes-colisao: arquivo=%.0f\n", cpa);
+    assert(cpa == 4800.0);
+    partes_sessao_parar("fim do teste"); }
+
   // Passou do ponto do TITULO mas nao do ponto do arquivo: o guarda do
   // arquivo e so o ultimo recurso de quando nao houve ponto do titulo.
   // Start over com o titulo em 40% e o arquivo em 4800 s: assistir a 3600 s

@@ -2787,6 +2787,8 @@ static int retomadaRegistroPct(const CatItem *c, int t, int e) {
 // nao lido neste armado; 0 = sem ponto ou ja passado (nao protege mais).
 static double recomecoPontoArquivoIni = -1.0;
 static int recomecoPontoArquivoId = -1;   // a parte (arquivo) do ponto cacheado
+static int recomecoPontoArquivoItem = -1; // o item dono da parte: file_id e unico so DENTRO dele
+static int recomecoPontoArquivoUsenet = -1;
 static void recomecoArmar(void) {
   const CatItem *c = item();
   ProgRegistro r;
@@ -2844,10 +2846,15 @@ static double recomecoPontoArquivo(void);
 // parte DEPOIS da do ponto ja passou dele qualquer que seja o relogio da
 // parte, e numa parte ANTES ainda nao passou — mesmo com posSeg maior. Sem
 // sessao de partes (arquivo unico) os segundos bastam.
-static int recomecoArquivoPassou(double salvo, int arqId) {
+static int recomecoArquivoPassou(double salvo, int arqId, int arqItem, int arqUsenet) {
   const PartesLista *sl = partes_sessao_lista();
   int k = partes_sessao_indice(), kp = -1;
   if (!sl || k < 0 || arqId < 0) return posSeg >= salvo;
+  // O file_id e unico so DENTRO do item: casar so por ele mistura o ponto de
+  // um item com a sessao de outro que repete o numero (item 99 file 101 x
+  // sessao do item 1 files 101/102) e o ponto alheio se desfaz na parte errada.
+  // Item ou usenet diferentes: o ponto nao e desta sessao, valem os segundos.
+  if (sl->item != arqItem || sl->usenet != arqUsenet) return posSeg >= salvo;
   for (int i = 0; i < sl->n; i++)
     if (!sl->arq[i].extra && sl->arq[i].id == arqId) { kp = i; break; }
   if (kp < 0) return posSeg >= salvo;
@@ -2868,7 +2875,7 @@ static int recomecoSegura(double pos, double dur) {
   // segurava o ponto original para sempre: na saida a posicao ja e a baixa.
   if (pos > 1.0) {
     double salvoA = recomecoPontoArquivo();
-    if (salvoA > 1.0 && recomecoArquivoPassou(salvoA, recomecoPontoArquivoId)) recomecoPontoArquivoIni = 0.0;
+    if (salvoA > 1.0 && recomecoArquivoPassou(salvoA, recomecoPontoArquivoId, recomecoPontoArquivoItem, recomecoPontoArquivoUsenet)) recomecoPontoArquivoIni = 0.0;
   }
   if (!recomeco.ativo || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
@@ -2954,6 +2961,7 @@ void player_recomecar(void) {
   semRetomar();
   recomecoPedido = 1;
   recomecoPontoArquivoIni = -1.0; recomecoPontoArquivoId = -1;
+  recomecoPontoArquivoItem = -1; recomecoPontoArquivoUsenet = -1;
   if (!sessaoRewatch) recomecoArmar();
   else memset(&recomeco, 0, sizeof recomeco);
 }
@@ -2985,6 +2993,8 @@ static double recomecoPontoArquivo(void) {
       pt.pos > 1.0 && isfinite(pt.pos)) {
     recomecoPontoArquivoIni = pt.pos;
     recomecoPontoArquivoId = pt.arquivo;
+    recomecoPontoArquivoItem = pt.item;
+    recomecoPontoArquivoUsenet = pt.usenet;
   }
   return recomecoPontoArquivoIni;
 }
@@ -3021,7 +3031,7 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   if (!temPos) return 1;
   // O ponto do arquivo e em segundos DA PARTE dele, nao a fracao do titulo
   // nem a posicao virtual: a passagem e lexicografica por parte.
-  if (!recomecoArquivoPassou(salvo, recomecoPontoArquivoId)) return 1;
+  if (!recomecoArquivoPassou(salvo, recomecoPontoArquivoId, recomecoPontoArquivoItem, recomecoPontoArquivoUsenet)) return 1;
   recomecoPontoArquivoIni = 0.0;
   return 0;
 }
@@ -4110,6 +4120,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // fonte o rearma por player_recomecar, que app.c repete com a intencao).
   memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
   recomecoPontoArquivoIni = -1.0; recomecoPontoArquivoId = -1;
+  recomecoPontoArquivoItem = -1; recomecoPontoArquivoUsenet = -1;
   sessaoPassiva = sessaoMinhaNoite = 0;
   abertoEm = SDL_GetTicks(); medirAbertura = 1; tocouMedido = 0; loadEm = 0;
   retomarSeg = 0.0;
@@ -9455,6 +9466,7 @@ void player_atualizar(float dt, Uint32 agora) {
         seekProtegido = 1;
         recomecoPedido = 1;
         recomecoPontoArquivoIni = -1.0; recomecoPontoArquivoId = -1;
+  recomecoPontoArquivoItem = -1; recomecoPontoArquivoUsenet = -1;
         if (!sessaoRewatch) recomecoArmar();
         else memset(&recomeco, 0, sizeof recomeco);
       }
