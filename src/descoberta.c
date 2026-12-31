@@ -65,10 +65,10 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "layout.h"
 // Harnesses antigos incluem descoberta.c sem layout.c. No app real a versao
 // forte responde se o Android esta em celular; sem ela vale o modo TV legado.
-#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
-extern int layout_modo_mobile(void) __attribute__((weak_import));
-#elif defined(__GNUC__) || defined(__clang__)
-extern int layout_modo_mobile(void) __attribute__((weak));
+// Definicao fraca (como a de idcanal_curto abaixo): extern weak_import sem
+// definicao quebra a ligacao estatica em Mach-O.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int layout_modo_mobile(void) { return 0; }
 #endif
 #include "idbase.h"
 #include "idcanal.h"
@@ -7896,7 +7896,7 @@ static int locChaveDoItem(const CatItem *c, char *id, size_t nid, const char **t
 // So a Home de TV consulta diretamente ids TMDB de addons. As filas de
 // /meta e do Continuar continuam com a regra de IMDb de locChaveDoItem.
 static int ldChaveDoItem(const CatItem *c, char *id, size_t nid, const char **tipo) {
-  int mobile = layout_modo_mobile ? layout_modo_mobile() : 0;
+  int mobile = layout_modo_mobile();
   if (!mobile && c && c->origem[0] && !strncmp(c->imdb, "tmdb:", 5)) {
     int serie = !strcmp(c->tipo, "series");
     size_t base = idbase_len(c->imdb);
