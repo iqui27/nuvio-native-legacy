@@ -28,6 +28,7 @@ static char dados[9][128];
 static FILE *captura;
 static atomic_int conta, falhaDeAdocao;
 static atomic_int tk, geracaoTk, rotacaoTk, legadoTk, forcarNuvio, perfilAoLer;
+static atomic_int falharSerie;
 static int falhaDeCopia, usosDoMapa;
 static double posOriginal = NAN;
 static int episodioCache;
@@ -102,6 +103,7 @@ char *dados_ler(const char *nome) {
 int dados_gravar(const char *nome, const char *valor) {
   char caminho[1024];
   if (arquivoSerie(nome, caminho, sizeof caminho)) {
+    if (falharSerie) return 0;
     FILE *f = fopen(caminho, "w");
     assert(f && fputs(valor, f) >= 0);
     return fclose(f) == 0;
@@ -113,6 +115,11 @@ int dados_gravar(const char *nome, const char *valor) {
 int dados_apagar(const char *nome) {
   char caminho[1024];
   if (arquivoSerie(nome, caminho, sizeof caminho)) return remove(caminho) == 0;
+  if (!strncmp(nome, "ialeg-", 6)) {
+    assert(snprintf(caminho, sizeof caminho, "%s/%s", getenv("NUVIO_DADOS"), nome) < (int)sizeof caminho);
+    remove(caminho);
+    return 1;
+  }
   dados[indice(nome)][0] = 0;
   return 1;
 }
@@ -671,6 +678,50 @@ static void conferirSerie(void) {
   assert(ialegtrad_serie_ligada() && ialegtrad_permitir(0));
   ialegtrad_encerrar();
   assert(!pedidos);
+
+  // A troca de parte encerra a reproducao, mas nao pode apagar o contexto
+  // antes de um desligamento manual: sem o arquivo certo, a preferencia volta.
+  ialegtrad_serie("series", "tt555:1:1");
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  assert(ialegtrad_permitir(0));
+  ialegtrad_serie("series", "tt555");
+  assert(!ialegtrad_serie_ligada());
+
+  // Persistir e a preferencia da PROXIMA abertura. Falha de gravacao nao
+  // derruba a traducao ja autorizada nesta reproducao.
+  falharSerie = 1;
+  ialegtrad_serie("series", "tt777");
+  assert(ialegtrad_permitir(1));
+  assert(ialegtrad_disponibilidade() == IALEGTRAD_ATIVA);
+  falharSerie = 0;
+  assert(ialegtrad_permitir(0));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "tt777");
+  assert(!ialegtrad_serie_ligada());
+
+  // Id nao-IMDb com tres segmentos pode ser o id inteiro da serie. Nunca
+  // reduzir "g5:xtream:100" e "g5:xtream:101" ao mesmo "g5:xtream".
+  ialegtrad_serie("series", "g5:xtream:100");
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "g5:xtream:101");
+  assert(!ialegtrad_serie_ligada());
+  ialegtrad_serie("series", "g5:xtream:100");
+  assert(ialegtrad_serie_ligada() && ialegtrad_permitir(0));
+  ialegtrad_encerrar();
+
+  // Esquecer a conta/perfil apaga as escolhas por serie junto com o cache.
+  ialegtrad_serie("series", "tt556");
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "tt556");
+  assert(ialegtrad_serie_ligada());
+  episodioCache = 1; // no ensaio dados_dir so existe quando o cache esta ligado
+  ialegtrad_cache_esquecer();
+  episodioCache = 0;
+  ialegtrad_serie("series", "tt556");
+  assert(!ialegtrad_serie_ligada());
   puts("PASS: preferencia por serie, conta e perfil, retomada com consentimento e desligamento");
 }
 

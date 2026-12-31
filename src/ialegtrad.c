@@ -71,19 +71,38 @@ static int mesmaContaSerie(void) {
          serieTrad.conta == farolconsent_identidade(NULL, NULL);
 }
 
+static int animeEpisodioAbsoluto(const char *id) {
+  return !strncmp(id, "kitsu:", 6) || !strncmp(id, "mal:", 4) ||
+         !strncmp(id, "anilist:", 8);
+}
+
+static size_t serieBaseLen(const char *id) {
+  size_t n = idbase_len(id), resto;
+  const char *sufixo = id + n;
+  if (!*sufixo) return n;
+  // ":T:E" e sempre sufixo. O absoluto de UM campo so e episodio nos
+  // provedores de anime que o usam; em "g5:xtream:100" ele faz parte do id,
+  // e cortar em "g5:xtream" fundiria series diferentes na mesma preferencia.
+  if (idbase_sufixo_ep(sufixo, 0) ||
+      (animeEpisodioAbsoluto(id) && idbase_sufixo_ep(sufixo, 1))) return n;
+  resto = strlen(sufixo);
+  if (resto && n + resto < sizeof serieTrad.id) return n + resto;
+  return 0;
+}
+
 void ialegtrad_serie(const char *tipo, const char *id) {
   memset(&serieTrad, 0, sizeof serieTrad);
 #ifdef NV_ANDROID
   if (!layout_tv_ativo()) return;
 #endif
   if (!tipo || strcmp(tipo, "series") || !id || !*id) return;
-  size_t n = idbase_len(id);
-  if (!n || n >= sizeof serieTrad.id || id[n - 1] == ':' ||
-      (id[n] && !idbase_sufixo_ep(id + n, !idbase_e_imdb(id)))) return;
+  size_t n = serieBaseLen(id);
+  if (!n || n >= sizeof serieTrad.id || id[n - 1] == ':') return;
   serieTrad.perfil = perfis_ativo();
   serieTrad.conta = farolconsent_identidade(NULL, NULL);
   if (serieTrad.perfil <= 0 || !serieTrad.conta) return;
-  idbase_copiar(id, serieTrad.id, sizeof serieTrad.id);
+  memcpy(serieTrad.id, id, n);
+  serieTrad.id[n] = 0;
   // O id do addon nunca entra no caminho. Confirmar o id inteiro na leitura.
   uint64_t h = cacheTexto(UINT64_C(14695981039346656037), serieTrad.id);
   snprintf(serieTrad.nome, sizeof serieTrad.nome, "ialeg-serie-%016llx-p%d-%016llx.txt",
@@ -366,13 +385,16 @@ int ialegtrad_permitir(int permitir) {
   serieTrad.pendente = 0;
   if (permitir) {
     if (!ativarTraducao(1)) return 0;
-    if (guardarSerie(1)) return 1;
+    // A gravacao so controla a retomada futura. Se o disco falhar, a sessao
+    // autorizada continua; sem o arquivo ela apenas nao volta sozinha.
+    guardarSerie(1);
+    return 1;
   }
   pthread_mutex_lock(&travaTrad);
   ialegenda_definir_consentimento(0);
   parar(TRAD_PARADO);
   pthread_mutex_unlock(&travaTrad);
-  return !permitir && guardarSerie(0);
+  return guardarSerie(0);
 }
 
 void ialegtrad_revogar_ia(void) {
@@ -423,7 +445,10 @@ void ialegtrad_invalidar(void) {
 }
 
 void ialegtrad_encerrar(void) {
-  ialegtrad_serie(NULL, NULL);
+  // A reproducao acabou, mas a preferencia e da serie. Manter o contexto
+  // permite que "desligar" durante a troca de parte apague o arquivo certo;
+  // a proxima abertura revalida e rearma o pendente por ialegtrad_serie.
+  serieTrad.pendente = 0;
   pthread_mutex_lock(&travaTrad);
   parar(TRAD_PARADO);
   pthread_mutex_unlock(&travaTrad);

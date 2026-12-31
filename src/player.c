@@ -4264,6 +4264,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   aplicarAspecto();
 
   const CatItem *c = item();
+  ialegtrad_serie(c && !canalSessao ? c->tipo : NULL, c && !canalSessao ? c->imdb : NULL);
   float d = c ? duracaoDeMeta(c->meta) : 0.0f;
   duracaoSeg = d > 1.0f ? d : PLR_DUR_PADRAO;
   duracaoReal = durCurtaAvisado = durPassouAvisado = 0;
