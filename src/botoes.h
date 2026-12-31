@@ -29,12 +29,12 @@
 #define NV_BOTOES_H
 #include "gfx.h"
 
-#define BOTAO_H_PRIMARIO   72.0f
+#define BOTAO_H_PRIMARIO   56.0f
 #define BOTAO_H_SECUNDARIO 56.0f
-#define BOTAO_PAD_X        36.0f   // folga lateral do primario
-#define BOTAO_PAD_X2       28.0f   // do secundario (mais baixo, menos ar)
-#define BOTAO_ICONE        26.0f   // lado do icone dentro da pilula
-#define BOTAO_ICONE_GAP    14.0f   // do icone ate o rotulo
+#define BOTAO_PAD_X        26.0f   // folga lateral padrao (56 px)
+#define BOTAO_PAD_X2       26.0f
+#define BOTAO_ICONE        22.0f   // lado do icone dentro da pilula
+#define BOTAO_ICONE_GAP    10.0f   // do icone ate o rotulo
 #define BOTAO_GAP          16.0f   // entre botoes lado a lado
 
 // Largura que botao_pilula vai ocupar, para quem alinha pela direita ou

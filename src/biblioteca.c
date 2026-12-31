@@ -5414,7 +5414,7 @@ static void desenhaAcoes(void) {
     DescItemLista ex; char s[64];
     snprintf(s, sizeof s, "%s · %d", i18n("Continuar"),
              lst_item_extra(pagProximo, &ex) && ex.rank > 0 ? ex.rank : pagProximo + 1);
-    ponteiro_alvo(x, y0, plrui_botao_largura(s, "aj_play"), 60, ponteiroCont, NULL, 0, 0);
+    ponteiro_alvo(x, y0, plrui_botao_largura(s, "aj_play"), 56, ponteiroCont, NULL, 0, 0);
     plrui_botao(x, y0, s, "aj_play", animCont, 1);
     y0 += 76;
   }
@@ -7223,7 +7223,7 @@ static void desenhaPainelLista(void) {
       const char *ic = ids[i] == ACAO_ORDEM ? NULL : "aj_smartphone";
       float bw = plrui_botao_largura(rotuloPainel(ids[i]), ic);
       if (px > x && px + bw > x + w) { px = x; y += 72; }
-      ponteiro_alvo(px, y, bw, 60, ponteiroPainel, NULL, i, 0);
+      ponteiro_alvo(px, y, bw, 56, ponteiroPainel, NULL, i, 0);
       px += plrui_botao(px, y, rotuloPainel(ids[i]), ic, animPainel[i], 1) + 12;
     }
     if (px > x) y += 76; }
@@ -7251,8 +7251,8 @@ static void desenhaPainelLista(void) {
     ponteiro_alvo(bx, c.y + 30, bw, 60, ponteiroPainel, NULL, n - 1, 0);
     // The panel's one primary action: always in the accent; focus adds the halo.
     { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
-      brilhoFoco((GfxRect){ bx, c.y + 30, bw, 60 }, 0.5f, animPainel[n - 1], 1.0f);
-      gfx_cor((GfxRect){ bx, c.y + 30, bw, 60 }, 0.5f, ar, ag, ab, 1); }
+      brilhoFoco((GfxRect){ bx, c.y + 30, bw, 56 }, 0.5f, animPainel[n - 1], 1.0f);
+      gfx_cor((GfxRect){ bx, c.y + 30, bw, 56 }, 0.5f, ar, ag, ab, 1); }
     plrui_botao(bx, c.y + 30, "Compartilhar", "aj_send", 0, 1);
     const char *curto = strstr(url, "://") ? strstr(url, "://") + 3 : url;
     txt_bloco_corta(TXT_HERO_SEC, curto, 235, 235, 235, bx, c.y + 104, c.x + c.w - 20 - bx, 24, 1, 2);

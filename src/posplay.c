@@ -877,18 +877,18 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
                               float foco, float a, float limite) {
   int tv = serie && layout_tv_ativo();
   float f = anim_clamp(foco, 0.0f, 1.0f);
-  float w0 = fminf(limite, (float)txt_largura(TXT_PAPEL_BODY_L, rotulo) + 96.0f); // 32+22+10+texto+32
-  float w1 = fminf(limite, (float)txt_largura(TXT_PAPEL_T22B, rotulo) + 96.0f);
-  float w = tv ? fmaxf(w0, w1) : anim_mistura(w0, w1, f);
-  GfxRect r = { x, y, w, 60.0f };
-  TxtLinha l0 = txt_linha_corta(TXT_PAPEL_BODY_L, rotulo, 255, 255, 255, 255, w0 - 56.0f);
-  TxtLinha l1 = (tv || f > 0.002f) ? txt_linha_corta(TXT_PAPEL_T22B, rotulo, 255, 255, 255, 255, w1 - 56.0f) : l0;
-  float textoW = tv ? fmaxf((float)l0.w, (float)l1.w) : anim_mistura((float)l0.w, (float)l1.w, f);
+  float w0 = fminf(limite, (float)txt_largura(TXT_CB_22B, rotulo) + 80.0f); // 22+22+10+texto+26
+  float w1 = w0;
+  float w = w0;
+  GfxRect r = { x, y, w, PLR_ACAO_H };
+  TxtLinha l0 = txt_linha_corta(TXT_CB_22B, rotulo, 255, 255, 255, 255, w0 - 54.0f);
+  TxtLinha l1 = l0;
+  float textoW = (float)l0.w;
   float tx = x + (w - textoW - 32.0f) * 0.5f;
   if (tv) {
     unsigned tinta = plr_botao_acetinado(r, f, a);
-    gfx_icone((GfxRect){ tx, y + 19.0f, 22.0f, 22.0f }, icone, GFX_TOK_RGB(tinta), a);
-    plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 30.0f, GFX_TOK_RGB(tinta), a);
+    gfx_icone((GfxRect){ tx, y + 17.0f, 22.0f, 22.0f }, icone, GFX_TOK_RGB(tinta), a);
+    plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 28.0f, GFX_TOK_RGB(tinta), a);
     return w;
   }
   float cr = plrTokMistura(NV_C_GLASS_FG, NV_C_GLASS_BG, f, 0), cg = plrTokMistura(NV_C_GLASS_FG, NV_C_GLASS_BG, f, 1),
@@ -903,8 +903,8 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
     gfx_anel(r, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ra);
   }
-  gfx_icone((GfxRect){ tx, y + 19.0f, 22.0f, 22.0f }, icone, cr, cg, cb, a);
-  plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 30.0f, cr, cg, cb, a);
+  gfx_icone((GfxRect){ tx, y + 17.0f, 22.0f, 22.0f }, icone, cr, cg, cb, a);
+  plrTextoMorfa(l0, l1, f, tx + 32.0f, y + 28.0f, cr, cg, cb, a);
   return w;
 }
 

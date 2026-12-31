@@ -33,7 +33,7 @@
 #define TF_LADO      32.0f   // recuo do conteudo
 #define TF_CORPO     84.0f   // onde o conteudo comeca
 #define TF_R_LINHA   16.0f
-#define TF_BOTAO_H   60.0f
+#define TF_BOTAO_H   56.0f
 
 enum { TF_CMD = 420, TF_POOL = 14000, TF_LUZES = 6 };
 enum { TFC_TX = 0, TFC_IC, TFC_RET, TFC_ANEL, TFC_QR, TFC_AVATAR, TFC_LIVRE, TFC_ALVO, TFC_ROLA, TFC_ROLA_FIM };
@@ -188,17 +188,17 @@ static inline float tfLargura(TxtEstilo e, const char *s) { return s && s[0] ? (
 
 // Botao em pilula: so o do foco tem fundo. Devolve a largura.
 static inline float tfBotaoLarg(const char *rot, const char *icone) {
-  return 64.0f + (icone ? 32.0f : 0) + tfLargura(TXT_VOD_22B, rot);
+  return (icone ? 48.0f + 32.0f : 52.0f) + tfLargura(TXT_CB_22B, rot);
 }
 static inline float tfBotao(TfCena *c, float x, float y, float w, float h, const char *rot, const char *icone, int tipo,
                             int foco, int ativo, PonteiroFn focar, PonteiroFn agir, int a, int b) {
-  TxtEstilo e = foco ? TXT_VOD_22B : TXT_VOD_22M;
+  TxtEstilo e = TXT_CB_22B;
   float tw = tfLargura(e, rot), larg = w > 0 ? w : tfBotaoLarg(rot, icone), cx, max;
   unsigned cor = foco ? (tipo == TFF_BRANCO ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG) : NV_C_GLASS_FG;
   if (!ativo) cor = NV_C_GLASS_FG_38;
-  max = larg - 32.0f - (icone ? 32.0f : 0);
+  max = larg - (icone ? 48.0f + 32.0f : 52.0f);
   if (tw > max) tw = max;
-  cx = w > 0 || !icone ? x + (larg - tw - (icone ? 32.0f : 0)) * 0.5f : x + 32.0f;
+  cx = w > 0 || !icone ? x + (larg - tw - (icone ? 32.0f : 0)) * 0.5f : x + 22.0f;
   if (foco) tfFoco(c, tipo, (GfxRect){ x, y, larg, h }, h * 0.5f);
   if (icone) { tfIcone(c, icone, cx + 11, y + h * 0.5f, 22, cor); cx += 32; }
   if (w > 0 && !icone) tfTexto(c, e, rot, x + larg * 0.5f, y + h * 0.5f, max, cor, TF_CEN);

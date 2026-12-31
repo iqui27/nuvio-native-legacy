@@ -249,12 +249,12 @@ void plrui_decimal(char *s) {
   idioma_decimal_texto(s, ajustes_idioma());
 }
 
-#define BT_H     60.0f
-#define BT_PAD   28.0f
+#define BT_H     56.0f
+#define BT_PAD   26.0f
 #define BT_ICONE 22.0f
-#define BT_VAO   12.0f
+#define BT_VAO   10.0f
 float plrui_botao_largura(const char *rotulo, const char *icone) {
-  float w = (float)txt_largura(TXT_G21B, i18n(rotulo)) + BT_PAD * 2.0f;
+  float w = (float)txt_largura(TXT_CB_22B, i18n(rotulo)) + BT_PAD * 2.0f;
   if (icone) w += BT_ICONE + BT_VAO;
   return w;
 }
@@ -279,7 +279,7 @@ static float botao(float x, float y, const char *rotulo, const char *icone, floa
     gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, k, k, k, a);
     tx += BT_ICONE + BT_VAO;
   }
-  { TxtLinha l = txt_linha(TXT_G21B, rotulo, 255, 255, 255, 255);
+  { TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 255, 255, 255, 255);
     txt_desenhar_tom(l, tx, y + (BT_H - (float)l.h) * 0.5f, k, k, k, a); }
   return w;
 }
