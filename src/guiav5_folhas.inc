@@ -10,10 +10,7 @@ enum{GF_NADA,GF_SETA,GF_MARCA,GF_LIGA,GF_DESLIGA};
 static void gf_interruptor(int id,int on,float x,float y,float f){
   static char dono;
   float p=gv_ff_de(&dono,id,on);
-  unsigned fundo=gd_mistura(gd_mistura(GD_COM_ALFA(GD_PAPEL_COR,36),GD_PAPEL_COR,p),gd_mistura(GD_COM_ALFA(NV_C_HOME21_C_0B0D10,51),NV_C_HOME21_C_0B0D10,p),f);
-  unsigned bola=gd_mistura(gd_mistura(GD_PAPEL_COR,NV_C_HOME21_C_0B0D10,p),GD_PAPEL_COR,f);
-  gd_cor((GfxRect){x,y,60,34},17,fundo,1);
-  gd_cor((GfxRect){x+4+26*p,y+4,26,26},13,bola,1);
+  pn_chave(x-4,y-1,p,f,1.0f);
 }
 static void gf_linha(int id,const char *icone,const char *rot,const char *apoio,const char *valor,int fim,float x,float y,float w){
   const float h=64;

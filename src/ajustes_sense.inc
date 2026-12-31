@@ -147,7 +147,7 @@ static float seLinha(TfCena *c, float y, int k) {   // um ajuste da lista: muda 
   snprintf(p, sizeof p, "%s%s%s", i18n(uxCaminho(op)), b[0] ? " › " : "", b[0] ? i18n(b) : "");
   tfTexto(c, TXT_G23B, seNome(op), 98, y + 29, 470, AC_FG, TF_ESQ);
   tfTexto(c, TXT_AJ_18, p, 98, y + 58, 470, f ? AC_88 : AC_66, TF_ESQ);
-  if (ehInterruptor(op)) tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, (uxValorAtual(op) == 0) | (f ? 2 : 0));
+  if (ehInterruptor(op)) tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 88, y + 24, PN_CHAVE_W, PN_CHAVE_H }, (uxValorAtual(op) == 0) | (f ? 2 : 0));
   else {
     uxValorTexto(op, uxValorAtual(op), v, sizeof v);
     tfTexto(c, TXT_AJ_ITEM, v, SE_LE - 56, y + 42, 190, AC_88, TF_DIR);
@@ -165,7 +165,7 @@ static float seControle(TfCena *c, float y) {   // o ajuste, inteiro, aqui
     f = seItem(c, r, SI_LIGA, 0);
     if (f) tfFoco(c, TFF_PLACA, r, 20); else tfLivre(c, acLinhaDes, r, 0);
     tfTexto(c, TXT_G26B, i18n(v == 0 ? "Ligado" : "Desligado"), 28, y + 42, 500, AC_FG, TF_ESQ);
-    tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, (v == 0) | (f ? 2 : 0));
+    tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 88, y + 24, PN_CHAVE_W, PN_CHAVE_H }, (v == 0) | (f ? 2 : 0));
     return y + 100;
   }
   if (OPCOES[op].tipo == OP_NUMERO) {

@@ -3,6 +3,7 @@
 #include "anim.h"
 #include "focovivo.h"
 #include "motion_nuvio.h"
+#include "padrao_nuvio.h"
 #include "plrui.h"
 #include "tex_cache.h"
 #include <string.h>
@@ -73,11 +74,7 @@ void ftv_icone(const char *ic, float x, float yc, float tam, float f, float forc
   gfx_icone((GfxRect){ x, yc - tam * 0.5f, tam, tam }, ic, t, t, t, a * forcaFoco(f, forca));
 }
 void ftv_chave(float x, float yc, float lig, float f, float a) {
-  float t = ftv_tinta(f) / 255.0f, L = anim_clamp(lig, 0, 1);
-  float v = discreto() ? .08f : anim_mistura(.08f, .97f, plrui_tinta_f(f));
-  gfx_cor((GfxRect){ x, yc - 16, 58, 32 }, .5f, t, t, t, a * (.20f + .74f * L));
-  v = anim_mistura(t, v, L);
-  gfx_cor((GfxRect){ x + 4 + 26 * lig, yc - 12, 24, 24 }, .5f, v, v, v, a);
+  pn_chave(x, yc - PN_CHAVE_H * 0.5f, anim_clamp(lig, 0, 1), f, a);
 }
 
 // --- a linha que cresce ----------------------------------------------------------

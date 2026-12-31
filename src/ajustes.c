@@ -9,6 +9,7 @@
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
 #include "assrender.h" // assrender_aplicar_invalidacao na troca do motor
 #include "modonoite.h"
+#include "padrao_nuvio.h"
 #include "pecatv.h"
 #ifdef NV_IOS
 #include "ios.h"
