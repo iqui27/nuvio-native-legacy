@@ -206,7 +206,7 @@ static inline void pn_menu_desenhar(PnMenu *m, Uint32 agora, int reduzido) {
     if (f > 0.004f) pn_foco(row, PN_MENU_LINHA_R, f * op);
 
     unsigned cPri = pn_mistura(NV_C_GLASS_FG, NV_C_GLASS_BG, tInk);
-    unsigned cMut = pn_mistura(NV_C_GLASS_FG_66, 0x0B0C0E99u, tInk);
+    unsigned cMut = pn_mistura(NV_C_GLASS_FG_66, fluxo00_alfa(NV_C_GLASS_BG, 0.60f), tInk);
     float rx = row.x + 18.0f, yc = row.y + row.h * 0.5f;
 
     if (m->itens[i].icone && m->itens[i].icone[0]) {
