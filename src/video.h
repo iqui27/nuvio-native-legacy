@@ -61,14 +61,20 @@ int  video_retomada_inicial_estado(void);
 // before Start. Same estado (0 waiting, 1 applied, -1 the seek after ready).
 int  video_tocar_retomada(const char *url, double segundos, double pct);
 int  video_retomada_inicial_estado(void);
+// O alvo da abertura ainda pode estar em Ready. Start não confirma imagem.
+int  video_tpk_retomada_aguarda_start(void);
 #endif
-#ifdef NV_WEBOS
+#if defined(NV_WEBOS) || defined(NV_DESKTOP_MPV)
+// mpv uses a per-file start time and shares this position check.
 // webOS: exact seconds are sent in the load as transmission.playTime.start
 // (milliseconds). Percent-only account resume cannot become an absolute time
 // before the duration is known and keeps the settled-pipeline seek fallback.
 int  video_tocar_retomada(const char *url, double segundos, double pct);
 #endif
 #ifdef NV_ANDROID
+// Estado da rota padrão, publicado pelo observador Android. Não consulta
+// preferências e não entra na JVM. Zero também durante a troca de rede.
+int  video_android_preparo_permitido(void);
 // Fonte preparada na pagina do titulo: player pausado, sem imagem, audio ou
 // eventos da sessao de reproducao. Token identifica o dono; zero cancela todos.
 int  video_precarregar(const char *url, const char *cabecalhos, double segundos,
@@ -149,6 +155,20 @@ double video_pos(void);      // segundos decorridos
 // Raw backend sample; timestamp uses nv_ticks64(), never wall time.
 // Repeated reads keep the timestamp until a new native sample arrives.
 double video_pos_amostra(Uint64 *ticksDaAmostra);
+// Sinal da carga atual. Relógio em avanço é estimativa, separado do envio
+// de um quadro ao compositor. Nenhum deles comprova a saída no painel.
+#ifdef NV_TPK
+int video_tpk_avancou(void);
+#endif
+#ifdef NV_WEBOS
+int video_webos_avancou(void);
+#endif
+#ifdef NV_DESKTOP_MPV
+int video_mpv_quadro_pronto(void);
+#endif
+#ifdef NV_VIDAA
+int video_html5_sinal_quadro(void); // 0 ausente, 1 estimado, 2 compositor.
+#endif
 double video_duracao(void);  // 0 enquanto desconhecida
 
 // Segundo em que comecam os CREDITOS, ou 0 quando o arquivo nao diz. Sai do

@@ -18,10 +18,13 @@ if grep -n -E "urlCanalRota|retentarCanal" src/farolacao_fonte.c src/farolacao_f
 fi
 
 flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-unused-function -Isrc -pthread)
+sdk=()
 if pkg-config --exists sdl2 2>/dev/null; then
   read -r -a sdk <<< "$(pkg-config --cflags sdl2)"
-  flags+=("${sdk[@]}")
+elif [ "$(uname -s)" = Darwin ] && [ -d /opt/homebrew/include/SDL2 ]; then
+  sdk=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
 fi
+flags+=("${sdk[@]}")
 ccbin="${CC:-cc}"
 case "${SANITIZE:-0}" in
   1) flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer) ;;
@@ -43,17 +46,16 @@ linker=-Wl,--gc-sections
 [ "$(uname -s)" = Darwin ] && linker=-Wl,-dead_strip
 flags_int=(-std=gnu11 -D_POSIX_C_SOURCE=200809L -O1 -g -Wall -Wextra -Wno-unused-function
            -Wno-unused-parameter -Isrc -pthread -ffunction-sections -fdata-sections -DNV_LINUX_DESKTOP)
-if pkg-config --exists sdl2 2>/dev/null; then
-  read -r -a sdk <<< "$(pkg-config --cflags sdl2)"
-  flags_int+=("${sdk[@]}")
-fi
+flags_int+=("${sdk[@]}")
 case "${SANITIZE:-0}" in
   1) flags_int+=(-fsanitize=address,undefined -fno-omit-frame-pointer) ;;
   thread) flags_int+=(-fsanitize=thread) ;;
 esac
 
-"$ccbin" "${flags_int[@]}" tests/farol_acao_fonte_streams.c src/streams.c \
-  src/farolacao_fonte.c src/fontefalha.c src/fonteauto.c src/limpa.c \
+sed -n '/^static int travadaTemProxima(void) {/,/^}/p' src/app.c > "$work/travada.inc"
+test -s "$work/travada.inc"
+"$ccbin" "${flags_int[@]}" -I"$work" tests/farol_acao_fonte_streams.c src/streams.c \
+  src/farolacao_fonte.c src/fontefalha.c src/fonteauto.c src/fonteantecipa.c src/limpa.c \
   src/dobra.c src/fontenota.c src/linguas.c src/fontefiltro.c \
   "$linker" -lm -o "$work/teste_streams"
 "$work/teste_streams" "$work/data2"

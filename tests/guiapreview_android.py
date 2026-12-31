@@ -25,9 +25,24 @@ fixture = r'''
 interface DataSource { interface Factory }
 class Http : DataSource.Factory
 class Cache { fun fabrica(f: DataSource.Factory) = f }
-class Recursos { var rede: (Long) -> DataSource.Factory = { Http() }; val cache: Cache? = null }
+class Partida { fun resposta(origin: String?, now: Long) { origens.add(origin) } }
+class Carga { val partida: Partida? = Partida() }
+class Recursos {
+    var rede: (Long) -> DataSource.Factory = { Http() }
+    val cache: Cache? = null
+    val semRange = Any()
+    val carga = Carga()
+}
+object SystemClock { fun elapsedRealtime() = 1000L }
+object ThumbnailHeadroom { const val READY = 1 }
+val origens = mutableListOf<String?>()
+var medidorToken = 1L
+var thumbnailBufferMs = 20_000L
+var thumbnailBufferStable = true
+fun thumbnailHeadroom(ms: Long) = ThumbnailHeadroom.READY
 object ParaleloDataSource {
-    class Factory(ua: String?, props: Map<String, String>, http: Http, medidor: Int, token: Long) : DataSource.Factory
+    class Factory(ua: String?, props: Map<String, String>, http: Http, medidor: Int, token: Long, semRange: Any,
+                  val canEase: () -> Boolean, val onOrigin: (String?) -> Unit) : DataSource.Factory
 }
 fun transport(live: Boolean, limited: Boolean): DataSource.Factory {
     val r = Recursos(); val serialHttp = Http(); val http = serialHttp
@@ -46,6 +61,9 @@ object P {
     var jx = 0; var jy = 0; var jw = 1920; var jh = 1080
     var videoW = 0; var videoH = 0
     var deliveries = 0
+    fun larguraLogica() = 1920f
+    fun alturaLogica() = 1080f
+    fun relatarPreviewAudio() {}
     fun aplicarJanela() { deliveries++ }
     fun aplicarEncaixe() { jx = 0; jy = 0; jw = 1920; jh = 1080; aplicarJanela() }
     fun request(x: Int, y: Int, w: Int, h: Int) = definirJanela(x, y, w, h, true)
@@ -56,7 +74,20 @@ METHODS
 fun main() {
     check(transport(true, false) is Http) { "live addon entered VOD Range downloader" }
     check(transport(true, true) is Http)
-    check(transport(false, false) is ParaleloDataSource.Factory)
+    check(transport(false, true) is Http)
+    val vod = transport(false, false) as ParaleloDataSource.Factory
+    check(vod.canEase())
+    thumbnailBufferMs = 19_999L
+    check(!vod.canEase())
+    thumbnailBufferMs = 20_000L
+    thumbnailBufferStable = false
+    check(!vod.canEase())
+    thumbnailBufferStable = true
+    vod.onOrigin("https://media.example")
+    medidorToken++
+    check(!vod.canEase())
+    vod.onOrigin("https://stale.example")
+    check(origens == listOf("https://media.example"))
     // TCL waits for the previous decoder release: no player when JNI window arrives.
     P.request(1294, 186, 560, 315)
     check(P.deliveries == 0) { "window applied before the decoder existed" }

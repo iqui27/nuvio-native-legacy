@@ -40,6 +40,16 @@ int main(void) {
   fontevolta_guardar("tt1", "", 1, &s, 0, t0);
   assert(!fontevolta_pegar("tt1", "conta-a", 1, t0, &g));
   puts("ok sem entrada (ou sem alvo/conta) usa a busca");
+  { char id[65], conta[97];
+    memset(id, 'x', sizeof id - 1); id[64] = 0;
+    memset(conta, 'y', sizeof conta - 1); conta[96] = 0;
+    fontevolta_guardar(id, "conta-a", 1, &s, 0, t0);
+    id[63] = 0;
+    assert(!fontevolta_pegar(id, "conta-a", 1, t0, &g));
+    fontevolta_guardar("tt1", conta, 1, &s, 0, t0);
+    conta[95] = 0;
+    assert(!fontevolta_pegar("tt1", conta, 1, t0, &g));
+  }
 
   // Mesmo alvo, conta e perfil, dentro da validade: usa, com tudo que reabre.
   fontevolta_guardar("tt1:2:3", "conta-a", 1, &s, 5000, t0);
@@ -105,6 +115,14 @@ int main(void) {
     assert(esperarConferencia() == FV_OK && sondaPrazoChamadas == 2 && sondaPrazoVisto == 25);
   }
   fontevolta_definir_sonda_prazo(NULL);
+  fontevolta_esquecer("troca de perfil");
+  assert(fontevolta_conferencia() == FV_NADA);
+  { char cab[513]; memset(cab, 'x', sizeof cab - 1); cab[512] = 0;
+    fontevolta_conferir(s.url, cab);
+    assert(fontevolta_conferencia() == FV_NADA);
+    fontevolta_conferir_fonte(NULL);
+    assert(fontevolta_conferencia() == FV_NADA);
+  }
   puts("ok conferencia em fio proprio: 200 serve, 4xx/aviso nao, usenet usa 25s sem vazar nzbUrl");
 
   // O vigia.
@@ -124,6 +142,10 @@ int main(void) {
     assert(fontevolta_decidir(&g0, &m) == FV_RECUAR && !strcmp(m, "clipe curto"));
     g0.duracao = 5400; g0.conferencia = FV_CONFERINDO;
     assert(fontevolta_decidir(&g0, &m) == FV_ESPERAR);
+    g0.quadro = 1; assert(fontevolta_decidir(&g0, &m) == FV_ABRIU);
+    g0.duracao = 0; assert(fontevolta_decidir(&g0, &m) == FV_ESPERAR);
+    g0.duracao = 30; assert(fontevolta_decidir(&g0, &m) == FV_RECUAR);
+    g0.quadro = 0; g0.duracao = 5400;
     g0.conferencia = FV_FALHOU;   // tocando: a sonda nao derruba
     assert(fontevolta_decidir(&g0, &m) == FV_ABRIU);
     g0.conferencia = FV_OK;

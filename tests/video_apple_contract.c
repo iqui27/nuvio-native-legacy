@@ -18,6 +18,19 @@ int main(void) {
   assert(nv_apple_clamp_pct(101) == 100);
   assert(nv_apple_clamp_pct(42) == 42);
 
+  /* Native resume takes precedence over a percentage. A manual source change
+     or reconnect may legitimately target the first two minutes. */
+  assert(eqd(nv_apple_start_target(15.5, 50, 900, 120), 15.5));
+  assert(eqd(nv_apple_start_target(240, 0, NAN, 120), 240));
+  assert(eqd(nv_apple_start_target(901, 0, 900, 120), 0));
+  assert(eqd(nv_apple_start_target(900, 0, 900, 120), 0));
+  assert(eqd(nv_apple_start_target(0, 25, 900, 120), 225));
+  assert(eqd(nv_apple_start_target(0, 20, 600, 120), 0));
+  assert(eqd(nv_apple_start_target(0, 15, 600, 120), 0));
+  assert(eqd(nv_apple_start_target(0, 100, 900, 120), 0));
+  assert(eqd(nv_apple_start_target(0, 25, INFINITY, 120), 0));
+  assert(eqd(nv_apple_start_target(NAN, NAN, 900, 120), 0));
+
   assert(nv_apple_header_line("Referer: https://example.test/watch\r",
                               name, sizeof name, value, sizeof value));
   assert(!strcmp(name, "Referer"));

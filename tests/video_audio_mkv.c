@@ -6,6 +6,12 @@
 #include "audioinfo.h"
 #include "linguas.h"
 #include "video_audio_mkv.h"
+#ifdef __APPLE__
+/* O ensaio não liga ajustes.c. No Darwin, reproduzir o padrão do seletor
+ * quando a consulta opcional ao perfil não está disponível. */
+int ajustes_bitstream_codec(int codec) { (void)codec; return 1; }
+#endif
+
 static VideoFaixa tv(int numero, const char *codec, const char *idioma, int canais) {
   VideoFaixa f; memset(&f, 0, sizeof f);
   f.numero = numero; f.stream_index = f.stream_id = -1; f.canais = canais;
@@ -107,7 +113,10 @@ int main(void) {
     assert(nr == 4 && nv_audio_mkv_recuperado(&r[1]) && r[3].ordinalMkv == 3);
     AudioCand c[NV_FAIXA_MAX];
     for (int i = 0; i < nr; i++) {
-      snprintf(r[i].rotulo, sizeof r[i].rotulo, "%s track %d", r[i].idioma, i);
+      char idiomaFaixa[sizeof r[i].idioma];
+      memcpy(idiomaFaixa, r[i].idioma, sizeof idiomaFaixa);
+      assert(memchr(idiomaFaixa, '\0', sizeof idiomaFaixa));
+      snprintf(r[i].rotulo, sizeof r[i].rotulo, "%s track %d", idiomaFaixa, i);
       c[i] = (AudioCand){ r[i].idioma, r[i].codec, r[i].rotulo, r[i].canais,
                           audioesc_dts_truehd(r[i].codec, r[i].rotulo), 1, r[i].numero };
     }

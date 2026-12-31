@@ -241,8 +241,9 @@ namespace NuvioTpk
 #endif
             logArq = Path.Combine(dados, "tpk-host.log");
             fAbrir = (u, c, ger) => { string url = Marshal.PtrToStringAnsi(u), cab = Marshal.PtrToStringAnsi(c);
+                long pedido = Stopwatch.GetTimestamp();
                 lock (trocaTrava) { sessaoAtiva = 1; sistemaParou = 0; }
-                Trocar(minha => Abrir(url, cab, minha, ger), ger); };
+                Trocar(minha => Abrir(url, cab, minha, ger, pedido), ger); };
             fParar = Parar;
             fPausar = p => ComSessao(() => Pausar(p != 0));
             fBuscar = ms => ComSessao(() => Buscar(ms));
@@ -393,20 +394,12 @@ namespace NuvioTpk
             catch (Exception e) { Log("faixas de audio: " + e.Message); }
             // #165: legenda listada e audio nao. Se o video tem som, a faixa que
             // toca aparece como unica, em vez de "nenhuma faixa".
-            if (nA == 0)
-            {
-                try
-                {
-                    var ap = p.StreamInfo.GetAudioProperties();
-                    if (ap.Channels > 0) { NvVid.Faixa(0, 0, ""); selA = 0; Log($"audio sem lista do player: {ap.Channels} canais, {ap.SampleRate} Hz"); }
-                }
-                catch (Exception e) { Log("propriedades de audio: " + e.Message); }
-            }
             try {
                 var ap = p.StreamInfo.GetAudioProperties();
+                if (nA == 0 && ap.Channels > 0) { NvVid.Faixa(0, 0, ""); selA = 0; LogNativo($"audio sem lista do player: {ap.Channels} canais, {ap.SampleRate} Hz"); }
                 NvVid.Faixa(3, selA >= 0 ? selA : 0,
                     ap.Channels.ToString(CultureInfo.InvariantCulture) + "|" + (p.StreamInfo.GetAudioCodec() ?? ""));
-            } catch { }
+            } catch (Exception e) { if (nA == 0) Log("propriedades de audio: " + e.Message); }
             if (soAudio) { NvVid.FaixasFim(selA, -1); return nA; }
             // #269: SubtitleTrackInfo lanca InvalidOperation fora de Ready/Playing/Paused
             // (player solto ou ainda em Idle). Sem estado valido nao ha lista: segue sem legenda.
@@ -426,7 +419,7 @@ namespace NuvioTpk
                 try { selL = l.Selected; } catch { }
             }
             catch (Exception e) { Log("faixas de legenda: " + e.Message); }
-            Log($"faixas do player: {nA} audio (sel={selA}), legenda sel={selL}");
+            LogNativo($"faixas do player: {nA} audio (sel={selA}), legenda sel={selL}");
             NvVid.FaixasFim(selA, selL);
             return nA;
         }
@@ -530,8 +523,9 @@ namespace NuvioTpk
             try { lido = p.Volume.ToString("0.00", CultureInfo.InvariantCulture) + " muted=" + p.Muted; }
             catch (Exception e) { lido = "? (" + e.GetType().Name + ")"; }
             if (erro.Length > 0) lido += " falhou" + erro;
-            Log("[audio] volume alvo=" + volAlvo.ToString("0.00", CultureInfo.InvariantCulture) +
-                " lido=" + lido + " estado=" + estado + " (" + quando + ")");
+            string mensagem = "[audio] volume alvo=" + volAlvo.ToString("0.00", CultureInfo.InvariantCulture) +
+                " lido=" + lido + " estado=" + estado + " (" + quando + ")";
+            if (erro.Length > 0) Log(mensagem); else LogNativo(mensagem);
         }
 
         // Relogio do host: nenhuma API no principal, uma consulta em voo por
@@ -591,10 +585,7 @@ namespace NuvioTpk
             try {
                 if (p != null && playerSessao == minha && minha == Volatile.Read(ref sessao) && p.State == PlayerState.Playing) {
                     int ms = p.GetPlayPosition();
-                    long fim = Stopwatch.GetTimestamp();
-                    lock (trocaTrava) {
-                        if (minha == sessao && player == p && ger == posGer) { posMs = ms; posAmostraTs = inicio + (fim - inicio) / 2; Informar(ms, 0, inicio, fim); }
-                    }
+                    PublicarLeitura(p, minha, ger, ms, 0, true, inicio, Stopwatch.GetTimestamp());
                 }
             } catch (InvalidOperationException e) {
                 Log("posicao: " + e.Message);
@@ -638,6 +629,19 @@ namespace NuvioTpk
             Stopwatch.Frequency == 1000000000L ? ticks : (long)(ticks * (1e9 / Stopwatch.Frequency));
 
         bool posicaoAusente;   // older libnuvio: nv_tpk_video_posicao missing
+        // O polling e a leitura apos seek/pausa publicam a mesma amostra.
+        // Somente GetPlayPosition alimenta este marcador, sob a trava da troca.
+        void PublicarLeitura(Player p, int minha, int ger, int ms, int motivo, bool tocando, long inicio, long fim)
+        {
+            lock (trocaTrava) {
+                if (minha == sessao && player == p && ger == posGer && !buscaEmVoo && !acabou && ms >= 0) {
+                    posMs = ms; posLidoMs = ms;
+                    posAmostraTs = tocando ? inicio + (fim - inicio) / 2 : 0;
+                    Informar(ms, motivo, inicio, fim);
+                }
+            }
+        }
+
         void Informar(int ms, int motivo, long inicio, long fim)
         {
             if (posicaoAusente) return;
@@ -668,19 +672,21 @@ namespace NuvioTpk
                     var st = p.State;
                     if (st != PlayerState.Playing && st != PlayerState.Paused) return;
                     int ms = p.GetPlayPosition();
-                    long fim = Stopwatch.GetTimestamp();
-                    lock (trocaTrava) {
-                        if (minha == sessao && player == p && ger == posGer && !buscaEmVoo) { posMs = ms; posLidoMs = ms; posAmostraTs = st == PlayerState.Playing ? inicio + (fim - inicio) / 2 : 0; }
-                        if (minha == sessao && player == p && ger == posGer) Informar(ms, motivo, inicio, fim);
-                    }
+                    PublicarLeitura(p, minha, ger, ms, motivo, st == PlayerState.Playing, inicio, Stopwatch.GetTimestamp());
                 } catch { }
                 finally { Volatile.Write(ref f.consulta, 0); }
             });
         }
 
-        public void Log(string s)
+        // Na abertura, preserve o diagnostico nativo sem abrir e gravar
+        // tpk-host.log de forma sincrona antes de entregar o Start.
+        static void LogNativo(string s)
         {
             try { NvVid.LogNativo(s); } catch { }
+        }
+        public void Log(string s)
+        {
+            LogNativo(s);
             try { File.AppendAllText(logArq, DateTime.Now.ToString("HH:mm:ss ") + s + "\n"); } catch { }
         }
 
@@ -715,6 +721,7 @@ namespace NuvioTpk
             lock (trocaTrava)
             {
                 minha = Interlocked.Increment(ref sessao);
+                posLidoMs = -1; // o Dispose do player anterior pode atrasar Abrir
                 if (abrir != null) { volAlvo = 1f; volPedido = false; }
 #if NV_TPK40 || NV_API8 || NV_API9
                 if (protegeRelogio) {
@@ -755,22 +762,25 @@ namespace NuvioTpk
                     return;
                 }
                 if (minha != Volatile.Read(ref sessao)) return;
-                Log("[video] tpk parar confirmado (fio video)");
+                LogNativo("[video] tpk parar confirmado (fio video)");
                 if (abrir == null) { volAlvo = 1f; volPedido = false; }
                 if (abrir != null) abrir(minha);
             }, null);
         }
 
-        async void Abrir(string url, string cabecalhos, int minha, uint geracao)
+        async void Abrir(string url, string cabecalhos, int minha, uint geracao, long pedido)
         {
             int preparando = 0, erroPreparoEnviado = 0;
-            lock (trocaTrava) { posMs = 0; posLidoMs = -1; acabou = false; buscaEmVoo = false; Interlocked.Increment(ref posGer); }
-            Volatile.Write(ref posAmostraTs, 0); posParadoMs = -1;
-            buscando = false; buscaPend = pausaPend = -1; preparoPausado = false;
-            aspectoRecusado = false;
+            lock (trocaTrava) {
+                if (minha != sessao) return;
+                posMs = 0; posLidoMs = -1; acabou = false; buscaEmVoo = false; Interlocked.Increment(ref posGer);
+                Volatile.Write(ref posAmostraTs, 0); posParadoMs = -1;
+                buscando = false; buscaPend = pausaPend = -1; preparoPausado = false;
+                aspectoRecusado = false;
 #if NV_TPK40 || NV_API8 || NV_API9
-            if (protegeRelogio) opening = true;
+                if (protegeRelogio) opening = true;
 #endif
+            }
             try
             {
                 var p = new Player();
@@ -816,7 +826,9 @@ namespace NuvioTpk
                 // Owner 18/11: "X-Nuvio-Start: ms" = open at the saved point (Continue
                 // watching, the burned stream): a fast seek in Ready, then Start, with
                 // sound. Answers EV_INICIO (where it landed, or -1: the C seeks itself).
-                int iniMs = 0;
+                // pct=fracao,pisoMs: centesimos de ponto percentual e o piso do
+                // player.h. So a duracao publicada pela TV no Ready vale aqui.
+                int iniMs = 0, iniFracao = 0, pisoMs = 0;
                 foreach (var linha in (cabecalhos ?? "").Split('\n'))
                 {
                     int i = linha.IndexOf(':');
@@ -824,7 +836,16 @@ namespace NuvioTpk
                     string nome = linha.Substring(0, i).Trim(), valor = linha.Substring(i + 1).Trim();
                     if (nome == "X-Nuvio-Start")
                     {
-                        if (!int.TryParse(valor, out iniMs) || iniMs < 0) iniMs = 0;
+                        iniMs = iniFracao = 0;
+                        if (valor.StartsWith("pct=", StringComparison.Ordinal))
+                        {
+                            var partes = valor.Substring(4).Split(',');
+                            if (partes.Length != 2 ||
+                                !int.TryParse(partes[0], NumberStyles.None, CultureInfo.InvariantCulture, out iniFracao) ||
+                                !int.TryParse(partes[1], NumberStyles.None, CultureInfo.InvariantCulture, out pisoMs) ||
+                                iniFracao <= 0 || iniFracao >= 10000) iniFracao = 0;
+                        }
+                        else if (!int.TryParse(valor, out iniMs) || iniMs < 0) iniMs = 0;
                         continue;
                     }
                     // #resume: a reabertura depois do fundo nasce muda; o C
@@ -835,7 +856,7 @@ namespace NuvioTpk
                         if (!int.TryParse(partes[0].Trim(), out retMs)) retMs = 0;
                         retPausado = partes.Length > 1 && partes[1].Trim() == "1";
                         retAtivo = true;
-                        try { p.Muted = true; Log("[fundo] reopen starts muted (point " + retMs + " ms, " + (retPausado ? "paused" : "playing") + ")"); }
+                        try { p.Muted = true; LogNativo("[fundo] reopen starts muted (point " + retMs + " ms, " + (retPausado ? "paused" : "playing") + ")"); }
                         catch (Exception exMudo) { Log("[fundo] muting the reopen failed: " + exMudo.GetType().Name + " " + exMudo.Message); }
                         continue;
                     }
@@ -845,14 +866,14 @@ namespace NuvioTpk
                         {
                             int ms = int.Parse(valor), rc = player_set_streaming_buffering_time(p.Handle, ms, 0), pre = -1, re = -1;
                             player_get_streaming_buffering_time(p.Handle, out pre, out re);
-                            Log("[dts-tpk] prebuffer " + ms + " ms: rc=" + rc + ", player says pre=" + pre + " re=" + re);
+                            LogNativo("[dts-tpk] prebuffer " + ms + " ms: rc=" + rc + ", player says pre=" + pre + " re=" + re);
                         }
                         catch (Exception e) { Log("[dts-tpk] prebuffer: " + e.GetType().Name + " " + e.Message); }
                         continue;
                     }
                     if (nome.Equals("User-Agent", StringComparison.OrdinalIgnoreCase)) p.UserAgent = valor;
                     else if (nome.Equals("Cookie", StringComparison.OrdinalIgnoreCase)) p.Cookie = valor;
-                    else Log("cabecalho ignorado pelo player: " + nome);
+                    else LogNativo("cabecalho ignorado pelo player: " + nome);
                 }
                 p.SetSource(new MediaUriSource(url));
                 p.Display = fazDisplay();
@@ -868,6 +889,7 @@ namespace NuvioTpk
                     return;
                 }
                 Volatile.Write(ref preparando, 0);
+                long preparoMs = MsDesde(retT0);
                 // A parada e dona unica do descarte, inclusive se o Prepare
                 // terminar depois do pedido de saida ou de outra abertura.
                 if (minha != Volatile.Read(ref sessao)) return;
@@ -880,25 +902,36 @@ namespace NuvioTpk
                 } catch { }
                 int nAudio = Faixas(p);
                 AplicaVolume(p, "preparado");
-                NvVid.Evento(EV_PRONTO, dur, 0);
-                if (minha != Volatile.Read(ref sessao)) return;
+                long metadadosMs = MsDesde(retT0) - preparoMs;
+                lock (trocaTrava) {
+                    if (minha != sessao || player != p) return;
+                    NvVid.Evento(EV_PRONTO, dur, 0);
+                    if (iniFracao > 0 && !retAtivo) {
+                        int alvo = dur > 1000 ? (int)((long)dur * iniFracao / 10000) : 0;
+                        if (alvo > pisoMs) iniMs = alvo;
+                        else NvVid.Evento(EV_INICIO, -1, 0);
+                    }
+                }
                 int retPousou = -1;
                 if (iniMs > 0 && !retAtivo)
                 {
                     long t1 = Stopwatch.GetTimestamp();
                     int pousou = await SeekAntesDoStart(p, minha, iniMs, false);
                     if (minha != Volatile.Read(ref sessao)) return;
-                    Log("[video] start at the saved point: seek to " + iniMs + " ms before Start " + (pousou >= 0 ? "ok" : "failed") +
+                    LogNativo("[video] start at the saved point: seek to " + iniMs + " ms before Start " + (pousou >= 0 ? "ok" : "failed") +
                         " in " + MsDesde(t1) + " ms (open to here " + MsDesde(retT0) + " ms)");
-                    if (pousou >= 0) lock (trocaTrava) { if (minha == sessao && player == p) posMs = pousou; }
-                    NvVid.Evento(EV_INICIO, pousou, 0);
+                    lock (trocaTrava) {
+                        if (minha != sessao || player != p) return;
+                        if (pousou >= 0) posMs = pousou;
+                        NvVid.Evento(EV_INICIO, pousou, 0);
+                    }
                 }
                 if (retAtivo && retMs > 0)
                 {
                     long t1 = Stopwatch.GetTimestamp();
                     retPousou = await SeekAntesDoStart(p, minha, retMs);
                     if (minha != Volatile.Read(ref sessao)) return;
-                    Log("[fundo] seek before Start " + (retPousou >= 0 ? "ok" : "failed") + " in " + MsDesde(t1) +
+                    LogNativo("[fundo] seek before Start " + (retPousou >= 0 ? "ok" : "failed") + " in " + MsDesde(t1) +
                         " ms (open to here " + MsDesde(retT0) + " ms)");
                     if (retPousou >= 0) lock (trocaTrava) { if (minha == sessao && player == p) posMs = retPousou; }
                 }
@@ -906,12 +939,19 @@ namespace NuvioTpk
                 // o "nascer pausado" dela pausa logo abaixo.
                 if (!preparoPausado || retAtivo) {
                     p.Start();
+                    long ateStartMs = MsDesde(pedido);
 #if NV_TPK40 || NV_API8 || NV_API9
                     if (protegeRelogio && minha == Volatile.Read(ref sessao)) opening = false;
 #endif
                     windowMetrics.Invalidate();
                     AplicaVolume(p, "start");
-                    NvVid.Evento(EV_TOCANDO, 0, 0);
+                    lock (trocaTrava) {
+                        if (minha != sessao || player != p) return;
+                        NvVid.Evento(EV_TOCANDO, 0, 0);
+                    }
+                    // Sem gravar arquivo no caminho do Start. Este e um aceite
+                    // de comando. O C mede o avanco do relogio separadamente.
+                    LogNativo($"[video] tpk ger={geracao} prepare_ms={preparoMs} metadata_ms={metadadosMs} open_to_start_ms={ateStartMs} frame=unconfirmed");
                 }
                 if (retAtivo)
                 {

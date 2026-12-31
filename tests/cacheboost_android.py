@@ -86,6 +86,9 @@ fun main() {
         guardar(); check(vaga.vencer(100 + CacheSessao.LIMITE_MS, 768 * MB) && !f.exists())
         guardar(); check(vaga.vencer(101, 512 * MB - 1) && !f.exists())
         guardar(); check(vaga.pegar("title", "different source", 256, 102) == null && !f.exists())
+        f.writeText("variant A")
+        check(vaga.guardar(f, "title", "url", 256, 100, 768 * MB, "X-Variant: A"))
+        check(vaga.pegar("title", "url", 256, 102, "X-Variant: B") == null && !f.exists())
         raizWarm.deleteRecursively()
     }
 

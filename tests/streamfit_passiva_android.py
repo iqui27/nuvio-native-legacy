@@ -6,7 +6,7 @@
 2. Replay PassivoMedidor.kt (real file, pure Kotlin) on the JVM with a fake clock:
    parallel overlap without double counting, stall zeros, buffer-full idle,
    pause, pre-READY, cache/memory deliveries (never reported), host change,
-   epoch change, stale session token, 5..48 window and cadence.
+   epoch change, stale session token, 5..48 window, freshness and cadence.
 No device, network or downloads.
 """
 from pathlib import Path
@@ -199,10 +199,38 @@ fun main() {
         agora += 1; m.inicio(t); m.fim(t)
         check(saidas.map { it.kbps.size } == listOf(5, 15, 25, 35, 45, 48, 48)) { saidas.map { it.kbps.size }.toString() }
     }
+    // --- a long pause must not refresh the 44 fast seconds before the pause
+    run {
+        saidas.clear(); val m = novo(); val t = m.sessao(22); m.estado(t, true, true)
+        repeat(44) { seg(m, t, listOf(10_000_000)) }
+        m.estado(t, false, true)
+        agora += 600_000
+        m.estado(t, true, true)
+        saidas.clear()
+        repeat(4) { seg(m, t, listOf(125_000)) }
+        check(saidas.isEmpty()) { "old samples crossed a ten-minute pause" }
+        seg(m, t, listOf(125_000))
+        check(saidas.single().kbps.toList() == List(5) { 1000 })
+    }
+    // --- rolling expiration also applies when no individual gap reaches two minutes
+    run {
+        saidas.clear(); val m = novo(); val t = m.sessao(23); m.estado(t, true, true)
+        repeat(4) { seg(m, t, listOf(10_000_000)) }
+        agora += 117_000
+        repeat(5) { seg(m, t, listOf(125_000)) }
+        check(saidas.single().kbps.toList() == List(5) { 1000 })
+    }
+    // --- a delayed callback reports the bucket end, not the callback instant
+    run {
+        saidas.clear(); val m = novo(); val t = m.sessao(24); m.estado(t, true, true)
+        repeat(4) { seg(m, t, listOf(125_000)) }
+        m.inicio(t); m.bytes(t, H, 125_000); agora += 2500; m.fim(t)
+        check(saidas.single().fimMs == 1_700_000_000_000L + agora - 1500)
+    }
     check(PassivoMedidor.origemDe(java.net.URL("https://user:pw@CDN.Example:443/a/b?token=x")) == "https://cdn.example")
     check(PassivoMedidor.origemDe(java.net.URL("http://cdn.example:8080/x")) == "http://cdn.example:8080")
     check(PassivoMedidor.origemDe(java.net.URL("ftp://cdn.example/x")) == null)
-    println("streamfit_passiva_android: PASS (overlap once, stall zeros, idle/partial/pause/pre-ready/memory excluded, host/epoch/session invalidation, 5..48 cadence, authority only)")
+    println("streamfit_passiva_android: PASS (overlap once, stall zeros, idle/partial/pause/pre-ready/memory excluded, host/epoch/session invalidation, 5..48 cadence, 120s freshness, authority only)")
 }
 """)
     kotlinc([kt / "PassivoMedidor.kt", replay], tmp / "replay", str(stdlib))

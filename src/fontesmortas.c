@@ -19,8 +19,11 @@ static int n, carregado;
 static unsigned versao;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
+static uint64_t byteChave(uint64_t h, unsigned char c) {
+  return (h ^ c) * UINT64_C(1099511628211);
+}
 static uint64_t bytes(uint64_t h, const char *s) {
-  for (; *s; s++) { h ^= (unsigned char)*s; h *= UINT64_C(1099511628211); }
+  for (; *s; s++) h = byteChave(h, (unsigned char)*s);
   return h;
 }
 static int volatil(const char *p, size_t n) {
@@ -35,28 +38,27 @@ static int volatil(const char *p, size_t n) {
 }
 static uint64_t identidade(const Stream *s) {
   uint64_t h = UINT64_C(14695981039346656037);
-  char v[4096], idx[32];
-  size_t k = 0;
   if (!s || !s->provedor[0] || (!s->infoHash[0] && !s->url[0])) return 0;
   h = bytes(h, s->provedor);
   h = bytes(h, "|");
   if (s->infoHash[0]) {
-    for (const char *p = s->infoHash; *p; p++) v[k++] = (char)tolower((unsigned char)*p);
-    v[k] = 0;
+    char idx[32];
+    h = bytes(h, "t:");
+    for (const char *p = s->infoHash; *p; p++) h = byteChave(h, tolower((unsigned char)*p));
     snprintf(idx, sizeof idx, ":%d", s->fileIdx);
-    return bytes(bytes(bytes(h, "t:"), v), idx);
+    return bytes(h, idx);
   }
   // Host nao distingue caixa. Preservar seletores desconhecidos da query:
   // video, file, episode etc. podem identificar arquivos distintos.
   const char *p = strstr(s->url, "://");
   if (!p) return 0;
   p += 3;
-  while (*p && *p != '/' && *p != '?' && *p != '#' && k + 1 < sizeof v)
-    { v[k++] = (char)tolower((unsigned char)*p++); }
-  while (*p && *p != '?' && *p != '#' && k + 1 < sizeof v) v[k++] = *p++;
-  v[k] = 0;
-  // Versao nova ignora marcas HTTP antigas, que podiam misturar arquivos.
-  h = bytes(bytes(h, "u2:"), v);
+  // A URL pode ter 8191 bytes. Processar o caminho inteiro sem copiar para
+  // a pilha preserva as chaves u2 e distingue arquivos após o byte 4095.
+  h = bytes(h, "u2:");
+  while (*p && *p != '/' && *p != '?' && *p != '#')
+    h = byteChave(h, tolower((unsigned char)*p++));
+  while (*p && *p != '?' && *p != '#') h = byteChave(h, (unsigned char)*p++);
   if (*p == '?') {
     p++;
     while (*p && *p != '#') {
@@ -65,7 +67,7 @@ static uint64_t identidade(const Stream *s) {
       size_t nomeLen = igual ? (size_t)(igual - p) : len;
       if (len && !volatil(p, nomeLen)) {
         h = bytes(h, "?");
-        for (const char *q = p; q < p + len; q++) { h ^= (unsigned char)*q; h *= UINT64_C(1099511628211); }
+        for (const char *q = p; q < p + len; q++) h = byteChave(h, (unsigned char)*q);
       }
       p += len;
       if (*p != '&') break;

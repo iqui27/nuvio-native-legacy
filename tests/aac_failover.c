@@ -60,6 +60,8 @@ static int player_mini_ativo(void) { return 0; }
 static int player_quer_sair(void) { return 0; }
 static int stream_n(void) { return 3; }
 static void stream_definir_atual(int i) {}
+static void stream_definir_atual_automatico(int i) {}
+static void player_inicio_conferencia(int pendente) {}
 static const char *urlCanal(const Stream *s, char *dst, unsigned n) { return s->url; }
 #define NV_MEDIA_URL_MAX 4096
 static void player_definir_fonte(const char *s) { assert(s == next.url); opened++; }

@@ -15,13 +15,14 @@ static int durFonteEsperadaOk, durFonteManter, tentativaN = 1, comVideo = 1;
 static unsigned durFonteEsperadaVer, durFonteEsperadaRev, durFonteAcaoAte, toastAte;
 static unsigned durFonteSkipEm, loadEm;
 static double durFonteEsperadaCache, expected = 2580;
+static char durFonteAviso[320];
 static int kept, parts, stopped, failed, requested, reconnecting;
 static int fonteVODAutomatica = 1, aguardandoFonte, fonteVODTentativas;
 static unsigned fonteVODDesde = 1, fonteFalhaLista;
 // The TorBox recovery holding a source (app.c, tbabrir.h): none in this test.
 static struct { int fase; } tbRec;
 static FonteFalhaSessao *fonteFalha;
-static int current, n = 5, excluded[5], refused = -1;
+static int current, n = 5, excluded[5], refused = -1, parcial;
 static Stream lista[5];
 static pthread_mutex_t verTrava = PTHREAD_MUTEX_INITIALIZER;
 static char title[160], hint[320];
@@ -58,7 +59,9 @@ const Stream *stream_item(int i) { return i >= 0 && i < n ? &lista[i] : NULL; }
 int stream_automatico_excluir(int i) { int fresh = !excluded[i]; excluded[i] = 1; return fresh; }
 int stream_proxima_vod(int i) { (void)i; for (int k = 0; k < n; k++) if (!excluded[k]) return k; return -1; }
 void fontefalha_provedor_recusado(FonteFalhaSessao *s, int i) { (void)s; refused = i; }
+int fontefalha_lista_parcial(const FonteFalhaSessao *s) { return s && parcial; }
 int stream_falha_tem_proxima(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return 1; }
+int stream_falha_tem_saida(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return 1; }
 static void player_voltar_a_esperar(void) { failed = 0; }
 static int pedirProximaFonteVOD(int i, int motivo) { (void)i; assert(!motivo); requested++; return 1; }
 static int nv_res_tem(const char *s, const char *part) { return strstr(s, part) != NULL; }
@@ -114,7 +117,10 @@ int main(void) {
   reset(); lista[0].debridServico = lista[1].debridServico = DEBRID_TB + 1;
   strcpy(lista[1].addonChave, "other");
   fonteFalha = (FonteFalhaSessao *)1;
+  parcial = 1;
   durFonteAtualizar(30, 100); tentarProximaFonteVOD();
+  assert(fonteVODAutomatica && failed && !requested && !excluded[0] && refused == -1);
+  parcial = 0; tentarProximaFonteVOD();
   assert(refused == DEBRID_TB && requested == 1);
   assert(excluded[0] && excluded[1] && !excluded[2]);
   puts("PASS: auto warning clips stop; manual and kept clips play; provider alternatives preserved");

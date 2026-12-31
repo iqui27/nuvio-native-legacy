@@ -19,6 +19,8 @@ fi
 flags=(-std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter
        -Wno-deprecated-declarations -Wno-macro-redefined
        -DRESOLVER_TESTE -DNV_LINUX_DESKTOP -Isrc -pthread -ffunction-sections -fdata-sections)
+# O teste define _POSIX_C_SOURCE. Em glibc, player.c também precisa de M_PI.
+if [[ $(uname -s) == Linux ]]; then flags+=(-D_DEFAULT_SOURCE); fi
 if pkg-config --exists sdl2 2>/dev/null; then
   read -r -a sdk <<< "$(pkg-config --cflags sdl2)"
   flags+=("${sdk[@]}")
@@ -39,6 +41,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/dados" "$work/dados_android"
 
 srcs=(
+  tests/farol_cartao_stubs.c
   src/farol.c
   src/farolregra.c
   src/resolverregra.c

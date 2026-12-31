@@ -115,10 +115,16 @@ static int mesmoCodec(const char *a, const char *b) {
 }
 
 // Quanto a candidata parece a lembrada: 0 nao e ela.
+// Compatibilidade com a primeira versão do formato de perfil
 // Memory keeps 47 label bytes; converter rows carry the full file title.
+// Os arquivos antigos paravam em 47 bytes. As gravações novas guardam
+// até 111, como o player. Nos dois limites pode faltar o fim do nome.
+static int rotuloPodeSerPrefixo(size_t n) {
+  return n == 47 || n >= sizeof ((AudioLembrada *)0)->rotulo - 1;
+}
 static int mesmoRotulo(const char *c, const char *m) {
   size_t n = strlen(m);
-  return c && m[0] && (n + 1 < sizeof ((AudioLembrada *)0)->rotulo ? !strcmp(c, m) : !strncmp(c, m, n));
+  return c && m[0] && (rotuloPodeSerPrefixo(n) ? !strncmp(c, m, n) : !strcmp(c, m));
 }
 static int parecenca(const AudioCand *c, const AudioLembrada *m) {
   int p = 0, rot = mesmoRotulo(c->rotulo, m->rotulo);
@@ -129,6 +135,34 @@ static int parecenca(const AudioCand *c, const AudioLembrada *m) {
     p = 1;
   } else if (!rot && !(cod && ch)) return 0;
   return p + (rot ? 4 : 0) + (cod ? 2 : 0) + (ch ? 1 : 0);
+}
+
+// Um comentário explícito desempata só a escolha automática. "Director's
+// cut" e audiodescrição não são comentários. Não inferir pelo número de canais.
+static int comentario(const char *nome) {
+  static const char sep[] = " \t\r\n._-+,:;/\\()[]{}|\"'";
+  static const char *const termos[] = {
+    "commentary", "commentaries", "comentario", "comentarios",
+    "coment\xc3\xa1rio", "coment\xc3\xa1rios", "coment\xc3\x81rio", "coment\xc3\x81rios",
+    "commentaire", "commentaires"
+  };
+  static const char *const negacoes[] = { "sem", "no", "non", "without", "sin", "sans" };
+  int negado = 0;
+  if (!nome) return 0;
+  while (*nome) {
+    nome += strspn(nome, sep);
+    size_t n = strcspn(nome, sep);
+    if (!n) break;
+    if (!negado && (*nome == 'c' || *nome == 'C')) {
+      for (size_t i = 0; i < sizeof termos / sizeof *termos; ++i)
+        if (n == strlen(termos[i]) && !strncasecmp(nome, termos[i], n)) return 1;
+    }
+    negado = 0;
+    for (size_t i = 0; i < sizeof negacoes / sizeof *negacoes; ++i)
+      if (n == strlen(negacoes[i]) && !strncasecmp(nome, negacoes[i], n)) { negado = 1; break; }
+    nome += n;
+  }
+  return 0;
 }
 
 /* Preferencia regional (#777): entre faixas do mesmo idioma, ling_afinidade
@@ -164,6 +198,8 @@ static int noIdioma(const AudioCand *c, int n, const char *pref) {
     } else if (regional) {
       a = a * 4;
     }
+    // A região mantém a ordem. Só um ponto separa as duas faixas empatadas.
+    a = 2 * a + !comentario(c[i].rotulo);
     if (!c[i].dts) {
       if (a > nota) { nota = a; melhor = i; }
     } else if (a > dtsNota) {
@@ -172,6 +208,27 @@ static int noIdioma(const AudioCand *c, int n, const char *pref) {
   }
   if (melhor >= 0) return melhor;
   return dtsMelhor;
+}
+
+// Mesmo grupo, mesmo idioma e mesmo formato, mas o arquivo pode ter trocado
+// a ordem do som principal e do comentario. Mudar o numero so se a faixa
+// antiga ganhou outro nome e ha UM destino com a assinatura completa.
+static int faixaReordenada(const AudioCand *c, int n, const AudioLembrada *m, int atual) {
+  const AudioCand *a = &c[atual];
+  int destino = -1;
+  if (!m->rotulo[0] || rotuloPodeSerPrefixo(strlen(m->rotulo)) ||
+      !a->rotulo || !a->rotulo[0] || mesmoRotulo(a->rotulo, m->rotulo) ||
+      !m->idioma[0] || !a->idioma || strcasecmp(a->idioma, m->idioma) ||
+      m->canais <= 0 || a->canais != m->canais || !mesmoCodec(a->codec, m->codec)) return atual;
+  for (int j = 0; j < n; j++) {
+    if (!c[j].pode || c[j].numero < 0 || c[j].numero == m->numero ||
+        !mesmoRotulo(c[j].rotulo, m->rotulo) || !c[j].idioma ||
+        strcasecmp(c[j].idioma, m->idioma) || c[j].canais != m->canais ||
+        !mesmoCodec(c[j].codec, m->codec)) continue;
+    if (destino >= 0) return atual;
+    destino = j;
+  }
+  return destino >= 0 ? destino : atual;
 }
 
 // A MESMA RELEASE: o bingeGroup e a declaracao do addon de que estes episodios
@@ -191,7 +248,7 @@ static int faixaExata(const AudioCand *c, int n, const AudioLembrada *m, const c
         audioinfo_codec(m->codec)[0] && audioinfo_codec(c[i].codec)[0] &&
         !mesmoCodec(c[i].codec, m->codec)) return -1;
     if (m->canais > 0 && c[i].canais > 0 && c[i].canais != m->canais) return -1;
-    return i;
+    return faixaReordenada(c, n, m, i);
   }
   return -1;
 }

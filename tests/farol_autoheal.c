@@ -33,6 +33,11 @@ int stream_farol_fontes(FarolFonteLinha *d, int m, unsigned *g) {
   d[1] = (FarolFonteLinha){ .indice = 0, .ok = 1 };
   return 2;
 }
+static int semContinuidade;
+int stream_farol_fontes_auto(FarolFonteLinha *d, int m, unsigned *g, int nivel) {
+  (void)nivel;
+  return semContinuidade ? 0 : stream_farol_fontes(d, m, g);
+}
 int stream_farol_trocar(int i, unsigned g) {
   assert(i == 0 && g == geracaoFonte);
   fonteTrocada = 1;
@@ -57,7 +62,7 @@ static void testa_acao_automatica_e_frases(void) {
   assert(farol_conserto_acao_automatica(FAROL_A_RECONECTAR_REDE) == 1);
   assert(farol_conserto_acao_automatica(FAROL_A_LIMPAR_CACHE) == 1);
   assert(farol_conserto_acao_automatica(FAROL_A_BUFFER_MAIOR) == 1);
-  assert(farol_conserto_acao_automatica(FAROL_A_DESLIGAR_HDR) == 1);
+  assert(farol_conserto_acao_automatica(FAROL_A_DESLIGAR_HDR) == 0);
   assert(farol_conserto_acao_automatica(FAROL_A_ISOLAR_ADDON) == 1);
 
   assert(farol_conserto_acao_automatica(FAROL_A_NENHUMA) == 0);
@@ -253,8 +258,9 @@ static int farolacao_rede_acao_valida(int a) { return a == FAROL_A_LIMPAR_CACHE;
 static int farolacao_rede_executar(int a, int persistir) { (void)a; (void)persistir; return 1; }
 static int farolacao_rede_buffer_maior_ativo(void) { return 0; }
 enum { FAAD_OK = 1 };
-static int farolacao_addon_isolar_lento(void) { return 0; }
-static void buscarParaPlayerModo(int m) { (void)m; }
+static int isolavel, buscas;
+static int farolacao_addon_isolar_lento(void) { return isolavel; }
+static void buscarParaPlayerModo(int m) { (void)m; buscas++; }
 static void player_erro_fonte_motivo(const char *a, const char *b) { (void)a; (void)b; }
 static void player_erro_fonte(void) {}
 static void nomeParaFolha(void) {}
@@ -356,7 +362,7 @@ static void testa_troca_fonte_retoma_posicao(void) {
   // The decoder can still report ready while resetting its clock on error.
   fonteFalhaPos = 1122.5;
   decoderFalhou = 1;
-  const double reset[] = {0.0, -1.0, NAN, INFINITY};
+  const double reset[] = {0.0, 0.2, -1.0, NAN, INFINITY};
   for (unsigned i = 0; i < sizeof reset / sizeof reset[0]; i++) {
     videoAmostra = reset[i];
     videoAtivo = fonteTrocada = 1;
@@ -499,6 +505,16 @@ static void testa_esgotamento_da_verificacao_vod(void) {
   senseCancelarConserto();
 }
 
+static void testa_troca_incompativel(void) {
+  geracaoFonte = 31;
+  semContinuidade = isolavel = 1;
+  fonteTrocada = buscas = 0;
+  assert(!senseExecutarConserto(FAROL_A_PROXIMA_FONTE));
+  assert(!senseExecutarConserto(FAROL_A_ISOLAR_ADDON));
+  assert(!buscas && !fonteTrocada);
+  assert(farolExecutarAcaoApp(FAROL_A_PROXIMA_FONTE, 0) && fonteTrocada);
+}
+
 int main(void) {
   testa_acao_automatica_e_frases();
   testa_bypass_outro_formato();
@@ -512,6 +528,7 @@ int main(void) {
   testa_troca_fonte_observa_posicao();
   testa_autoheal_apos_exaurir_fontes();
   testa_esgotamento_da_verificacao_vod();
+  testa_troca_incompativel();
   printf("farol_autoheal: ok\n");
   return 0;
 }

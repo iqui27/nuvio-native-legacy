@@ -1,0 +1,118 @@
+Android TV ARMv7 — início adaptativo e retomada
+30 de dezembro de 2026, UTC
+
+Produção e testes 567e14c56fb97df2dd386e874c72812a51af1d90
+Referência K 4dfdf63fb9905c58faaaee0507b4934dda975091
+
+Resultado
+
+O APK de validação da versão 2.1.0 foi gerado em 2 min 33 s, com 47 de 47 tarefas executadas. A compilação foi limpa e offline. O pacote contém os novos métodos de fim adaptativo e manteve as assinaturas de JNI do teclado. As 631 unidades C previstas da biblioteca principal foram recompiladas e ligadas.
+
+Aplicativo space.nuvio.nativelegacy, código 20100, API mínima 24 e API de destino 35. ABI única armeabi-v7a. RelWithDebInfo com NV_ANDROID_AUDIO_DELAY_EXPERIMENT ativado e NV_APK_LITE e NV_PLAYER_DEBUG desativados. APK sem assinatura e sem instalação ou distribuição. O tempo informado é de empacotamento. Esta validação não mediu o clique até o primeiro quadro, nitidez, HDR, sincronia ou estabilidade em TV.
+
+Pacote e comparação
+
+Revisão | bytes do APK | SHA-256
+4dfdf63fb | 111.699.878 | 67589e4ffcced7f12c974c7ac284df96207d6bba77a4aa7c442f23747df53611
+567e14c56 | 111.702.098 | 18e1f233a71412ef498edfb28e5f1bab01b4c5c9aeca7ad68541a832b179a27c
+
+O pacote cresceu 2.220 bytes. Conferi a integridade dos 2.268 registros ZIP e a ausência de nomes duplicados, bloco de assinatura ou credenciais. A cópia de verificação corresponde à saída do Gradle por SHA-256. O manifesto, a ABI, o alinhamento via zipalign -c -P 16 4 e as sete bibliotecas ELF ARM de 32 bits foram verificados. Os 2.131 arquivos preparados em assets/ conferem byte a byte, inclusive a arte usada nas 72 referências verificadas pelo aplicativo. Os dois perfis baseline.prof e baseline.profm elevam o total a 2.133 entradas em assets/. Há 95 entradas em res/ e dois DEX.
+
+A comparação com K usa os hashes registrados de nove componentes da versão anterior. O pacote anterior foi removido após sua validação e esta comparação não abrange as demais entradas individuais. classes2.dex cresceu 1.072 bytes. A biblioteca principal cresceu 2.880 bytes, com o mesmo aumento da seção .text. A seção .rodata de libmain.so manteve conteúdo e tamanho.
+
+Entrada | bytes | comparação com K | SHA-256
+classes.dex | 9.418.948 | igual | 5c284185cdc6d4eae360220fa805ef95ca0ace4a1f969d3743e77aa553fdf719
+classes2.dex | 2.090.100 | +1.072 bytes | a7226bb5f06163f939d06c5a8335ffdb243ac024e6539386c984cc243ecbb8a4
+lib/armeabi-v7a/libSDL2.so | 1.027.032 | SHA diferente, mesmo tamanho | fa3cc44393c8a6a20efbfcf6f13265c662f56f32719ba98ccdefd69a6f343756
+lib/armeabi-v7a/libcurl.so | 846.816 | igual | 258d5b1a6e81f4ceca3add30fe5c0825988371a5b5019a891193b0beeb564550
+lib/armeabi-v7a/libffmpegJNI.so | 1.370.136 | igual | 03609e862bd6f71ddddb462d6a92eabaa5cce31b35269571bd05872c3a754ede
+lib/armeabi-v7a/libjpeg.so | 428.156 | igual | 2c4652ee37de6bdcaec279950612c26dbb2a611e58f3711134e5574d4598e836
+lib/armeabi-v7a/libmain.so | 60.182.940 | +2.880 bytes | 9be559b1caa145813acfe1f0167e7aab3c7ddb9738b806deab294952d89db6b6
+lib/armeabi-v7a/libnuviotail.so | 21.407.620 | igual | d21f123b4d1cfccb5581fad5b50f1119edee527cbf500c86a1a0ff6e6a7c915d
+lib/armeabi-v7a/libwebp.so | 367.680 | igual | 9dd7ea435d431f4d7253aaa8a215a7d6deecc3133850440a1e6c36bab6cb1423
+
+A biblioteca SDL2 mudou de hash, com o mesmo tamanho e os mesmos hashes das seções .text e .rodata. O identificador de compilação mudou. Esta verificação não atribui a ele toda a diferença.
+
+Seção de libSDL2.so | SHA-256 atual
+.text | 189f387e124ba902df2558f0d72482ee9670a957d88c2e6f502ee36492b4afb9
+.rodata | 5109427fa16f44dca5938012c96ea1e1213c1bd1360b1bb5dfe6d8438cbe20bf
+.note.gnu.build-id | 5070377b574a465c674ca07da0bc810beb1631ff70ddf2aabdc76de214aa9102
+
+Presença da correção
+
+Os SHA-256 de NvPlayer.kt e HttpPreparo.kt correspondem à variante B do laboratório de inicialização adaptativa. As assinaturas abaixo estão na tabela de métodos de classes2.dex. A primeira pertence à fonte de leitura de OrigemPlayer e a segunda à interface de validação HttpPreparo.Resposta.
+
+fimDoInit(Landroidx/media3/datasource/DataSpec;Landroidx/media3/datasource/DataSource$Factory;)Z
+totalConfirmado(Landroidx/media3/datasource/DataSpec;JZ)J
+
+Também conferi os indicadores fichaDoInicio e primeiraLeituraFicha, os métodos lerInicioMkv, pedidoMkv, fimMkv e confirmarPreparo e a herança de AccessibleImeField. A assinatura de abrirTeclado coincide em DEX e no ELF principal. A classe de teste do teclado está ausente.
+
+Compilação nativa
+
+A cópia privada teve 3.998 entradas com 163.477.833 bytes. Os blobs foram verificados antes de preparar o Android e após empacotar. A extração foi fixada na revisão informada. Desde K houve cinco arquivos C e dois Kotlin diferentes no conjunto de produção preparado para o Android. video_apple.m ficou fora dessa seleção por pertencer à plataforma Apple. Os arquivos compartilhados condicionados por plataforma podem gerar objetos vazios para Android. A presença no comando de ligação não significa ativação de um backend de outro sistema.
+
+Conferi o registro do Ninja, os arquivos de origem e as dependências, o momento de geração de todos os objetos e o comando de ligação de libmain.so. Os 88 objetos dependentes de streams.h e os seis que usam fontepref.h foram compilados nesta execução. Não encontrei objetos antigos ou ausentes.
+
+Manifesto da cópia | 269fea2efe76cb52e3a99d3da3465c84970a70c13d6a9fa814084b095f16fda7
+Nomes das 631 unidades | e161bbcba4233817182596f6a2e7dd9be5bb669c337ac7c44fd415a87416b571
+Nomes e hashes dos 631 objetos | 20ac574fa7a8cdef9f7331c74ac361a86c98c9b6b23d7f4e75d50567f3bf1317
+
+Arquivo | dependências internas registradas | SHA-256 do objeto ARMv7
+src/app.c | 377 | 923f85c0eb6dd543c70bc13e01da82b4c14d9dad0cf014fb20b8e398be6cb189
+src/detail.c | 183 | 4bc0adec47b3f2af7d7e03f2cc9e26306e8cf6ee9b2a8f71d5f1954e5177a8f0
+src/fontepref.c | 11 | f9028774c117de45f25eba00931bc2c6b60f7feff23ee2e0d3b755acd7b149bc
+src/player.c | 257 | d7ee4f4c81cb3d04940da3b33d800c734270bf3dfa7e30068c6671d299d15d06
+src/streams.c | 113 | 495a97251b93d449d7f6c6c37f90b579a52c69be2aba59aa38587f66873aa6e3
+src/video.c | 69 | e5632caa78dff2fcda6d907387c103b4c8d4df885961b65cae51f32ee3d61c4d
+src/video_android.c | 71 | ab16c75ca956e9c54f86e42b5232369897ca4c8f0b05edaf728a1239ee0389ba
+src/video_html5.c | 1 | 6610aefb3d31e139376f7b5ce79351ad1935b3ec6242f831c5a2e214920db106
+
+Os símbolos player_retomar_decidido, ajustes_cw_retomar_auto, fil_previa_iniciar, ialegtrad_mesclar, stream_grupo_sem_perda, stream_farol_tem_proxima e farolacao_fonte_tentada apareceram na biblioteca ligada. A ferramenta llvm-nm confirmou as definições e referências nos módulos. A seção .text, os dados .rodata e o identificador de compilação têm hashes iguais nas etapas de compilação e mesclagem e no arquivo empacotado. Após a remoção dos símbolos, o ELF corresponde integralmente ao do APK.
+
+Seção de libmain.so | bytes | SHA-256
+.text | 23.324.824 | 2d009957581bdebd6014d371e2905b825697e2dca16e0b773feb6f95bcbe703b
+.rodata | 23.156.088 | 9cf06e9ec6c56a4069030de821725a61e2cb591d8d5b8d6a10c7e0d243f226a7
+.note.gnu.build-id | 36 | 308455bb31849f5ef7f85aff4dcc3ca31f8e26e8ac8d6896925510d9e4581cb4
+
+Roteiros de controle
+
+Seis roteiros aprovados na mesma revisão. A preferência automática teve 72 verificações positivas. As 648 combinações de preparo do próximo episódio incluíram 104 saídas 2160p, 510 saídas 1080p, 32 interrupções e dois casos sem segundo episódio. São cenários de entrada distintos. Essa distribuição não estima a qualidade escolhida em uso real.
+
+O P8 confirmou a retomada no ponto salvo com vídeo simulado, a ação Do início na posição zero e o tratamento de uma tentativa malsucedida seguida de outro início. As variantes Android, webOS, Apple e mpv passaram nas asserções de capítulos. Para Apple e mpv, o P8 cobre somente capítulos. O controle de cache usa JNI simulado.
+
+A preparação de testes em Darwin compilou 633 unidades desta revisão, em uma área separada do APK e com uma tarefa C por vez. O teste fontepref_auto utilizou os objetos da sua seleção de fontes, com o teste e o código da preferência juntos. O P8 reutilizou 631 objetos comuns, recompilou video.c com os nomes do teste e player.c para cada plataforma. As asserções dos roteiros foram preservadas. Os quatro controles restantes usaram seus comandos originais. A suíte de desktop cw_ok_home não fez parte desta rodada.
+
+Roteiro | resultado | SHA-256 do registro de execução
+fontepref_auto | passou | dbc4f6ea185c267a2c4cfb289c1d3494cbf97417176c6d431362f471040fcc12
+farol_acao_fonte | passou | 114ed83269de1b20b2bbc9592f291f61bdfc16a83994635eeed84efc7fb25537
+play_next_preparo_4k | passou | 0fbef1a4b6d914e922216aafc4f498321eab54267067094a9ef7bcf270dc9110
+cw_local_recente | passou | 50d08cee2e38b1ba3b4d3dea3e2c04049f92673187026108246dfae6bd6643e4
+player_android_p8 | passou | 4eb6dade8ecdf40b8ab44a867878869cf190308ab97c2627c712104412390f35
+video_android_cacheboost | passou | caa803eb1eff4bc68a41027e93705873dff6e4accd1d16cbeecf8d54aafb073b
+
+Os hashes dos registros identificam esta execução. Eles podem variar com caminhos e tempos. Os controles de Farol, preparo 4K, continuidade local e cache produziram os mesmos hashes da referência.
+
+Ferramentas e bibliotecas
+
+Gradle 8.9 e Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, NDK 27.2.12479018 e CMake 3.22.1. A tarefa :app:packageRelease utilizou --offline --no-daemon --no-build-cache --rerun-tasks --no-parallel --max-workers=2 -Pnuvio.abi=armeabi-v7a -Pnuvio.audioDelayExperiment=1. Cargo compilou o módulo MKV em modo release offline para armv7-linux-androideabi. O conjunto de reprodução inclui Media3 1.8.0, OkHttp 4.12.0, FFmpeg, mini-FFmpeg e o motor P2P.
+
+O AAR de HLS gerado nesta execução difere por hash bruto do anterior. O conteúdo normalizado e a substituição Java de HlsChunkSource coincidem com K. Conferi a preservação das quatro entradas adicionais do AAR e de 95 entradas do classes.jar. Somente as seis classes originais de HlsChunkSource e seus tipos internos foram retiradas para a substituição.
+
+HLS normalizado | 3322acb9f101f25fea2f8078b0c070eacfeccadf57fe7c4619b22b1ddaab3358
+HlsChunkSource.java | e8d0f2e88a59d35ebb4e9eb09a161069a54149bee50937bf4817166114bf0fb2
+
+Artefato | bytes | SHA-256
+media3-exoplayer-hls-1.8.0.aar | 201.704 | 277fddd6a4e6e6e1575f40b023eeaf01721aab0aab5cb2f7bcae06149a1ea82a
+media3-ffmpeg-16kb.aar | 2.925.802 | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4.419.466 | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+
+Arquivo de produção alterado | bytes | SHA-256
+src/app.c | 734.592 | 12e85a480adb81ad5b56e0e80c1e12c01fc4d552e526325ba32c76bb44b3e1b5
+src/detail.c | 635.846 | 7161018e75c655dd7335463e2b6abd90599bab41c7101642dc77250793043813
+src/player.c | 725.897 | 30ccd80e97e8739a09d5c67165628a176d3d890b26a8c0535ce32d59ddf26268
+src/video.c | 326.303 | 9a77c0e9431a564fbdf9d248b7dea586772cd9905503cd5323c071a83348c8ec
+src/video_html5.c | 55.317 | 94dfe55d782cc8fcd7ec388c5b2aa3cc61681d706a0f33ddc8de49eab4d1558f
+android/app/src/main/java/space/nuvio/nativelegacy/HttpPreparo.kt | 6.761 | f3df26a3379472d274588555ca15aac9b44ed9be3e531d020908e8fca2937dfe
+android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt | 199.384 | 3fe22300f69d0746f6cb1fa110d703e6d3964574e95e59571e86da7efe9e63d1
+
+A área de trabalho exclusiva não incluiu histórico Git, perfis pessoais, credenciais, configurações locais do usuário ou material de assinatura. Reverifiquei o hash do APK, do manifesto de entrada e do registro das 631 unidades antes de remover o pacote e a área privada de build. A ausência da pasta foi confirmada às 08:33:45 UTC.

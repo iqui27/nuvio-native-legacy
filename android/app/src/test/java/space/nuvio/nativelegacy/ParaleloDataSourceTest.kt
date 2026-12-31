@@ -120,7 +120,7 @@ class ParaleloDataSourceTest {
             val corpo = (pedidos["Range"] ?: "bytes=0-").removePrefix("bytes=")
             val ini = corpo.substringBefore('-').toLong()
             val fim = corpo.substringAfter('-', "")
-            return if (fim.isEmpty()) ini to (total - 1) else ini to fim.toLong()
+            return ini to if (fim.isEmpty()) total - 1 else minOf(fim.toLong(), total - 1)
         }
     }
 
@@ -365,6 +365,86 @@ class ParaleloDataSourceTest {
         fonte.close()
     }
 
+    private fun lerBuracoDeCache(conectar: (URL) -> HttpURLConnection) {
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = conectar)
+        try {
+            val spec = DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v"))
+                .setPosition(1000).setLength(16).build()
+            assertEquals(16L, fonte.open(spec))
+            val buf = ByteArray(32768) { 42 }
+            assertEquals(5, fonte.read(buf, 3, 5))
+            assertEquals(11, fonte.read(buf, 8, buf.size - 8))
+            repeat(16) { assertEquals(((1000 + it) % 251).toByte(), buf[it + 3]) }
+            assertEquals(42.toByte(), buf[19])
+            repeat(2) { assertEquals(C.RESULT_END_OF_INPUT, fonte.read(buf, 0, buf.size)) }
+            assertEquals(0, fonte.read(buf, 0, 0))
+        } finally { fonte.close() }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun buracoDe16BytesNaoConsomeFaixaSeguinteQuandoServidorIgnoraRange() {
+        val lidos = AtomicLong()
+        lerBuracoDeCache { ConexaoSemRange(it, 100000, lidos) }
+        assertEquals(1016L, lidos.get()) // pula o offset uma vez, le apenas a janela
+    }
+
+    @Test fun buracoDe16BytesPreservaLimiteEm206ComCorpoMaior() {
+        val corpo = ByteArrayInputStream(ByteArray(32768) { ((1000 + it) % 251).toByte() })
+        lerBuracoDeCache { url ->
+            object : ConexaoFaixa(url, 100000) {
+                override fun getInputStream() = corpo
+            }
+        }
+        assertEquals(32768 - 16, corpo.available())
+    }
+
+    @Test fun buracoDe16BytesReabertoComo200AposSonda206PulaOffsetUmaVez() {
+        val lidos = AtomicLong()
+        val aberturas = AtomicInteger()
+        lerBuracoDeCache { url ->
+            if (aberturas.incrementAndGet() == 1) object : ConexaoFaixa(url, 100000) {
+                override fun getHeaderField(name: String?) =
+                    if (name == "Content-Range") "bytes 1000-1007/100000" else null
+                override fun getInputStream(): InputStream = throw AssertionError("sonda descartada nao deve ser lida")
+            } else ConexaoSemRange(url, 100000, lidos)
+        }
+        assertEquals(2, aberturas.get())
+        assertEquals(1016L, lidos.get())
+    }
+
+    @Test fun conexaoUnica206ComCorpoTruncadoFalhaNoPrimeiroEofPrematuro() {
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            object : ConexaoFaixa(url, 100000) {
+                override fun getInputStream() = ByteArrayInputStream(ByteArray(7))
+            }
+        })
+        try {
+            fonte.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v"))
+                .setPosition(1000).setLength(16).build())
+            val buf = ByteArray(32768)
+            assertEquals(7, fonte.read(buf, 0, buf.size))
+            fonte.read(buf, 0, buf.size)
+            throw AssertionError("EOF antes do fim da faixa nao e fim do arquivo")
+        } catch (_: java.io.EOFException) {} finally { fonte.close() }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun conexaoUnicaSemTamanhoTerminaNoEofDoCorpo() {
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            object : ConexaoFalsa(url) {
+                override fun getInputStream() = ByteArrayInputStream(ByteArray(17) { it.toByte() })
+            }
+        })
+        try {
+            assertEquals(C.LENGTH_UNSET.toLong(), fonte.open(
+                DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v")).setPosition(5).build()))
+            val buf = ByteArray(32768)
+            assertEquals(12, fonte.read(buf, 0, buf.size))
+            assertEquals(5.toByte(), buf[0])
+            assertEquals(C.RESULT_END_OF_INPUT, fonte.read(buf, 0, buf.size))
+        } finally { fonte.close() }
+    }
+
     @Test fun janelaMediaMaiorQueASondaServeAJanelaInteira() {
         // 3 MB pedidos: acima da sonda (1 MB), abaixo do limiar do pool. A
         // conexao unica nao pode herdar o teto da sonda e acabar aos 1 MB.
@@ -541,7 +621,7 @@ class ParaleloDataSourceTest {
         // 200 KB finais: menos de dois pedacos minimos, nada de pool.
         val (faixas, pool) = lerFim(24891962527L, 200L shl 10)
         assertFalse(pool)
-        assertEquals(2, faixas.size)   // sonda + reabertura da conexao unica
+        assertEquals(1, faixas.size)   // o Content-Range da sonda cobre o indice inteiro
     }
 
     // Link do addon que redireciona (307) para o CDN do debrid; o host em
@@ -551,6 +631,7 @@ class ParaleloDataSourceTest {
         val noCdn = AtomicInteger()
         @Volatile var cdn = "https://cdn1.invalid/f?token=a"
         @Volatile var vencido = ""
+        @Volatile var offsetErrado = ""
         // Host que responde 200 com um "clipe de erro" de 5000 bytes.
         @Volatile var clipe = ""
         fun conexao(url: URL): HttpURLConnection =
@@ -572,6 +653,9 @@ class ParaleloDataSourceTest {
                     override fun getHeaderField(name: String?): String? = null
                 } else object : ConexaoFaixa(url, total) {
                     override fun getResponseCode(): Int = if (recusa) HTTP_FORBIDDEN else super.getResponseCode()
+                    override fun getHeaderField(name: String?): String? =
+                        if (name == "Content-Range" && url.host == offsetErrado) "bytes 0-1/$total"
+                        else super.getHeaderField(name)
                 }
             }
     }
@@ -582,6 +666,173 @@ class ParaleloDataSourceTest {
                 .setUri(android.net.Uri.parse("https://addon.invalid/play/abc"))
                 .setPosition(pos).setLength(2L).build())
         } finally { fonte.close() }
+    }
+
+    @Test fun cabecalhoChegaSemLerUmMegabyteNemDispararOProximoPedido() {
+        val lidos = AtomicInteger()
+        val aberturas = AtomicInteger()
+        val total = 50L shl 20
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            aberturas.incrementAndGet()
+            object : ConexaoFaixa(url, total) {
+                override fun getInputStream() = object : ByteArrayInputStream(ByteArray(1 shl 20)) {
+                    override fun read(dest: ByteArray, off: Int, len: Int): Int =
+                        super.read(dest, off, len).also { if (it > 0) lidos.addAndGet(it) }
+                }
+            }
+        })
+        try {
+            assertEquals(total, fonte.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v")).build()))
+            assertEquals(0, lidos.get())
+            assertEquals(16, fonte.read(ByteArray(16), 0, 16))
+            assertEquals(16, lidos.get())
+            // Como no seek para o Cues: encerra logo depois do cabecalho.
+        } finally { fonte.close() }
+        assertEquals(1, aberturas.get())
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun sondaEPoolEntregamCadaByteUmaVezMesmoComOffsetELeiturasDesalinhadas() {
+        fun byteEm(i: Long): Byte = (i xor (i shr 13) xor (i shr 22)).toByte()
+        val pos = 1007L
+        val janela = (9L shl 20) + 13
+        val total = 50L shl 20
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            object : ConexaoFaixa(url, total) {
+                override fun getInputStream(): InputStream {
+                    val ini = getRequestProperty("Range")!!.substringAfter('=').substringBefore('-').toLong()
+                    return ByteArrayInputStream(ByteArray(contentLengthLong.toInt()) { byteEm(ini + it) })
+                }
+            }
+        })
+        try {
+            val pedido = DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v"))
+                .setPosition(pos).setLength(janela).build()
+            assertEquals(janela, fonte.open(pedido))
+            val buf = ByteArray(65537)
+            var lidos = 0L
+            while (true) {
+                val n = fonte.read(buf, 4, buf.size - 4)
+                if (n == C.RESULT_END_OF_INPUT) break
+                assertTrue(n > 0)
+                for (i in 0 until n) if (buf[i + 4] != byteEm(pos + lidos + i))
+                    throw AssertionError("descontinuidade no byte ${pos + lidos + i}")
+                lidos += n
+            }
+            assertEquals(janela, lidos)
+        } finally { fonte.close() }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun soPublicaAOrigemFinalSemCredenciaisNemCaminho() {
+        val rede = Rede(50L shl 20).apply { cdn = "https://user:secret@CDN.invalid:8443/f?token=a" }
+        val origens = ArrayList<String?>()
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = rede::conexao, onOrigin = { origens += it })
+        try {
+            fonte.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://addon.invalid/play/abc")).build())
+            assertEquals(listOf("https://cdn.invalid:8443"), origens)
+        } finally { fonte.close() }
+    }
+
+    @Test fun novaOrigemAposASondaInvalidaPartidaUmaVezMesmoComVariosWorkers() {
+        val total = 10L shl 20
+        val primeira = AtomicBoolean(true)
+        val origens = java.util.Collections.synchronizedList(ArrayList<String?>())
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            if (primeira.getAndSet(false) || url.host == "segundo.invalid") ConexaoFaixa(url, total)
+            else object : ConexaoFalsa(url) {
+                override fun getResponseCode() = 307
+                override fun getHeaderField(name: String?) =
+                    if (name == "Location") "https://segundo.invalid/video?ticket=privado" else null
+            }
+        }, onOrigin = { origens.add(it) })
+        try {
+            fonte.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://primeiro.invalid/video")).build())
+            val buffer = ByteArray(131072)
+            while (fonte.read(buffer, 0, buffer.size) > 0) {}
+            assertEquals(listOf("https://primeiro.invalid", null), origens)
+        } finally { fonte.close() }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun sondaComOffsetErradoFalhaAntesDePublicarOrigem() {
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            object : ConexaoFaixa(url, 50000000L) {
+                override fun getHeaderField(name: String?): String? =
+                    if (name == "Content-Range") "bytes 1-1048575/50000000" else null
+            }
+        }, onOrigin = { throw AssertionError("nao publicar origem de faixa invalida") })
+        try {
+            fonte.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v")).build())
+            throw AssertionError("offset incorreto foi aceito")
+        } catch (_: IOException) {} finally { fonte.close() }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun corpoDaSondaTruncadoNaoViraFimDoVideo() {
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            object : ConexaoFaixa(url, 50L shl 20) {
+                override fun getInputStream(): InputStream = ByteArrayInputStream(ByteArray(10))
+            }
+        })
+        try {
+            fonte.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v")).build())
+            assertEquals(10, fonte.read(ByteArray(20), 0, 20))
+            fonte.read(ByteArray(20), 0, 20)
+            throw AssertionError("truncamento da sonda ignorado")
+        } catch (_: java.io.EOFException) {} finally { fonte.close() }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun sondaEncurtadaPeloServidorNaoPulaBytes() {
+        val fimSonda = 65536L
+        val total = 10L shl 20
+        val primeiro = AtomicBoolean(true)
+        val inicioPool = AtomicLong(Long.MAX_VALUE)
+        val fonte = ParaleloDataSource(null, emptyMap(), novaConexao = { url ->
+            if (primeiro.getAndSet(false)) object : ConexaoFaixa(url, total) {
+                override fun getHeaderField(name: String?): String? =
+                    if (name == "Content-Range") "bytes 0-${fimSonda - 1}/$total" else null
+                override fun getInputStream(): InputStream = ByteArrayInputStream(ByteArray(fimSonda.toInt()))
+            } else object : ConexaoFaixa(url, total) {
+                override fun getInputStream(): InputStream {
+                    val ini = getRequestProperty("Range")!!.substringAfter('=').substringBefore('-').toLong()
+                    inicioPool.accumulateAndGet(ini, ::minOf)
+                    return super.getInputStream()
+                }
+            }
+        })
+        try {
+            fonte.open(DataSpec.Builder().setUri(android.net.Uri.parse("https://cdn.invalid/v")).build())
+            val buf = ByteArray(131072)
+            var lidos = 0L
+            while (true) {
+                val n = fonte.read(buf, 0, buf.size)
+                if (n == C.RESULT_END_OF_INPUT) break
+                lidos += n
+            }
+            assertEquals(fimSonda, inicioPool.get())
+            assertEquals(total, lidos)
+        } finally { fonte.close() }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun janelaAceleraNoPrimeiroAtrasoESoAliviaComFolgaConfirmada() {
+        val janela = JanelaProgressiva(100, "exemplo.invalid")
+        assertEquals(4, janela.capacidade)
+        assertEquals(4, janela.pedidos)
+        repeat(4) { janela.consumir(pronto = true, folga = false) }
+        assertEquals(4, janela.pedidos)
+        repeat(2) { janela.consumir(pronto = true, folga = true) }
+        assertEquals(4, janela.pedidos)
+        janela.consumir(pronto = true, folga = true)
+        assertEquals(2, janela.pedidos)
+        janela.consumir(pronto = false, folga = true)
+        assertEquals(8, janela.pedidos)
+        janela.consumir(pronto = true, folga = false)
+        assertEquals(4, janela.pedidos)
+        assertEquals(3, JanelaProgressiva(4, "cdn.TB-CDN.st").capacidade)
+        assertEquals(1, JanelaProgressiva(1, "cdn.TB-CDN.st").capacidade)
     }
 
     @Test fun aberturaSeguinteVaiDiretoAoDestinoDoAddon() {
@@ -637,6 +888,47 @@ class ParaleloDataSourceTest {
         assertEquals(2L, len)
         assertEquals(2, rede.noAddon.get())
         assertEquals("cdn2.invalid", destinos.buscar("https://addon.invalid/play/abc")?.host)
+    }
+
+    @Test fun mesmoTamanhoComOffsetErradoNuncaFicaGuardadoEVoltaAoAddon() {
+        for (jaGuardado in listOf(false, true)) {
+            val chave = "https://addon.invalid/play/abc"
+            val rede = Rede(50L shl 20)
+            val destinos = DestinosAddon(agora = { 1000L })
+            if (jaGuardado) abrirDois(ParaleloDataSource(null, emptyMap(), destinos = destinos,
+                novaConexao = rede::conexao), 0L)
+            rede.offsetErrado = "cdn1.invalid"
+            val nova = { ParaleloDataSource(null, emptyMap(), destinos = destinos,
+                novaConexao = { url ->
+                    // A factory roda com a vaga atual reservada, antes de
+                    // registrar a conexao. Nenhuma tentativa anterior ficou.
+                    assertEquals(MediaHttpBudget.LIMIT - 1, MediaHttpBudget.available())
+                    if (url.host == "addon.invalid") assertEquals(null, destinos.buscar(chave))
+                    rede.conexao(url).also {
+                        if (url.host == "cdn1.invalid") rede.cdn = "https://cdn2.invalid/f?token=b"
+                    }
+                }, dormir = { throw AssertionError("primeira volta deve ser imediata") }) }
+            abrirDois(nova(), 7000L)
+            assertEquals("cdn2.invalid", destinos.buscar(chave)?.host)
+            abrirDois(nova(), 9000L)
+            assertEquals(2, rede.noAddon.get())
+            assertEquals(if (jaGuardado) 4 else 3, rede.noCdn.get())
+            assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+        }
+    }
+
+    @Test fun redirecionamentoSempreComOffsetErradoRespeitaTresTentativas() {
+        val rede = Rede(50L shl 20).apply { offsetErrado = "cdn1.invalid" }
+        val destinos = DestinosAddon(agora = { 1000L })
+        try {
+            abrirDois(ParaleloDataSource(null, emptyMap(), destinos = destinos,
+                novaConexao = rede::conexao, dormir = {}), 7000L)
+            throw AssertionError("faixa invalida aceita")
+        } catch (_: FalhaDownloadParalelo) {}
+        assertEquals(3, rede.noAddon.get())
+        assertEquals(3, rede.noCdn.get())
+        assertEquals(null, destinos.buscar("https://addon.invalid/play/abc"))
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
     }
 
     @Test fun destinoVencidoNaoEReusado() {

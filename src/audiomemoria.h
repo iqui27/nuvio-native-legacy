@@ -21,7 +21,9 @@
 #define NV_AUDIOMEMORIA_H
 #include "audioescolha.h"
 
+// Tamanho da primeira versão com rótulo de 48 bytes
 // 150 titulos x ~300 bytes = ~45 KB, estatico. Cheia, sai a mais antiga.
+// Com o rótulo completo, a tabela estática agora ocupa cerca de 54 KB.
 #define AUDIOMEM_MAX 150
 
 // Perfil corrente (perfis.c). Solta a tabela (relida na proxima consulta) e a

@@ -4300,7 +4300,9 @@ unsigned ajustes_link_prazo_s(void) {
 }
 int ajustes_fonte_precarregar(void) {
 #ifdef NV_ANDROID
-  return lig(AJ_FONTE_PRECARREGAR);
+  // Veta apenas o vídeo especulativo. O ajuste separado de resolver a fonte
+  // sem vídeo e a escolha de apertar Play continuam disponíveis.
+  return lig(AJ_FONTE_PRECARREGAR) && video_android_preparo_permitido();
 #else
   return 0;
 #endif

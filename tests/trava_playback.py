@@ -24,7 +24,9 @@ program = r'''
 #include <assert.h>
 #include <stdio.h>
 static int opened, blocked = 1, playing, aguardandoFonte, folhaParaTocar;
-static int left, checked, restricted, in_room;
+static int left, checked, restricted, in_room, freed, cancelled;
+static void player_episodio_pedido_liberar(void) { freed++; }
+static void proximopreparo_cancelar(void) { cancelled++; }
 static struct { int ativa, index, t, e, perfil, item; char *url; } guiaTrava;
 static int player_aberto(void) { return playing; }
 static int player_indice(void) { return 7; }
@@ -68,10 +70,10 @@ int main(void) {
   aguardandoFonte=folhaParaTocar=1;
   manual_source(); assert(opened == 0 && !aguardandoFonte && !folhaParaTocar);
   playing=1; room_target(); manual_source(); picker(); next_episode();
-  assert(!opened && checked == 6 && left == 2);
+  assert(!opened && checked == 6 && left == 2 && freed == 1 && cancelled == 1);
   blocked=0; room_target(); assert(opened == 1 && aguardandoFonte == 1);
-  manual_source(); picker(); next_episode(); assert(opened == 4 && checked == 10);
-  in_room=1; picker(); next_episode(); assert(opened == 4 && checked == 12);
+  manual_source(); picker(); next_episode(); assert(opened == 4 && checked == 10 && freed == 1 && cancelled == 1);
+  in_room=1; picker(); next_episode(); assert(opened == 4 && checked == 12 && freed == 2 && cancelled == 2);
   restricted=1; manual_source(); assert(opened == 4 && checked == 12);
 }
 '''

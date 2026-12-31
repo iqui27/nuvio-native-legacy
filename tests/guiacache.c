@@ -38,6 +38,10 @@ int addons_consultar(const char *id, const char *tipo, const char *base, int fio
   (void)id; (void)tipo; (void)base; (void)fios; (void)cancelado; (void)ctx;
   *saida = NULL; return 0;
 }
+int addons_consultar_vizinho(const char *id, const char *tipo, const char *base,
+                             int (*cancelado)(void *), void *ctx, Stream **saida, uint64_t sessao) {
+  return addons_consultar_sessao(id, tipo, base, 1, cancelado, ctx, saida, sessao);
+}
 int addons_consultar_sessao(const char *id, const char *tipo, const char *base, int fios,
                             int (*cancelado)(void *), void *ctx, Stream **saida, uint64_t se) {
   (void)se;

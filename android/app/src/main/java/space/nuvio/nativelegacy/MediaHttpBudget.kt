@@ -7,6 +7,7 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import android.util.Log
@@ -29,12 +30,16 @@ internal object MediaHttpBudget {
     // nexus-040 16:09, nexus-378 16:11) that server stopped answering this IP within a minute and stayed shut for
     // 45+ min (the PC on the same network timed out too, while servers we used with <= 5 still answered).
     private val PER_USER_LIMIT = Regex("""(^|\.)(tb-cdn\.st|torbox\.app|real-debrid\.com|rdeb\.io|alldebrid\.com|debrid\.it|premiumize\.me|debrid-link\.(com|fr)|offcloud\.com|easydebrid\.com)$""")
-    internal fun limitsPerUser(host: String) = PER_USER_LIMIT.containsMatchIn(host.lowercase())
+    internal fun limitsPerUser(host: String) = PER_USER_LIMIT.containsMatchIn(host.trimEnd('.').lowercase())
     // ONE SLOT FOR C (27/11/2026, Shield, TorBox nexus-272): the C readers (thumbnails, mkvass, DTS) open their own
     // sockets outside this budget; with the player's 4 the TV had 7 open to one TorBox server and it stopped
     // answering. On these hosts the player keeps 3 and rede.c lets C hold at most 1 (debridEntrar): 4 in all.
     const val DEBRID_PLAYER = 3
     private val debridPlayer = Semaphore(DEBRID_PLAYER, true)
+    // A seek or the very first range can start even if thumbnails are already busy.
+    // Reserve before joining either queue so a waiting thumbnail cannot hold a player slot.
+    private val sharedThumbnails = Semaphore(LIMIT - 1, true)
+    private val debridThumbnails = Semaphore(DEBRID_PLAYER - 1, true)
 
     // SHARED REFUSAL PAUSE (27/11/2026): rede.c's #385 table, now fed and read from here too. A debrid node that
     // refused a connection is left alone by the hardware thumbnails and the C side readers together, instead of each
@@ -88,6 +93,7 @@ internal object MediaHttpBudget {
         }
     }
     fun allowThumbnailLanes(host: String) {
+        if (limitsPerUser(host)) return
         if (extraHosts.add(host.lowercase())) Log.i("nuvio-http-budget", "[http-budget] own thumbnail slots for ${host.lowercase()}: +$EXTRA")
     }
     internal fun hasOwnLanes(host: String?) = host != null && host.lowercase() in extraHosts
@@ -99,10 +105,18 @@ internal object MediaHttpBudget {
     const val BORROW_MAX = 3
     private val borrowed = AtomicInteger()
     private fun tryBorrow(): Boolean {
-        if (permits.hasQueuedThreads() || permits.availablePermits() < 2) return false
-        if (borrowed.incrementAndGet() > BORROW_MAX) { borrowed.decrementAndGet(); return false }
-        if (permits.tryAcquire()) return true
-        borrowed.decrementAndGet(); return false
+        if (permits.hasQueuedThreads() || permits.availablePermits() < 2 || !sharedThumbnails.tryAcquire()) return false
+        if (borrowed.incrementAndGet() <= BORROW_MAX && permits.tryAcquire()) return true
+        borrowed.decrementAndGet()
+        sharedThumbnails.release()
+        return false
+    }
+    private fun release(sem: Semaphore, isBorrowed: Boolean, debrid: Boolean, thumbnail: Boolean) {
+        sem.release()
+        if (debrid) debridPlayer.release()
+        if (isBorrowed) borrowed.decrementAndGet()
+        if (thumbnail && sem === permits) sharedThumbnails.release()
+        if (thumbnail && debrid) debridThumbnails.release()
     }
     private data class Lease(val host: String, val owner: String, val onRelease: ()->Unit, val sem: Semaphore,
                              val isBorrowed: Boolean = false, val debrid: Boolean = false)
@@ -113,33 +127,88 @@ internal object MediaHttpBudget {
     private val waitMs = AtomicLong()
     private val byHost = ConcurrentHashMap<String, AtomicInteger>()
     private val threadWait = object : ThreadLocal<Long>() { override fun initialValue() = 0L }
-    fun threadWaitNanos(): Long = threadWait.get()
+    fun threadWaitNanos(): Long = threadWait.get() ?: 0L
+
+    // The serial preloader follows redirects inside Media3, so its final host is
+    // unknown here. Charge even a non-debrid entry URL against both budgets.
+    // Detail and Next share a single speculative exchange. Never queue for it.
+    // DASH and HLS with separate audio open two loaders for the same preload.
+    // Each one is charged; the exchange itself stays single until all close.
+    private val preloading = AtomicInteger()
+    private val preloadGates = arrayOf(debridThumbnails, sharedThumbnails, debridPlayer, permits)
+    private fun releasePreload(held: Int) {
+        for (i in held - 1 downTo 0) preloadGates[i].release()
+        preloading.decrementAndGet()
+    }
+    private fun joinPreload(additional: Boolean): Boolean {
+        if (!additional) return preloading.compareAndSet(0, 1)
+        while (true) {
+            val n = preloading.get()
+            if (n == 0) return false
+            if (preloading.compareAndSet(n, n + 1)) return true
+        }
+    }
+    /** [additional]: another loader of the preload that already holds the exchange. */
+    fun tryAcquirePreload(additional: Boolean = false): AutoCloseable? {
+        if (permits.availablePermits() < 2 || debridPlayer.availablePermits() < 2 ||
+            !joinPreload(additional)) return null
+        var held = 0
+        for (gate in preloadGates) {
+            if (gate.hasQueuedThreads() || !gate.tryAcquire()) {
+                releasePreload(held)
+                return null
+            }
+            held++
+        }
+        // A concurrent player may have claimed the spare during the checks.
+        if (permits.availablePermits() == 0 || debridPlayer.availablePermits() == 0) {
+            releasePreload(held)
+            return null
+        }
+        peak.accumulateAndGet(current.incrementAndGet(), ::maxOf)
+        opens.incrementAndGet()
+        val released = AtomicBoolean()
+        return AutoCloseable {
+            if (released.compareAndSet(false, true)) {
+                current.decrementAndGet()
+                releasePreload(held)
+            }
+        }
+    }
 
     fun open(url: URL, owner: String, factory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
              checkCancelled: () -> Unit = {}): HttpURLConnection = openOwned(url,owner,factory,checkCancelled,{})
     fun openOwned(url: URL, owner: String, factory: (URL) -> HttpURLConnection,
              checkCancelled: () -> Unit, onRelease: ()->Unit): HttpURLConnection {
         val start = System.nanoTime()
-        val timelinePermit = if (owner.startsWith("thumbnail")) ThumbnailPipelineTimeline.enter(ThumbnailTimeline.State.PERMIT) else null
-        val own = owner.startsWith("thumbnail") && url.host.lowercase() in extraHosts
+        val thumbnail = owner.startsWith("thumbnail")
+        val timelinePermit = if (thumbnail) ThumbnailPipelineTimeline.enter(ThumbnailTimeline.State.PERMIT) else null
+        val own = thumbnail && hasOwnLanes(url.host)
         var sem = if (own) extra else permits
         var isBorrowed = false
         // Player and hardware-thumbnail reads share the 3 debrid slots; C keeps its 1 (rede.c).
         val debrid = limitsPerUser(url.host)
         var debridHeld = false
+        var debridThumbHeld = false
+        var sharedThumbHeld = false
         var mainHeld = false
-        if (owner.startsWith("thumbnail")) {
-            val pausa = pausaMs(url)
-            if (pausa > 0) throw IOException("thumbnail source host paused after a refused connection (${pausa} ms left)")
-        }
-        try {
-            ritmoDebrid(url.host, owner, checkCancelled)
-            while (debrid && !debridHeld) {
+        fun acquire(gate: Semaphore) {
+            while (true) {
                 checkCancelled()
-                if (debridPlayer.tryAcquire(100, TimeUnit.MILLISECONDS)) debridHeld = true
-                else if (System.nanoTime() - start > TimeUnit.SECONDS.toNanos(45))
+                if (gate.tryAcquire(100, TimeUnit.MILLISECONDS)) return
+                if (System.nanoTime() - start > TimeUnit.SECONDS.toNanos(45))
                     throw IOException("media HTTP budget wait exceeded 45 seconds")
             }
+        }
+        try {
+            if (thumbnail) {
+                val pausa = pausaMs(url)
+                if (pausa > 0) throw IOException("thumbnail source host paused after a refused connection (${pausa} ms left)")
+                ritmoDebrid(url.host, owner, checkCancelled)
+                if (debrid) { acquire(debridThumbnails); debridThumbHeld = true }
+                if (!own) { acquire(sharedThumbnails); sharedThumbHeld = true }
+            }
+            if (debrid) { acquire(debridPlayer); debridHeld = true }
             while (true) {
                 checkCancelled()
                 if (own) {
@@ -157,11 +226,15 @@ internal object MediaHttpBudget {
         }
         finally {
             timelinePermit?.close()
-            if (debridHeld && !mainHeld) debridPlayer.release()
+            if (!mainHeld) {
+                if (debridHeld) debridPlayer.release()
+                if (sharedThumbHeld) sharedThumbnails.release()
+                if (debridThumbHeld) debridThumbnails.release()
+            }
         }
         val waited = System.nanoTime() - start
         waitMs.addAndGet(waited / 1_000_000)
-        threadWait.set(threadWait.get() + waited)
+        threadWait.set(threadWaitNanos() + waited)
         var connection: HttpURLConnection? = null
         try {
             checkCancelled()
@@ -177,8 +250,7 @@ internal object MediaHttpBudget {
             return connection
         } catch (e: Throwable) {
             try { connection?.disconnect() } finally {
-                sem.release(); if (isBorrowed) borrowed.decrementAndGet()
-                if (debridHeld) debridPlayer.release()
+                release(sem, isBorrowed, debridHeld, thumbnail)
                 onRelease()
             }
             throw e
@@ -193,9 +265,7 @@ internal object MediaHttpBudget {
             if (lease != null) {
                 byHost.computeIfPresent(lease.host) { _, value -> if (value.decrementAndGet() == 0) null else value }
                 current.decrementAndGet()
-                lease.sem.release()
-                if (lease.debrid) debridPlayer.release()
-                if (lease.isBorrowed) borrowed.decrementAndGet()
+                release(lease.sem, lease.isBorrowed, lease.debrid, lease.owner.startsWith("thumbnail"))
                 lease.onRelease()
             }
         }

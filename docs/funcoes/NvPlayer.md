@@ -6,6 +6,23 @@ Mantém a sessão ExoPlayer e a SurfaceView do Android, com comandos C/JNI e cal
 Serializa comandos pelo Handler principal e rejeita aberturas/eventos superados por sessão/pedido.
 Trata retomada, faixas, HDR, cache e tap PCM; somente Android (`android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:55`, `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:74`, `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:194`).
 
+## Partida e preparo no Android
+
+`PartidaPlayer` permite antecipar a primeira partida de um VOD progressivo do início, em velocidade normal e buffer automático. O player precisa de memória conhecida, sem restrição de RAM, e de uma rota validada por Wi-Fi ou cabo, sem franquia, VPN ou transporte celular. A geração autorizada em `src/video_android.c` confere a preferência original de buffer mesmo quando a pressão de memória reduziu o tamanho solicitado para zero. Uma mudança de velocidade durante a abertura revoga a autorização.
+
+A antecipação exige pelo menos dez intervalos válidos da mesma rede e do servidor final. O percentil 20 da vazão passiva precisa atingir quatro vezes o bitrate da fonte. A validade usa dois relógios.
+
+- Ao publicar, `PassivoMedidor` conserva até 48 intervalos válidos de um segundo e descarta os que terminaram há mais de 120 segundos, pelo relógio monotônico.
+- Ao receber a resposta HTTP da nova abertura, `nativePartidaKbps` aceita a janela se o último intervalo terminou há no máximo 120 segundos, pelo relógio civil. A idade da amostra mais antiga no momento do clique pode superar 120 segundos. Uma pausa longa não renova o horário da última medição.
+
+Na abertura atual também é preciso acumular 1,5 segundo de mídia em até um segundo após a resposta HTTP e estar há dois minutos sem incidentes. Os valores originais do Media3 seguem em 2,5 segundos para partida e 5 segundos para recuperação. Os limites de memória e a qualidade da fonte permanecem iguais. O registro `[player] partida=antecipada` indica autorização de início. O tempo até imagem depende do evento de primeiro quadro.
+
+`HttpPreparo` reserva uma conexão para a ficha ou o próximo episódio somente quando ainda sobra uma vaga para a reprodução. A reserva envolve a leitura HTTP sob o cache, inclusive durante redirecionamentos. Recusa de vaga, perda de rede, prazo esgotado ou aparelho ocupado encerram o preparo no estado 0, sem marcar falha da fonte. O Play pode seguir com a abertura normal. Preparar somente a fonte continua respeitando o ajuste independente.
+
+O registro `[preparo] adotado` informa tipo, motivo e `buffer_ms` observado no ponto da reprodução. O valor `-1` indica duração desconhecida. Alcançar o teto de bytes pode ocorrer antes de 2,5 segundos. As métricas de preparo omitem endereço, cabeçalhos, título e posição.
+
+A retomada do cache em disco mantém o início normal, mesmo com uma resposta HTTP recente. Parte do vídeo disponível pode ter vindo do disco antes de o servidor responder. O cache e a imagem de retomada só voltam na abertura se os cabeçalhos coincidirem exatamente com os da sessão anterior. A comparação fica em memória, sem incluir cabeçalhos nas chaves de disco ou nos logs. Quando a imagem depende de cabeçalhos, o app aguarda a identificação da fonte para exibi-la.
+
 ## Funções públicas (`@JvmStatic`)
 
 A assinatura JNI deve corresponder a `src/video_android.c:resolverMetodos` (localização exata no grafo). Não há ABI binária compartilhada com .NET: são pontes distintas. As travas explícitas são AtomicInteger para pedidos/liberações e volatile para cache; o restante exige confinamento de fio descrito por função.
@@ -22,6 +39,9 @@ A assinatura JNI deve corresponder a `src/video_android.c:resolverMetodos` (loca
 | `@JvmStatic external fun nativeHdr(hdr: String, dv: Int, atmos: Int)` | Kotlin → C: formato do fluxo HDR/DV/Atmos, distinto da capacidade da tela. | `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:133` |
 | `@JvmStatic external fun nativeRetomada(geracao: Int, aceita: Int)` | Kotlin → C: ACK da geração recebida, aceita 1/0; C ignora geração antiga. | `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:134` |
 | `@JvmStatic external fun nativeFitPassiva(rede: Long, geracao: Int, origem: String, kbps: IntArray, fimMs: Long)` | Kotlin → C: amostras passivas de rede com token/geração; não é medição ativa. | `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:135` |
+| `@JvmStatic external fun nativePreparoRede(permite: Boolean)` | O callback de conectividade publica a permissão em memória compartilhada com o C. | `NuvioActivity.publicarRede` e `video_android_preparo_permitido` |
+| `@JvmStatic external fun nativePartidaKbps(rede: Long, origem: String): Int` | O leitor HTTP consulta a última janela válida do destino final. Zero mantém o início normal. | `src/video_android.c`, função `partidaKbps` |
+| `@JvmStatic external fun nativePartidaPermitida(geracao: Int): Boolean` | O controle de carga confirma a geração uma única vez ao atingir o piso de partida antecipada. | `PartidaPlayer.antecipar` e `src/video_android.c` |
 | `@JvmStatic external fun nativeAudioPcm(pcm: ShortArray, n: Int, ptsUs: Long)` | Kotlin → C: tap no fio de áudio, array PCM e timestamp em microssegundos; copiar durante callback. | `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:136` |
 | `@JvmStatic external fun nativeAudioEstado(fmt: Int)` | Kotlin → C: estado do áudio PCM/bitstream; não assumir callback no principal. | `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:137` |
 | `@JvmStatic external fun nativeCache(estado: Int, pedidoMb: Int, limiteMb: Int, usadoMb: Int)` | Kotlin → C: estado/pedido/limite/uso do cache em MB; relatório por sessão. | `android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt:149` |

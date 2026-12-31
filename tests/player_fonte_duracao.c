@@ -93,6 +93,13 @@ int main(void) {
   trocaAposContagem();
   abrir(0, 64, 1, 0); strcpy(viz[1].duracao, "60 min");
   cat_definir_episodios(0, viz, 2); quadro(); assert(!aviso());
+  // Sem outra fonte para tentar, o aviso volta e o OK abre Fontes.
+  abrir(24, 64, 1, 0); trocaAposContagem(); assert(!aviso());
+  player_duracao_sem_alternativa(); assert(aviso() && player_aviso_duracao_ativo());
+  player_atualizar(.016f, ultimoQuadro + 8001); assert(!player_pediu_proxima_fonte());
+  player_evento(&e); assert(player_pediu_proxima_fonte() == 1);
+  player_definir_fonte("https://example.invalid/certa.mp4");
+  player_duracao_sem_alternativa(); assert(!aviso());
   // Partes confirmadas ou OK durante a contagem cancelam o pulo.
   abrir(24, 8, 1, 0); assert(aviso());
   player_confirmar_partes(); player_atualizar(.016f, ultimoQuadro + 8000);

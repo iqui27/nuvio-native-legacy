@@ -20,7 +20,13 @@ confere "$(sed -n "$((n - 25)),${n}p" src/app.c | grep -c 'fonteVODAutomatica')"
 # "Escolher a fonte ao reproduzir": a automatica nao pode suprimir a folha.
 confere "$(grep -c 'ajustes_fonte_manual() ? fontepref_escolher_manual' src/app.c)" 1 "modo manual usa a leitura so-manual"
 # A folha nao marca a automatica como "Sua escolha anterior".
-confere "$(grep -c 'stream_preferir(base\[0\] ? fontepref_escolher(base) : -1)' src/app.c)" 0 "folha nao usa a leitura com automatica"
+confere "$(grep -Ec 'stream_preferir[[:space:]]*\(.*fontepref_escolher_manual[[:space:]]*\(' src/app.c)" 1 "folha usa a escolha manual"
+if grep -Eq 'stream_preferir[[:space:]]*\(.*fontepref_escolher[[:space:]]*\(' src/app.c; then
+  echo "FALHA folha usa a leitura com automatica"
+  falha=1
+else
+  echo "ok    folha nao usa a leitura com automatica"
+fi
 [ "$falha" = 0 ] || exit 1
 
 NUVIO_DADOS=$(mktemp -d ${TMPDIR:-/tmp}/nuvio-fontepref-auto.XXXXXX)
