@@ -200,6 +200,7 @@ typedef struct {
   int  (*montar)(void *folha, int id);
   int  (*recebeu)(void);      // 1 = a folha mostra o que chegou; o teclado nao conclui sozinho
   void (*fechou)(void);
+  int  (*conectado)(void);    // 1 = celular pareado/conectado pronto para abrir direto sem teclado na tela
 } TecladoCel;
 void teclado_ligar_celular(const TecladoCel *c);
 void teclado_folha_salvar(void);   // conclui com o que esta no campo
