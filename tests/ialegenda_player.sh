@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-ialegenda-player.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-flags=(-std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -DNV_TESTE_PUBLICACAO_LEGENDA
+flags=(-std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -DNV_TESTE_PUBLICACAO_LEGENDA -DNV_TESTE_CACHE_TRAD
        -fdata-sections -ffunction-sections -pthread -Isrc)
 case "$(uname -s)" in
  Darwin) prefix=/opt/homebrew; flags+=(-Wl,-dead_strip) ;;
@@ -17,9 +17,9 @@ case "${SANITIZE:-0}" in
  thread) flags+=(-fsanitize=thread -fno-omit-frame-pointer) ;;
 esac
 "${CC:-cc}" "${flags[@]}" tests/ialegenda_player.c \
-  src/{farolconsent,nvbackend,ialegenda,ialegtrad,ialegtrad_base,ialegtrad_lote,legendasui,legenda,legenda2,linguas,js,assrender,assperf,asspeso,assfios,watchstate,aiojson}.c \
+  src/{farolconsent,nvbackend,ialegenda,ialegtrad,ialegtrad_arquivos,ialegtrad_base,ialegtrad_lote,legendasui,legenda,legenda2,linguas,js,assrender,assperf,asspeso,assfios,watchstate,aiojson}.c \
   -o "$work/test" -lm
-"$work/test" "$work/pedidos.jsonl"
+PASTA_TRAD="$work" "$work/test" "$work/pedidos.jsonl"
 node --input-type=module - "$work/pedidos.jsonl" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

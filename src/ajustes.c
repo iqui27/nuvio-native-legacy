@@ -34,6 +34,7 @@
 #include "resolver.h"
 #include "trailerfonte.h"   // NV_TRAILER_CONTINUA_DETALHE, nas ajudas do trailer
 #include "dados.h"
+#include "ialegtrad_arquivos.h"
 #include "androidcache.h"
 #include "extplayer.h"
 #include "barraspretas.h"
@@ -9116,6 +9117,8 @@ int ajustes_perfil_restaurar(int perfil) {
 // prefixo e pelo sufixo "-pN.txt". Os compartilhados ("debrid.txt") nao tem o
 // hifen e ficam.
 static void arquivosPrivadosEsquecer(void) {
+  // sync_esquecer_usuario tambem passa por aqui, ja sem a conta anterior.
+  ialegtrad_cache_esquecer();
   static const char *const base[] = { "debrid-", "provider-scope-", "fontefalha-", "fontesmortas-" };
   const char *pasta = dados_dir();
   struct dirent *e;

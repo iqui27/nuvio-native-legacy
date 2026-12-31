@@ -3,6 +3,7 @@ void servidores_perfil_trocou(void);   // servidores.c: cancel in-flight work, l
 #include "sessao.h"
 #include "nuvem.h"
 #include "dados.h"
+#include "ialegtrad_arquivos.h"
 #include "fileiras.h"   /* fil_definir_perfil: a escolha de fileiras e por perfil */
 #include "homefil.h"
 // fontepref_definir_perfil DECLARADA A MAO, e nao por #include: fontepref.h
@@ -57,6 +58,11 @@ static void esquecerPermissaoDaVaga(int indice) {
 #else
   (void)indice;
 #endif
+}
+
+static void esquecerPerfilRemovido(int indice) {
+  esquecerPermissaoDaVaga(indice);
+  ialegtrad_cache_esquecer();
 }
 
 static _Atomic uint64_t sessaoGeracao = 1;
@@ -638,7 +644,10 @@ publicar:
     perfis_sessao_destravar();
     return quantidade;
   }
-  if(dono[0] && strcmp(dono,novoDono))admin_pin_esquecer();
+  if (dono[0] && strcmp(dono, novoDono)) {
+    admin_pin_esquecer();
+    ialegtrad_cache_esquecer();
+  }
   int avataresOrfaos[CONTA_PERFIL_MAX];
   int nAvataresOrfaos = 0;
   for (int i = 0; i < n; i++) {
@@ -650,6 +659,7 @@ publicar:
   // Um índice pode pertencer a outra pessoa após uma exclusão. Uma edição
   // do nome, uma leitura do cache ou o primeiro carregamento não são criação.
   if (listaDaRede && n && (!dono[0] || !strcmp(dono, novoDono))) {
+    if (nAvataresOrfaos) ialegtrad_cache_esquecer();
     for (int i = 0; i < nAvataresOrfaos; ++i)
       esquecerPermissaoDaVaga(avataresOrfaos[i]);
     for (int i = 0; i < novos; ++i) {
@@ -1111,7 +1121,7 @@ int perfis_remover(int indice) {
   jsw_livre(&w);
   ok = r && st >= 200 && st < 300;
   free(r);
-  if (ok) esquecerPermissaoDaVaga(indice);
+  if (ok) esquecerPerfilRemovido(indice);
   if (ok && senseregras_apagar_perfil) senseregras_apagar_perfil(indice);
 #if defined(__GNUC__) || defined(__clang__)
   if (ok && avatar_store_apagar_perfil) avatar_store_apagar_perfil(indice);
@@ -1137,7 +1147,7 @@ int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *j
   free(r);
   // Mesmo que a releitura falhe, o servidor já confirmou a exclusão.
   if (ok && apagar && pedidoTravar(&pedido)) {
-    if (pedidoPerfisAtual(&pedido)) esquecerPermissaoDaVaga(apagar);
+    if (pedidoPerfisAtual(&pedido)) esquecerPerfilRemovido(apagar);
     perfis_sessao_destravar();
   }
   if (ok) puxarPerfis(&pedido);
