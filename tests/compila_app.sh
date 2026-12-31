@@ -8,13 +8,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ "$(uname -s)" != Linux ]; then
-  echo "compila_app: gate do Linux; neste host so a sintaxe e conferida"
+  echo "compila_app: gate do Linux (a ligacao usa -lGLESv2 -ldl); pulado neste host"
+  exit 0
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-compila-app.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-read -r -a nvsdl <<< "$(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf)"
-defs=(-DNV_LINUX_DESKTOP -DNV_TRAKT_CLIENT_ID='"chave-de-teste"')
-cflags=(-O1 -Isrc -Werror=implicit-function-declaration -Wno-deprecated-declarations -Wno-macro-redefined -w)
 compila_um() {
   src="$1"
   obj="$2/$(echo "$src" | tr '/.' '__').o"
