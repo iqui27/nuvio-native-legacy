@@ -73,6 +73,17 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
     private var tamanho = -1L
     private var desde = 0L
     private var versao = 0L
+    // Veio de outra sessao: o tamanho so confere o destino. Se ele recusar, o
+    // addon pode entregar outro arquivo, porque nada deste foi lido ainda.
+    private var herdado = false
+
+    @Synchronized internal fun herdar(orig: String): DestinosAddon {
+        val copia = DestinosAddon(agora)
+        if (consultar(orig).destino == null) return copia
+        copia.original = original; copia.destino = destino; copia.tamanho = tamanho; copia.desde = desde
+        copia.herdado = true
+        return copia
+    }
 
     // Um seek e a leitura anterior podem renovar a mesma URL em paralelo.
     // Copie destino e tamanho sob a mesma trava e nao a segure durante o HTTP.
@@ -98,6 +109,7 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
         val alvo = fim.takeUnless { it.host.equals(o.host, true) }
         if (alvo == null && total <= 0) return
         val chave = identidade(orig)
+        herdado = false
         if (original.contentEquals(chave) && alvo?.toExternalForm() == destino?.toExternalForm() &&
             (total <= 0 || total == tamanho) && agora() - desde in 0L until VALIDADE_MS) return
         original = chave; destino = alvo; tamanho = if (total > 0) total else -1L; desde = agora()
@@ -109,6 +121,7 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
     @Synchronized internal fun invalidar(orig: String, consulta: Consulta): Long {
         if (versao != consulta.versao || !original.contentEquals(identidade(orig))) return consulta.versao
         destino = null
+        if (herdado) tamanho = -1L
         return ++versao
     }
 
@@ -129,6 +142,45 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
                 throw IOException("arquivo mudou: total=$total esperado=$atualizado")
         }
     }
+}
+
+// O destino da ULTIMA sessao que provou ser o titulo, para reabrir a mesma URL
+// (voltar a pagina e apertar Play, ou o preparo dela) sem pagar de novo o
+// redirecionamento. Uma entrada, so em memoria, da mesma rede e com os mesmos
+// cabecalhos. Uma falha do player a apaga: a tentativa seguinte pede um link
+// novo ao addon, como antes. Rede tarifada ou desconhecida (0) nunca guarda.
+internal class UltimoDestino(private val agora: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
+    private var chave: ByteArray? = null
+    private var rede = 0L
+    private var destinos: DestinosAddon? = null
+    private var provado = false
+
+    private fun identidade(url: String, cabecalhos: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest((url + "\n" + cabecalhos).toByteArray())
+
+    @Synchronized fun daSessao(url: String, cabecalhos: String, redeAtual: Long): DestinosAddon {
+        val usado = destinos
+        if (usado == null || redeAtual <= 0L || rede != redeAtual ||
+            !chave.contentEquals(identidade(url, cabecalhos))) return DestinosAddon(agora)
+        // O que so a verificacao viu vale para uma abertura.
+        if (!provado) esquecer()
+        return usado.herdar(url)
+    }
+
+    @Synchronized fun guardar(url: String, cabecalhos: String, redeAtual: Long, usado: DestinosAddon,
+                              provou: Boolean = true) {
+        if (redeAtual <= 0L || usado.buscar(url) == null) return
+        chave = identidade(url, cabecalhos); rede = redeAtual; destinos = usado; provado = provou
+    }
+
+    // A verificacao do C acabou de seguir o redirecionamento desta URL.
+    fun conferido(url: String, cabecalhos: String, redeAtual: Long, fim: String) {
+        val destino = try { URL(fim) } catch (_: java.net.MalformedURLException) { return }
+        if (destino.protocol != "http" && destino.protocol != "https") return
+        guardar(url, cabecalhos, redeAtual, DestinosAddon(agora).also { it.lembrar(url, destino) }, provou = false)
+    }
+
+    @Synchronized fun esquecer() { chave = null; rede = 0L; destinos = null; provado = false }
 }
 
 /** Nao repete no Loader o ciclo de tentativas que este DataSource ja esgotou. */
@@ -258,10 +310,10 @@ class ParaleloDataSource(
                   private val token: Long = 0L,
                   private val semRange: SessaoSemRange? = null,
                   private val canEase: (() -> Boolean)? = null,
-                  private val onOrigin: ((String?) -> Unit)? = null) : DataSource.Factory {
-        // Uma fabrica por sessao do player (NvPlayer): o destino vale para todas
-        // as aberturas dela.
-        private var destinos = DestinosAddon()
+                  private val onOrigin: ((String?) -> Unit)? = null,
+                  // Uma fabrica por sessao do player (NvPlayer): o destino vale para
+                  // todas as aberturas dela. O preparo ja pode te-lo resolvido.
+                  private var destinos: DestinosAddon = DestinosAddon()) : DataSource.Factory {
         private var nova = true
         private var mesmaRede: (() -> Boolean)? = null
         private val experiment = 0
@@ -279,6 +331,8 @@ class ParaleloDataSource(
             nova = false
             return true
         }
+
+        @Synchronized internal fun conheceDestino(uri: Uri) = destinos.buscar(uri.toString()) != null
 
         @Synchronized override fun createDataSource(): DataSource {
             nova = false
@@ -499,7 +553,7 @@ class ParaleloDataSource(
                            consulta: DestinosAddon.Consulta?): HttpURLConnection {
         val original = URL(chave)
         val guardado = consulta?.destino
-        val esperado = consulta?.tamanho ?: -1L
+        var esperado = consulta?.tamanho ?: -1L
         var versao = consulta?.versao ?: -1L
         if (consulta != null && guardado != null) {
             var c: HttpURLConnection? = null
@@ -519,6 +573,7 @@ class ParaleloDataSource(
                 Log.i(TAG, "destino guardado falhou (${e.javaClass.simpleName}); de volta a ${original.host}")
             }
             versao = destinos?.invalidar(chave, consulta) ?: -1L
+            if (destinos?.tamanhoDe(chave) == -1L) esperado = -1L
         }
         val c = conectarComRetry(original, ini, ultimo, 0L, esperado)
         // conectarComRetry já validou os destinos externos e as reaberturas.
@@ -628,7 +683,7 @@ class ParaleloDataSource(
         val pedido = dataSpec.length
         val chave = dataSpec.uri.toString()
         val consulta = destinos?.consultar(chave)
-        val conhecido = consulta?.tamanho ?: -1L
+        var conhecido = consulta?.tamanho ?: -1L
         if (conhecido > 0 && pos > conhecido)
             throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         if (pedido == 0L || pos == conhecido) {
@@ -655,6 +710,7 @@ class ParaleloDataSource(
         // uma vez so; os pedacos seguintes vao direto ao endereco final. Uma
         // abertura seguinte da mesma sessao ja comeca no destino (DestinosAddon).
         val c = abrirSonda(chave, pos, primeiroUltimo, consulta)
+        if (consulta?.destino != null) conhecido = destinos?.tamanhoDe(chave) ?: -1L
         val code = c.responseCode
         if (code == 206) total = totalDe(c)
         else if (code == 200 && conhecido > 0) total = conhecido
