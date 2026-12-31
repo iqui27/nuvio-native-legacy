@@ -2,6 +2,7 @@
 #include "desempenho.h"
 #include "ajustes.h"
 #include "gfx.h"
+#include "nv_tokens.h"
 #include "text.h"
 #include "idioma.h"
 #include "idiomacod.h"
@@ -91,6 +92,7 @@ float desempenho_linha_w(int forma) {
   return montar(forma, &L);
 }
 
+static void trecho(int forma, const Linha *L, float x, float yc, float a);
 void desempenho_linha(int forma, float x, float yc, float a) {
   Linha L;
   if (forma <= DS_DESLIGADO || !temAmostra || a < 0.01f) return;
@@ -98,17 +100,32 @@ void desempenho_linha(int forma, float x, float yc, float a) {
   x += DS_VAO;
   // O fio entre a hora e o medidor: o mesmo do cartao ao lado do relogio.
   gfx_cor((GfxRect){ x, yc - 13.0f, 1.5f, 26.0f }, 0.0f, 1.0f, 1.0f, 1.0f, 0.22f * a);
-  x += 1.5f + DS_VAO;
+  trecho(forma, &L, x + 1.5f + DS_VAO, yc, a);
+}
+
+void desempenho_linha_tv(int forma, float esq, float fim, float yc, float a) {
+  Linha L;
+  float x, bw, bh;
+  if (forma <= DS_DESLIGADO || !temAmostra || a < 0.01f) return;
+  x = fim - montar(forma, &L);
+  desempenho_corpo_tam(forma, &bw, &bh);
+  if (bh > 0.0f && esq < x) x = esq;
+  else gfx_cor((GfxRect){ fim - DS_VAO - 1.0f, yc - 9.0f, 1.0f, 18.0f }, 0.0f,   // o fio da capsula (REL_FIO)
+               GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+  trecho(forma, &L, x, yc, a);
+}
+
+static void trecho(int forma, const Linha *L, float x, float yc, float a) {
   if (lento()) gfx_cor((GfxRect){ x, yc - DS_PONTO * 0.5f, DS_PONTO, DS_PONTO }, 0.5f, DS_AMBAR, a);
   else gfx_cor((GfxRect){ x, yc - DS_PONTO * 0.5f, DS_PONTO, DS_PONTO }, 0.5f, DS_VERDE, a);
   x += DS_PONTO + 10.0f;
-  txt_desenhar_alpha(L.fps, x, yc - (float)L.fps.h * 0.5f, a);
-  x += (float)L.fps.w;
+  txt_desenhar_alpha(L->fps, x, yc - (float)L->fps.h * 0.5f, a);
+  x += (float)L->fps.w;
   if (forma == DS_MINIMO) {
     x += 16.0f;
-    txt_desenhar_alpha(L.pior, x, yc - (float)L.pior.h * 0.5f, a * 0.7f);
-    x += (float)L.pior.w + 14.0f;
-    txt_desenhar_alpha(L.ram, x, yc - (float)L.ram.h * 0.5f, a * 0.7f);
+    txt_desenhar_alpha(L->pior, x, yc - (float)L->pior.h * 0.5f, a * 0.7f);
+    x += (float)L->pior.w + 14.0f;
+    txt_desenhar_alpha(L->ram, x, yc - (float)L->ram.h * 0.5f, a * 0.7f);
   }
 }
 
