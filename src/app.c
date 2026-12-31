@@ -10951,7 +10951,7 @@ static void rotearDetalhe(void) {
       unsigned aCiclo = 0;
       const CatItem *ciA = cat_item(detail_indice());
       if (confPend.ativo && (!ciA || strcmp(ciA->imdb, confPend.imdb) || strcmp(ciA->tipo, confPend.tipo) ||
-                             confPend.ciclo != detail_ciclo() || !perfis_sessao_atual(confPend.sessao) ||
+                             confPend.ciclo != detail_ciclo() || !perfis_fonte_atual(confPend.sessao) ||
                              pedidoUsuario))
         confPend.ativo = 0;   // outra pagina, outro titulo ou outro pedido da pessoa
       // A espera fechou SEM liberar (Voltar): a intencao morre com ela.
