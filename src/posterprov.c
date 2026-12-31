@@ -562,14 +562,14 @@ typedef struct {
 } PosterLocal;
 static PosterLocal locais[PP_SLOTS];
 
-static unsigned indiceLocal(const char *id, const char *idioma) {
-  uint32_t chave = hash_url(id) ^ hash_url(idioma);
+static unsigned indiceLocal(const char *tipo, const char *id, const char *idioma) {
+  uint32_t chave = hash_url(tipo) ^ hash_url(id) ^ hash_url(idioma);
   return (chave * 2654435761u) >> (32 - PP_SLOTS_BITS);
 }
 
 void posterprov_tmdb_guardar(const char *tipo, const char *id, const char *idioma,
                              uint64_t sessao, const char *url) {
-  PosterLocal *p = &locais[indiceLocal(id, idioma)];
+  PosterLocal *p = &locais[indiceLocal(tipo, id, idioma)];
   if (strlen(id) >= sizeof p->id || strlen(tipo) >= sizeof p->tipo ||
       strlen(idioma) >= sizeof p->idioma) return;
   pthread_mutex_lock(&trava);
@@ -586,7 +586,7 @@ static const char *cartazLocal(const char *id, const char *tipo, const char *ori
   const char *idioma = idiomaLocal();
   if (!idioma) return orig;
   uint64_t sessao = nv_perfil_sessao_ler();
-  unsigned i = indiceLocal(id, idioma);
+  unsigned i = indiceLocal(tipo, id, idioma);
   const PosterLocal *p = &locais[i];
   pthread_mutex_lock(&trava);
   int achou = p->url[0] && p->sessao == sessao && !strcmp(p->id, id) &&
