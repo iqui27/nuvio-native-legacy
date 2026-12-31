@@ -63,9 +63,10 @@ void streamfit_limpar(void);
 int streamfit_diagnostico(uint64_t rede, const char *urlFinal,
                          const int *kbps, int n, uint64_t fimMs);
 // Passive playback telemetry (Android ParaleloDataSource only). Same rules as
-// the diagnostic: final host, unchanged network, 5..48 valid one-second
-// intervals of media transfer (stalls included as zero; cache, pause and
-// buffer-full idle excluded by the producer). The caller is responsible for
+// the diagnostic: final host, unchanged network, one-second intervals of media
+// transfer (stalls included as zero; cache, pause and buffer-full idle excluded
+// by the producer). Passive needs 10..48 valid ones: with fewer, p20 is the
+// minimum and one stall would zero the host. The caller is responsible for
 // rejecting stale playback generations (streamfitpassiva.c).
 int streamfit_passiva(uint64_t rede, const char *urlFinal,
                       const int *kbps, int n, uint64_t fimMs);

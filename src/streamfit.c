@@ -72,7 +72,10 @@ static int registrar(int origem, uint64_t rede, const char *url, const int *kbps
   // percentile arithmetic safe on 32-bit platforms. Negative/malformed
   // intervals are excluded; genuine zero-byte intervals remain evidence.
   for (int i = 0; i < n; i++) if (kbps[i] >= 0 && kbps[i] <= 10000000) usados++;
-  if (usados < 5) return 0;
+  // Passiva pede 10: com 5 o p20 e o menor da lista, e um unico stall zerava o
+  // host inteiro. Recusar antes de tocar no historico preserva a janela anterior;
+  // o medidor entrega cumulativo (5, 15, ...), entao o lote seguinte vale.
+  if (usados < (origem == SF_ORIGEM_PASSIVA ? 10 : 5)) return 0;
   pthread_mutex_lock(&trava);
   if (rede != redeAtual) { pthread_mutex_unlock(&trava); return 0; }
   for (int i = 0; i < STREAMFIT_HOSTS_MAX; i++) {
