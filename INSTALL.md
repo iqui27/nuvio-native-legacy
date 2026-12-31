@@ -10,7 +10,7 @@ library — and must not be installed. The corrected 2.1 will be announced when
 the packages are republished.
 
 The `/tv/` address opens the VIDAA app on TVs and projectors, including from
-shortcuts. Keep that direct opening.
+shortcuts.
 
 ### Samsung · Tizen
 

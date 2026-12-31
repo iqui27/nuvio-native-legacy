@@ -10,7 +10,7 @@ biblioteca do motor — e não deve ser instalada. A 2.1 corrigida será anuncia
 quando os pacotes forem republicados.
 
 O endereço `/tv/` abre o aplicativo VIDAA em TVs e projetores, inclusive por
-atalhos. Preserve essa abertura direta.
+atalhos.
 
 ### Samsung · Tizen
 
@@ -38,8 +38,8 @@ TV em modo de desenvolvedor. Siga o passo a passo da ferramenta escolhida.
 
 ### LG · webOS
 
-Use o **IPK** padrão (`space.nuvio.native.legacy_2.0.8_arm.ipk`) no webOS 3 ou
-superior. A variante `arm-highcache.ipk` aumenta o cache de imagens e exige pelo
+Use o **IPK** padrão (`space.nuvio.native.legacy_2.0.8_arm.ipk`) no webOS 4 ou
+superior — para webOS 3.x, veja a seção de versões mais abaixo. A variante `arm-highcache.ipk` aumenta o cache de imagens e exige pelo
 menos 2 GB de RAM. A versão 2.1 ainda não está disponível para LG.
 
 **Como instalar.** No webOS, o caminho doméstico é o **Homebrew Channel** com a
