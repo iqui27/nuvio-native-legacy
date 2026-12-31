@@ -8149,6 +8149,8 @@ static Uint32 folhaTentouEm;
 static float folhaH;
 static unsigned folhaCtx;
 static unsigned folhaRev, folhaTecla;
+static unsigned folhaRevSalvos, folhaRevCatItens, folhaRevOrg, folhaRevRet, folhaAgendaVer;
+static int folhaCatN, folhaFonte;
 static int folhaFoco;
 static float folhaScroll;
 static Uint32 folhaQuando;
@@ -9993,10 +9995,21 @@ static int folhaCabe(void) {
 
          !tecladoPara && !corpoAntTem && trocaT >= 1.0f && trocaX == 0.0f;
 }
+// A chave tem de cobrir TUDO o que a pintura le: a pose (aba, foco, rolagem,
+// altura, vidro, tecla, geracoes) e o CONTEUDO. O conteudo e o mesmo retrato
+// de listaVelha() — salvos, itens do catalogo, organizacao, continuar-retido,
+// fonte da biblioteca e contagem — mais a versao da agenda (o fio dela termina
+// depois do preparo e 'Nada previsto' congelava no lugar de 'Carregando').
+// Sem isto a folha servia a lista velha: remover/salvar com a Dock fechada,
+// progresso mudado e capa de item novo nao apareciam na reabertura.
 static int folhaMesma(void) {
   return folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
          folhaFoco == foco && fabsf(folhaScroll - scrollY) < 0.01f &&
-         folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f;
+         folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f &&
+         folhaRevSalvos == salvos_revisao() && folhaRevCatItens == cat_revisao_itens() &&
+         folhaRevOrg == sorg_revisao() && folhaRevRet == cw_retido_rev() &&
+         folhaCatN == cat_n() && folhaFonte == ajustes_fonte_biblioteca() &&
+         folhaAgendaVer == agenda_versao();
 }
 int spainel_folha_valida(void) { return folhaOk && folhaMesma(); }   // testes: cache atualmente reutilizavel
 static int folhaServe(void) { return folhaOk && folhaMesma() && folhaCabe(); }
@@ -10036,12 +10049,24 @@ static void folhaPreparar(Uint32 agora, int vid) {
   if (!folhaPreparavel()) return;
   if (folhaTentouEm && SDL_GetTicks() - folhaTentouEm < 1000u) return;
   fundoCopia();
+  unsigned faltas0 = tex_n_falta;
   { const float e = entrada, ep = entradaP;
     const int pisoEstava = pisoNaTela;
     entrada = entradaP = 1.0f; folhaPintando = 1; folhaOk = 0; pisoNaTela = 0;
     desenharPainel(agora);
     entrada = e; entradaP = ep; folhaPintando = 0; pisoNaTela = pisoEstava; }
   gfx_sem_recorte();
+  // ARTE PEDIDA E AUSENTE nesta pintura (a capa que chega depois): copiar
+  // agora congelaria o cartao vazio e a folha o repetiria em toda reabertura.
+  // Nao prepara — a espera de 1 s entre tentativas da a arte tempo de chegar,
+  // e o pedido que falha de vez sai da contagem (tex_cache desiste) e deixa o
+  // preparo sair com o vazio definitivo, que e a cara certa dele.
+  if (tex_n_falta != faltas0) {
+    fundoCopia();
+    if (pisoNaTela) gfx_piso_desenhar();
+    folhaTentouEm = SDL_GetTicks();
+    return;
+  }
   if (folhaOk) folhaOk = gfx_folha_copiar(&folha, folhaLugar(), 1);
   fundoCopia();
   if (pisoNaTela) gfx_piso_desenhar();
@@ -10049,6 +10074,10 @@ static void folhaPreparar(Uint32 agora, int vid) {
   folhaTentouEm = 0;
   folhaAba = aba; folhaVid = vid; folhaTecla = spTeclaGer; folhaH = spAltura();
   folhaCtx = gfx_ctx_geracao(); folhaRev = spFundoRev; folhaFoco = foco; folhaScroll = scrollY;
+  folhaRevSalvos = salvos_revisao(); folhaRevCatItens = cat_revisao_itens();
+  folhaRevOrg = sorg_revisao(); folhaRevRet = cw_retido_rev();
+  folhaCatN = cat_n(); folhaFonte = ajustes_fonte_biblioteca();
+  folhaAgendaVer = agenda_versao();
   folhaQuando = SDL_GetTicks();
   folhasUsadas++;
   spPreparou = 1;
