@@ -13,7 +13,14 @@ char *rede_baixar_trecho_st(const char *u, int s, long long a, long long b, long
 }
 static unsigned long agoraMs(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 const char *rede_ultimo_erro(void) { return ""; }
+// idtt.h: o IMDb do titulo vem da memoria neste teste, nunca da rede.
+char *rede_baixar_st(const char *u, int s, const char *const *h, int *st) {
+  (void)u; (void)s; (void)h; if (st) *st = 0; return NULL;
+}
+static _Atomic int pedidoTt, pedidoTmdb;
 char *rede_baixar_medido_controle(const char *url, int seconds, const char *const *h, const RedeControle *c, RedeMedida *m) {
+  if (strstr(url, "/tt777")) pedidoTt = 1;
+  if (strstr(url, "tmdb")) pedidoTmdb = 1;
   int idx = atoi(url + strlen("https://fixture.invalid/provider"));
   (void)h; (void)c;
   assert(seconds == LEG_TETO_S);
@@ -69,6 +76,13 @@ int main(void) {
     assert(vistoRapido && vistoRapido - t0 < 1200);
     assert(nLegs >= 1 && atoi(legs[0].provedor) == total - 1 && ling_casa(legs[0].idioma, "pt"));
   }
+  // Item de catalogo com id do TMDB: as legendas sao pedidas pelo IMDb dele.
+  snprintf(idttCache[0].chave, sizeof idttCache[0].chave, "tmdb:movie:5");
+  snprintf(idttCache[0].tt, sizeof idttCache[0].tt, "tt777");
+  idttCache[0].quando = time(NULL);
+  snprintf(legId, sizeof legId, "tmdb:5");
+  modo = 3; nAddon = 1; nLegs = 0; fioLegVivo = 1; buscarLegendas(NULL);
+  assert(pedidoTt && !pedidoTmdb && !strcmp(legId, "tmdb:5"));
   puts("addons paralelo: publicacao ao vivo, idioma, cancelamento e saturacao ate 128 addons ok");
   return 0;
 }

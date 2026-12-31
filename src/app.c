@@ -2442,7 +2442,8 @@ static void fitPassivaPermitir(void) {
 
 static void origemFontes(const CatItem *c) {
   char base[NV_ADDON_URL_MAX] = "";
-  if (c && !idbase_e_imdb(c->imdb))
+  // tmdb:/tvdb: tambem e de todos: o addon do catalogo nao e o dono das fontes.
+  if (c && !idbase_e_imdb(c->imdb) && !idbase_e_global(c->imdb))
     addons_base_por_id_copiar(c->origem, base, sizeof base);
   addons_definir_origem(base);
 }
