@@ -14512,8 +14512,10 @@ static void opcoesDesenhar(Uint32 agora) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, opnAspectoClique, 1, 0);
     // Até a cápsula assentar e registrar o OK por cima, um clique nela
     // não deve alcançar o alvo de cancelamento do fundo.
-    if (!opcoesAberta() && plrilha_rect(&ilha))
-      ponteiro_alvo(ilha.x, ilha.y, ilha.w, ilha.h, NULL, NULL, 0, 0);
+    if (!opcoesAberta() && plrilha_rect(&ilha)) {
+      const float e = gfx_escala_ui();   // o rect vem na camada da ilha
+      ponteiro_alvo(ilha.x * e, ilha.y * e, ilha.w * e, ilha.h * e, NULL, NULL, 0, 0);
+    }
   }
   if (!opcoesAberta() || ehCanal()) return;
   ESCALA_INI();

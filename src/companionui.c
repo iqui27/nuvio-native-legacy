@@ -4,6 +4,8 @@
  * lista sem foco. A camada de foco sobrevive ao dip, inclusive em M. */
 
 #include "companionui.h"
+#define NV_ESCALA_TELA_ATIVA   // antes dos headers f07_*: eles tambem medem a tela
+#include "escala.h"
 #include "f07_motion.h"
 #include "f07_social.h"
 #include <time.h>
@@ -28,7 +30,6 @@
 #include "conviteui.h"
 #endif
 
-#define NV_ESCALA_TELA_ATIVA
 #define NV_TXT_TELA
 #include "tela21.h"
 #include "plrcurva.h"

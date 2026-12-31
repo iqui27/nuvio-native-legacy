@@ -1068,6 +1068,8 @@ static float bibW(void) {
   if (bibTv() && !modoLinha()) return bibDireita() - bibX() - bibTvFolga();
   return bibDireita() - bibX();
 }
+// A 90% a tabela e mais larga que a prancha de 1712: a seta e a divisoria vao com a borda.
+static float bibTlSobra(void) { return bibCam() < 1.0f ? fmaxf(0.0f, bibW() - 1712.0f) : 0.0f; }
 // O TOPO (modos, chips, botoes, titulo, resumo e selo) NASCE A 120% E ACOMPANHA
 // o Tamanho da interface acima disso (dono, 03/10); a GRADE de cartazes fica no
 // tamanho de sempre. O topo e medido e desenhado numa tela virtual de 1920/hs x
@@ -6655,7 +6657,7 @@ static void desenhaLinhaTv(const CatItem *ci, float y, float f, float a) {
   } else if (bibSabeDisponivel())
     bibTextoCx(TXT_PAPEL_BODY_L, i18n("Sem fonte"), c4, y + 39.0f * K, 27.0f * K, 256.0f * K, NV_C_GLASS_FG_66, a);
   if (v > 0.02f)
-    bibIcone((GfxRect){ r.x + 1656.0f * K, y + 36.0f * K, 32.0f * K, 32.0f * K }, "aj_chevron-right", NV_C_GLASS_FG, v * a);
+    bibIcone((GfxRect){ r.x + 1656.0f * K + bibTlSobra(), y + 36.0f * K, 32.0f * K, 32.0f * K }, "aj_chevron-right", NV_C_GLASS_FG, v * a);
 #undef BIB_TX_FOCO
 }
 // ASSISTIDOS EM LISTA (B1-04, iL4d8): Title | Watched on | Sources. A coluna
@@ -8734,7 +8736,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
       float y = gy + r * passoL - scrollY - 4.0f * bibTlK();
       if (y < gcy || y > BIB_GRADE_BASE) continue;
       float fa = r - 1 < BIB_MAX_LINHAS ? animFoco[r - 1][0] : 0.0f, fb = r < BIB_MAX_LINHAS ? animFoco[r][0] : 0.0f;
-      bibCorRect((GfxRect){ bibX() + bibDesloc + 96.0f * bibTlK(), y, 1600.0f * bibTlK(), 1.0f }, 0.0f,
+      bibCorRect((GfxRect){ bibX() + bibDesloc + 96.0f * bibTlK(), y, 1600.0f * bibTlK() + bibTlSobra(), 1.0f }, 0.0f,
                  NV_C_GLASS_DIVIDER, anim_clamp(1.0f - fmaxf(fa, fb), 0.0f, 1.0f) * vistaNovaA());
     }
   }

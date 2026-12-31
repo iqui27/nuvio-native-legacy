@@ -12649,7 +12649,10 @@ void app_atualizar(float dt, Uint32 agora) {
         float cx, cy, cw, ch;
         if (detail_aberto()) detail_fechar_seco();
         if (menu_aberto()) menu_fechar();
-        if (ilha_vivo_capa_rect(&cx, &cy, &cw, &ch)) player_crescer_de(cx, cy, cw, ch);
+        if (ilha_vivo_capa_rect(&cx, &cy, &cw, &ch)) {   // da camada da ilha para px reais
+          const float e = gfx_escala_ui();
+          player_crescer_de(cx * e, cy * e, cw * e, ch * e);
+        }
         ilha_modal_fechar(1);
       } else if (idx >= 0) {
         if (abrirPorIndice(idx)) {

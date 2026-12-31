@@ -1615,6 +1615,8 @@ int busca_item_focado(HomeItem *out) {
   out->indice = i;
   out->rect = temItemFoco && itemFoco.indice == i ? itemFoco.rect
             : (GfxRect){0, 0, NV_TELA_W, NV_TELA_H};
+  { const float u = gfx_escala_txt() / gfx_escala();   // quem pede mede fora da camada da Busca
+    if (temItemFoco && itemFoco.indice == i) { out->rect.x *= u; out->rect.y *= u; out->rect.w *= u; out->rect.h *= u; } }
   out->arte = ci->backdrop[0] ? ci->backdrop : ci->poster;
   out->titulo = ci->titulo; out->genero = ci->genero; out->meta = ci->meta;
   return 1;

@@ -1801,11 +1801,12 @@ static void pgAtalhosMontar(void) {
     triSubmenu = sm;
   }
   { int naLin = 0;
+    const float u = triU(1.0f);   // x e px da prancha; w e largura de letra, na camada
     for (i = 0; i < pgNAt; i++) {
       float w = 56.0f + (float)txt_largura_familia(TXT_VOD_22M, pgAts[i].rot, txt_fonte_interface());
-      if (naLin && (x + w > 1872 || (lin == 0 && naLin >= 4))) { x = 472; y += 60; lin++; naLin = 0; }
+      if (naLin && (x + w / u > 1872 || (lin == 0 && naLin >= 4))) { x = 472; y += 60; lin++; naLin = 0; }
       if (lin > 2) { pgNAt = i; break; }
-      pgAts[i].x = x; pgAts[i].y = y; pgAts[i].w = w; x += w + 4; naLin++;
+      pgAts[i].x = x; pgAts[i].y = y; pgAts[i].w = w; x += w / u + 4; naLin++;
     } }
   if (pgAt >= pgNAt) pgAt = pgNAt ? pgNAt - 1 : 0;
 }
@@ -1909,9 +1910,9 @@ static int pgAtalhosEvento(SDL_Keycode k) {
   if (k == SDLK_RIGHT) { if (pgAt + 1 < pgNAt && pgAts[pgAt + 1].y == pgAts[pgAt].y) pgAt++; return 1; }
   if (k == SDLK_LEFT) { if (pgAt > 0 && pgAts[pgAt - 1].y == pgAts[pgAt].y) pgAt--; else triIlha = TRI_SECOES; return 1; }
   if (k != SDLK_UP && k != SDLK_DOWN) return 1;
-  cx = pgAts[pgAt].x + pgAts[pgAt].w * 0.5f;
+  cx = pgAts[pgAt].x + pgAts[pgAt].w * 0.5f / triU(1.0f);
   for (i = 0; i < pgNAt; i++) {
-    float dy = pgAts[i].y - pgAts[pgAt].y, e = fabsf(pgAts[i].x + pgAts[i].w * 0.5f - cx);
+    float dy = pgAts[i].y - pgAts[pgAt].y, e = fabsf(pgAts[i].x + pgAts[i].w * 0.5f / triU(1.0f) - cx);
     if ((k == SDLK_DOWN ? dy > 1 && dy < 61 : dy < -1 && dy > -61) && e < d) { d = e; melhor = i; }
   }
   if (melhor >= 0) pgAt = melhor;

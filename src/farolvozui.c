@@ -853,10 +853,11 @@ static void superficieFolha(GfxRect r, int vidro, GLuint blur, float a) {
     // A janela usa a mesma região do FBO da tela também dentro de GfxGrupo.
     float janelaAnt[4];
     memcpy(janelaAnt, gfx_janela_atual, sizeof janelaAnt);
-    gfx_janela_atual[0] = r.x / NV_TELA_W;
-    gfx_janela_atual[1] = 1.0f - r.y / NV_TELA_H;
-    gfx_janela_atual[2] = r.w / NV_TELA_W;
-    gfx_janela_atual[3] = -r.h / NV_TELA_H;
+    const float vw = NV_TELA_W / gfx_escala(), vh = NV_TELA_H / gfx_escala();
+    gfx_janela_atual[0] = r.x / vw;
+    gfx_janela_atual[1] = 1.0f - r.y / vh;
+    gfx_janela_atual[2] = r.w / vw;
+    gfx_janela_atual[3] = -r.h / vh;
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect(r, blur, GFX_JANELA, 0, 0, 0, raio, 1, 1, 1, a);
     memcpy(gfx_janela_atual, janelaAnt, sizeof janelaAnt);
@@ -868,7 +869,7 @@ static void superficieFolha(GfxRect r, int vidro, GLuint blur, float a) {
 
 static GLuint fundoFolha(GfxRect r, int vidro, float a) {
   unsigned veu = vidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * a);
+  gfx_cor((GfxRect){0, 0, NV_TELA_W / gfx_escala(), NV_TELA_H / gfx_escala()}, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * a);
   GLuint blur = vidro ? gfx_modal_blur_obter() : 0;
   if (vidro) gfx_vidro_cobrir();
   superficieFolha(r, vidro, blur, a);
@@ -884,6 +885,10 @@ void farolvozui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   float w = fminf(MODAL21_FOLHA_W, NV_TELA_W - 2 * NV_SP_TV_SAFE);
   if (w <= 2 * NV_SP_FLOW00_INSET) return;
   GfxRect r = {ox + NV_TELA_W - w - NV_SP_TV_SAFE, oy + MODAL21_FOLHA_TOPO, w, 0};
+  if (ox > 0.0f) {   // grade menor que a tela (Resolver a 90%): a folha mora no canto real, como em folhatv.h
+    r.x = (NV_TELA_W - NV_SP_TV_SAFE) / gfx_escala() - w;
+    r.y = MODAL21_FOLHA_TOPO / gfx_escala();
+  }
   float x = r.x + NV_SP_FLOW00_INSET, cw = r.w - NV_SP_FLOW00_INSET - NV_FV_FOLHA_PAD_DIR;
   int red = ajustes_animacoes_reduzidas();
   float op = fv_opacidade(red ? FV_ENTRADA_MS : V.entradaMs);
