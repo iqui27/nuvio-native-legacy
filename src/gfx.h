@@ -1124,7 +1124,7 @@ int gfx_furo_veu_guia(float baixo);
 // vezes duas vezes): so desenho pelo gfx.h, sem texto e sem passo de animacao. `i` e a
 // copia: GFX_CENA_*.
 enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENA_FOLHA, GFX_CENAS };
-extern int gfx_cena_ligada;   // so no Android; 0 = sempre as passadas
+extern int gfx_cena_ligada;   // Android 1, webOS 2 (so sobre video); 0 = sempre as passadas
 extern int gfx_cena_usos, gfx_cena_copias;
 void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), void *ctx);
 // O mesmo para a placa de uma folha sobre o video: so usa a copia quando ela e o primeiro

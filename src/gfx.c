@@ -5315,21 +5315,28 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     } }
   // O VEU SOBRE O VIDEO (folhas do player): misturar uma cor de alfa `a` sobre
   // (0,0,0,0) da (cor * a, a). O clear escreve isso sem passar a tela inteira
-  // pelos fragmentos: era a camada mais cara da folha de Legendas na TCL.
-  if (modo == GFX_COR && ambIntacta == 2 && cheia && raio <= 0.0f && blendLigado && !misturaEspecial &&
+  // pelos fragmentos: era a camada mais cara da folha de Legendas na TCL. Um
+  // segundo veu (a folha pinta dois) mistura com a cor que o primeiro deixou.
+  if (modo == GFX_COR && ambIntacta >= 2 && cheia && raio <= 0.0f && blendLigado && !misturaEspecial &&
       !recorteAtivo && !cenaModo && !snapAtivo && !miniAtiva && gfx_desliza_atual == 0.0f && !nv_grad_ativo &&
       subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f) {
     float av = fminf(ca * gfx_opacidade_grupo, 1.0f);
     clearCor = 1;
-    clearA = av; cr *= av; cg *= av; cb *= av;
+    clearA = av + telaLisa[3] * (1.0f - av);
+    cr = cr * av + telaLisa[0] * (1.0f - av);
+    cg = cg * av + telaLisa[1] * (1.0f - av);
+    cb = cb * av + telaLisa[2] * (1.0f - av);
   }
   if (clearCor) {
     GFX_OUTRO_INI();
     glClearColor(cr, cg, cb, clearA);
     glClear(GL_COLOR_BUFFER_BIT);
     GFX_OUTRO_FIM();
-    ambIntacta = ambIntacta == 2 && !recorteAtivo && !snapAtivo && !miniAtiva ? 3 : 0;
-    if (ambIntacta) { telaLisa[0] = cr; telaLisa[1] = cg; telaLisa[2] = cb; telaLisa[3] = clearA; }
+    ambIntacta = ambIntacta >= 2 && !recorteAtivo && !snapAtivo && !miniAtiva ? 3 : 0;
+    if (ambIntacta) {   // como a tela de 8 bits guardou
+      const float c[4] = { cr, cg, cb, clearA };
+      for (int i = 0; i < 4; i++) telaLisa[i] = roundf(anim_clamp(c[i], 0.0f, 1.0f) * 255.0f) / 255.0f;
+    }
     return;
   }
   if (!miniAtiva) {
@@ -9257,8 +9264,13 @@ int gfx_furo_veu_guia(float baixo) {
 // no quadro pintado, e o vidro desenhado depois nao percebe diferenca) e a soma do que
 // ele pediria e comparada com a da copia. Mudou qualquer numero, o estado volta e ele
 // pinta de verdade no mesmo quadro.
-#ifdef NV_ANDROID
+//
+// No webOS (2) so a placa das folhas do player, a unica medida la: na C9 (31/12/2026)
+// a folha de Legendas foi de 47 para 60 quadros por segundo.
+#if defined(NV_ANDROID)
 int gfx_cena_ligada = 1;
+#elif defined(NV_WEBOS)
+int gfx_cena_ligada = 2;
 #else
 int gfx_cena_ligada = 0;
 #endif
@@ -9317,7 +9329,7 @@ static struct { CENA_ESTADO(CENA_CAMPO) } cenaGuardado;
 #define CENA_VOLTA(v)  memcpy(&v, cenaGuardado.c_##v, sizeof v);
 static int cenaLisa;   // gfx_cena_sobre_video: o fundo e uma cor so, e ela entra na soma
 static int cenaPode(void) {
-  return gfx_cena_ligada && !cenaFalhou && !cenaModo && progs[GFX_COPIA].prog && blendLigado &&
+  return (gfx_cena_ligada == 1 || (gfx_cena_ligada == 2 && cenaLisa)) && !cenaFalhou && !cenaModo && progs[GFX_COPIA].prog && blendLigado &&
          !gfx_modos_desligados && !misturaEspecial && !miniAtiva && !snapAtivo && !assandoAmb &&
          !giroOn && !recorteAtivo && !gfxTr.on && !furoAtivo && !vetoEmTransicao &&
          (cenaLisa || (escAtiva == 1.0f && gfx_hdr_ui >= 0.999f)) && gfx_opacidade_grupo == 1.0f && !gfx_hdr_output &&

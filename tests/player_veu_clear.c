@@ -47,8 +47,8 @@ typedef struct { GfxRect r; float a; } Placa;
 static void placa(void *v) { const Placa *p = v; plrui_folha_tampa(p->a); plrui_material_s(p->r, 28.0f, 0, p->a, 0); plrui_folha_leitura(p->r, 28.0f, p->a); }
 static void placaQuadro(Placa p, float veu, int guarda) {
   inicio();
-  if (veu > 0.0f) gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_ISLAND), veu);
-  gfx_cena_ligada = guarda;
+  for (int i = 0; veu > 0.0f && i < 2; i++) gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_ISLAND), veu);
+  gfx_cena_ligada = guarda;   // 1 Android, 2 webOS
   gfx_cena_sobre_video(GFX_CENA_FOLHA, placa, &p);
   gfx_cor((GfxRect){ p.r.x + 60, p.r.y + 80, 300, 60 }, 0.3f, 1, 1, 1, 0.5f);   // uma linha por cima
 }
@@ -77,14 +77,16 @@ int main(void) {
   for (int k = 0; k < 2; k++) {
     char nome[60];
     gfx_hdr_ui = k ? 0.80f : 1.0f;
-    for (int v = 0; v < 2; v++) {
+    for (int v = 0; v < 3; v++) {   // 2 = dois veus, como a folha de Legendas
       const float al = v ? 0.45f : 0.90f;
       double f0, f1;
       inicio(); sujar(); f0 = gfx_fill_gpu;
-      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_ISLAND), al); f0 = gfx_fill_gpu - f0; ler(A);
+      for (int i = 0; i < (v == 2 ? 2 : 1); i++) gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_ISLAND), al);
+      f0 = gfx_fill_gpu - f0; ler(A);
       inicio(); f1 = gfx_fill_gpu;
-      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_ISLAND), al); f1 = gfx_fill_gpu - f1; ler(B);
-      snprintf(nome, sizeof nome, "veu %.2f %s", al, k ? "HDR" : "SDR");
+      for (int i = 0; i < (v == 2 ? 2 : 1); i++) gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_ISLAND), al);
+      f1 = gfx_fill_gpu - f1; ler(B);
+      snprintf(nome, sizeof nome, "veu %.2f%s %s", al, v == 2 ? " x2" : "", k ? "HDR" : "SDR");
       ok &= comparar(nome, 1, 0);
       printf("  area pela GPU: %.2f -> %.2f tela\n", f0, f1);
       ok &= f0 > 0.99 && f1 < 0.01;
@@ -131,16 +133,16 @@ int main(void) {
     gfx_hdr_ui = k & 4 ? 0.80f : 1.0f;
     for (int i = 0; i < 5; i++) placaQuadro(p, veu, 0);
     placaQuadro(p, veu, 0); f0 = gfx_fill_gpu; ler(A);   // o quadro novo zera a conta
-    for (int i = 0; i < 5; i++) placaQuadro(p, veu, 1);
-    usos = gfx_cena_usos; placaQuadro(p, veu, 1); f1 = gfx_fill_gpu; ler(B);
+    for (int i = 0; i < 5; i++) placaQuadro(p, veu, 1 + (k & 1));
+    usos = gfx_cena_usos; placaQuadro(p, veu, 1 + (k & 1)); f1 = gfx_fill_gpu; ler(B);
     snprintf(nome, sizeof nome, "placa parada %d", k);
     ok &= comparar(nome, 0, 0) && gfx_cena_usos == usos + 1 && f1 < f0 * 0.6;
     printf("  area pela GPU: %.2f -> %.2f tela\n", f0, f1);
     for (int m = 0; m < 3; m++) {
       Placa q = p; float v = veu; const float h = gfx_hdr_ui;
       if (m == 0) q.a = 0.6f; else if (m == 1) v = 0.7f; else gfx_hdr_ui = 0.9f;
-      for (int i = 0; i < 5; i++) placaQuadro(p, veu, 1);
-      usos = gfx_cena_usos; placaQuadro(q, v, 1); ler(B);
+      for (int i = 0; i < 5; i++) placaQuadro(p, veu, 1 + (k & 1));
+      usos = gfx_cena_usos; placaQuadro(q, v, 1 + (k & 1)); ler(B);
       int fora = gfx_cena_usos == usos;
       placaQuadro(q, v, 0); ler(A);
       snprintf(nome, sizeof nome, "  mudou %s", m == 0 ? "a placa" : m == 1 ? "o veu" : "o fator");
