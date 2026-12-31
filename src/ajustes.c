@@ -3407,7 +3407,7 @@ _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
 _Static_assert(sizeof valorPadrao / sizeof *valorPadrao == AJ_N,
                "valorPadrao[] fora de sincronia com o enum AJ_*");
-static int performanceAutoVersao, vidroOpacVersao;
+static int performanceAutoVersao, vidroOpacVersao, tamanhoUiVersao;
 static const int performanceAuto[] = {
   AJ_AMPLIACAO_ALGO, AJ_AMPLIAR_UI, AJ_RESOLUCAO, AJ_GPU_EFEITOS,
   AJ_ANIM, AJ_VIDRO, AJ_VIDRO_FOSCO, AJ_VIDRO_QUALIDADE
@@ -4586,9 +4586,29 @@ int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v 
 // interface e o texto sao desenhados sempre a 100%; o Tamanho da interface
 // (inclusive o Automatico pelo tamanho do painel) e a Escala do texto saem
 // dos Ajustes. Fatores fracionarios redimensionavam a tela inteira e deixavam
-// bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito.
+// bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito. A
+// excecao posterior da #1340 e so o TPK: uma opcao local de leitura a 115%,
+// sem reabrir a escala de texto nem os fatores legados.
 float ajustes_escala_texto(void) { return 1.0f; }
-float ajustes_tamanho_ui(void) { (void)tamanhoUiAutomatico; return 1.0f; }
+static int tamanhoUi115Versado(void) { return tamanhoUiVersao >= 1 && valor[AJ_TAMANHO_UI] == 7; }
+float ajustes_tamanho_ui(void) {
+#ifdef NV_TPK
+  // #1340: no TPK a unica ampliacao oferecida e 115%. Sem
+  // tamanhoUiVersaoLocal, todo indice legado (inclusive um 115% antigo)
+  // le como 100% ate a migracao em memoria rodar.
+  return tamanhoUi115Versado() ? 1.15f : 1.0f;
+#else
+  (void)tamanhoUiAutomatico; return 1.0f;
+#endif
+}
+static void tamanhoUiTpkMigrar(void) {
+#ifdef NV_TPK
+  if (tamanhoUiVersao < 1) {
+    valor[AJ_TAMANHO_UI] = 0;
+    tamanhoUiVersao = 1;
+  }
+#endif
+}
 #ifdef AJUSTES_TESTE
 static int ajEscalaTestePct;
 void ajustes_teste_escala(int percentual) {
@@ -4611,6 +4631,9 @@ static float ajEscalaBase(void) {
 }
 float ajustes_tamanho_ajustes(void) {
   float s = ajEscalaBase() * gfx_escala_txt();
+#ifdef NV_TPK
+  s *= gfx_escala_ui_base();   // #1340: a legibilidade do TPK cobre os Ajustes
+#endif
   if (layout_desktop_ativo()) s *= NV_DESKTOP_AJUSTES_DENSIDADE;   // pointer density: Mac-sized rows, not 10-foot
   return ajRetrato() ? s * 1.25f : s;
 }
@@ -4622,12 +4645,21 @@ static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 static int ajVidroTvModo(void) { return layout_tv_ativo(); }
 static int nValores(int op);
 static int nOpcoesLista(int op) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return 2;
+#endif
   return (op == AJ_VIDRO && ajVidroTvModo()) ? 2 : nValores(op);
 }
 static int ajOpcoesListaVal(int op, int idx) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return idx ? 7 : 0;
+#endif
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (idx == 1 ? 1 : 2) : idx;
 }
 static int ajOpcoesListaIdx(int op, int v) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return v == 7 ? 1 : 0;
+#endif
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (v == 1 ? 1 : 0) : v;
 }
 static int ajOpcaoDisponivel(int op) {
@@ -7060,7 +7092,7 @@ void ajustes_dir(const char *dir) {
   int viuLingua[3] = { 0, 0, 0 };
   int escalaVersao = 0;
   perfilAntesPadraoOk = 0;
-  performanceAutoVersao = vidroOpacVersao = 0;
+  performanceAutoVersao = vidroOpacVersao = tamanhoUiVersao = 0;
   for (unsigned i = 0; i < sizeof performanceAuto / sizeof *performanceAuto; i++)
     valor[performanceAuto[i]] = valorPadrao[performanceAuto[i]];
   /* viuLingua: [AJ_LEG_LINGUA, AJ_LEG_LINGUA2, AJ_AUD_LINGUA] vistos no
@@ -7075,7 +7107,7 @@ void ajustes_dir(const char *dir) {
   valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
   // V2 discards the old persisted mute default; later explicit choices survive.
   valor[AJ_GUIA_PREVIA_SOM] = valorPadrao[AJ_GUIA_PREVIA_SOM];
-  valor[AJ_TAMANHO_UI] = UI_SIZE_AUTO;
+  valor[AJ_TAMANHO_UI] = valorPadrao[AJ_TAMANHO_UI];
   fonteregra_carregar();
   fanartCarregar();
 #if defined(NV_TPK) || defined(NV_ASS_NOVO)
@@ -7108,6 +7140,7 @@ void ajustes_dir(const char *dir) {
     efeitos720Migrar(0);
     // Nunca gravou nada: o idioma nasce automatico (o padrao de valor[]).
     valor[AJ_IDIOMA] = 0;
+    tamanhoUiTpkMigrar();
     performanceAutoMigrar();
 #ifdef NV_TEX_MB_FIXO
     memoriaMigrar();
@@ -7204,6 +7237,7 @@ void ajustes_dir(const char *dir) {
     if (!strcmp(chave, "bibliotecaFonteEscolhidaLocal")) { bibliotecaFonteEscolhida = v == 1; continue; }
     if (!strcmp(chave, "texturasEscolhaLocal")) { memoriaEscolhida = v == 1; continue; }
     if (!strcmp(chave, "escalaTextoVersaoLocal")) { escalaVersao = v; continue; }
+    if (!strcmp(chave, "tamanhoUiVersaoLocal")) { tamanhoUiVersao = v; continue; }
     if (!strcmp(chave, "friendsRowStyleVersaoLocal")) { amigosEstiloVersao = v; continue; }
     if (!strcmp(chave, "descansoFonteVersaoLocal")) { descansoFonteVersao = v; continue; }
     if (!strcmp(chave, "vidroOpacVersaoLocal")) { vidroOpacVersao = v; continue; }
@@ -7280,6 +7314,12 @@ void ajustes_dir(const char *dir) {
   // (90/110/120/130%) are preserved.
   if (escalaVersao < ESCALA_TEXTO_VERSAO && valor[AJ_ESCALA_TEXTO] == 0)
     valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
+#ifdef NV_TPK
+  // #1340: a preferencia TPK e versionada. O primeiro arranque converte todo
+  // indice legado (80-150% ou Automatico) para 100%; so um 7 gravado depois
+  // dessa versao significa o opt-in de 115%.
+  tamanhoUiTpkMigrar();
+#endif
   // Tela de descanso: "Escolhas do Sense" virou o padrao (26/12, dono). Uma vez, quem estava no
   // padrao antigo (Catalogo) passa para ele; "Minha lista e Continuar" foi escolha e fica. Quem
   // voltar ao Catalogo depois disto grava a versao 1 e nao e mexido.
@@ -7607,6 +7647,9 @@ static int gravarArquivoVetor(const int *vv) {
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));
   fprintf(f, "\n");
   fprintf(f, "escalaTextoVersaoLocal %d\n", ESCALA_TEXTO_VERSAO);
+#ifdef NV_TPK
+  fprintf(f, "tamanhoUiVersaoLocal 1\n");
+#endif
   fprintf(f, "friendsRowStyleVersaoLocal 1\n");
   fprintf(f, "descansoFonteVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
@@ -8799,6 +8842,9 @@ static int perfilGravarVetor(int perfil, const int *v) {
                        anterior && strstr(anterior, "bibliotecaFonteEscolhidaLocal 1\n");
   free(anterior);
   p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\nfriendsRowStyleVersaoLocal 1\nescalaTextoVersaoLocal %d\n", fonteEscolhida, ESCALA_TEXTO_VERSAO);
+#ifdef NV_TPK
+  p += (size_t)snprintf(buf + p, sizeof buf - p, "tamanhoUiVersaoLocal 1\n");
+#endif
   for (i = 0; i < AJ_N; i++) {
     int k, val;
     if (!dePerfil(i)) continue;
@@ -8876,6 +8922,9 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   if (!t) return 0;
   int focoAntigo = -1, leg2OpacidadeAntiga = -1, paginaEstiloAntigo = -1;
   int amigosVersao = 0, amigosCru = -1, escalaVersao = 0;
+#ifdef NV_TPK
+  int tamanhoUiVersaoPerfil = 0;
+#endif
   // Missing V2 means this profile still carries the old mute default.
   v[AJ_GUIA_PREVIA_SOM] = valorPadrao[AJ_GUIA_PREVIA_SOM];
   tem[AJ_GUIA_PREVIA_SOM] = 1;
@@ -8889,6 +8938,10 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
       amigosVersao = x;
     else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "escalaTextoVersaoLocal"))
       escalaVersao = x;
+#ifdef NV_TPK
+    else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "tamanhoUiVersaoLocal"))
+      tamanhoUiVersaoPerfil = x;
+#endif
     else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "legenda2OpacidadeLocal")) {
       if (x >= 0 && x <= 4) leg2OpacidadeAntiga = x;
     } else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "paginaEstiloLocal"))
@@ -8921,6 +8974,11 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
     v[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosCru);
   if (tem[AJ_ESCALA_TEXTO] && escalaVersao < ESCALA_TEXTO_VERSAO && v[AJ_ESCALA_TEXTO] == 0)
     v[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
+#ifdef NV_TPK
+  // A versao de ajustes.txt nao valida o indice legado de outro arquivo.
+  if (tem[AJ_TAMANHO_UI] && tamanhoUiVersaoPerfil < 1)
+    v[AJ_TAMANHO_UI] = valorPadrao[AJ_TAMANHO_UI];
+#endif
   free(t);
   return 1;
 }
@@ -8984,7 +9042,7 @@ int ajustes_perfil_restaurar(int perfil) {
 // sessao ja saiu, entao a conta nao da para montar o nome — varre a pasta pelo
 // prefixo e pelo sufixo "-pN.txt". Os compartilhados ("debrid.txt") nao tem o
 // hifen e ficam.
-static void provedoresPrivadosEsquecer(void) {
+static void arquivosPrivadosEsquecer(void) {
   static const char *const base[] = { "debrid-", "provider-scope-", "fontefalha-", "fontesmortas-" };
   const char *pasta = dados_dir();
   struct dirent *e;
@@ -8993,6 +9051,14 @@ static void provedoresPrivadosEsquecer(void) {
   while ((e = readdir(d)) != NULL) {
     const char *n = e->d_name, *p;
     size_t b, len = strlen(n);
+    // As falas usam o índice do perfil, inclusive perfis já removidos.
+    if (!strncmp(n, "falas_", 6)) {
+      p = n + 6;
+      while (*p >= '0' && *p <= '9') p++;
+      if (p > n + 6 && (!strcmp(p, ".txt") || !strcmp(p, ".txt.tmp")))
+        dados_apagar(n);
+      continue;
+    }
     for (b = 0; b < sizeof base / sizeof *base; b++)
       if (!strncmp(n, base[b], strlen(base[b]))) break;
     if (b == sizeof base / sizeof *base) continue;
@@ -9019,7 +9085,7 @@ void ajustes_perfil_esquecer(void) {
   ajPenSavedForget();
   perfilAntesPadraoOk = 0;
   fonteregra_perfil_esquecer();
-  provedoresPrivadosEsquecer();
+  arquivosPrivadosEsquecer();
   if (valor[AJ_COLECAO_EXIBICAO] != 0) { valor[AJ_COLECAO_EXIBICAO] = 0; gravar(); }
   dados_apagar("ajustes-escopo.txt");
   dados_apagar("ajustes.txt.pre21");
@@ -10653,7 +10719,11 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
     if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
+#ifdef NV_TPK
+    if (op == AJ_ESCALA_TEXTO || op == AJ_TAMANHO_AJUSTES) return 0;   /* sem escala (14/12/2026); #1340 reabre so o Tamanho da interface */
+#else
     if (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO || op == AJ_TAMANHO_AJUSTES) return 0;   /* sem escala (14/12/2026) */
+#endif
     // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
@@ -11265,7 +11335,11 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_FONTE_UI: return "Altera a tipografia dos menus. A fonte das legendas é escolhida separadamente no player.";
     case AJ_HERO_TAMANHO: return "Aumenta a logo e as informações do destaque da Home: tipo, gênero, ano, duração, nota do IMDb e sinopse. Vale só nesta TV.";
     case AJ_HERO_SINOPSE_TAM: return "Aumenta apenas as sinopses. Na página do título, abra Mais opções › Ler sinopse para ler o texto completo.";
+#ifdef NV_TPK
+    case AJ_TAMANHO_UI: return "Aumenta os Ajustes, os controles do player, os menus, os painéis e os avisos — bom para TVs grandes ou para quem assiste de longe. A tela inicial e a página do título continuam do mesmo tamanho. Vale na hora.";
+#else
     case AJ_TAMANHO_UI: return "Aumenta os controles do player, os painéis e os avisos. Os Ajustes têm um tamanho próprio.";
+#endif
     case AJ_INTERFACE_MODO: return "Automático usa TV em aparelhos Android TV e Mobile nos demais aparelhos. TV mantém a interface do controle remoto; Mobile usa toque em retrato ou paisagem. A escolha fica salva só neste aparelho.";
     case AJ_TAMANHO_AJUSTES: return i18n("Muda só o tamanho dos Ajustes nesta TV. O padrão é 100%.");
     case AJ_NT_ORDEM: return "Esquerda e direita escolhem subir ou descer; OK move.";
@@ -12516,6 +12590,9 @@ static void mudarValor(int op, int dir);
 static int passoAdiante(int op, int dir) {
   const Opcao *o = &OPCOES[op];
   if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? 2 : 1;
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return tamanhoUi115Versado() ? 0 : 7;
+#endif
   if (op == AJ_XTREAM_CONEXOES) return (xtream_conexoes_modo() + (dir > 0 ? 1 : 2)) % 3;
   if (op == AJ_FIL_LIMITE) return fil_limite_passo(valor[op], dir);   // Android: 40 -> Ilimitado
   // Valores antigos (passos de 10) ficam intactos ate a primeira seta.
@@ -14827,6 +14904,9 @@ static int nValores(int op) {
 // Texto do valor de uma linha. Buffer estatico porque so uma linha e desenhada
 // por vez dentro de desenhaLinha.
 static const char *textoValor(int op) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return i18n(V_TAMANHO_UI[tamanhoUi115Versado() ? 7 : 0]);
+#endif
   if (op == AJ_TEMA && valor[AJ_TEMA] == AJ_TEMA_SEGURO) return i18n(V_TEMA[AJ_TEMA_SEGURO]);
   if (op >= AJ_FONTE_OCULTAR_DV && op <= AJ_FONTE_OCULTAR_VIDEO)
     return i18n(V_LIGA[!ajustes_fonte_ocultar(op - AJ_FONTE_OCULTAR_DV)]);

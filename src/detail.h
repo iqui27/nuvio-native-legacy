@@ -64,6 +64,7 @@ int  detail_indice(void);
 // Temporada e episodio em foco (1 = ha episodio; 0 = titulo sem episodios).
 int  detail_ep_foco(int *temporada, int *episodio);
 void detail_selecionar_episodio(int temporada, int episodio);
+const char *detail_fala_pendente(void);  // ler antes de consumir o pedido
 int  detail_pediu_reproduzir(void);   // consome o pedido
 // Consultar antes de consumir. O Retomar do primario expira se mudar o perfil,
 // a pagina, a obra ou o episodio. A confirmacao conserva o alvo travado.

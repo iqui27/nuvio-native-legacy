@@ -338,6 +338,11 @@ const char *extras_relacionado_fundo(int i);
 int  extras_relacionado_genero(int i, int k);
 // Poster do relacionado (URL). Vem de `extended=images` do Trakt, que devolve o
 // caminho sem esquema — o https e acrescentado aqui.
+const char *extras_trailer_data(int i);   // "2022-01-18", ou "" sem data
+int  extras_relacionado_nota(int i);
+const char *extras_relacionado_sinopse(int i);
+const char *extras_relacionado_fundo(int i);
+int  extras_relacionado_genero(int i, int k);
 const char *extras_relacionado_poster(int i);
 #ifdef NV_SHOT_HOOKS
 // Publica, sem rede, o que o fio publicaria para `id`: temporadas, trailers e a

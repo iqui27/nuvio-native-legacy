@@ -29,6 +29,7 @@ int musicaui_previa_pausada(void);
 double musicaui_previa_pos(void);
 void musicaui_previa_pausar(int sim);
 void musicaui_mostrar_qr(void);
+void musicaui_temporadas(const int *temporadas, int n);
 GLuint musicaui_campo(int vaga, const char *capa, GfxRect campo, GfxRect brilho, float sigma, float alfa,
                       unsigned base, int veuModal);
 #endif

@@ -2730,6 +2730,19 @@ int busca_botoes_acessiveis(BuscaBotao out[3]) {
   return n;
 }
 
+int busca_acao_acessivel(BuscaAlvo alvo, int ativar) {
+  BuscaBotao botoes[3];
+  if (st_estado() != ST_PARADO) return 0;
+  int n = busca_botoes_acessiveis(botoes);
+  for (int i = 0; i < n; i++) {
+    if (botoes[i].alvo != alvo) continue;
+    focarCampoPonteiro(alvo, 0);
+    if (ativar) campoOk();
+    return 1;
+  }
+  return 0;
+}
+
 // Ilha do campo: lupa, texto 28/500, cursor no acento; com teclado/voz do
 // sistema (Android) o campo e alvo de foco e o microfone/celular entram no fim.
 #ifdef NV_DESKTOP_UI

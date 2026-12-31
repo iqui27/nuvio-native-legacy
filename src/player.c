@@ -2789,12 +2789,21 @@ static void recomecoArmar(void) {
   recomeco.ativo = 1; recomeco.t = serie ? epT : 0; recomeco.e = serie ? epE : 0;
   snprintf(recomeco.imdb, sizeof recomeco.imdb, "%s", id);
 }
+static int recomecoRewatchPct(void);
 // 1 = esta posicao (desta sessao) NAO pode ser persistida: ainda esta antes do
-// ponto antigo do Start over. Passou dele, o guarda se desfaz.
+// ponto antigo do Start over. Passou dele, o guarda se desfaz. Na reassistida
+// o ponto antigo e o parcial dela: sem isto a saida e o checkpoint gravavam
+// o percentual baixo por cima do salvo (local, conta e Trakt).
 static int recomecoSegura(double pos, double dur) {
   const CatItem *c = item();
   int serie;
-  if (!recomeco.ativo || sessaoRewatch || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
+  if (sessaoRewatch) {
+    int rp = recomecoRewatchPct();
+    if (rp <= 0) return 0;
+    if (!(dur > 1.0) || !isfinite(pos) || !isfinite(dur)) return 1;
+    return (int)(pos * 100.0 / dur) < rp;
+  }
+  if (!recomeco.ativo || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
   if ((serie ? epT : 0) != recomeco.t || (serie ? epE : 0) != recomeco.e) return 0;
   // Fracao contra fracao: a duracao do arquivo novo pode diferir da gravada.
@@ -2871,7 +2880,8 @@ void player_recomecar(void) {
 }
 static int partesVirt(double *vp, double *vd, int *ultima);
 // O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
-// qualquer % > 0) e o guarda dele: so o Start over confirmado o arma.
+// qualquer % > 0) e o guarda dele: o Start over confirmado e o salto recusado
+// o armam (recomecoPedido).
 static int recomecoRewatchPct(void) {
   const CatItem *c = item();
   int rt = 0, re = 0, rp = 0;
@@ -9313,7 +9323,14 @@ void player_atualizar(float dt, Uint32 agora) {
       // e sair cedo nao pode apagar uma retomada valida. A sonda so avisa: um
       // salto para dentro do buffer pode dar certo mesmo quando o host ignora
       // Range. Armar fora do toast, porque ele pode ter saido antes da recusa.
-      if (recusou && !seekProtegido) { seekProtegido = 1; recomecoArmar(); }
+      // recomecoPedido liga o ponto do ARQUIVO e o parcial da reassistida;
+      // recomecoArmar sozinho so protegia o registro local.
+      if (recusou && !seekProtegido) {
+        seekProtegido = 1;
+        recomecoPedido = 1;
+        if (!sessaoRewatch) recomecoArmar();
+        else memset(&recomeco, 0, sizeof recomeco);
+      }
       if (aviso && !seekAvisado) {
         seekAvisado = 1;
         player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", PLR_TOM_FALHA);

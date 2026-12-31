@@ -33,6 +33,7 @@
 #include "juntos.h"
 #include "janela_recorte.h"
 #include "video.h"
+#include "atrasoaudio.h"
 #include "trailer.h"
 #include "player.h"
 #include "mediaurl.h"
@@ -1242,6 +1243,17 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixa(JNIEnv
   }
 }
 
+// Publica só a identidade. A memória do perfil fica no fio SDL, fora do JNI.
+#ifdef NV_ATRASO_MEM
+static _Atomic uint64_t faixaAtraso;
+uint64_t video_audio_atraso_faixa(void) { return faixaAtraso; }
+static void publicarFaixaAtraso(void) {
+  faixaAtraso = listaDoador ? 0 : atrasoIdFaixa(video_audio(audioAtual));
+}
+#else
+static void publicarFaixaAtraso(void) {}
+#endif
+
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JNIEnv *env, jclass cls, jint selAudio, jint selLeg) {
   // Lista de legendas VAZIA mandada com a de audio ja existente = releitura so
   // do audio (HLS que publica as faixas depois de tocar): a legenda que o app
@@ -1256,6 +1268,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JN
     nAudio = nNovasA; nNovasA = nNovasL = 0;
     listaDoador = selLeg == -2;
     audioAtual = selAudio >= 0 ? selAudio : 0;
+    publicarFaixaAtraso();
     return;
   }
   listaDoador = 0;
@@ -1267,6 +1280,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JN
     nLeg = nNovasL;
   }
   nAudio = nNovasA;
+  publicarFaixaAtraso();
   nNovasA = nNovasL = 0;
   printf("[video] faixas: %d audio, %d legenda\n", nAudio, nLeg);
   fflush(stdout);
@@ -1683,6 +1697,7 @@ static int abrirSessao(int inicioMs, int fracao) {
   pthread_mutex_unlock(&travaStats);
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; legAte = 0;
   nNovasA = nNovasL = 0; listaDoador = 0;
+  publicarFaixaAtraso();
   prevista = 0;
   temEnv = 0;   // a SurfaceView nova ainda nao recebeu janela nenhuma
   if (!travaLeg) travaLeg = SDL_CreateMutex();
@@ -2325,6 +2340,7 @@ int  video_legenda_atual(void) { return legAtual; }
 void video_escolher_audio(int i) {
   if (i < 0 || i >= nAudio) return;
   audioAtual = i;
+  publicarFaixaAtraso();
   acaoMs = SDL_GetTicks();   // the switch rebuffers: not a network stall
   // The rows are the other file's tracks: this title's choice and the series'.
   if (listaDoador) {
@@ -2407,7 +2423,7 @@ int  video_velocidade_bloqueada(void) { return 0; }
 // it is available only after a normal PCM AudioTrack is confirmed. Unknown
 // output, bitstream, offload and tunneling suspend the value because those
 // paths are outside the validated path; the request comes back with PCM and is
-// forgotten only for a new title (faixas.c).
+// faixas.c restores the local request for the current profile, title and track.
 #ifndef NV_ANDROID_AUDIO_DELAY_EXPERIMENT
 #define NV_ANDROID_AUDIO_DELAY_EXPERIMENT 0
 #endif

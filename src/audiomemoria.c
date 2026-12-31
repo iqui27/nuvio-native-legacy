@@ -1,6 +1,7 @@
 // A faixa de audio escolhida a mao, gravada por perfil. Ver audiomemoria.h.
 #include "audiomemoria.h"
 #include "dados.h"
+#include "atrasoaudio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -119,6 +120,10 @@ void audiomem_esquecer(void) {
     char nome[48];
     nomeDoPerfil(nome, sizeof nome, p);
     dados_apagar(nome);
+#ifdef NV_ANDROID
+    atrasoArquivo(nome, p);
+    dados_apagar(nome);
+#endif
   }
   nTab = 0;
   carregado = 1;

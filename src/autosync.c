@@ -387,7 +387,9 @@ double autosync_mapa_tempo(const AutoSyncMapa *m,double t) {
   if(!m||m->nt<=0)return t;
   int k=0;
   while(k+1<m->nt&&t>=m->t[k+1].t0)k++;
-  double r=0;const No *v=m->nos+m->t[k].n0;int n=m->t[k].nn;
+  double r=0;
+  int n=m->t[k].nn;
+  const No *v=n ? m->nos+m->t[k].n0 : NULL;
   if(n&&t>=v[0].t&&t<=v[n-1].t) {
     int lo=0,hi=n-1;
     while(hi-lo>1){int mid=(lo+hi)/2;if(v[mid].t<=t)lo=mid;else hi=mid;}
@@ -707,6 +709,36 @@ AutoSyncResultado autosync_alinhar(const LegendaDocumento *doc,const LegendaDocu
   if(r.motivo!=AUTOSYNC_OK){r.referenciaInvalida=1;goto fim;}
   if(di->duracaoSeg>0&&ri->duracaoSeg>0&&fabs(di->duracaoSeg-ri->duracaoSeg)>cfg.toleranciaMs/1000.0) {
     r.motivo=AUTOSYNC_REGION_DISAGREEMENT;goto fim;
+  }
+  /* Sem CueDuration, os fins estimados podem preencher quase todo o
+   * intervalo. Antes de buscar picos de atividade, confira a identidade
+   * de TODOS os inicios, sem recorte, descarte nem deduplicacao. */
+  if (b.estimado && !janela && a.n == b.n) {
+    int na, nb;
+    legenda_documento_dados(doc, &na);
+    legenda_documento_dados(ref, &nb);
+    int iguais = na == a.n && nb == b.n;
+    for (int i = 0; iguais && i < a.n; i++)
+      iguais = fabs(a.v[i].ini - b.v[i].ini) <= 1e-6;
+    if (iguais) {
+      if (parou(&c)) { r.motivo = (AutoSyncMotivo)c.terminou; goto fim; }
+      if (saida) {
+        mapa = calloc(1, sizeof *mapa);
+        if (!mapa) { r.motivo = AUTOSYNC_MEMORY; goto fim; }
+        mapa->nt = 1;
+        mapa->t[0].p = 1;
+        mapa->t[0].t0 = mapa->t[0].s0 = -1e30;
+        mapa->t[0].s1 = 1e30;
+      }
+      r.estado = AUTOSYNC_ACCEPTED;
+      r.motivo = AUTOSYNC_OK;
+      r.mantida = 1;
+      r.trechos = 1;
+      r.regioes = cfg.modo == AUTOSYNC_THOROUGH ? 6 : 3;
+      r.casadas = a.n;
+      r.cobertura = r.confianca = 1;
+      goto fim;
+    }
   }
   if(!bitsMontar(&rg,b.v,b.n,1,0,AS_GROSSO)||!bitsMontar(&rf,b.v,b.n,1,0,AS_FINO)){r.motivo=AUTOSYNC_MEMORY;goto fim;}
   /* 1. A transformacao global. */

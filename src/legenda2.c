@@ -361,25 +361,28 @@ static double (*tempoMapa)(double);
 void legenda2_definir_tempo(double (*tempo)(double)) {
   pthread_mutex_lock(&trava); tempoMapa = tempo; pthread_mutex_unlock(&trava);
 }
-int legenda2_cues(double posSeg, LegendaCue *dst, int max) {
-  LegendaDocumento *d = NULL;
-  int off = 0, n;
-  double (*f)(double) = NULL;
+static Leg2Relogio relogioSobTrava(void) {
+  if (traducao) return (Leg2Relogio){0};
+  // Atraso manual positivo exibe mais tarde. AutoSync já usa o sinal de busca.
+  return (Leg2Relogio){tempoMapa, limitarManual(offAuto - offManual)};
+}
+
+Leg2Relogio legenda2_relogio(void) {
   pthread_mutex_lock(&trava);
-  if (doc && estado == LEG2_ATIVA) {
-    d = legenda_documento_reter(doc);
-    if (!traducao) {
-      off = limitarManual(offAuto - offManual);
-      f = tempoMapa;
-    }
-  }
+  Leg2Relogio relogio = relogioSobTrava();
+  pthread_mutex_unlock(&trava);
+  return relogio;
+}
+
+int legenda2_cues(double posSeg, LegendaCue *dst, int max) {
+  pthread_mutex_lock(&trava);
+  LegendaDocumento *d = doc && estado == LEG2_ATIVA ? legenda_documento_reter(doc) : NULL;
+  Leg2Relogio relogio = relogioSobTrava();
   pthread_mutex_unlock(&trava);
   if (!d) return 0;
-  if (f) posSeg = f(posSeg);  // fora da trava: legsync tem a sua
-  // The offset is applied HERE and only here (legenda_documento_cues adds it
-  // to the lookup time: positive = earlier). offManual is the user's delay
-  // (positive = later), so it enters subtracted; offAuto is already lookup.
-  n = legenda_documento_cues(d, posSeg, off, dst, max);
+  // Fora da trava: legsync tem a sua.
+  if (relogio.mapa) posSeg = relogio.mapa(posSeg);
+  int n = legenda_documento_cues(d, posSeg, relogio.offsetMs, dst, max);
   legenda_documento_liberar(d);
   return n;
 }

@@ -12869,6 +12869,7 @@ int detail_retomar_explicito(void) {
   if (pedReproduzir == PED_RETOMAR_CONFIRMADO) return retomadaMesmoAlvo(1);
   return pedidoReproducaoAtual() == PED_RETOMAR_PRIMARIO;
 }
+const char *detail_fala_pendente(void) { return pedReproduzir == 2 ? seriefrases_texto(cbCiFoco) : NULL; }
 int detail_pediu_reproduzir(void) {
   int v = pedidoReproducaoAtual();
   pedReproduzir = 0;
