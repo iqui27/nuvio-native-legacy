@@ -254,7 +254,7 @@ static void cbLiCartaz(int i, GfxRect c, float f, float a) {
   GfxRect r = { cx - 80.0f, c.y + 16.0f, 160.0f, 240.0f };
   const char *u = extras_relacionado_poster(i);
   BtAntes ant;
-  ant = bt_ergue(r, 10.0f, f, MOVF_BOTAO, a);
+  ant = bt_ergue(r, 10.0f, f, MOVF_CARTAZ, a);
   cbRetrato(u, r, 10.0f, a);
   bt_fio(r, 10.0f, f, a);
   bt_fim(ant);

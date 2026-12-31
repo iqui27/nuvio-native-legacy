@@ -438,7 +438,7 @@ static GfxRect rolagemRect(int r, float docY, float distancia, float f) {
       passo=624; w=800-420*fminf(d,1); h=320;
       y=280+175*fminf(d,1); break;
   }
-  return detalheEscala((GfxRect){NV_TELA_W*.5f+distancia*passo-w*.5f,docY+y,w,h},f,NV_FOCUS_SCALE-1);
+  return detalheEscala((GfxRect){NV_TELA_W*.5f+distancia*passo-w*.5f,docY+y,w,h},f,FOCO_ZOOM);
 }
 
 static int rolagemMostraRotulo(GfxRect r) {

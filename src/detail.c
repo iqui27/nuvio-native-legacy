@@ -593,7 +593,7 @@ static GfxRect detalheEscala(GfxRect r,float f,float escala) {
   return (GfxRect){r.x-dw*.5f,r.y-dh*.5f,r.w+dw,r.h+dh};
 }
 // C.13: every tile takes the user's "Foco no cartaz" (focoprof.h). On: the
-// mock's spring growth plus the white ring; off: no ring, the shared 6 %.
+// mock's spring growth plus the white ring; off: no ring, the shared 8 %.
 static float detalheFocoEscala(float escala) {
   (void)escala;
   return layout_desktop_ativo() ? .025f : FOCO_ZOOM;
@@ -10674,7 +10674,7 @@ static void desenhaRelacionados(float x, float y, float a, int primeiro, int lim
       txt_desenhar_alpha(lt,cx,y+REL_CARD_H+18,a);
       if (ano[0]) {
         int cy = aceso ? 174 : 156;
-        TxtLinha la = txt_linha(txt_estilo_ano(TXT_MINI), ano, cy, cy + 2, cy + 9, 255);
+        TxtLinha la = txt_linha(TXT_ANO_CARTAZ, ano, cy, cy + 2, cy + 9, 255);
         txt_desenhar_alpha(la,cx,y+REL_CARD_H+50,
                            a * 0.95f);
       } }

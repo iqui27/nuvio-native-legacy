@@ -1,17 +1,17 @@
-// As pecas D1/D11/D12 nascem DESLIGADAS: sem variavel, nada muda na tela.
+// D1 e D11 valem sempre; D12 continua desligada sem a variavel.
 // Uso: tests/decisoes_tamanho.sh
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "focoprof.h"
+#include "movfoco.h"
 #include "text.h"
 #include "uisizing.h"
 
 #define PERTO(a, b) assert(fabsf((a) - (b)) < 0.001f)
 
-int main(int argc, char **argv) {
-  int ligado = argc > 1;
+int main(void) {
   // D12: funcao pura. 43" a 2,5 m da 13,6' para 20 px; 55" da 17,4'.
   PERTO(ui_size_recomendada(55, 2.5f), 1.0f);
   PERTO(ui_size_recomendada(65, 2.5f), 1.0f);
@@ -24,15 +24,10 @@ int main(int argc, char **argv) {
   PERTO(ui_size_d12(NULL), 1.0f);
   PERTO(ui_size_d12("43"), 1.0f);
   PERTO(ui_size_d12("43:2.5"), 1.3f);
-  // D1 e D11.
-  if (ligado) {
-    PERTO(foco_d1(0.05f), 0.08f);
-    assert(txt_estilo_ano(TXT_MINI) == TXT_ILHA_TEXTO);
-  } else {
-    PERTO(foco_d1(0.05f), 0.05f);
-    PERTO(foco_d1(0.07f), 0.07f);
-    assert(txt_estilo_ano(TXT_MINI) == TXT_MINI);
-  }
-  puts(ligado ? "[decisoes] ligado ok" : "[decisoes] desligado ok");
+  // D1 e D11 (dono, 30/12/2026).
+  PERTO(FOCO_ZOOM, 0.08f);
+  PERTO(MOVF_CARTAZ, 1.0f + FOCO_ZOOM);
+  assert(TXT_ANO_CARTAZ == TXT_ILHA_TEXTO);
+  puts("[decisoes] ok");
   return 0;
 }
