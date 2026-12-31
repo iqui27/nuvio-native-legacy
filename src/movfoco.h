@@ -38,6 +38,7 @@ __attribute__((weak)) int movfoco_calmo = 1;
 #define MOVF_SOBE_PX   2.5f
 #define MOVF_BORDA_V 190.0f    // px/s
 #define MOVF_BOTAO     1.06f
+#define MOVF_CARTAZ    1.08f   // cartaz em pe: o FOCO_ZOOM do app (dono, 30/12/2026)
 #define MOVF_CIRCULO   1.10f
 #define MOVF_EMOJI     1.30f
 #define MOVF_FOCO_ROSTO 1.16f

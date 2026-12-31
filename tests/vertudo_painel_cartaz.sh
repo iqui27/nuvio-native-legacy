@@ -121,7 +121,7 @@ assert 'tetoScrollFoco(celY[foco], celH[foco])' in s, 'focus scroll ignores the 
 code2 = r'''
 #include <assert.h>
 #include <math.h>
-#define FOCO_ZOOM 0.06f
+#define FOCO_ZOOM 0.08f
 #define NV_ANEL_FOCO 4.0f
 static float perto(float a, float b) { float d = a - b; return d < 0 ? -d : d; }
 ''' + m.group(0) + r'''
