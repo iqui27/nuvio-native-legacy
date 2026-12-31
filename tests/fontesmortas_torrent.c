@@ -3,6 +3,7 @@
 #include "stub_perfisessao.h"
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 #include "fontesmortas.h"
 #include <assert.h>
 

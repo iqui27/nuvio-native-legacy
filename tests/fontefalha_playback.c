@@ -101,8 +101,10 @@ void player_definir_fonte(const char *url) {
 void player_definir_tentativa(int n, int t) { tentativaN = n; tentativaT = t; }
 void player_inicio_motivo(PlayMotivo m) { (void)m; }
 void player_inicio_folha(void) {}
+static char ultimoAviso[96];
 void player_toast(const char *txt, unsigned ms) {
   assert(txt && ms);
+  snprintf(ultimoAviso, sizeof ultimoAviso, "%s", txt);
   avisosRecuperacao++;
 }
 void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
@@ -153,7 +155,8 @@ static int recusadas, semProxima;
 int stream_automatico_recusar_arquivo(int i, int sim) { (void)i; recusadas = sim; return 1; }
 int stream_automatico_excluir_irmas(int i) { (void)i; irmas++; return 1; }
 int stream_proxima_vod(int i) { (void)i; legadas++; return semProxima ? -1 : 1; }
-int ajustes_fonte_repor(void) { return 2; }
+static int trocaDesligada;
+int ajustes_fonte_repor(void) { return trocaDesligada ? 0 : 2; }
 int debrid_servico_disponivel(int servico) { return servico == 0 || servico == 1; }
 const char *i18n(const char *s) { return s; }
 void marco(const char *s) {
@@ -1371,6 +1374,129 @@ static void outraFonteRecusadaChegaAoSense(void) {
   senseCancelarConserto(); reservaSense = 0;
 }
 #endif
+#ifndef I613_APP
+// SO RESTA OUTRO CORTE: a fonte falhou e a fila comum so tem outro corte.
+static void prepararCorte(int motivo) {
+  resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+  foraCache = corteAjuste = corteTela = corteResposta = cortePerguntas = corteGravados = corteAvisos = naSala = 0;
+  trocaDesligada = 0; ultimoAviso[0] = 0;
+  folhas = contextos = folhaParaTocar = 0; folhaNaTela = 1; esperarFolha = 1;
+  fonteVODTentativas = 1; corteResta = semProxima = semRegraSense = 1;
+  posicao = 321.5; guardarPosicaoFonteFalha();
+  if (motivo == 1) { posicao = 0.0; falhou = 1; tocou = 0; fonteVODRetentou = 1; }
+  if (motivo == 2) { pronto = 0; carregando = 1; agora = 32001; }
+  if (motivo == 3) { (void)travadaPedeTroca(); bufferMs = 120000; }
+}
+static void conferirPergunta(void) {
+  assert(cortePerguntas == 1 && corteTela && !folhas && !folhaParaTocar);
+  assert(!errosGenericos && !errosPrazo && !ultimoAviso[0]);
+  assert(retomada == 321.5 && eventoRetomada && paradas >= 1);
+  assert(fonteFalhaPos == 321.5 && fonteVODAutomatica);
+  // Enquanto espera: nada em curso, nada aberto, nenhuma segunda pergunta.
+  int p = paradas;
+  for (int i = 0; i < 3; i++) {
+    agora += 60000;
+    atenderOutroCorte(); tentarProximaFonteVOD(); processarFonteJob();
+  }
+  assert(cortePerguntas == 1 && paradas == p && !aberturas && !aplicacoes && !worker && !fioFonteVivo);
+  assert(!aguardandoFonte && !fonteVODDesde && !fonteManualDesde && !folhas && !corteGravados);
+}
+static void limparCorte(void) {
+  limparFonteVOD(); senseCancelarConserto();
+  esperarFolha = folhas = contextos = folhaParaTocar = folhaNaTela = corteResta = corteTela = semProxima = 0;
+  corteAjuste = naSala = foraCache = trocaDesligada = reservaSense = trocaSense = semRegraSense = aguardandoFonte = 0;
+}
+static void outroCortePergunta(void) {
+  for (int motivo = 1; motivo <= 3; motivo++)
+    for (int r = PLR_OUTRO_CORTE_AUTOMATICO; r <= PLR_OUTRO_CORTE_VOLTAR; r++) {
+      prepararCorte(motivo);
+      tentarProximaFonteVOD();
+      conferirPergunta();
+      corteResposta = r;
+      atenderOutroCorte();
+      assert(!corteTela && !errosGenericos && !errosPrazo);
+      assert(corteGravados == (r != PLR_OUTRO_CORTE_VOLTAR));
+      if (r == PLR_OUTRO_CORTE_AUTOMATICO) {
+        assert(corteAjuste == OUTRO_CORTE_AUTOMATICO && worker && fonteJob.tipo == FJOB_PROXIMA_VOD);
+        assert(!folhas && aguardandoFonte == 2 && fonteVODAutomatica && retomada == 321.5);
+        assert(!strcmp(ultimoAviso, "Fonte falhou. Tentando outro corte"));
+        concluirWorker(); processarFonteJob(); assert(fonteEscolhida == 1);
+      } else {
+        assert(corteAjuste == (r == PLR_OUTRO_CORTE_MANUAL ? OUTRO_CORTE_MANUAL : OUTRO_CORTE_PERGUNTAR));
+        assert(folhas == 1 && corteAvisos == 1 && folhaParaTocar && !worker && !aberturas && !fonteVODAutomatica);
+        assert(retomada == 321.5);
+      }
+      atenderOutroCorte();   // a resposta sai uma vez
+      assert(corteGravados <= 1 && folhas <= 1);
+      limparCorte();
+    }
+}
+static void outroCorteLista(void) {
+  // Lista ou perfil novos por baixo da pergunta: a folha abre, nada troca.
+  for (int perfil = 0; perfil < 2; perfil++) {
+    prepararCorte(1); tentarProximaFonteVOD(); conferirPergunta();
+    if (perfil) perfis_invalidar_sessao(); else lista++;
+    corteResposta = PLR_OUTRO_CORTE_AUTOMATICO; atenderOutroCorte();
+    assert(folhas == 1 && contextos == 1 && !corteAvisos && !worker && !aberturas && !fonteVODAutomatica);
+    limparCorte();
+  }
+  // Sair com a resposta por ler: nao grava.
+  prepararCorte(1); tentarProximaFonteVOD(); conferirPergunta();
+  corteResposta = PLR_OUTRO_CORTE_MANUAL; sair = 1; atenderOutroCorte();
+  assert(!corteGravados && !folhas);
+  limparCorte();
+}
+static void outroCorteSemPergunta(void) {
+  enum { SALA, SALA_MANUAL, SEM_REDE, DESLIGADA, PARTES, MANUAL, AUTOMATICO, SEM_CORTE, ESGOTADA, CASOS };
+  for (int caso = 0; caso < CASOS; caso++) {
+    prepararCorte(1);
+    if (caso == SALA || caso == SALA_MANUAL) naSala = 1;
+    if (caso == SALA_MANUAL || caso == MANUAL) corteAjuste = OUTRO_CORTE_MANUAL;
+    if (caso == SEM_REDE) semRede = 1;
+    if (caso == DESLIGADA) trocaDesligada = 1;
+    if (caso == PARTES) parteFase = PF_NADA + 1;
+    if (caso == AUTOMATICO) { corteAjuste = OUTRO_CORTE_AUTOMATICO; semProxima = 0; }
+    if (caso == SALA) semProxima = 0;
+    if (caso == SEM_CORTE) corteResta = 0;
+    if (caso == ESGOTADA) fonteVODTentativas = VOD_FONTE_MAX_TENTATIVAS;
+    tentarProximaFonteVOD();
+    assert(!cortePerguntas && !corteTela && !corteGravados);
+    if (caso == PARTES) assert(!paradas && !worker && !folhas);
+    else if (caso == MANUAL) assert(folhas == 1 && corteAvisos == 1 && !errosGenericos && paradas && !worker);
+    else if (caso == AUTOMATICO || caso == SALA) {
+      assert(worker && !folhas && !errosGenericos);
+      assert(!strcmp(ultimoAviso, caso == SALA ? "Fonte falhou, tentando a próxima" : "Fonte falhou. Tentando outro corte"));
+      concluirWorker(); processarFonteJob();
+    } else assert(errosGenericos == 1 && folhas == 1 && !corteAvisos && !worker);
+    parteFase = PF_NADA; limparCorte();
+  }
+}
+static void outroCorteForaDoCache(void) {
+  prepararCorte(1); foraCache = 1; tentarProximaFonteVOD();
+  assert(worker && fonteJob.tipo == FJOB_PROXIMA_VOD && fonteVODAutomatica && !folhas);
+  concluirWorker(); processarFonteJob(); limparCorte();
+  prepararCorte(1); foraCache = 1; corteResta = 0; tentarProximaFonteVOD();
+  assert(!worker && !paradas && !fonteVODAutomatica);
+  limparCorte();
+}
+static void outroCorteDepoisDoSense(void) {
+  for (int fila = 0; fila < 2; fila++) {
+    prepararCorte(1); reservaSense = 1; trocaSense = semRegraSense = 0; esperarFolha = 0;
+    assert(farol_conserto_iniciar(&senseConserto, FAROL_A_FONTE_OUTRO_FORMATO, FAROL_A_NENHUMA, agora, farolanel_seq()));
+    senseConsertoTitulo = 0; senseConsertoMotivo = 1; agora += FAROL_CONSERTO_PRAZO_MS;
+    if (fila) {   // a fila nega e o conserto vence no mesmo passo
+      semResposta = 1;
+      assert(pedirProximaFonteVOD(0, 1) && worker);
+      concluirWorker(); processarFonteJob();
+      assert(!aguardandoFonte && fonteEscolhida == -1);
+    } else senseAvancarConserto(agora);
+    semResposta = 0;
+    assert(farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
+    conferirPergunta();
+    limparCorte();
+  }
+}
+#endif
 static void autoplayPostOpenRetry(void) {
   resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fonteVODTentativas = 1; tocou = 1; posicao = 42.0; falhou = 1;
@@ -1404,6 +1530,10 @@ int main(int argc, char **argv) {
   recuperarApenasPedidoAtual();
   outraFonteRecusadaChegaAoSense();
   filaDaPoliticaGuardaACausa();
+#ifndef I613_APP
+  outroCortePergunta(); outroCorteLista(); outroCorteSemPergunta();
+  outroCorteForaDoCache(); outroCorteDepoisDoSense();
+#endif
 #ifndef I613_APP
   entradaVODSemPolitica();
   entradaPoliticaFria();

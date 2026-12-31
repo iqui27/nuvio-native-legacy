@@ -7,6 +7,7 @@
 #define ajustes_livetv_proxy teste_proxy_ativo
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 #include <assert.h>
 
 uint64_t perfis_sessao_geracao(void){return 0;}

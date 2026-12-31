@@ -33,14 +33,15 @@ O relatório mostra o total e a combinação de entrada (`assistir`, `retomar`, 
 | `pedido_quadro_ms` | Tempo total até o primeiro quadro, incluindo todas as tentativas anteriores. Um `novo_quadro` mantém a primeira medida. |
 | `com_pergunta` | Pedidos que abriram a pergunta de retomada P8, no máximo uma vez por pedido. |
 | `com_dialogo_duracao` | Pedidos que interromperam o início por divergência de duração. |
-| `com_intervencao`, `sem_intervencao`, `intervencao_desconhecida` | Os dois diálogos contam uma única vez juntos. Sem cobertura das duas perguntas ou sem desfecho, o resultado negativo fica indeterminado. |
+| `com_dialogo_outro_corte` | Pedidos em que a fonte falhou e o player perguntou se troca para outro corte. |
+| `com_intervencao`, `sem_intervencao`, `intervencao_desconhecida` | Os três diálogos contam uma única vez juntos. Sem cobertura das perguntas ou sem desfecho, o resultado negativo fica indeterminado. |
 | `quadro_confirmado` | Primeiros quadros com sinal específico do backend de vídeo. |
 | `quadro_estimado` | Primeiros quadros inferidos do avanço do relógio do vídeo. |
 | `quadro_sem_marca` | Primeiros quadros sem indicação do tipo de sinal, incluindo capturas anteriores à classificação. |
 | `imagem_2s` | Quadros em até 2.000 ms por pedido com quadro ou encerramento observado. Inclui saídas sem imagem no denominador. |
 | `estavel_30s_sem_troca` | Pedidos com `estavel` na primeira carga, sem erro, entre os que já permitem avaliar estabilidade por confirmação, erro, parada ou carga extra. |
 | `imagem_2s_estavel_30s_sem_troca` | As duas condições confirmadas no mesmo pedido, divididas por todos os pedidos válidos. É uma estimativa conservadora se houver cortes ou saídas voluntárias. |
-| `imagem_2s_estavel_30s_sem_troca_sem_intervencao` | As mesmas condições, sem pergunta de retomada nem alerta de duração. O denominador inclui todos os pedidos com `dialogos_ativos`, mesmo cortes e erros. Em versões anteriores a série não tem denominador. |
+| `imagem_2s_estavel_30s_sem_troca_sem_intervencao` | As mesmas condições, sem pergunta de retomada, alerta de duração nem pergunta de outro corte. O denominador inclui todos os pedidos com `dialogos_ativos`, mesmo cortes e erros. Em versões anteriores a série não tem denominador. |
 
 O bloco `por_sinal` separa os tempos até o quadro confirmado, estimado e sem marca. Cada grupo informa quantos pedidos atingiram a meta de 2 s com 30 s estáveis sem troca. As contagens somam o numerador do grupo geral. Quem falhou antes da imagem não tem sinal classificável e continua no denominador geral. Evite calcular a taxa de sucesso usando só quem chegou a exibir imagem.
 

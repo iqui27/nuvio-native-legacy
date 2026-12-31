@@ -13,10 +13,15 @@
 # NUVIO_SHOT_VIDEO=/caminho/novo.mp4 grava o percurso do controle com FFmpeg.
 # Com <dir> --nav21, testa as setas nas oito fileiras de filmes e séries.
 # Com <dir> --menus, percorre as 12 folhas do Fluxo 11 com dados locais.
+# Com <dir> --outro-corte, confere e fotografa a pergunta do outro corte.
 # NUVIO_SHOT_CREDITOS aceita uma imagem para o fundo da avaliação.
 set -eu
 cd "$(dirname "$0")/.."
 if [ "${2:-}" = --menus ]; then
+  export NUVIO_SHOT_COESAO=1 NUVIO_SHOT_RELEASE=1
+  unset NUVIO_SHOT_VIDEO
+fi
+if [ "${2:-}" = --outro-corte ]; then
   export NUVIO_SHOT_COESAO=1 NUVIO_SHOT_RELEASE=1
   unset NUVIO_SHOT_VIDEO
 fi
@@ -44,6 +49,7 @@ fi
 # os .inc e .h de cada objeto, inclusive depois de uma mudanca nos ajustes.
 src=(tests/player_osd_novo_shot.c tests/player_osd_novo_pausa.c tests/nav21_network.c)
 if [ "${2:-}" = --menus ]; then src[0]=tests/player_menus_shot.c; fi
+if [ "${2:-}" = --outro-corte ]; then src[0]=tests/player_outro_corte.c; fi
 if [ "${2:-}" = --nav21 ]; then src=(src/pausao.c tests/nav21_network.c); fi
 for f in src/*.c src/dts/*.c; do
   case "$f" in src/main.c|src/player.c|src/pausao.c|src/rede.c) continue;; esac

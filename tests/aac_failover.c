@@ -54,8 +54,20 @@ static int player_aberto(void) { return 1; }
 static int player_mini_ativo(void) { return 0; }
 static int player_quer_sair(void) { return 0; }
 static int stream_n(void) { return 3; }
-static void stream_definir_atual(int i) {}
-static void stream_definir_atual_automatico(int i) {}
+static int definidos, automaticos;
+static void stream_definir_atual(int i) { definidos++; }
+static void stream_definir_atual_automatico(int i) { automaticos++; }
+// So resta outro corte: a decisao real esta em fontefalha_playback.
+enum { OUTRO_CORTE_PERGUNTAR = 0, OUTRO_CORTE_AUTOMATICO, OUTRO_CORTE_MANUAL };
+static unsigned fonteCurtaPedido = 1, fontePedidoGeracao = 2;
+static int cabeCorte, corteAjuste, corteAvisos, perguntas, motivoPergunta, definidosNaConsulta;
+static int cabeOutroCorte(void) { definidosNaConsulta = definidos; return cabeCorte; }
+static int esperaCorte;
+static int esperarOutroCorte(void) { if (esperaCorte) aguardandoFonte = 1; return esperaCorte; }
+static int resolverOutroCorte(int motivo) { perguntas++; motivoPergunta = motivo; return 1; }
+static int ajustes_outro_corte(void) { return corteAjuste; }
+static int stream_troca_de_corte(int origem, int destino) { return cabeCorte; }
+static void avisarOutroCorte(void) { corteAvisos++; }
 static void player_inicio_conferencia(int pendente) {}
 static const char *urlCanal(const Stream *s, char *dst, unsigned n) { return s->url; }
 #define NV_MEDIA_URL_MAX 4096
@@ -66,6 +78,8 @@ static const char *debrid_sem_plano_frase(int v) { return ""; }
 static const char *i18n(const char *s) { return s; }
 static void player_toast_ex(const char *s, unsigned ms, const char *icon, int v) {}
 static void stream_folha_contexto(const char *s) { assert(s); contexto = s; message++; }
+static const char *aviso;
+static void stream_folha_aviso(const char *s) { assert(s); aviso = s; }
 static void fontefalha_marcar_aberta(int s) {}
 static int fontefalha_tentativas(int s) { return 1; }
 static int fontefalha_teto(int s) { return 3; }
@@ -82,7 +96,8 @@ static int pedirProximaFonteVOD(int i, int motivo) {
 static void senseEscalarErroVOD(int motivo) { escaladas++; motivoEscalado = motivo; }
 static Uint32 inicioPrazoFonte(void) { return SDL_GetTicks(); }
 static int abrirFolhaManualSeNextFalhou(int manual) { assert(!manual); return 0; }
-static int stream_regra_bloqueou(void) { return 0; }
+static int regraBloqueou;
+static int stream_regra_bloqueou(void) { return regraBloqueou; }
 static void limparFonteVOD(void) { fonteVODAutomatica = 0; fonteEsgotadaMotivo = 0; }
 static void nomeParaFolha(void) {}
 static void stream_folha_abrir(void) { sheet++; }
@@ -148,6 +163,50 @@ int main(void) {
   opened = 1;
   primeira = 0; fonteVODTentativas = 0;
   puts("PASS auto-next: resolved candidate starts; exhausted candidates open Sources with a message");
+
+  // As regras barraram a lista cheia (O27-7): folha com a frase, sem cartao.
+  regraBloqueou = 1; folhaParaTocar = 0; fonteVODAutomatica = 1;
+  int cartoes = message, folhas = sheet;
+  aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(sheet == folhas + 1 && folhaParaTocar && !fonteVODAutomatica && !aguardandoFonte);
+  assert(message == cartoes && escaladas == 1);
+  assert(aviso && !strcmp(aviso, "Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma."));
+  regraBloqueou = 0; folhaParaTocar = 0;
+  puts("PASS regras barram tudo: folha com a frase, sem cartao");
+
+  // So resta outro corte: a pergunta vem antes das regras e do cartao, com o
+  // indice da fonte que falhou ainda no lugar. Na primeira escolha nada falhou.
+  regraBloqueou = 1; cabeCorte = 1; folhaParaTocar = 0;
+  for (int curta = 0; curta < 2; curta++) {
+    cartoes = message; folhas = sheet; perguntas = 0;
+    int d = definidos;
+    fonteVODAutomatica = !curta; fonteCurtaPedido = curta ? fontePedidoGeracao : 1;
+    fonteEsgotadaMotivo = 2; aguardandoFonte = 2; fonteEscolhida = -1;
+    consume();
+    assert(perguntas == 1 && motivoPergunta == 2 && definidosNaConsulta == d && definidos == d);
+    assert(sheet == folhas && message == cartoes && escaladas == 1 && !folhaParaTocar && !aguardandoFonte);
+  }
+  // Com add-ons por responder ela espera: sem pergunta, folha nem cartao.
+  { int d = definidos;
+    esperaCorte = fonteVODAutomatica = 1; perguntas = 0; aguardandoFonte = 2; fonteEscolhida = -1;
+    consume();
+    assert(aguardandoFonte == 1 && fonteVODAutomatica && definidos == d && !perguntas && sheet == folhas && message == cartoes);
+    esperaCorte = aguardandoFonte = 0; }
+  fonteCurtaPedido = 1; fonteVODAutomatica = 0; perguntas = fonteEsgotadaMotivo = 0;
+  aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(!perguntas && sheet == folhas + 1);
+  regraBloqueou = folhaParaTocar = 0;
+  // No automatico a troca de corte e dita na entrega.
+  int abertas = opened;
+  for (int a = OUTRO_CORTE_PERGUNTAR; a <= OUTRO_CORTE_AUTOMATICO; a++) {
+    corteAjuste = a; fonteVODAutomatica = 1; aguardandoFonte = 2; fonteEscolhida = 2;
+    consume();
+    assert(corteAvisos == (a == OUTRO_CORTE_AUTOMATICO));
+  }
+  opened = abertas; cabeCorte = corteAjuste = 0;
+  puts("PASS so resta outro corte: pergunta antes das regras, aviso na entrega");
 
   // Candidata ja aberta e pedido de outro dono: a abertura e desfeita antes de
   // sair, sem cobrar outra tentativa nem abrir a folha.
