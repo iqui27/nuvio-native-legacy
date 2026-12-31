@@ -238,7 +238,9 @@ int main(void) {
     float destino = rolagemTempDeslPara(0, 0, 0); (void)destino;
     anim_politica_reduzida = 0;
     rolagemTempDesl = 0;
+    anim_dt_quadro = 1.0f / 60.0f;   // um quadro de 60 Hz: sem relogio a trilha vai direto
     rolagemTemporadas(0, 1.0f);
+    anim_dt_quadro = 0.0f;
     float deslizando = rolagemTempDesl;
     int mr = aposUmQuadro > 0 && deslizando < aposUmQuadro;
     printf("%s: movimento reduzido salta no primeiro quadro (reduzido=%.0f normal=%.0f)\n",

@@ -1,6 +1,7 @@
 // Ver central.h.
 #define NV_ESCALA_TELA
 #include "folhaplr.h"
+#include "plrui.h"
 #include "badges.h"
 #include "plrilha.h"
 #include "player.h"
@@ -700,7 +701,7 @@ static void cartaoTocando(GfxRect r, const char *tit, const char *meta, float a)
     TxtLinha m = txt_linha_corta(TXT_ILHA_HORA, meta, 243, 242, 239, 255, tw);
     float hy = r.y + (r.h - (float)t.h - (meta[0] ? 2.0f + (float)m.h : 0.0f)) * 0.5f;
     txt_desenhar_alpha(t, tx, hy, a);
-    if (meta[0]) txt_desenhar_alpha(m, tx, hy + (float)t.h + 2.0f, 0.55f * a); }
+    if (meta[0]) txt_desenhar_alpha(m, tx, hy + (float)t.h + 2.0f, plrui_apoio(0.55f) * a); }
 }
 
 // UM BOTAO: icone em cima, nome curto e, quando nao e interruptor, o valor.
@@ -857,7 +858,7 @@ static void linhaLista(GfxRect r, const char *icone, const char *rot, const char
   if (val && val[0]) {
     TxtLinha v = txt_linha_corta(TXT_PAPEL_BODY, val, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w * 0.40f);
     dir -= (float)v.w;
-    txt_desenhar_alpha(v, dir, r.y + (r.h - (float)v.h) * 0.5f, anim_mistura(0.62f, 0.92f, f) * a);
+    txt_desenhar_alpha(v, dir, r.y + (r.h - (float)v.h) * 0.5f, anim_mistura(plrui_apoio(0.62f), plrui_apoio(0.92f), f) * a);
     dir -= 16.0f;
   }
   if (amostra) {
@@ -892,7 +893,7 @@ static void desenhaLista(float x, float y, float w, float h, float a) {
     GfxRect r = { x, ly, w, CL_LINHA_H };
     if (s != sec) {
       TxtLinha t = txt_linha(TXT_PAPEL_CAPTION, i18n(s ? "Tela e app" : "Reprodução"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(t, x + 16.0f, ly - CL_SEC_H + 14.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+      txt_desenhar_alpha(t, x + 16.0f, ly - CL_SEC_H + 14.0f, plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)) * a);
       sec = s;
     }
     if (r.y + r.h < y || r.y > y + h) continue;
@@ -938,7 +939,7 @@ static void desenhaCores(float x, float y, float w, float a) {
     txt_desenhar_alpha(l, x, ny + (CC_COR_NOME_H - (float)l.h) * 0.5f, a);
     if (focoCor == atual) {
       TxtLinha m = txt_linha(TXT_ILHA_HORA, "Atual", 243, 242, 239, 255);
-      txt_desenhar_alpha(m, x + (float)l.w + 12.0f, ny + (CC_COR_NOME_H - (float)m.h) * 0.5f, 0.55f * a);
+      txt_desenhar_alpha(m, x + (float)l.w + 12.0f, ny + (CC_COR_NOME_H - (float)m.h) * 0.5f, plrui_apoio(0.55f) * a);
     } }
 }
 
@@ -1038,7 +1039,7 @@ static void corpo(GfxRect r, float a, void *u) {
     float base = r.y + r.h - CC_PAD - CC_DICAS_H;
     snprintf(t, sizeof t, "%d / %d", botoes(NULL, NULL) - 2 * temEstat(), ofertas((int[CENTRAL_MAX]){0}));
     { TxtLinha l = txt_linha(TXT_ILHA_HORA, t, 243, 242, 239, 255);
-      txt_desenhar_alpha(l, cx + kw + 12.0f, yc - (float)l.h * 0.5f, 0.55f * a); }
+      txt_desenhar_alpha(l, cx + kw + 12.0f, yc - (float)l.h * 0.5f, plrui_apoio(0.55f) * a); }
     desenhaEdicao(cx, y, cw, base - 14.0f - y, a);
     if (aviso[0] && (Sint32)(avisoAte - agora) > 0) {
       TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, aviso, 240, 184, 107, 255, cw);

@@ -88,6 +88,16 @@ Java_space_nuvio_nativelegacy_NuvioActivity_nativeCheckpoint(JNIEnv *env, jobjec
   SDL_PushEvent(&e);
 }
 
+// O ajuste de taxa do video troca o modo do painel sem novo surfaceChanged: a
+// atividade avisa por DisplayListener.
+static SDL_atomic_t taxaTela;
+int android_taxa_tela(void) { return SDL_AtomicGet(&taxaTela); }
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeTaxaTela(JNIEnv *env, jobject act, jfloat hz) {
+  (void)env; (void)act;
+  SDL_AtomicSet(&taxaTela, hz >= 1.0f && hz <= 1000.0f ? (int)(hz + 0.5f) : 0);
+}
+
 #ifdef NV_TOUCH_UI
 static SDL_atomic_t toqueCancelEvento;
 

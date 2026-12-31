@@ -801,7 +801,12 @@ static void resolucaoTvViewportMudou(Uint32 agora, int mudouModo) {
 // reports, so a Mobile or resize window cannot decide the TV's saved verdict.
 static int telaHz(void) {
   SDL_DisplayMode modo;
-  return SDL_GetCurrentDisplayMode(0, &modo) == 0 ? modo.refresh_rate : 0;
+#ifdef NV_ANDROID
+  // O SDL so atualiza a taxa em surfaceChanged, e o ajuste de taxa do video nao muda o tamanho.
+  int hz = android_taxa_tela();
+  if (hz > 0) return hz;
+#endif
+  return SDL_GetCurrentDisplayMode(0, &modo) == 0 ? anim_hz_nominal(modo.refresh_rate) : 0;
 }
 // O painel que a escada de efeitos usa como meta. No modo celular so conta abaixo
 // de 60: a 50 Hz a meta de 60 nunca chega e o efeito reduzido nao voltava; acima
@@ -1904,7 +1909,8 @@ int main(int argc, char **argv) {
     SDL_GL_GetAttribute(SDL_GL_GREEN_SIZE, &g);
     SDL_GL_GetAttribute(SDL_GL_BLUE_SIZE, &b);
     printf("framebuffer R%d G%d B%d A%d%s\n", r, g, b, a,
-           a > 0 ? "" : "  <<< SEM ALPHA: video nao tem como aparecer");
+           a >= 8 ? "" : a > 0 ? "  <<< ALPHA CURTO: transicao sobre video sai em degraus"
+                              : "  <<< SEM ALPHA: video nao tem como aparecer");
     // O que o GL diz do alvo LIGADO, e nao o que o SDL leu da config EGL: sao
     // fontes diferentes, e so esta enxerga um drawable que o driver rebaixou.
     { GLint br = -1, bg = -1, bb = -1, ba = -1;
@@ -2204,6 +2210,7 @@ int main(int argc, char **argv) {
   passo_iniciar();   // passo.h: names the step of a main-thread stall
 #endif
 
+  { const char *e = getenv("NUVIO_INVERSAO"); anim_inversao_continua = e && *e == '1'; }   // anim.h: so de bancada
   Uint32 ultRelato = SDL_GetTicks();
   double txtMsQuadro = 0, piorTxtMs = 0;
   static int rastroQuadros;
@@ -2642,7 +2649,9 @@ int main(int argc, char **argv) {
     // anim_dt_quadro.
     static float restoDt;
 #if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
-    float dt = anim_passo_tela((float)(dtms / 1000.0), hzUi, 0.05f, &restoDt);
+    // A taxa de AGORA: hzUi so e relida a cada 3 s, e ate la a troca de modo do
+    // painel (60 para 50) deixava o passo na grade errada.
+    float dt = anim_passo_tela((float)(dtms / 1000.0), hzDaUi(), 0.05f, &restoDt);
 #else
     float dt = anim_passo_tela((float)(dtms / 1000.0), 0, 0.05f, &restoDt);
 #endif
@@ -2827,6 +2836,9 @@ int main(int argc, char **argv) {
     ponteiro_quadro(agora);
     desktop_native_sidebar(0,0);
     NV_PASSO("desenho");
+#if NV_LAB_FUSAO_CUSTO
+    if (!gfx_lab_fusao_custo())   // a cena da sonda no lugar do app
+#endif
     if (!esmaecer_descanso() || !descanso_cobre()) app_desenhar(agora);
     desktop_native_finish();
     if (perftv_enabled) snprintf(perfScreen, sizeof perfScreen, "%s", perfTvScreen());
