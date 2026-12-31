@@ -14,9 +14,9 @@
 //      ← na ponta, as outras acoes; Voltar fecha.
 //
 // A folha cresce da Ilha (as medidas da capsula sao as REL_* de relogiocap.h); so a fila de cartoes da lugar a ela, e o resto da pagina fica.
-#define CB_FO_X   1132.0f
-#define CB_FO_Y   31.0f
 #define CB_FO_W   740.0f
+#define CB_FO_X   (NV_TELA_W - ANC(48.0f) - CB_FO_W)   // 1132
+#define CB_FO_Y   ANC(31.0f)
 // Recuos: a linha a 12 da borda, a imagem a 24, o texto do cabecalho a 36.
 #define CB_FO_TX  (CB_FO_X + 36.0f)
 #define CB_FO_DIR (CB_FO_X + CB_FO_W - 36.0f)
@@ -88,7 +88,7 @@ static void cbFoAbrir(int s) {
   // O cartao do episodio e o mesmo: encolhe do lugar dele na fila para o da lista.
   if (s == CB_EPI && cbFoE <= 0.0f) {
     const CatEp *e = cbEp(cbEpCol);
-    cbGd.r = (GfxRect){ 120.0f, 621.0f, 640.0f, 360.0f }; cbGd.v = (GfxRect){ 0, 0, 0, 0 };
+    cbGd.r = (GfxRect){ CB_XE(120.0f), CB_Y(621.0f), 640.0f, 360.0f }; cbGd.v = (GfxRect){ 0, 0, 0, 0 };
     cbGd.vivo = 1; cbGd.a = cbGd.t = 1.0f; cbGd.ant[0] = 0;
     snprintf(cbGd.url, sizeof cbGd.url, "%s", e && e->thumb[0] ? cbUrlTam(e->thumb, "w780") : "");
     cbGd.oculto = e && epOculto(e);
@@ -462,7 +462,7 @@ static float cbFoChip(float dir, float y, const char *ico, const char *rot, floa
 static float cbFoAltura(int q) {
   int n = cbFoN(q);
   if (q == CB_FO_MUSICA && cbFoQr) return 826.0f;
-  return fminf(1018.0f, cbLiTopo(q) + cbLiGeo(q).ch * (float)((n + cbLiGeo(q).col - 1) / cbLiGeo(q).col) + 16.0f);
+  return fminf(NV_TELA_H - 2.0f * CB_FO_Y, cbLiTopo(q) + cbLiGeo(q).ch * (float)((n + cbLiGeo(q).col - 1) / cbLiGeo(q).col) + 16.0f);
 }
 static void cbFoCabeca(int q, float a) {
   static char dAba, dF, dC;
@@ -524,7 +524,7 @@ static void cbFoDesenhar(int s, float a) {
     else h0 = anim_mola2(&hv, h0, H, cbDt, 15.0f);
     H = h0; }
   k = anim_politica_reduzida ? 1.0f : cbFoE;
-  r = (GfxRect){ anim_mistura(NV_TELA_W - REL_MARGEM_D - REL_W, vit ? CB_VIT_X : CB_FO_X, k), anim_mistura(REL_TOPO, CB_FO_Y, k), anim_mistura(REL_W, vit ? CB_VIT_W : CB_FO_W, k), anim_mistura(REL_H, H, anim_politica_reduzida ? 1.0f : cbFoA) };
+  r = (GfxRect){ anim_mistura(NV_TELA_W - ANC(REL_MARGEM_D) - REL_W, vit ? CB_VIT_X : CB_FO_X, k), anim_mistura(ANC(REL_TOPO), CB_FO_Y, k), anim_mistura(REL_W, vit ? CB_VIT_W : CB_FO_W, k), anim_mistura(REL_H, H, anim_politica_reduzida ? 1.0f : cbFoA) };
   a *= anim_politica_reduzida ? cbFoE : anim_clamp(cbFoE * 6.0f, 0, 1);
   plrui_material(r, anim_mistura(REL_H * 0.5f, 36.0f, k), 1, a);
   ilha_relogio_nu(a);

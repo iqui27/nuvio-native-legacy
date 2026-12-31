@@ -130,7 +130,7 @@ static void fsDesenhar(void) {
   if (fsAberta()) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, f10s_ptr_fechar_ajustes, 0, 0);
-    ponteiro_alvo(x, 31, fsW, fsH, NULL, f10s_ptr_sem_acao, 0, 0);
+    pontAlvo((GfxRect){ x, 31, fsW, fsH }, NULL, f10s_ptr_sem_acao, 0, 0);
   }
   plVidro((GfxRect){ x, 31, fsW, fsH }, 1);
   cl = gfx_recorte_dentro(x, 31, fsW, fsH);
@@ -154,7 +154,7 @@ static void fsDesenhar(void) {
     for (i = 0; i < n; i++) {
       GfxRect r = { bx, 107 + i * 64.0f, 576, 60 };
       FS_ITEM(i, r.y + 30) fsLinha(r, i, IC[i], rot[i], val[i], i == 5, vid ? 1 : f10.arteFundoSolido, !itens[i].enabled, a * fsA);
-      if (fsAberta() && fsHabilitado(i)) ponteiro_alvo(r.x, r.y, r.w, r.h, fsPont, fsPontOk, i, 0);
+      if (fsAberta() && fsHabilitado(i)) pontAlvo(r, fsPont, fsPontOk, i, 0);
     }
   } else if (fsPag == FS_ESPERA) {
     static PlRolo rn, rf;
@@ -177,7 +177,7 @@ static void fsDesenhar(void) {
         GfxTransforma ant = movfoco_ini(r, movfoco_pose_faixa(&fsMov, i, 1.0f, 0, 2));
         plFino(r, NULL, b, fsMov.x[i], &fsMov, i, 0, fsA);
         movfoco_fim(ant); }
-      if (fsAberta()) ponteiro_alvo(r.x, r.y, r.w, r.h, fsPont, fsPontOk, i, 0);
+      if (fsAberta()) pontAlvo(r, fsPont, fsPontOk, i, 0);
     }
     snprintf(b, sizeof b, i18n("A sala espera até %d s por quem está carregando."), seg);
     if (fsA > 0.02f) plRolo(&rf, b, PL_ESTADO, 1552, 456, 0.5f, NV_C_GLASS_FG_66, fsA, 576);
@@ -193,7 +193,7 @@ static void fsDesenhar(void) {
         linhaCentro(TXT_PAPEL_BODY_L_STRONG, i ? i18n("Só eu") : i18n("Todos"), r.x + r.w * 0.5f, r.y + 14, tinta, fsA, r.w - 20);
         linhaCentro(TXT_PAPEL_CAPTION, i ? i18n("Os outros só assistem") : i18n("Qualquer um pausa e avança"), r.x + r.w * 0.5f, r.y + 46, tinta, fsA * 0.7f, r.w - 20);
         movfoco_fim(ant); }
-      if (fsAberta()) ponteiro_alvo(r.x, r.y, r.w, r.h, fsPont, fsPontOk, i, 0);
+      if (fsAberta()) pontAlvo(r, fsPont, fsPontOk, i, 0);
     }
     { static float luz[5];
       const int n = m->sala.n < 4 ? m->sala.n : 4;

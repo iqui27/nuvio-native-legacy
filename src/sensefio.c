@@ -7,6 +7,8 @@
 #include "nv_tokens.h"
 #include "tex_cache.h"
 #include "text.h"
+#define NV_ESCALA_TELA_ATIVA   // desenhado dentro da camada de quem chama (escala.h)
+#include "escala.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
