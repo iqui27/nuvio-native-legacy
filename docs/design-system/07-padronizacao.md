@@ -67,43 +67,43 @@ Não mexe: teclado (regra própria), cartaz (cresce, não acende), Dock.
 
 Marque `[x]` quando o PR entrar na `integracao/2.1` e anote o número. Uma decisão por PR, nesta ordem. Antes de começar cada uma, confira as linhas citadas no código atual: elas andam.
 
-### PR 1 · Interruptor
-- [ ] `ftv_chave` → `pn_chave` (folhas do player)
-- [ ] `r2Valor` AJL_TOG → `pn_chave` (Ajustes)
-- [ ] `acChaveDes` → `pn_chave` (Sense, servidor)
-- [ ] `ajustes_ui_interruptor` → `pn_chave` (Editar perfil, Guia)
-- [ ] `pgInterruptor` → `pn_chave`, mantendo o cadeado
-- [ ] Conferir a largura das linhas com o interruptor maior
-- [ ] Antes e depois na TV
+### PR 1 · Interruptor (`#1737`)
+- [x] `ftv_chave` → `pn_chave` (folhas do player)
+- [x] `r2Valor` AJL_TOG → `pn_chave` (Ajustes)
+- [x] `acChaveDes` → `pn_chave` (Sense, servidor)
+- [x] `ajustes_ui_interruptor` → `pn_chave` (Editar perfil, Guia)
+- [x] `pgInterruptor` → `pn_chave`, mantendo o cadeado
+- [x] Conferir a largura das linhas com o interruptor maior
+- [x] Antes e depois na TV
 
-### PR 2 · Cartaz em foco
-- [ ] `PN_CARTAZ` 1,10 → 1,08 (Grupo, amigo, Diário)
-- [ ] `posplay.c` 1,06 → 1,08
-- [ ] Biblioteca usa `FOCO_ZOOM` no lugar de `BIB_FOCO_ESCALA`
-- [ ] `NV_MV_FOCO_ROSTO` 1,15 → 1,16
-- [ ] Apagar `NV_FOCO_ESCALA`, `NV_FOCO_ESCALA_P`, `NV_BIB_FOCO_ESCALA` (sem uso)
-- [ ] Antes e depois na TV
+### PR 2 · Cartaz em foco (`#1738`)
+- [x] `PN_CARTAZ` 1,10 → 1,08 (Grupo, amigo, Diário)
+- [x] `posplay.c` 1,06 → 1,08
+- [x] Biblioteca usa `FOCO_ZOOM` no lugar de `BIB_FOCO_ESCALA`
+- [x] `NV_MV_FOCO_ROSTO` 1,15 → 1,16
+- [x] Apagar `NV_FOCO_ESCALA`, `NV_FOCO_ESCALA_P`, `NV_BIB_FOCO_ESCALA` (sem uso)
+- [x] Antes e depois na TV
 
-### PR 3 · Botão em pílula
-- [ ] `modal21_botao`: padding 26, 22 bold
-- [ ] `plrui_botao`: 60 → 56
-- [ ] `PLR_ACAO_H` 60 → 56 (`plr_botao_acetinado`, pausa, pular, pós-play)
-- [ ] `tfBotao`: 60/32 → 56/26
-- [ ] `acBotao`: letra 22 bold
-- [ ] `botao_pilula`: 72/56 → 56, letra 22 bold
-- [ ] `bt`: conferir padding e letra
-- [ ] Conferir cada tela que chama essas funções (sobra de 4–16 px)
-- [ ] Antes e depois na TV
+### PR 3 · Botão em pílula (`#1740`)
+- [x] `modal21_botao`: padding 26, 22 bold
+- [x] `plrui_botao`: 60 → 56
+- [x] `PLR_ACAO_H` 60 → 56 (`plr_botao_acetinado`, pausa, pular, pós-play)
+- [x] `tfBotao`: 60/32 → 56/26
+- [x] `acBotao`: letra 22 bold
+- [x] `botao_pilula`: 72/56 → 56, letra 22 bold
+- [x] `bt`: conferir padding e letra
+- [x] Conferir cada tela que chama essas funções (sobra de 4–16 px)
+- [x] Antes e depois na TV
 
-### PR 4 · Foco
-- [ ] Um seletor só: `ajustes_player_foco` lê `ajustes_foco_estilo()`
-- [ ] `bt` e `pn_pilula` na página obedecem ao Discreto
-- [ ] `pn_ilha` ligado em toda Ilha, folha e modal que usa `pn_*`
-- [ ] `modal21_botao`: sólido → papel branco
-- [ ] `gfx_foco_pintar` (grafite) → papel branco nas folhas do player
-- [ ] `botao_pilula`: destaque chapado → acetinado
-- [ ] `plrui_botao`: pílula de destaque → acetinado sobre o vídeo, branco em folha
-- [ ] Antes e depois na TV, com Claro e com Discreto
+### PR 4 · Foco (`#1741`)
+- [x] Um seletor só: `ajustes_player_foco` lê `ajustes_foco_estilo()`
+- [x] `bt` e `pn_pilula` na página obedecem ao Discreto
+- [x] `pn_ilha` ligado em toda Ilha, folha e modal que usa `pn_*`
+- [x] `modal21_botao`: sólido → papel branco
+- [x] `gfx_foco_pintar` (grafite) → papel branco nas folhas do player
+- [x] `botao_pilula`: destaque chapado → acetinado
+- [x] `plrui_botao`: pílula de destaque → acetinado sobre o vídeo, branco em folha
+- [x] Antes e depois na TV, com Claro e com Discreto
 
 ### Fora destas PRs (ainda sem decisão)
 Fundo do app (#0D0D0D × #09060D × #080809), textos de 9–13 px nas prévias de Ajustes, linhas de lista (5 famílias) e abas (4 famílias). Ver 03, 04 e 06.
@@ -131,60 +131,60 @@ Decidida sobre as pranchas «Decisão · Linha / Abas / Fundo / Estado / Selo / 
 
 ## Lista de tarefas
 
-### PR 5 · Linha de lista
-- [ ] `r2Linha` → 64 sem passo extra, canto 24
-- [ ] `acLinha` → 64/84, canto 24
-- [ ] `PS_*` (Serviços) → 64/84, canto 24
-- [ ] `TF_R_LINHA` e `AC_R` → 24
-- [ ] Antes e depois na TV
+### PR 5 · Linha de lista (`#1742`)
+- [x] `r2Linha` → 64 sem passo extra, canto 24
+- [x] `acLinha` → 64/84, canto 24
+- [x] `PS_*` (Serviços) → 64/84, canto 24
+- [x] `TF_R_LINHA` e `AC_R` → 24
+- [x] Antes e depois na TV
 
-### PR 6 · Abas e segmentados
-- [ ] Biblioteca: filtros viram `pn_aba`
-- [ ] Um segmentado de folha (44 / trilho 54 / letra 20) no lugar de `aj2Seg`, `ftv_abas` e `plrui_seg`
-- [ ] Antes e depois na TV
+### PR 6 · Abas e segmentados (`#1743`)
+- [x] Biblioteca: filtros viram `pn_aba`
+- [x] Um segmentado de folha (44 / trilho 54 / letra 20) no lugar de `aj2Seg`, `ftv_abas` e `plrui_seg`
+- [x] Antes e depois na TV
 
-### PR 7 · Estado
-- [ ] Trocar `STATUS_*`, `V3_OK/ERRO`, `GREEN`, `MINT`, `AMBER`/`GOLD` de estado pelo trio `PRESSURE_*`
-- [ ] Ilha, Hub, Equipamento, Sala conferidos
+### PR 7 · Estado (`#1744`)
+- [x] Trocar `STATUS_*`, `V3_OK/ERRO`, `GREEN`, `MINT`, `AMBER`/`GOLD` de estado pelo trio `PRESSURE_*`
+- [x] Ilha, Hub, Equipamento, Sala conferidos
 
-### PR 8 · Selos de Detalhes e Guia de addons
-- [ ] Detalhes: selo 30 / 16/600 / padding 14
-- [ ] Guia de addons: `chip` 42/26 → o mesmo selo
+### PR 8 · Selos de Detalhes e Guia de addons (`#1745`)
+- [x] Detalhes: selo 30 / 16/600 / padding 14
+- [x] Guia de addons: `chip` 42/26 → o mesmo selo
 
-### PR 9 · Letra mínima
-- [ ] 13 px → 14 fora das prévias (lista acima)
+### PR 9 · Letra mínima (`#1746`)
+- [x] 13 px → 14 fora das prévias (lista acima)
 
-### PR 10 · Canto do cartaz
-- [ ] Biblioteca, peças padrão e Cinema passam a ler `ajustes_raio_poster_px()`
-- [ ] Mudar o ajuste e ver todas as telas acompanharem
+### PR 10 · Canto do cartaz (`#1748`)
+- [x] Biblioteca, peças padrão e Cinema passam a ler `ajustes_raio_poster_px()`
+- [x] Mudar o ajuste e ver todas as telas acompanharem
 
-### PR 11 · Margem
-- [ ] Guia de TV, Diagnóstico, Agenda, Addons: 80/60 → 96 (tela cheia) ou 120 esq. · 104 dir. (página)
-- [ ] Hub: 48 → 120 esq. · 104 dir.
-- [ ] Apagar `NV_MARGEM_*` e o uso de `NV_SP_TV_SAFE` como margem de tela
+### PR 11 · Margem (`#1749`)
+- [x] Guia de TV, Diagnóstico, Agenda, Addons: 80/60 → 96 (tela cheia) ou 120 esq. · 104 dir. (página)
+- [x] Hub: 48 → 120 esq. · 104 dir.
+- [x] Apagar `NV_MARGEM_*` e o uso de `NV_SP_TV_SAFE` como margem de tela
 
-### PR 12 · Gesto do foco
-- [ ] `pn_pose` sem subida
-- [ ] `bt_ergue` sem subida e sem passo de 9 px
-- [ ] Discreto 4 px em `pn_foco`, `plrui_cresce`, `tfCresce`
+### PR 12 · Gesto do foco (`#1747`)
+- [x] `pn_pose` sem subida
+- [x] `bt_ergue` sem subida e sem passo de 9 px
+- [x] Discreto 4 px em `pn_foco`, `plrui_cresce`, `tfCresce`
 
-### PR 13 · Biblioteca em lista
-- [ ] Lista + prévia rica à direita, fundo na arte borrada do título em foco
-- [ ] Sessão no cartaz: barra na borda do cartaz, quanto falta + termina às, melhor fonte em selos de contorno
-- [ ] Assistido = check + data; selo de check em vidro no cartaz; sai «Watched» verde
-- [ ] Foco Claro = papel branco; Discreto = branco 17% + capa 1,08
-- [ ] Cascata da prévia, cartaz e fundo assentando, barra enchendo — provar quadro a quadro na TV
-- [ ] Campos sem dado somem
+### PR 13 · Biblioteca em lista (`#1750`, `#1767`)
+- [x] Lista + prévia rica à direita, fundo na arte borrada do título em foco
+- [x] Sessão no cartaz: barra na borda do cartaz, quanto falta + termina às, melhor fonte em selos de contorno
+- [x] Assistido = check + data; selo de check em vidro no cartaz; sai «Watched» verde
+- [x] Foco Claro = papel branco; Discreto = branco 17% + capa 1,08
+- [x] Cascata da prévia, cartaz e fundo assentando, barra enchendo — provar quadro a quadro na TV
+- [x] Campos sem dado somem
 
-### PR 13b · Biblioteca: cabeçalho, grade, fundo, Coleções e Listas
+### PR 13b · Biblioteca: cabeçalho, grade, fundo, Coleções e Listas (`#1752`, `#1764`, `#1767`, `#1773`, `#1775`)
 Alvo: pranchas «Lote 3 · Grade e fundo / Collections (Pilha) / Lists (Linha e prévia)» (regra no `DESIGN.md`). Cabeçalho já existe (`desenhaPilulaTv`, `biblioteca.c:5025`): manter seta + ícone, conferir que nada tem contorno.
-- [ ] Source "All" com ícone de camadas sem pílula, mesclado no fundo, ao lado do relógio
-- [ ] Grade: 7 × 208×312, passo 248 × 420, título 20 embaixo, selo da origem, "Filme · ano" no foco
-- [ ] Ajuste "Fundo da Biblioteca": Preto / Arte do foco (fábrica) / Cor de destaque (`fundo_ajustes`, `fundo.c:465`)
-- [ ] Coleções em Pilha, contagem embaixo do nome, sem placa
-- [ ] Listas em linha 84 + prévia com dono, privacidade, descrição, números, assistidos e quatro cartazes; campo sem dado some
+- [x] Source "All" com ícone de camadas sem pílula, mesclado no fundo, ao lado do relógio
+- [x] Grade: 7 × 208×312, passo 248 × 420, título 20 embaixo, selo da origem, "Filme · ano" no foco
+- [x] Ajuste "Fundo da Biblioteca": Preto / Arte do foco (fábrica) / Cor de destaque (`fundo_ajustes`, `fundo.c:465`)
+- [x] Coleções em Pilha, contagem embaixo do nome, sem placa
+- [x] Listas em linha 84 + prévia com dono, privacidade, descrição, números, assistidos e quatro cartazes; campo sem dado some
 
-### PR 14 · Menu que sai do botão
+### PR 14 · Menu que sai do botão (`#1753`, `#1767`)
 Alvo: a prancha «Lote 3 · Menu do filtro» (regra no `DESIGN.md`). Base no código: o painel de origem ancorado na pílula (`desenhaOrigensPilula`, `biblioteca.c:7567`; medidas `BIB_ORP_*`, `:361-374`). Vira uma peça comum (`pn_menu`) usada por todos os seletores da Biblioteca.
 
 | Ponto | Hoje (painel de Origem) | Prancha (alvo) |
@@ -203,19 +203,19 @@ Alvo: a prancha «Lote 3 · Menu do filtro» (regra no `DESIGN.md`). Base no có
 | Fechar | fade | recolhe para a pílula em 200 ms |
 | Ordenar / Tipo / Exibição | OK cicla no próprio seletor (`:3884-3887`) | OK abre o menu |
 
-- [ ] `pn_menu` comum (vidro, ponta, linhas, check, mola de abrir/fechar)
-- [ ] Origem/Fontes passam ao `pn_menu` (logo da origem fica à esquerda da linha)
-- [ ] Ordenar, Tipo, Gênero, Assistidos abrem o `pn_menu` em vez de ciclar
-- [ ] Medir o desfoque 40 na C9 e na TCL com a grade atrás (o painel é sólido hoje de propósito, «sempre sólido, 0 blur» na prancha B2-02); se não aguentar, sólido na TV fraca, sem mudar o resto
-- [ ] Abrir e fechar provados quadro a quadro contra a prancha
+- [x] `pn_menu` comum (vidro, ponta, linhas, check, mola de abrir/fechar)
+- [x] Origem/Fontes passam ao `pn_menu` (logo da origem fica à esquerda da linha)
+- [x] Ordenar, Tipo, Gênero, Assistidos abrem o `pn_menu` em vez de ciclar
+- [x] Medir o desfoque 40 na C9 e na TCL com a grade atrás (o painel é sólido hoje de propósito, «sempre sólido, 0 blur» na prancha B2-02); se não aguentar, sólido na TV fraca, sem mudar o resto
+- [x] Abrir e fechar provados quadro a quadro contra a prancha
 
-### PR 15 · Balão de dica
+### PR 15 · Balão de dica (`#1755`)
 Alvo: a prancha «Biblioteca · Dica do Source» (regra no `DESIGN.md`). Não existe peça parecida no código; a mais próxima é o aviso em pílula do lembrete (`glemDesenharAvisoPill`, `guialembrete.c:527`), sem ponta. A "vez só" segue o padrão das apresentações (`dados_gravar`, `pipintro.c:9-11`).
-- [ ] `pn_dica` comum: vidro e ponta do `pn_menu`, ícone 48, título 22/600, frase 19; ancorada numa peça
-- [ ] Marca por dica no arquivo de dados; um balão por vez
-- [ ] Entra 900 ms após a tela assentar, fica 6 s, recolhe para a peça; qualquer tecla fecha; não pega o foco
-- [ ] Primeiro uso: «All» do Source na Biblioteca; foco no «All» recolhe o balão e abre o menu no mesmo ponto
-- [ ] Provar entrada e saída quadro a quadro contra a prancha
+- [x] `pn_dica` comum: vidro e ponta do `pn_menu`, ícone 48, título 22/600, frase 19; ancorada numa peça
+- [x] Marca por dica no arquivo de dados; um balão por vez
+- [x] Entra 900 ms após a tela assentar, fica 6 s, recolhe para a peça; qualquer tecla fecha; não pega o foco
+- [x] Primeiro uso: «All» do Source na Biblioteca; foco no «All» recolhe o balão e abre o menu no mesmo ponto
+- [x] Provar entrada e saída quadro a quadro contra a prancha
 
 ## Fundo: estudo antes da decisão
 
