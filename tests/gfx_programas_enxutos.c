@@ -495,11 +495,11 @@ int main(void) {
   glViewport(0, 0, W, H);
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
-  for (int i = 0; i < 30; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 18);
+  for (int i = 0; i < 40; i++) gfx_aquecer();
+  assert(gfx_programas_enxutos() == 19);
   gfx_definir_efeitos_leves(1);   // o par do pontilhado leve so e montado onde ele vale
   for (int i = 0; i < 4; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 21);
+  assert(gfx_programas_enxutos() == 22);
   { static const float nivel[] = { .02f, .1f, .25f, .4f, .5f, .6f, .75f, .9f, 1 };
     for (int leve = 1; leve >= 0; leve--) {
       if (!leve) { gfx_definir_efeitos_leves(0); gfx_aquecer(); }

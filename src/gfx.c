@@ -97,7 +97,7 @@ static int b3Ativo = -1;
 // programa sozinho quando os uniforms garantem o MESMO pixel (varEscolher).
 enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_FUNDO_VEU, PV_JANELA_VEUS, PV_FUNDO_TAB,
        PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_COPIA, PV_GRAD, PV_GRAD_LEVE,
-       PV_RADIAL, PV_RADIAL_LEVE, PV_CANTO, PV_CANTO_LEVE, PV_CARD_FOCO, PV_N };
+       PV_RADIAL, PV_RADIAL_LEVE, PV_CANTO, PV_CANTO_LEVE, PV_CARD_FOCO, PV_GRAD_TAB, PV_N };
 static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_COPIA]     = { GFX_COPIA,    "#define NV_VAR_COPIA 1\n" },
   [PV_CARD]     = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n" },
@@ -117,6 +117,7 @@ static const struct { short modo; const char *defs; } PV[PV_N] = {
   // O par difere so no pontilhado: cada TV usa (e monta) um dos dois.
   [PV_GRAD]      = { GFX_GRAD4,    "#define NV_VAR_RETO 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
   [PV_GRAD_LEVE] = { GFX_GRAD4,    "#define NV_VAR_RETO 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
+  [PV_GRAD_TAB]  = { GFX_GRAD4,    "#define NV_VAR_VEU_TAB 1\n" },
   [PV_RADIAL]      = { GFX_GRAD4,  "#define NV_VAR_RADIAL 1\n#define NV_VAR_RAMPA 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
   [PV_RADIAL_LEVE] = { GFX_GRAD4,  "#define NV_VAR_RADIAL 1\n#define NV_VAR_RAMPA 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
   [PV_CANTO]       = { GFX_GRAD4,  "#define NV_VAR_CANTO 1\n#define NV_VAR_RAMPA 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
@@ -127,6 +128,9 @@ static int varFalhou[PV_N];
 static GLuint sombraTab;        // sombraTabela: a textura do PV_SOMBRA
 #define FUNDO_TAB_W 64
 static struct { GLuint tex[3]; int lado, h; float chave[7]; short *ruido; unsigned char *px; } fundoTab;   // ver fundoTabela
+#define VEU_TAB_H 1024
+#define VEU_TAB_N 8
+static struct { GLuint tex[VEU_TAB_N]; float chave[VEU_TAB_N][13]; int lado, usos; } veuTab;   // ver veuTabela
 static struct { GLuint tex; float chave[17]; int leve, falhou; } leitura;   // ver gfx_veu_leitura
 // Ver gfx_veu_luz. `pend`: a luz espera a arte que vem (gfx_veu_luz_juntar); 2 = saiu com ela.
 static struct { GLuint tex; GfxVeuLuz forma; float c[4][4], p[4]; int pend; } veuLuz;
@@ -2298,6 +2302,14 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // Variante enxuta: canto vivo, uma tinta so (os veus de leitura) e sem radial.
   // O alfa e a soma de tres rampas saturadas. uRampa: inicios + alfa inicial,
   // inversos + eixo, degraus, tinta (rampaReta).
+  // NV_VAR_VEU_TAB: o alfa e o pontilhado do veu preto ja contados em veuTabela.
+  "#ifdef NV_VAR_VEU_TAB\n"
+  "uniform NV_HP vec4 uRampa[4];\n"
+  "void main(){\n"
+  "  NV_HP vec2 p = vec2(gl_FragCoord.x * 0.25, vUv.y * uRampa[0].x);\n"
+  "  gl_FragColor = vec4(0.0, 0.0, 0.0, texture2D(uTex, p, NV_NIT).a);\n"
+  "}\n"
+  "#else\n"
   "#ifdef NV_VAR_RETO\n"
   "uniform vec4 uRampa[4];\n"
   "void main(){\n"
@@ -2350,6 +2362,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (a <= 0.0005) discard;\n"
   "  gl_FragColor = nv_dither(c.rgb, a);\n"
   "}\n"
+  "#endif\n"
   "#endif\n"
   "#endif\n",
   // GFX_SOMBRA_CX — box-shadow do CSS em forma fechada. O quad e o retangulo
@@ -3366,6 +3379,8 @@ void gfx_encerrar(void) {
   memset(&veuLuz, 0, sizeof veuLuz);
   glDeleteTextures(3, fundoTab.tex);   // 0 e ignorado
   free(fundoTab.px); free(fundoTab.ruido); memset(&fundoTab, 0, sizeof fundoTab);
+  glDeleteTextures(VEU_TAB_N, veuTab.tex);
+  memset(&veuTab, 0, sizeof veuTab);
   b3Ativo = -1;
   progAtual = -1;
   heroM6Falhou = 0;
@@ -3556,6 +3571,7 @@ static int ambLado;
 int gfx_n_assados;
 static float ambChave[20];
 static int ambPendente, ambIntacta;
+static float telaLisa[4];   // ambIntacta = 3: a cor da tela toda (o veu por cima do furo)
 // A FONTE INTACTA: a textura que E a tela agora (ambIntacta = 1), lida pelo
 // uAmb dos modos de arte. A luz imersiva (ambTex) ou um fundo de tela cheia
 // adiado por gfx_luz_canal_adiar (o Frost assado). 0 = nenhuma.
@@ -4238,6 +4254,8 @@ static float ambPendAlfa;
 // ambIntacta = 1: a tela ainda e so o clear + a luz (nada foi pintado por
 // cima), condicao para o shader misturar com a luz em vez de com a tela.
 // Qualquer desenho derruba; gfx_ambiente levanta.
+// ambIntacta = 2: a tela e so o furo de tela cheia do video, (0,0,0,0) em todo
+// pixel. Levantado por gfx_furo; um veu chapado por cima vira outro clear.
 static void ambPintar(float alfa);
 void gfx_ambiente_descarregar(void) {
   int rec;
@@ -4463,12 +4481,76 @@ static GLuint fundoTabela(const float *cor, float queda) {
   memcpy(fundoTab.chave, k, sizeof k);
   return texAtual;
 }
+static int vidroDentroDoFuro(const float tela[4]);
+// O VEU PRETO SOBRE O VIDEO JA CONTADO. Os controles do player poem dois degrades pretos
+// por cima do video, 0,77 tela por quadro, e a GPU refazia rampa e pontilhado em cada
+// ponto. O pontilhado se repete a cada 4 colunas e a rampa so muda por linha: a tabela
+// guarda 4 x altura alfas, os mesmos do PV_GRAD. So sobre o furo do video, onde o fundo
+// e (0,0,0,0) e a cor preta nao tem o que pontilhar. Usa a rampa que rampaReta deixou.
+static GLuint veuTabela(GfxRect r, float alfa) {
+  const float ey = (float)telaH / NV_TELA_H, h = r.h * ey, y = r.y * ey, amp = ajustes_suavizar_degrades();
+  const float tela[4] = { r.x, r.y, r.x + r.w, r.y + r.h };
+  const int nh = (int)lrintf(h), ny = (int)lrintf(y);
+  unsigned char px[4 * VEU_TAB_H];
+  float k[13], ruido[4][4];
+  GLint alin = 4;
+  if (snapAtivo || miniAtiva || assandoAmb || giroOn || telaH != telaRealH || nh < 2 || nh > VEU_TAB_H ||
+      fabsf(h - (float)nh) > 0.001f || fabsf(y - (float)ny) > 0.001f || !vidroDentroDoFuro(tela)) return 0;
+  memcpy(k, gfxRampa[0], 4 * sizeof *k); memcpy(k + 4, gfxRampa[1], 3 * sizeof *k); memcpy(k + 7, gfxRampa[2], 3 * sizeof *k);
+  k[10] = alfa; k[11] = amp + (efeitosLeves ? 100.0f : 0.0f); k[12] = (float)(nh + ((telaH - ny) & 3) * 2048);
+  for (int i = 0; i < VEU_TAB_N; i++)
+    if (veuTab.tex[i] && !memcmp(k, veuTab.chave[i], sizeof k)) {
+      gfxRampa[0][0] = (float)nh / VEU_TAB_H;
+      return veuTab.tex[i];
+    }
+  for (int gy = 0; gy < 4; gy++)
+    for (int x = 0; x < 4; x++) {
+      const float ax = (float)(x & 1), ay = (float)(gy & 1), bx = (float)(x >> 1), by = (float)(gy >> 1);
+      float n;
+      if (efeitosLeves) n = 0.5f * ax + 0.75f * ay - ax * ay + 0.125f;   // nv_ruido_leve
+      else {                                                              // nv_ruido_bayer
+        const float mx = 0.5f * ax + (0.75f - ax) * ay, my = 0.5f * bx + (0.75f - bx) * by;
+        n = mx + my * 0.25f + 0.03125f;
+      }
+      ruido[gy][x] = 2.0f * (n - 0.5f) * amp;
+    }
+  for (int l = 0; l < nh; l++) {
+    const float t = ((float)l + 0.5f) / (float)nh, *n = ruido[(telaH - 1 - ny - l) & 3];   // gl_FragCoord conta de baixo
+    float a = k[3];
+    for (int i = 0; i < 3; i++) a += anim_clamp((t - k[i]) * k[4 + i], 0.0f, 1.0f) * k[7 + i];
+    a *= alfa;
+    for (int x = 0; x < 4; x++)
+      px[l * 4 + x] = a <= 0.0005f ? 0 : (unsigned char)(anim_clamp(a * 255.0f + (a < 1.0f ? n[x] : 0.0f), 0.0f, 255.0f) + 0.5f);
+  }
+  veuTab.lado = (veuTab.lado + 1) % VEU_TAB_N;   // a GPU ainda pode estar lendo as anteriores
+  glActiveTexture(GL_TEXTURE0);
+  int nova = !veuTab.tex[veuTab.lado];
+  if (nova) glGenTextures(1, &veuTab.tex[veuTab.lado]);
+  texAtual = veuTab.tex[veuTab.lado];
+  if (!texAtual) return 0;
+  glBindTexture(GL_TEXTURE_2D, texAtual);
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, &alin);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  if (nova) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 4, VEU_TAB_H, 0, GL_ALPHA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);   // 4 x 1024: potencia de dois
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  }
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, nh, GL_ALPHA, GL_UNSIGNED_BYTE, px);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, alin);
+  memcpy(veuTab.chave[veuTab.lado], k, sizeof k);
+  gfxRampa[0][0] = (float)nh / VEU_TAB_H;
+  return texAtual;
+}
 static void varMontar(int v) {
   if (progsVar[v].prog || varFalhou[v]) return;
   if ((v == PV_SOMBRA && !sombraTabela()) || !progMontarDef(&progsVar[v], PV[v].modo, 0, PV[v].defs))
     varFalhou[v] = 1;
   progAtual = -1;
 }
+int gfx_veu_tabelas(void) { return veuTab.usos; }   // desenhos que sairam da tabela
 int gfx_programas_enxutos(void) {   // quantos estao prontos
   int n = 0;
   for (int v = 0; v < PV_N; v++) n += progsVar[v].prog != 0;
@@ -4549,7 +4631,15 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
   } else if (modo == GFX_SOMBRA_CX) {
     if (gfxG4c[0][1] <= 0.0f && gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
   } else if (modo == GFX_GRAD4) {
-    if (raio <= 0.0f && pary <= 0.5f && b3Ativo > 0 && rampaReta(parx)) v = efeitosLeves ? PV_GRAD_LEVE : PV_GRAD;
+    if (raio <= 0.0f && pary <= 0.5f && b3Ativo > 0 && rampaReta(parx)) {
+      GLuint t;
+      v = efeitosLeves ? PV_GRAD_LEVE : PV_GRAD;
+      if (tex && parx <= 0.5f && progsVar[PV_GRAD_TAB].prog && !((gfx_var_desligadas >> PV_GRAD_TAB) & 1u) &&
+          gfxG4c[0][0] + gfxG4c[0][1] + gfxG4c[0][2] <= 0.0f && (t = veuTabela(r, ca * gfx_opacidade_grupo))) {
+        *tex = t; veuTab.usos++;
+        return PV_GRAD_TAB;
+      }
+    }
     else if (pary > 0.5f && raio <= 0.0f && b3Ativo > 0 && rampaCores(2, 0.0f)) {
       gfxRampa[2][0] = gfxG4c[3][0]; gfxRampa[2][1] = gfxG4c[3][1];
       gfxRampa[2][2] = 1.0f / gfxG4c[3][2]; gfxRampa[2][3] = 1.0f / gfxG4c[3][3];
@@ -4842,6 +4932,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   float focoOrig = foco, parxOrig = parx, paryOrig = pary;
   float crOrig = cr, cgOrig = cg, cbOrig = cb, caOrig = ca;
   int comAmb = 0, veuAmb = 0, opaco = 0, cheia, clearCor, duplo = 0;
+  float clearA = 1.0f;
   int viaLuz = LUZ_ORIGINAL;
   float din[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, dinResto = -1.0f;
   if ((int)modo < 0 || (int)modo >= GFX_NMODOS) return;
@@ -5086,7 +5177,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // fora de snapshot. As condicoes sao as mesmas em que o blend daria alfa
   // final 1 em todo pixel do retangulo.
   if ((modo == GFX_HERO || modo == GFX_HERO_CHEIO || modo == GFX_DETALHE) &&
-      ambIntacta && ambFonte &&
+      ambIntacta == 1 && ambFonte &&
       nv_ambiente_forca > 0.001f && !efeitosMinimos && !snapAtivo &&
       parx <= 0.5f && ca * gfx_opacidade_grupo >= 0.999f && gfx_desliza_atual == 0.0f &&
       progs[modo].ambOn >= 0)
@@ -5222,12 +5313,30 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       if (!comAmb && !opaco && !clearCor && glIsEnabled(GL_BLEND)) gfx_n_cheio_mistura++;
 #endif
     } }
+  // O VEU SOBRE O VIDEO (folhas do player): misturar uma cor de alfa `a` sobre
+  // (0,0,0,0) da (cor * a, a). O clear escreve isso sem passar a tela inteira
+  // pelos fragmentos: era a camada mais cara da folha de Legendas na TCL. Um
+  // segundo veu (a folha pinta dois) mistura com a cor que o primeiro deixou.
+  if (modo == GFX_COR && ambIntacta >= 2 && cheia && raio <= 0.0f && blendLigado && !misturaEspecial &&
+      !recorteAtivo && !cenaModo && !snapAtivo && !miniAtiva && gfx_desliza_atual == 0.0f && !nv_grad_ativo &&
+      subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f) {
+    float av = fminf(ca * gfx_opacidade_grupo, 1.0f);
+    clearCor = 1;
+    clearA = av + telaLisa[3] * (1.0f - av);
+    cr = cr * av + telaLisa[0] * (1.0f - av);
+    cg = cg * av + telaLisa[1] * (1.0f - av);
+    cb = cb * av + telaLisa[2] * (1.0f - av);
+  }
   if (clearCor) {
     GFX_OUTRO_INI();
-    glClearColor(cr, cg, cb, 1.0f);
+    glClearColor(cr, cg, cb, clearA);
     glClear(GL_COLOR_BUFFER_BIT);
     GFX_OUTRO_FIM();
-    ambIntacta = 0;
+    ambIntacta = ambIntacta >= 2 && !recorteAtivo && !snapAtivo && !miniAtiva ? 3 : 0;
+    if (ambIntacta) {   // como a tela de 8 bits guardou
+      const float c[4] = { cr, cg, cb, clearA };
+      for (int i = 0; i < 4; i++) telaLisa[i] = roundf(anim_clamp(c[i], 0.0f, 1.0f) * 255.0f) / 255.0f;
+    }
     return;
   }
   if (!miniAtiva) {
@@ -6798,7 +6907,7 @@ int gfx_hero_camadas(GfxRect r, GfxModo modo, GLuint texA, float aspA, float alf
   if (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)modo) & 1ull)) return 0;
   // Com a luz imersiva o fundo e a luz assada: ela precisa existir e estar
   // intacta (nada desenhado por cima ainda neste quadro).
-  if (nv_ambiente_forca > 0.001f && !(ambIntacta && ambFonte && progs[cam].ambOn >= 0))
+  if (nv_ambiente_forca > 0.001f && !(ambIntacta == 1 && ambFonte && progs[cam].ambOn >= 0))
     return 0;
   if (!texA) { texA = texB; aspA = aspB; alfaA = alfaB; texB = 0; }
   camTexB = texB ? texB : texA;
@@ -8149,6 +8258,10 @@ static int vidroSobreVideo(const float tela[4]) {
   for (i = 0; !video && i < vidroNFuros; i++) video = vidroCruza(vidroFuros[i], tela);
   return video;
 }
+static int vidroDentroDoFuro(const float tela[4]) {
+  for (int i = 0; i < vidroNFuros; i++) if (vidroContem(vidroFuros[i], tela)) return 1;
+  return 0;
+}
 // O programa do vidro e montado aqui, a partir do 3o quadro: o link pesado nao
 // segura o primeiro quadro, e ate la (ou se o driver o recusar) o painel sai
 // no solido de gfx_chrome, nunca sem fundo.
@@ -8247,6 +8360,42 @@ static int vidroChapado(GfxRect t, const float tela[4], int forcar) {
   return 0;
 }
 
+// A TAMPA DO VIDRO: uma cor chapada que cobriria este mesmo vidro logo depois
+// (a camada de leitura das folhas). Sobre o video o miolo tambem e chapado, e as
+// duas misturas viram uma: mesmo pixel, uma passada a menos no painel inteiro.
+static float vidroTampa[4];
+static int vidroTampaEst;   // 1 = pedida, 2 = ja entrou no vidro
+void gfx_vidro_tampa(float cr, float cg, float cb, float ca) {
+  vidroTampa[0] = cr; vidroTampa[1] = cg; vidroTampa[2] = cb; vidroTampa[3] = ca;
+  vidroTampaEst = ca > 0.002f;
+}
+int gfx_vidro_tampa_gasta(void) {
+  int gasta = vidroTampaEst == 2;
+  vidroTampaEst = 0;
+  return gasta;
+}
+static void vidroTampar(float a) {
+  float c[4], va = vidPend.scrT[3], alfa, wc, wg, y, k;
+  if (vidroTampaEst != 1) return;
+  vidroTampaEst = 0;
+  if (vidPend.fonte || vidPend.aro > 0.0f || vidPend.scrB[3] != va || a < 0.999f || gfx_opacidade_grupo < 0.999f) return;
+  memcpy(c, vidroTampa, sizeof c);
+  if (gfx_osd_mult < 0.999f) { c[0] *= gfx_osd_mult; c[1] *= gfx_osd_mult; c[2] *= gfx_osd_mult; }
+  esmaecer_cor_hdr(gfx_hdr_ui, &c[0], &c[1], &c[2], &c[3]);   // como gfx_rect faria com a cor
+  alfa = 1.0f - (1.0f - va) * (1.0f - c[3]);
+  if (alfa <= 0.002f) return;
+  wc = c[3] / alfa; wg = va * (1.0f - c[3]) / alfa;
+  y = vidPend.luzBorda[1]; k = 1.0f - wg * y;
+  if (k <= 0.01f) return;
+  for (int i = 0; i < 3; i++) {
+    vidPend.scrT[i] = (wc * c[i] + wg * (1.0f - y) * vidPend.scrT[i]) / k;
+    vidPend.scrB[i] = (wc * c[i] + wg * (1.0f - y) * vidPend.scrB[i]) / k;
+  }
+  vidPend.scrT[3] = vidPend.scrB[3] = alfa;
+  vidPend.luzBorda[0] *= wg; vidPend.luzBorda[1] = wg * y;
+  vidroTampaEst = 2;
+}
+
 static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc, int semOclusao,
                         float tr, float tg, float tb, float ta,
                         float br, float bg, float bb, float ba,
@@ -8306,6 +8455,7 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc, int se
   vidPend.luzDir[2] = nv_luz_viva[2];
   vidPend.espec[0] = video ? 1.0f : 0.0f;
   vidPend.espec[1] = (vetoEmTransicao && !chapadoForc && !video && !efeitosMinimos && !snapAtivo && !miniAtiva && !giroOn && vidPend.fonte) ? vetoCf : 0.0f;
+  if (video) vidroTampar(a);
   gfx_vidro_com_fonte += vidPend.fonte != 0;
   gfx_vidro_chapados += vidPend.fonte == 0;
   gfx_vidro_area += (int)(r.w * r.h);
@@ -9030,6 +9180,7 @@ void gfx_furo(GfxRect r) {
   glClear(GL_COLOR_BUFFER_BIT);
   if (recorteAtivo) glScissor(recorteBox[0], recorteBox[1], recorteBox[2], recorteBox[3]);
   else glDisable(GL_SCISSOR_TEST);
+  if (cheia && !recorteAtivo) { ambIntacta = 2; memset(telaLisa, 0, sizeof telaLisa); }
   GFX_OUTRO_FIM();
 }
 
@@ -9113,8 +9264,13 @@ int gfx_furo_veu_guia(float baixo) {
 // no quadro pintado, e o vidro desenhado depois nao percebe diferenca) e a soma do que
 // ele pediria e comparada com a da copia. Mudou qualquer numero, o estado volta e ele
 // pinta de verdade no mesmo quadro.
-#ifdef NV_ANDROID
+//
+// No webOS (2) so a placa das folhas do player, a unica medida la: na C9 (31/12/2026)
+// a folha de Legendas foi de 47 para 60 quadros por segundo.
+#if defined(NV_ANDROID)
 int gfx_cena_ligada = 1;
+#elif defined(NV_WEBOS)
+int gfx_cena_ligada = 2;
 #else
 int gfx_cena_ligada = 0;
 #endif
@@ -9171,11 +9327,12 @@ static void cenaSomar(GfxRect r, GLuint tex, GfxModo modo, float foco, float par
 static struct { CENA_ESTADO(CENA_CAMPO) } cenaGuardado;
 #define CENA_GUARDA(v) memcpy(cenaGuardado.c_##v, &v, sizeof v);
 #define CENA_VOLTA(v)  memcpy(&v, cenaGuardado.c_##v, sizeof v);
+static int cenaLisa;   // gfx_cena_sobre_video: o fundo e uma cor so, e ela entra na soma
 static int cenaPode(void) {
-  return gfx_cena_ligada && !cenaFalhou && !cenaModo && progs[GFX_COPIA].prog && blendLigado &&
+  return (gfx_cena_ligada == 1 || (gfx_cena_ligada == 2 && cenaLisa)) && !cenaFalhou && !cenaModo && progs[GFX_COPIA].prog && blendLigado &&
          !gfx_modos_desligados && !misturaEspecial && !miniAtiva && !snapAtivo && !assandoAmb &&
          !giroOn && !recorteAtivo && !gfxTr.on && !furoAtivo && !vetoEmTransicao &&
-         escAtiva == 1.0f && gfx_opacidade_grupo == 1.0f && gfx_hdr_ui >= 0.999f && !gfx_hdr_output &&
+         (cenaLisa || (escAtiva == 1.0f && gfx_hdr_ui >= 0.999f)) && gfx_opacidade_grupo == 1.0f && !gfx_hdr_output &&
          subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f;
 }
 static void cenaCaixaZerar(void) {
@@ -9234,6 +9391,10 @@ void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), voi
   cenas[i].uso = SDL_GetTicks();
   cenaSoma = 2166136261u;
   if (fundo) { cenaModo = 2; fundo(ctx); cenaModo = 0; }
+  if (cenaLisa) {
+    const float e[] = { telaLisa[0], telaLisa[1], telaLisa[2], telaLisa[3], gfx_hdr_ui, escAtiva };
+    cenaSoma = vidroSomaBuf32(cenaSoma, e, sizeof e);
+  }
   somaFundo = cenaSoma;
   if (cenas[i].pronta && cenas[i].w == telaW && cenas[i].h == telaH) {
     CENA_ESTADO(CENA_GUARDA)
@@ -9246,7 +9407,9 @@ void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), voi
       subAtual[0] = (float)c[0] / telaW; subAtual[1] = (float)c[1] / telaH;
       subAtual[2] = (float)c[2] / telaW; subAtual[3] = (float)c[3] / telaH;
       cenaModo = 3; gfxBlend(0);
-      gfx_rect(tela, cenas[i].tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+      { ESC_REAL_INI();
+        gfx_rect(tela, cenas[i].tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+        ESC_REAL_FIM(); }
       gfxBlend(1); cenaModo = 0;
       subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
       gfx_tex_aspect_atual = asp;
@@ -9268,6 +9431,16 @@ void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), voi
                       ? cenas[i].iguais + 1 : 1;
   cenas[i].soma = cenaSoma; cenas[i].quadro = gfx_quadro_n;
   if (cenas[i].iguais >= CENA_IGUAIS) cenaCopiar(i);
+}
+
+// A PLACA DE UMA FOLHA DO PLAYER. Sombra, vidro e luz cobrem 0,9 tela com conta por
+// ponto e ficam parados enquanto o foco anda pelas linhas. Vale so se a tela ainda e o
+// furo do video, com ou sem o veu chapado: ai o que ha por baixo e uma cor so, conhecida.
+void gfx_cena_sobre_video(int i, void (*desenhar)(void *), void *ctx) {
+  if (ambIntacta < 2 || cenaModo) { desenhar(ctx); return; }
+  cenaLisa = 1;
+  gfx_cena_parada(i, NULL, desenhar, ctx);
+  cenaLisa = 0;
 }
 
 // O furo com cantos E o veu do cartao numa passada so. gfx_furo_raio + o

@@ -19,6 +19,7 @@ static float raioDe(GfxRect r, float px) {
   return f > 0.5f ? 0.5f : f;
 }
 
+static void materialPintar(GfxRect r, float raioPx, int modal, float a, int semSombra);
 void plrui_material(GfxRect r, float raioPx, int modal, float a) {
   plrui_material_s(r, raioPx, modal, a, 0);
 }
@@ -30,13 +31,25 @@ void plrui_material_plano(GfxRect r, float raioPx, float a) {
   gfx_vidro_sem_aro = previous;
 }
 
+typedef struct { GfxRect r; float raioPx, a; int modal, semSombra; } PlacaModal;
+static void placaModal(void *v) {
+  const PlacaModal *d = v;
+  materialPintar(d->r, d->raioPx, d->modal, d->a, d->semSombra);
+}
+// A placa modal do player fica parada: com o video por baixo, ela sai da copia.
 void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra) {
+  PlacaModal d = { r, raioPx, a, modal, semSombra };
+  if (modal && ajustes_vidro() && layout_tv_ativo()) gfx_cena_sobre_video(GFX_CENA_FOLHA, placaModal, &d);
+  else materialPintar(r, raioPx, modal, a, semSombra);
+}
+static void materialPintar(GfxRect r, float raioPx, int modal, float a, int semSombra) {
   float raio = raioDe(r, raioPx);
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   if (ajustes_vidro()) {
     if (!semSombra) gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
     if (layout_tv_ativo()) {
+      if (modal) plrui_folha_tampa(a);
       gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
       // $glass-modal e neutro: sem esta camada o desfoque sai azulado.
       if (modal) plrui_folha_leitura(r, raioPx, a);
@@ -518,15 +531,22 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
   }
 }
 
+// A camada de leitura da folha, pedida antes do vidro dela. Sobre o video ela
+// entra no proprio vidro, e plrui_folha_leitura so acende o canto.
+void plrui_folha_tampa(float a) {
+  if (!ajustes_vidro() || gfx_efeitos_leves() || gfx_efeitos_minimos()) return;
+  gfx_vidro_tampa(GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
+}
 void plrui_folha_leitura(GfxRect r, float raioPx, float a) {
   float raio;
+  int tampado = gfx_vidro_tampa_gasta();
   if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f || gfx_efeitos_leves() || gfx_efeitos_minimos()) return;
   raio = fminf(0.5f, raioPx / r.h);
   if (!ajustes_vidro()) {   // no Solido fica so a luz do canto (F11-03, F11-24)
     gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.04f * a);
     return;
   }
-  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
+  if (!tampado) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
   gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.07f * a);
 }
 
