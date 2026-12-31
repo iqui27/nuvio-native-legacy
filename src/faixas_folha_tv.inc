@@ -264,7 +264,7 @@ static void hubAgir(int id) {
       break;
     case HI_BUSCA: hubSair(); legendasui_abrir_busca(); break;
     case HI_TODAS: hubSair(); legendasui_abrir_todas(); break;
-    case HI_ESTILO: hubSair(); coluna = FX_COL_ESTILO; ctl = ctlVis = -1; ctlAnim = 0.0f; break;
+    case HI_ESTILO: hubSair(); trBasePendenteCancelar(); coluna = FX_COL_ESTILO; ctl = ctlVis = -1; ctlAnim = 0.0f; break;
     case HI_IRAUDIO: case HI_IRLEG: hubCruzar(id); break;
     case HI_AATRASO:
       if (!atrasoVisivel()) break;

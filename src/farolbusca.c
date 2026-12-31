@@ -1,6 +1,7 @@
 // Cliente assincrono da busca por frase do Farol — ver farolbusca.h.
 // Sem SDL, sem armazenamento por thread (compativel com NV_TPK40), sem log de frase/token/URL.
 #include "farolbusca.h"
+#include "recomenda.h"  // NV_AUT_TAM
 #include "catalogo.h"
 #include "farolacha.h"
 #include "sensepolitica.h"
@@ -68,7 +69,7 @@ typedef struct {
   int       cancelar;
   int       usouTrakt;
   char      url[512];
-  char      aut[3200];
+  char      aut[NV_AUT_TAM];
   char      via[64];
   char      perfil[64];
   char     *corpo;
@@ -102,7 +103,7 @@ static int             temConsentOverride;
 static int             temUrlOverride;
 static char            urlOverride[384];
 static int             temAuthOverride;
-static char            authOverrideAut[512];
+static char            authOverrideAut[NV_AUT_TAM];
 static char            authOverrideVia[64];
 
 static PedidoAbrir     abrirPendente;

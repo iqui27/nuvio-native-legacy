@@ -1,6 +1,7 @@
 // NUVIO SENSE — motor de intencoes, Generative UI e acoes reversiveis (Onda 2).
 // Sem armazenamento por thread; zero logs de frase, titulo, perfil, URL ou token.
 #include "senseacao.h"
+#include "recomenda.h"  // NV_AUT_TAM
 #include "senseoverlay.h"
 #include "farolescolha.h"
 // O motor da escolha guiada e opcional no link (suites de teste do Sense).
@@ -331,7 +332,7 @@ struct SenseJob {
   uint64_t    sessao;
   char        frase[SENSE_FRASE_MAX];
   char        url[512];
-  char        aut[2048];
+  char        aut[NV_AUT_TAM];
   char        via[128];
   char        perfil[64];
   char        idioma[16];
@@ -5114,7 +5115,7 @@ static void *executarAssistente(void *u) {
     executarByokWorker(j, &cancelado, &okServ, &parsed);
   } else {
     if (!cancelado && j->url[0] && j->consentiu && !j->infantil) {
-      char aut[2048] = "", via[128] = "", prof[64] = "";
+      char aut[NV_AUT_TAM] = "", via[128] = "", prof[64] = "";
       int temAuth = 0;
       if (recomenda_cabecalhos) {
         RedePararEstado prev = rede_parar_trocar(jobParar, j);

@@ -1157,7 +1157,7 @@ typedef struct CompHttpReq {
   uint32_t   epocaConta;
   char       url[COMP_URL_MAX + 96];
   char       corpo[1536];
-  char       auth[3200];
+  char       auth[NV_AUT_TAM];
   char       via[64];
   char       perfilHdr[32];
   int        isPost;
@@ -1428,7 +1428,7 @@ static int preencher_auth_req(CompHttpReq *r) {
   }
   if (recomenda_ativo()) {
     const char *cab[5] = { NULL, NULL, NULL, NULL, NULL };
-    char aut[512] = {0}, via[64] = {0}, pf[32] = {0};
+    char aut[NV_AUT_TAM] = {0}, via[64] = {0}, pf[32] = {0};
     char assinatura[65];
     if (recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, pf, sizeof pf) &&
         !strcmp(via, "X-Nuvio-Auth: trakt") && trakt_conta_assinatura(assinatura) &&

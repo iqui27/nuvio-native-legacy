@@ -1,6 +1,7 @@
 // FAROLCOMPOR — cliente assincrono POST /v1/farol/compor e adocao segura na UI.
 // Ver src/farolcompor.h. Sem SDL, sem armazenamento por thread, sem log de titulo/perfil/token/URL.
 #include "farolcompor.h"
+#include "recomenda.h"  // NV_AUT_TAM
 #define FarolMotivo FarolRecMotivo
 #include "farolrec.h"
 #undef FarolMotivo
@@ -101,7 +102,7 @@ typedef struct {
   int              diaLocal;
   long long        quando;
   char             url[512];
-  char             aut[3200];
+  char             aut[NV_AUT_TAM];
   char             via[64];
   char             perfilCab[64];
   char            *corpo;
@@ -148,7 +149,7 @@ static void                  *allowlistUser;
 static int        temUrlOverride;
 static char       urlOverride[384];
 static int        temAuthOverride;
-static char       authOverrideAut[512];
+static char       authOverrideAut[NV_AUT_TAM];
 static char       authOverrideVia[64];
 static char       authOverridePerfil[64];
 static char       pastaOverride[512];

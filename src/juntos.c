@@ -79,7 +79,7 @@ static int fioLaco(void *u) {
     Op op;
     Resp r;
     const char *cab[4];
-    char aut[3200], via[40], pf[40], url[400];
+    char aut[NV_AUT_TAM], via[40], pf[40], url[400];
     SDL_LockMutex(mtx);
     while (!nFila) SDL_CondWait(cond, mtx);
     op = fila[0];
