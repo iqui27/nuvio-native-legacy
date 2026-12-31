@@ -72,3 +72,6 @@ int main(void) {
   printf("ilha_relogio_largura ok: base %.0f px, +medidor %.0f px, grande >= 520 px\n", base, dw);
   return 0;
 }
+
+// Escala da tela (gfx.c): neste teste a interface fica em 100%.
+float gfx_escala(void) { return 1.0f; }

@@ -76,6 +76,7 @@ int naovideo_nome(const char *rotulo, const char *descricao, int altura, long ta
 }
 const char *i18n(const char *s) { return s; }
 float gfx_escala_ui(void) { return 1; }
+float gfx_escala_txt(void) { return 1.0f; }
 Uint32 SDL_GetTicks(void) { return (Uint32)fakeNow; }
 const char *ajustes_p2p_url(void) { return ""; }
 int partes_disponivel(void) { return 0; }

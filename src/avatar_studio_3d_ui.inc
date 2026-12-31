@@ -5,6 +5,7 @@
 typedef struct {
   GfxRect painel, rosto;
   float x, y, escala, rodape, meio, topo, esq, dir, botaoH;
+  float xR, xP;   // origem do que acompanha o rosto e do que acompanha o painel
   int retrato;
 } LayoutStudio3D;
 
@@ -17,13 +18,28 @@ static LayoutStudio3D layoutStudio3D(void) {
   l.y = nv_inset_t+(h-1080*l.escala)*.5f;
   if (!l.retrato) {
     float e = l.escala;
-    l.painel = (GfxRect){l.x+907*e,l.y+185*e,882*e,674*e};
-    l.rosto = (GfxRect){l.x+133*e,l.y+166*e,634*e,634*e};
-    l.rodape = l.meio = l.y+920*e;
+    l.xR = l.xP = l.x;
+    l.rodape = l.y+920*e;
     l.topo = l.y+56*e;
     l.botaoH = 56*e;
     l.esq = l.x+96*e;
     l.dir = l.x+1824*e;
+    if (gfx_escala_tela_txt() != 1) {
+      // Interface menor: cabecalho, pe e lados ficam no mesmo pixel da tela real.
+      float wr = NV_LAYOUT_REAL_W-nv_inset_e-nv_inset_d, hr = NV_LAYOUT_REAL_H-nv_inset_t-nv_inset_b;
+      float er = fminf(1,fminf(wr/1920,hr/1080));
+      float xr = nv_inset_e+(wr-1920*er)*.5f, yr = nv_inset_t+(hr-1080*er)*.5f;
+      l.xR = ANC(xr+450*er)-450*e;
+      l.xP = ANC(xr+1789*er)-1789*e;
+      l.y = ANC(yr+540*er)-540*e;
+      l.topo = ANC(yr+56*er);
+      l.rodape = ANC(yr+976*er)-56*e;
+      l.esq = ANC(xr+96*er);
+      l.dir = ANC(xr+1824*er);
+    }
+    l.meio = l.rodape;
+    l.painel = (GfxRect){l.xP+907*e,l.y+185*e,882*e,674*e};
+    l.rosto = (GfxRect){l.xR+133*e,l.y+166*e,634*e,634*e};
   } else {
     float largura = fminf(1000,w*.91f), cx = nv_inset_e+w*.5f;
     l.esq = cx-largura*.5f;
@@ -108,7 +124,7 @@ static void pintarFundo3D(int id, LayoutStudio3D l) {
 
 // Na TV o véu, o halo e os degradês são estáticos até trocar de rosto.
 // Um único alvo na resolução original evita recompor essas camadas por quadro.
-static void fundoStudio3D(int id, LayoutStudio3D l) {
+static void fundoReal3D(int id, LayoutStudio3D l) {
   GfxRect tela = {0,0,NV_TELA_W,NV_TELA_H};
   if (l.retrato || tela.w != NV_TELA_BASE_W || tela.h != NV_TELA_BASE_H ||
       gfx_efeitos_minimos() || gfx_mini_ativo() || gfx_snap_ativo() || !avatar_studio_cobre_tela()) {
@@ -135,6 +151,14 @@ static void fundoStudio3D(int id, LayoutStudio3D l) {
     s3.fundoRosto = l.rosto;
   }
   gfx_mini_desenhar(&s3.fundoPronto,tela,0,1);
+}
+// O fundo cobre a tela em qualquer tamanho de interface: sai em px reais e segue guardado.
+static void fundoStudio3D(int id, LayoutStudio3D l) {
+  float k = gfx_escala();
+  l.rosto.x *= k; l.rosto.y *= k; l.rosto.w *= k; l.rosto.h *= k;
+  ESCALA_REAL_INI();
+  fundoReal3D(id,l);
+  ESCALA_REAL_FIM();
 }
 
 static void botaoStudio3D(GfxRect base, int lin, int col, const char *label, const char *icone, int sel) {
@@ -434,7 +458,7 @@ static void comandosStudio3D(LayoutStudio3D l) {
       float col = (l.dir-l.esq-28)/3;
       r = (GfxRect){l.esq+(i%3)*(col+14),i < 3 ? l.meio : l.rodape,col,h};
     } else {
-      r = (GfxRect){l.x+x[i]*l.escala,l.rodape,w[i]*l.escala,h};
+      r = (GfxRect){(i < 3 ? l.xR : l.xP)+x[i]*l.escala,l.rodape,w[i]*l.escala,h};
     }
     botaoStudio3D(r,S3_ACAO,i,acoes[i],icones[i],i == S3_COMPARAR && s3.comparar);
   }

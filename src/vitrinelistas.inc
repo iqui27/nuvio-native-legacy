@@ -1,7 +1,7 @@
 // Cinco folhas da Vitrine. Compartilham foco, rolagem, entrada e teclas
 // com cinemablista.inc. Musica e Pagina corrida mantem o desenho anterior.
-#define CB_VIT_X 1112.0f
 #define CB_VIT_W 760.0f
+#define CB_VIT_X (NV_TELA_W - ANC(48.0f) - CB_VIT_W)   // 1112
 #define CB_VIT_TX (CB_VIT_X + 32.0f)
 #define CB_VIT_DIR (CB_VIT_X + CB_VIT_W - 32.0f)
 static CbLiGeo cbVitGeo(int q) {
@@ -244,7 +244,7 @@ static void cbVitVoos(int q, float topo, float fundo, float a) {
       if (d < 0 || (!d && q == CB_FO_ELENCO)) continue;
       de = d ? fila->s : fila->g;
       if (d) de.x += (d-1)*fila->passo;
-      if (de.x >= 1800) continue;
+      if (de.x >= CB_XD(1800.0f)) continue;
       CbItem item = {0};
       if (q == CB_FO_REL) cbRelItem(i, &item); else cbElItem(i, &item);
       url = item.url; raio = q == CB_FO_REL ? 12 : 16;
@@ -426,7 +426,7 @@ static void cbLiResumo(float a) {
 }
 static float cbVitAltura(int q) {
   int n = cbFoN(q);
-  return fminf(969.0f, cbVitTopo(q) + cbVitGeo(q).ch * (float)((n + cbVitGeo(q).col - 1) / cbVitGeo(q).col) + 26.0f);
+  return fminf(NV_TELA_H - ANC(80.0f) - CB_FO_Y, cbVitTopo(q) + cbVitGeo(q).ch * (float)((n + cbVitGeo(q).col - 1) / cbVitGeo(q).col) + 26.0f);
 }
 // Abas na largura da folha, como as do player. Com muitas temporadas, uma janela de 4.
 static void cbLiAbas(float y, const char *const *rot, int n, int sel, FtvMola *m, int on, float a) {

@@ -880,3 +880,6 @@ int main(void) {
   printf("ilha_acao_offline: tudo ok\n");
   return 0;
 }
+
+// Escala da tela (gfx.c): neste teste a interface fica em 100%.
+float gfx_escala(void) { return 1.0f; }
