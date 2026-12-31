@@ -11,6 +11,7 @@ static void aguardarVideos(void) {
 
 static void testarVideos(const char *dir) {
   char arq[600], resumo[120];
+  char usb[] = "/tmp/nuvio-aj-usb.XXXXXX";
   unsetenv("NUVIO_USB_MEDIA");
   assert(setenv("NUVIO_USB_BASES", "/nao/existe/nuvio-usb-bases", 1) == 0);
   triIniciar();
@@ -18,10 +19,11 @@ static void testarVideos(const char *dir) {
   focarOpcao(AJ_ARMAZENAMENTO);
   assert(psQuer() && psEvento(SDLK_DOWN) && psLink == LG_USB);
   assert(psEvento(SDLK_RETURN) && !lgVideos.aberta);
-  assert(setenv("NUVIO_USB_BASES", dir, 1) == 0);
+  assert(mkdtemp(usb));
+  assert(setenv("NUVIO_USB_BASES", usb, 1) == 0);
   assert(psEvento(SDLK_RETURN) && lgVideos.aberta);
   aguardarVideos();
-  assert(lgVideos.ok && !strcmp(lgVideos.raiz, dir));
+  assert(lgVideos.ok && !strcmp(lgVideos.raiz, usb));
   assert(psEvento(SDLK_ESCAPE) && !lgVideos.aberta);
   unsetenv("NUVIO_USB_BASES");
   assert(setenv("NUVIO_USB_MEDIA", dir, 1) == 0);

@@ -167,6 +167,10 @@ static void descobrirVolume(void) {
   assert(usbmedia_volume_em(bases, 1, saida, sizeof saida));
   assert(!strcmp(saida, volume));
   assert(!existe(prova));
+  assert(setenv("NUVIO_USB_BASES", container, 1) == 0);
+  assert(usbmedia_volume(saida, sizeof saida));
+  assert(!strcmp(saida, volume));
+  unsetenv("NUVIO_USB_BASES");
 
   bases[0] = link;
   assert(!usbmedia_volume_em(bases, 1, saida, sizeof saida));

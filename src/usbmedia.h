@@ -72,4 +72,12 @@ int usbmedia_video_ext(const char *nome);
 // A chamada e sincrona: a integracao futura deve roda-la fora do fio da UI.
 int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs);
 
+// Acha um volume USB montado, inclusive somente leitura. Nunca grava e nunca
+// segue link. `usbmedia_volume` usa as bases da plataforma, ou
+// `NUVIO_USB_BASES` (lista separada por ':') quando a variavel existe.
+// `usbmedia_volume_em` percorre so as bases dadas e nao exige ponto de
+// montagem — e o gancho dos testes. Devolve 1 e copia a raiz em `out`.
+int usbmedia_volume(char *out, size_t n);
+int usbmedia_volume_em(const char *const *bases, unsigned nbases, char *out, size_t n);
+
 #endif
