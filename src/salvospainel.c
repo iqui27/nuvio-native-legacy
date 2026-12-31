@@ -10040,8 +10040,11 @@ static unsigned long long spAssinatura(void) {
       h = spHi(h, l->tipoG); h = spHi(h, l->cat); h = spHi(h, l->serie);
     }
   } else if (aba == SP_ABA_AGENDA) {
-    // A virada do dia muda "Hoje"/"Amanha" sem reconstrucao nenhuma.
-    h = spHi(h, (long long)(time(NULL) / 86400));
+    // A virada do dia muda "Hoje"/"Amanha" sem reconstrucao nenhuma. Tem de
+    // ser o dia CIVIL do aparelho (agenda_hoje, localtime): time()/86400 e o
+    // dia UTC, que vira as 21h no Brasil — a folha servia "Amanha" quando o
+    // texto vivo ja dizia "Hoje". E de quebra respeita hojeForcado dos testes.
+    h = spHs(h, agenda_hoje());
     h = spHi(h, nAg);
     for (i = 0; i < nAg; i++) {
       const AgItem *it = agItem(agIdx[i]);

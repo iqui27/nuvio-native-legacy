@@ -7,6 +7,7 @@
 //
 //   bash tests/spainel_piso.sh
 #include "ajustes.h"
+#include "agenda.h"
 #include "catalogo.h"
 #include "dados.h"
 #include "gfx.h"
@@ -263,6 +264,23 @@ int main(void) {
     spainel_fechar();
     rodarMs(1500);
   }
+  // Virada de dia na Agenda: a folha gravada "ontem" NAO pode servir "hoje" —
+  // o painel vivo vira "Hoje" onde a folha ainda diz "Amanha". A assinatura
+  // usa agenda_hoje() (dia civil do aparelho), entao hojeForcado cobre o caso
+  // sem esperar meia-noite: trocou o dia, a reabertura tem de preparar copia
+  // nova em vez de servir a gravada.
+  agenda_definir_hoje("2026-09-16");
+  spainel_abrir(); spainel_ir_aba(4);   // SP_ABA_AGENDA
+  rodarMs(2500);
+  if (!esperarFolha()) { printf("FALHA: a folha da agenda nao ficou pronta\n"); falhas++; }
+  spainel_fechar(); rodarMs(800);
+  n = spainel_n_folhas();
+  agenda_definir_hoje("2026-09-17");
+  spainel_abrir(); rodarMs(2500);
+  if (spainel_n_folhas() == n) { printf("FALHA: virou o dia e a folha da agenda serviu velha\n"); falhas++; }
+  spainel_fechar(); rodarMs(800);
+  agenda_definir_hoje(NULL);
+
   printf(falhas ? "piso do painel: %d FALHA(S)\n" : "piso do painel: ok\n", falhas);
   SDL_GL_DeleteContext(gl);
   return falhas ? 1 : 0;
