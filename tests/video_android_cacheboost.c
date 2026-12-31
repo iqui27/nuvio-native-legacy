@@ -102,6 +102,8 @@ static jmethodID JNICALL metodo(JNIEnv *e, jclass c, const char *nome, const cha
     return (jmethodID)(uintptr_t)19;
   }
   if (!strcmp(nome, "velocidade")) return semCache ? NULL : (jmethodID)(uintptr_t)15;
+  if (!strcmp(nome, "destinoConferido")) return semCache ? NULL : (jmethodID)(uintptr_t)20;
+  if (!strcmp(nome, "preparar")) return (jmethodID)(uintptr_t)21;
   return (jmethodID)(uintptr_t)1;
 }
 // The fake jstring is the ASCII text itself, so the call log can print it.
@@ -129,6 +131,9 @@ static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
     case 16: snprintf(b, sizeof b, "B%d", va_arg(ap, jint)); anota(b); break;
     case 17: anota("T"); anota((const char *)va_arg(ap, jstring)); anota(";"); break;
     case 18: anota("D"); break;
+    case 20: anota("F"); anota((const char *)va_arg(ap, jstring)); (void)va_arg(ap, jstring);
+             anota(">"); anota((const char *)va_arg(ap, jstring)); anota(";"); break;
+    case 21: anota("R"); break;
     case 19: {
       jint tipo = va_arg(ap, jint);
       jint numero = va_arg(ap, jint);
@@ -180,6 +185,23 @@ int main(void) {
   assert(!video_tocar("https://example.invalid/trailer.mp4"));
   semEnv = 0;
   assert(pressao == -1);
+
+  // The address the source check followed reaches Kotlin before the open or the
+  // preparation of that same URL, once.
+  video_android_destino_lembrar("https://a.invalid/x", "https://cdn.invalid/1", "", 7);
+  registro[0] = 0;
+  assert(video_tocar("https://example.invalid/trailer.mp4") && !strcmp(registro, "A"));
+  registro[0] = 0;
+  assert(video_tocar("https://a.invalid/x"));
+  assert(!strcmp(registro, "Fhttps://a.invalid/x>https://cdn.invalid/1;A"));
+  registro[0] = 0;
+  assert(video_tocar("https://a.invalid/x") && !strcmp(registro, "A"));
+  Java_space_nuvio_nativelegacy_NvPlayer_nativePreparoRede(&env, NULL, JNI_TRUE);
+  video_android_destino_lembrar("https://a.invalid/x", "https://cdn.invalid/2", "", 7);
+  registro[0] = 0;
+  assert(video_precarregar("https://a.invalid/x", "", 0, 0, 0, 0, 5, "", 0));
+  assert(!strcmp(registro, "Fhttps://a.invalid/x>https://cdn.invalid/2;R"));
+  Java_space_nuvio_nativelegacy_NvPlayer_nativePreparoRede(&env, NULL, JNI_FALSE);
 
   // Player session, cache 512: the limit goes BEFORE the open; volume 100 is
   // not sent.
