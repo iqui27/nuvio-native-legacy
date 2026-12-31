@@ -9831,46 +9831,6 @@ static int esperarRecuperacaoVOD(void) {
   return silenciosa;
 }
 
-// RECARREGAR A LISTA NA FOLHA DE FONTES com o filme no ar. A busca nova zera a
-// sessao de fontes, e o filme ficava sem vigia: travado, nao trocava mais. O que
-// toca passa a ser a fonte aberta fora da lista, como a do Continuar, e
-// vigiarFonteGuardada/vigiarTravadaGuardada cuidam dela com a lista nova.
-// Escolha a mao sem troca automatica continua sem troca; so o prazo dela fica.
-static void recarregarListaDoPlayer(void) {
-  static Stream s;
-  const Stream *at = stream_item(stream_atual());
-  int auto_ = !player_id_canal()[0] && !aguardandoFonte && parteFase == PF_NADA &&
-              (fonteVODAutomatica || guardadaTocando || voltaAtiva);
-  Uint32 manual = fonteManualDesde, desde = fonteVODAutomatica ? fonteVODDesde : voltaDesde;
-  double pos = fonteFalhaPos;
-  int quedaAntes = queda, tocou = vodTocou, pausada = quedaPausada;
-  int automatica = fonteVODAutomatica || guardadaAutomatica;
-  const char *url = queda == QUEDA_SEM_INTERNET ? quedaUrl : player_fonte_url();
-  if (auto_ && !fonteVODAutomatica) at = &voltaFonte;
-  auto_ = auto_ && at && (at->url[0] || (url && url[0]));
-  if (auto_) {
-    s = *at;
-    // Vale a que toca: torrent resolvido pelo app nao tem URL na linha, e a
-    // recuperacao do TorBox abre um link novo sem mudar a linha.
-    if (url && url[0]) snprintf(s.url, sizeof s.url, "%s", url);
-  }
-  buscarParaPlayerModo(1);
-  if (player_id_canal()[0] || aguardandoFonte) return;
-  fonteFalhaPos = pos;
-  fonteManualDesde = manual;
-  queda = quedaAntes;   // sem internet, o filme continua esperando por ela
-  vodTocou = tocou; quedaPausada = pausada;
-  if (!auto_) return;
-  voltaFonte = s;
-#ifdef NV_ANDROID
-  stream_contexto_guardado(&voltaFonte);
-#endif
-  guardadaTocando = 1;
-  guardadaAutomatica = automatica;
-  voltaDesde = desde ? desde : inicioPrazoFonte();
-  voltaAtiva = tocou || !player_carregando() ? 2 : 1;
-  if (voltaAtiva == 1) fontevolta_conferir_fonte(&voltaFonte);
-}
 static void retentarFonteTocada(const char *url) {
   double pos = posicaoRecuperacaoVOD(video_pos(), 1);
   fonteVODRetentou = 1;
@@ -11962,6 +11922,47 @@ static void testeLocalPlayer(void) {
   trocarTela(TELA_PLAYER);
 }
 #endif
+
+// RECARREGAR A LISTA NA FOLHA DE FONTES com o filme no ar. A busca nova zera a
+// sessao de fontes, e o filme ficava sem vigia: travado, nao trocava mais. O que
+// toca passa a ser a fonte aberta fora da lista, como a do Continuar, e
+// vigiarFonteGuardada/vigiarTravadaGuardada cuidam dela com a lista nova.
+// Escolha a mao sem troca automatica continua sem troca; so o prazo dela fica.
+static void recarregarListaDoPlayer(void) {
+  static Stream s;
+  const Stream *at = stream_item(stream_atual());
+  int auto_ = !player_id_canal()[0] && !aguardandoFonte && parteFase == PF_NADA &&
+              (fonteVODAutomatica || guardadaTocando || voltaAtiva);
+  Uint32 manual = fonteManualDesde, desde = fonteVODAutomatica ? fonteVODDesde : voltaDesde;
+  double pos = fonteFalhaPos;
+  int quedaAntes = queda, tocou = vodTocou, pausada = quedaPausada;
+  int automatica = fonteVODAutomatica || guardadaAutomatica;
+  const char *url = queda == QUEDA_SEM_INTERNET ? quedaUrl : player_fonte_url();
+  if (auto_ && !fonteVODAutomatica) at = &voltaFonte;
+  auto_ = auto_ && at && (at->url[0] || (url && url[0]));
+  if (auto_) {
+    s = *at;
+    // Vale a que toca: torrent resolvido pelo app nao tem URL na linha, e a
+    // recuperacao do TorBox abre um link novo sem mudar a linha.
+    if (url && url[0]) snprintf(s.url, sizeof s.url, "%s", url);
+  }
+  buscarParaPlayerModo(1);
+  if (player_id_canal()[0] || aguardandoFonte) return;
+  fonteFalhaPos = pos;
+  fonteManualDesde = manual;
+  queda = quedaAntes;   // sem internet, o filme continua esperando por ela
+  vodTocou = tocou; quedaPausada = pausada;
+  if (!auto_) return;
+  voltaFonte = s;
+#ifdef NV_ANDROID
+  stream_contexto_guardado(&voltaFonte);
+#endif
+  guardadaTocando = 1;
+  guardadaAutomatica = automatica;
+  voltaDesde = desde ? desde : inicioPrazoFonte();
+  voltaAtiva = tocou || !player_carregando() ? 2 : 1;
+  if (voltaAtiva == 1) fontevolta_conferir_fonte(&voltaFonte);
+}
 
 void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
