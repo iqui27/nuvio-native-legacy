@@ -243,7 +243,24 @@ static void t4_intencao_local_e_frases(void) {
       { "não quero nada muito de terror", "" },
       { "nada muito terror, um drama", "Drama" },
       { "a movie that isn't horror, a comedy", "Comédia" },
-      { "I don't want horror, comedy please", "Comédia" }
+      { "I don't want horror, comedy please", "Comédia" },
+      { "não é terror", "" },
+      { "não é de terror, é comédia", "Comédia" },
+      { "que não é de terror", "" },
+      { "não é um terror", "" },
+      { "isso não é terror, quero comédia", "Comédia" },
+      { "é terror", "Terror" },
+      { "aventura e terror", "Terror" },
+      { "não vi este e terror é bom", "Terror" },
+      { "sem comédia e terror", "Terror" },
+      { "drama não - quero comédia", "Comédia" },
+      { "drama não — quero comédia", "Comédia" },
+      { "drama não… quero comédia", "Comédia" },
+      { "um sci-fi", "Ficção científica" },
+      { "não quero filme de terror", "" },
+      { "sem nenhum terror", "" },
+      { "não queria assistir terror", "" },
+      { "um filme de terror", "Terror" }
     };
     size_t i;
     for (i = 0; i < sizeof CASOS / sizeof CASOS[0]; i++) {

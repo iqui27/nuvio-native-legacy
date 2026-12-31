@@ -814,18 +814,28 @@ static int contemPalavra(const char *txt, const char *termo) {
   return 0;
 }
 
+// Bytes do separador de oração em `s`; 0 se não há. O hífen só separa com espaços («sci-fi» não).
+static size_t separador(const char *s) {
+  if (strchr(",.;:!?()\n", *s)) return 1;
+  if (!strncmp(s, " - ", 3)) return 3;
+  if (!strncmp(s, "\xe2\x80\x93", 3) || !strncmp(s, "\xe2\x80\x94", 3) || !strncmp(s, "\xe2\x80\xa6", 3))
+    return 3;   // – — …
+  return 0;
+}
+
 // A frase dobrada com '\n' entre orações: a pontuação separa «drama não, quero comédia».
 static void dobrarOracoes(const char *frase, char *dst, size_t cap) {
   char parte[FAROL_BUSCA_FRASE_BYTES];
   size_t u = 0;
   dst[0] = '\0';
   while (*frase) {
-    size_t n = strcspn(frase, ",.;:!?()\n"), len;
+    size_t n = 0, len;
+    while (frase[n] && !separador(frase + n)) n++;
     snprintf(parte, sizeof parte, "%.*s", (int)n, frase);
     dobrarFrase(parte, dst + u, cap - u);
     len = strlen(dst + u);
     frase += n;
-    if (*frase) frase++;
+    if (*frase) frase += separador(frase);
     if (!len) continue;
     u += len;
     if (u + 3 > cap) return;
@@ -846,8 +856,9 @@ static int naLista(const char *w, const char *const *lista, size_t n) {
 static int generoNegado(const char *txt, size_t pos, size_t n) {
   static const char *const LIGA[] = { "de", "do", "da", "a", "o", "um", "of", "an", "the",
                                       "any", "ser", "ver", "cena", "cenas", "scene", "scenes",
-                                      "muito", "muita", "nada", "want", "like" };
-  static const char *const VERBO[] = { "quero", "gosto", "seja" };
+                                      "muito", "muita", "nada", "filme", "filmes", "nenhum",
+                                      "nenhuma", "assistir", "want", "like" };
+  static const char *const VERBO[] = { "quero", "queria", "gosto", "seja" };
   static const char *const NEGA[] = { "nem", "exceto", "without", "except" };
   char w[16], depois[16] = "";
   int verbo = 0;
@@ -871,6 +882,9 @@ static int generoNegado(const char *txt, size_t pos, size_t n) {
                     (ini >= 4 && !strncmp(txt + ini - 4, "why ", 4));
       return verbo || !convite;
     }
+    // «não é terror» nega; o «e» de «drama e terror» só junta.
+    if (!strcmp(w, "e")) return ini >= 4 && !strncmp(txt + ini - 4, "nao ", 4) &&
+                                (ini == 4 || txt[ini - 5] == ' ' || txt[ini - 5] == '\n');
     if (NA_LISTA(w, VERBO)) verbo = 1;
     else if (strcmp(w, "uma") && !NA_LISTA(w, LIGA)) return 0;
     snprintf(depois, sizeof depois, "%s", w);
