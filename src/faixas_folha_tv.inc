@@ -255,7 +255,12 @@ static void hubAgir(int id) {
     case HI_SYNC: legendasui_sync_agir(); break;
     case HI_SEG: hubSair(); legendasui_abrir_segunda(); break;
     case HI_TRAD:
-      trAbrir();
+      // Sem faixa-base ainda (#1538): a folha de traducao so teria a pagina
+      // "escolha em ingles" — ir direto a lista onde as bases se escolhem.
+      if (legendasui_base_traducao_oferecida() && ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA) {
+        hubSair();
+        legendasui_abrir_todas_base();
+      } else trAbrir();
       break;
     case HI_BUSCA: hubSair(); legendasui_abrir_busca(); break;
     case HI_TODAS: hubSair(); legendasui_abrir_todas(); break;

@@ -22,6 +22,16 @@ void ialegtrad_invalidar(void) {}
 void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
 double video_pos(void) { return 0; }   // posicao parada: o driver de traducao nem arma
 #include "../src/faixas.c"
+// A folha de traducao nao abre nesta bancada: trBasePendenteQuadro alcanca a
+// cadeia de trAbrir, que so precisa ligar — nada aqui e exercitado.
+int ialegtrad_disponibilidade(void) { return IALEGTRAD_INDISPONIVEL; }
+int ialegtrad_permitir(int v) { (void)v; return 0; }
+int ialegenda_consentimento(void) { return 0; }
+int ialegenda_traducao_espera_s(void) { return 0; }
+int perfis_ativo(void) { return 0; }
+uint64_t perfis_identidade_geracao(void) { return 1; }
+unsigned long long farolconsent_identidade(int *t, unsigned long long *g) { (void)t; (void)g; return 1; }
+uint64_t legenda2_sessao(void) { return 1; }
 #include <assert.h>
 void addons_legendas_manual(const Legenda *l) { (void)l; }
 int ajustes_animacoes_reduzidas(void) { return 0; }

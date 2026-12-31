@@ -16,6 +16,8 @@
 #include "escala.h"
 #include "catalogo.h"
 #include "legauto.h"
+#include "ialegtrad_base.h"
+#include "ialegtrad.h"
 #include "video.h"
 #include "tbburn.h"
 #include "ponteiro.h"
@@ -274,13 +276,17 @@ static void iniciarBuscaManual(void) {
 // LR_MANTER_TEMP (2.1): keeps a temporary subtitle on.
 typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_IDIOMA,
                LR_QUEIMAR, LR_QSEG, LR_QFAIXA, LR_MANTER_TEMP, LR_BUSCAR,
-               LR_SEGUNDA, LR_ESTILO, LR_AUDIO, LR_TRAD } LuiTipo;
+               LR_SEGUNDA, LR_ESTILO, LR_AUDIO, LR_TRAD, LR_TBASE } LuiTipo;
 
 static const char *(*tradResumo)(void);
 static void (*tradAbrir)(void);
-void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void)) {
+static void (*tradAgendar)(void);
+static void (*tradCancelar)(void);
+void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void), void (*agendar)(void), void (*cancelar)(void)) {
   tradResumo = resumo;
   tradAbrir = abrir;
+  tradAgendar = agendar;
+  tradCancelar = cancelar;
 }
 typedef struct {
   LuiTipo tipo;
@@ -409,6 +415,35 @@ static uint64_t recAssinatura(void) {
 static int temIdioma(int slot) {
   const char *p = prefLinha(slot);
   return p[0] && strcmp(p, "forced") && strcmp(p, "*");
+}
+
+
+// A linha Traduzir lista as faixas de ingles que podem ser a base (#1538):
+// embutidas primeiro, depois as dos addons, so quando a traducao ainda nao
+// esta ativa. OK escolhe a faixa e abre a folha de traducao num toque so.
+static int baseTraducaoOferecivel(void) {
+  int disp;
+  if (!tradAgendar || legenda2_traduzida() || player_id_canal()[0]) return 0;
+  disp = ialegtrad_disponibilidade();
+  return disp == IALEGTRAD_SEM_FAIXA || disp == IALEGTRAD_DISPONIVEL;
+}
+
+int legendasui_base_traducao_oferecida(void) {
+  int idx[6];
+  capturar();
+  return baseTraducaoOferecivel() && ialegtrad_base_listar(cand, nCand, idx, 6) > 0;
+}
+
+static void linhasBaseTraducao(const char *prefixo) {
+  int idx[6], n, i;
+  if (!baseTraducaoOferecivel()) return;
+  n = ialegtrad_base_listar(cand, nCand, idx, 6);
+  for (i = 0; i < n; i++) {
+    char k[96];
+    snprintf(k, sizeof k, "%s%s", prefixo, cand[idx[i]].id);
+    linhaFixa(LR_TBASE, 0, k);
+    linhas[nLinhasV - 1].cand = idx[i];
+  }
 }
 
 static void linhaCandidata(int i, int slot, const char *chave) {
@@ -698,7 +733,7 @@ static void montarLinhas(void) {
     if (estadoSync(1)) linhaFixa(LR_SYNC, 1, "sync|s");
     // Secao 3: Mais (Segunda legenda >, Buscar online >, Todas >, Estilo >, Audio >)
     linhaFixa(LR_SEGUNDA, 1, "segunda");
-    if (tradResumo && tradResumo()) linhaFixa(LR_TRAD, 0, "traducao");
+    if (tradResumo && tradResumo()) { linhaFixa(LR_TRAD, 0, "traducao"); linhasBaseTraducao("tb|"); }
     if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "buscar");
     linhaFixa(LR_MAIS, 0, "mais");
     linhaFixa(LR_ESTILO, 0, "estilo");
@@ -709,7 +744,7 @@ static void montarLinhas(void) {
     linhaFixa(LR_ALVO, alvo, "m|alvo");
     if (!alvo || !legenda2_traduzida()) linhaFixa(LR_ATRASO, alvo, "m|atraso");
     linhaFixa(LR_NENHUMA, alvo, "m|-");
-    if (!alvo && tradResumo && tradResumo()) linhaFixa(LR_TRAD, 0, "m|traducao");
+    if (!alvo && tradResumo && tradResumo()) { linhaFixa(LR_TRAD, 0, "m|traducao"); linhasBaseTraducao("m|tb|"); }
     if (!alvo && queimarVisivel()) linhaFixa(LR_QUEIMAR, 0, "m|queimar");
     if (!alvo && faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     if (estadoSync(alvo)) linhaFixa(LR_SYNC, alvo, alvo ? "m|sync|s" : "m|sync|p");
@@ -787,6 +822,7 @@ void legendasui_abrir(void) {
 
 static void ltvAbrir(int modo);
 void legendasui_abrir_segunda(void) {
+  if (tradCancelar) tradCancelar();
   if (player_osd_novo() && layout_tv_ativo()) { ltvAbrir(2); return; }
   legendasui_abrir();
   mais = 1; alvo = 1; rolagemZerar(); focoChave[0] = 0; foco = 0;
@@ -838,6 +874,10 @@ static void escolher(int slot, const LegUiCand *c) {
   char prim[24];
   if (c && repeticao(slot, c)) return;
   if (slot == 0) {
+    // Mexer na faixa principal — outra escolha ou Desligada — desfaz um
+    // pedido de traducao ainda aguardando as falas (#1538): a base dele
+    // deixou de valer. O OK na propria base reagenda logo depois.
+    if (tradCancelar) tradCancelar();
     const char *s = legenda2_identidade();
     // A main in the second's language makes it one subtitle: the second goes
     // (dono, 06/11). Not for a Signs & Songs main: signs + dialogue below.
@@ -1069,10 +1109,12 @@ int legendasui_evento(const SDL_Event *e) {
         if (tradAbrir && !e->key.repeat) tradAbrir();
         break;
       case LR_SEGUNDA:
+        if (tradCancelar) tradCancelar();
         mais = 1; alvo = 1; rolagemZerar(); focoChave[0] = 0; foco = 0;
         montarLinhas(); focar(nLinhasV > 3 ? 3 : 0);
         break;
       case LR_ESTILO:
+        if (tradCancelar) tradCancelar();
         return LEGUI_ESTILO;
       case LR_AUDIO:
         return LEGUI_AUDIO;
@@ -1090,6 +1132,10 @@ int legendasui_evento(const SDL_Event *e) {
         montarLinhas();
         break;
       case LR_CAND: escolher(l->slot, l->cand >= 0 ? &cand[l->cand] : NULL); break;
+      case LR_TBASE:
+        escolher(0, l->cand >= 0 ? &cand[l->cand] : NULL);
+        if (tradAgendar) tradAgendar();
+        break;
       case LR_ALVO: alvo = !alvo; break;
       case LR_ATRASO: break;
       case LR_SYNC: {
@@ -1161,12 +1207,12 @@ static int luModoP4a(void) { return !mais && !ver && !telefoneui_ativo(); }
 #define LU_P4A_ROW_H  55.0f
 static int luSecaoDe(LuiTipo t) {
   if (t == LR_ATRASO || t == LR_SYNC) return 1;
-  if (t == LR_TRAD || t == LR_SEGUNDA || t == LR_BUSCAR || t == LR_MAIS || t == LR_ESTILO || t == LR_AUDIO) return 2;
+  if (t == LR_TRAD || t == LR_TBASE || t == LR_SEGUNDA || t == LR_BUSCAR || t == LR_MAIS || t == LR_ESTILO || t == LR_AUDIO) return 2;
   return 0;
 }
 static float luAlturaLinhaP4a(const LuiLinha *l) {
   if (!l) return LU_P4A_ROW_H;
-  if (l->tipo == LR_IDIOMA || l->tipo == LR_CAND) return LU_P4A_TRK_H;
+  if (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_TBASE) return LU_P4A_TRK_H;
   return LU_P4A_ROW_H;
 }
 static int luInicioSecao(int i) {
@@ -1457,6 +1503,7 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
       else { snprintf(sub, ts, "%+.2f s", v / 1000.0f); plrui_decimal(sub); }
       *icone = "aj_clock";
       break; }
+    case LR_TBASE:
     case LR_CAND:
       if (!c) break;
       *idioma = c->idioma;
@@ -1518,7 +1565,7 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float f, float
   { const char *ic = icone ? icone : "pl_captions";
     gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, ic,
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.72f, 1.0f, f) * aL); }
-  if (ativo && (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_NENHUMA)) {
+  if (ativo && (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_TBASE || l->tipo == LR_NENHUMA)) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     gfx_icone((GfxRect){ dir - 22.0f, yc - 11.0f, 22.0f, 22.0f }, "pl_check", ar, ag, ab, a);
@@ -1573,7 +1620,7 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float f, float
   }
   { float tx = x + 56.0f, tw = dir - tx;
     float c = anim_mistura(243.0f, 255.0f, f), cs = anim_mistura(168.0f, 255.0f, f);
-    int duasLinhas = (l->tipo == LR_IDIOMA || l->tipo == LR_CAND);
+    int duasLinhas = (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_TBASE);
     if (duasLinhas && !sub[0] && l->tipo == LR_IDIOMA) {
       int topo = topoDoIdioma(l->idioma, l->slot);
       if (topo >= 0 && topo < nCand) {

@@ -283,10 +283,20 @@ static void selecionarBase(void) {
   assert(!ialegtrad_base(faixas, n, "a5", "fr"));
   assert(!ialegtrad_base(faixas, n - 1, "a5", "en"));
   assert(!ialegtrad_base(faixas, n, NULL, "fr"));
+  { int idx[8];
+    assert(ialegtrad_base_listar(NULL, n, idx, 8) == 0);
+    assert(ialegtrad_base_listar(faixas, n, NULL, 8) == 0);
+    assert(ialegtrad_base_listar(faixas, n, idx, 0) == 0);
+    int total = ialegtrad_base_listar(faixas, n, idx, 8);
+    assert(total == 4 && idx[0] == 2 && idx[1] == 3 && idx[2] == 0 && idx[3] == 4);  // embutidas primeiro
+    assert(ialegtrad_base_listar(faixas, n, idx, 2) == 2); }
   faixas[2].letreiro = 1;
   assert(ialegtrad_base(faixas, n, NULL, "en") == &faixas[3]);
   faixas[3].tipo = LING_LEG_FORCADA;
   assert(ialegtrad_base(faixas, n, NULL, "en") == &faixas[0]);
+  { int idx[8];
+    int total = ialegtrad_base_listar(faixas, n, idx, 8);
+    assert(total == 2 && idx[0] == 0 && idx[1] == 4); }
 
   LegUiCand recusadas[] = {
     {.id="iatrad-1", .idioma="eng", .formato="SRT"},

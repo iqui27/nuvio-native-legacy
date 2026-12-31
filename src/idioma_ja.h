@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "承認を待っています · 残り %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "承認待ち · あと%d分有効"),
   T("Aguardando aprovação · vale por mais %d s", "承認待ち · あと%d秒有効"),
+  T("Aguardando as falas…", "セリフを待っています…"),
   T("Aguardando atividade em comum", "共通のアクティビティ待機中"),
   T("Aguardando celular", "スマートフォン待機中"),
   T("Aguardando confirmação…", "確認を待っています…"),

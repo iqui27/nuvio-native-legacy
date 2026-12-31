@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "En attente d’approbation · reste %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "En attente d'approbation · encore %d min"),
   T("Aguardando aprovação · vale por mais %d s", "En attente d'approbation · encore %d s"),
+  T("Aguardando as falas…", "En attendant le dialogue…"),
   T("Aguardando atividade em comum", "En attente d'activité commune"),
   T("Aguardando celular", "En attente du téléphone"),
   T("Aguardando confirmação…", "En attente de confirmation…"),
