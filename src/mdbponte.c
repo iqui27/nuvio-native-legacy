@@ -344,6 +344,10 @@ static pthread_cond_t condFio = PTHREAD_COND_INITIALIZER;
 static int fioVivo;
 static time_t ultimoPull;
 static unsigned long long gerDoPull;   // troca de perfil/conta rearma o pull
+// Recuo do pull que falhou. O fio acorda a cada 60 s E a cada gesto, e cada
+// tentativa recomeca da pagina 1: sem isto a cota da API iria embora em rajadas.
+static time_t pullDepoisDe;
+static int pullFalhas;
 
 static int puxarVistos(unsigned long long ger, uint64_t sessao) {
   MdbPagina pagina;
@@ -353,8 +357,17 @@ static int puxarVistos(unsigned long long ger, uint64_t sessao) {
     MdbResultado r = mdblist_sync_ler(ger, MDB_LE_WATCHED, NULL,
                                       cursor[0] ? cursor : NULL, 250, &pagina);
     if (r.estado != MDB_OK) {
-      if (paginas) break;   // o que ja entrou fica; o resto vem na proxima volta
-      printf("[mdb] pull de vistos recusado: estado %d http %d\n", (int)r.estado, r.http);
+      // O que ja entrou fica (a aplicacao so marca), mas o pull NAO conta como
+      // feito: contar deixava o resto para dali a 6 h.
+      printf("[mdb] pull de vistos recusado: estado %d http %d pagina %d\n",
+             (int)r.estado, r.http, paginas + 1);
+      // Sem resposta e sem pagina (sem rede, freio de 429 em pe) nao gastou
+      // cota: a volta de 60 s serve. O resto dobra a espera, ate as 6 h.
+      if (paginas || r.http) {
+        int espera = MDB_PASSO_S << (pullFalhas < 9 ? pullFalhas++ : 9);
+        if (espera > MDB_PULL_INTERVALO_S) espera = MDB_PULL_INTERVALO_S;
+        pullDepoisDe = time(NULL) + espera;
+      }
       return -1;
     }
     total += aplicarPagina(pagina.json, sessao);
@@ -364,6 +377,8 @@ static int puxarVistos(unsigned long long ger, uint64_t sessao) {
     mdblist_pagina_limpar(&pagina);
     if (!temMais || paginas >= 40) break;
   }
+  pullFalhas = 0;
+  pullDepoisDe = 0;
   printf("[mdb] pull de vistos: %d titulos/episodios aplicados em %d paginas\n", total, paginas);
   return total;
 }
@@ -381,8 +396,8 @@ static void ciclo(void) {
   }
   // Pull de vistos na cadencia. A sessao vai na aplicacao dos episodios.
   time_t agora = time(NULL);
-  if (ger != gerDoPull) { gerDoPull = ger; ultimoPull = 0; }
-  if (agora - ultimoPull >= MDB_PULL_INTERVALO_S) {
+  if (ger != gerDoPull) { gerDoPull = ger; ultimoPull = 0; pullDepoisDe = 0; pullFalhas = 0; }
+  if (agora - ultimoPull >= MDB_PULL_INTERVALO_S && agora >= pullDepoisDe) {
     uint64_t sessao = nv_perfil_sessao_ler();
     if (puxarVistos(ger, sessao) >= 0) ultimoPull = agora;
   }
