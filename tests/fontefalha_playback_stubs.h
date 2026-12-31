@@ -16,7 +16,8 @@ void p2p_cancelar(void) { assert(sair || !aberto); }
 int player_fonte_fora_cache(void) { return 0; }
 float player_posicao_seg(void) { return (float)posicao; }
 int player_retido(void) { return 0; }
-int stream_folha_aberta(void) { return 0; }
+static int folhaNaTela;   // 1 = a folha aberta pelo app conta como aberta
+int stream_folha_aberta(void) { return folhaNaTela && folhas; }
 int addonguia_aberto(void) { return 0; }
 void addonguia_falha(void) { guias++; }
 int stream_regra_bloqueou(void) { return 0; }
@@ -57,7 +58,7 @@ static int trocaSense;
 int farol_julgar(int sintoma) { assert(reservaSense && sintoma == RES_S_NAO_COMECA); return 1; }
 void farol_registrar_acao(int acao) { assert(acao == FAROL_A_FONTE_OUTRO_FORMATO); }
 void farol_registrar_consertou(int acao) { foraDoCenario(__func__); }
-void farol_registrar_resultado(int acao, int ok) { assert(acao == FAROL_A_FONTE_OUTRO_FORMATO && ok); }
+void farol_registrar_resultado(int acao, int ok) { assert(acao == FAROL_A_FONTE_OUTRO_FORMATO && (ok || folhaNaTela)); }
 const FarolVeredito *farol_veredito(void) {
   static FarolRegra regra = { .acao = FAROL_A_FONTE_OUTRO_FORMATO };
   static FarolVeredito v = { .regra = &regra };
