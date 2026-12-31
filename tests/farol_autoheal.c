@@ -270,7 +270,10 @@ enum { FAAD_OK = 1 };
 static int isolavel, buscas;
 static int farolacao_addon_isolar_lento(void) { return isolavel; }
 static void buscarParaPlayerModo(int m) { (void)m; buscas++; }
-static void player_erro_fonte_motivo(const char *a, const char *b) { erroTitulo = a; (void)b; }
+static const char *erroDica;
+static void player_erro_fonte_motivo(const char *a, const char *b) { erroTitulo = a; erroDica = b; }
+static int foraDoCache;
+static int debrid_fora_de_cache(void) { return foraDoCache; }
 static void player_erro_fonte(void) { errosGenericos++; }
 static void nomeParaFolha(void) {}
 static void stream_folha_abrir(void) {}
@@ -577,6 +580,12 @@ static void testa_escalada_sem_internet(void) {
   semInternet = 0;
   senseEscalarErroVOD(2);
   assert(!strcmp(erroTitulo, "A fonte não respondeu a tempo."));
+  assert(strstr(erroDica, "Teste de velocidade"));
+  foraDoCache = 1;   // o aviso do torrent fora do cache nao se perde com a causa
+  senseEscalarErroVOD(3);
+  assert(!strcmp(erroTitulo, "A fonte respondeu, mas não entregou dados suficientes."));
+  assert(!strcmp(erroDica, "As fontes torrent desta lista não estão no cache do debrid"));
+  foraDoCache = 0;
 }
 
 // O Sense nao resolveu e so resta outro corte: pergunta, sem cartao nem folha.

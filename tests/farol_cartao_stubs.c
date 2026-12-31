@@ -99,3 +99,5 @@ int visto_episodios(const char *id, const char *tipo, const VistoPar *pares,
                     int n, int visto, int destinos) { return 0; }
 int visto_titulo(const char *id, const char *tipo, const int *temporadas,
                  int n, int visto, int destinos) { return 0; }
+void ialegtrad_serie(const char *tipo, const char *id) { (void)tipo; (void)id; }
+int ialegtrad_serie_ligada(void) { return 0; }

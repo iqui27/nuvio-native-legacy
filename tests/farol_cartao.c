@@ -876,9 +876,50 @@ static void testar_promessas(void) {
     assert(farol_veredito()->regra->codigo == FAROL_C_REDE_NAO_CHEGA);
     assert(!strcmp(erroTitulo, rede[i].provada ? FT_REDE_NAO_CHEGA_L1
                                                : "Sua conexão não chegou até a fonte."));
-    assert(!strcmp(erroDica, rede[i].provada ? FT_REDE_NAO_CHEGA_L2
+    // Sem outra fonte, a frase nao promete separar uma.
+    assert(!strcmp(erroDica, rede[i].provada ? "Abra Fontes para escolher outra opção ou recarregar."
         : "Confira a internet da TV e tente de novo, ou escolha outra fonte."));
     assert(erroFarolAcao == FAROL_A_RECONECTAR_REDE);
+    player_encerrar();
+  }
+  resetCenario();
+  duasFontes();
+  c_redeTemOk = 1; c_redeHaMs = 1000;
+  falhar(redeErro);
+  assert(!strcmp(erroDica, FT_REDE_NAO_CHEGA_L2));
+  // Corrigir a causa com o cartao na tela nao mexe no foco nem conta outro erro.
+  { uint64_t seq = player_ultimo_erro_seq();
+    erroBotao = 1; erroAnim = 1.0f;
+    player_erro_fonte_corrigir("titulo novo", "dica nova");
+    assert(!strcmp(erroTitulo, "titulo novo") && !strcmp(erroDica, "dica nova"));
+    assert(erroBotao == 1 && erroAnim == 1.0f && player_ultimo_erro_seq() == seq); }
+  player_encerrar();
+
+  // Formato repetido: "outro formato" so com outro formato; sem ele, a
+  // alternativa da regra em vez de cartao sem botao.
+  for (int caso = 0; caso < 3; caso++) {   // sem outra, mesmo formato, outro
+    resetCenario();
+    if (caso) {
+      Stream l[2] = {
+        mkStream("2160p Remux", "https://cdn.invalid/f0.mkv", 2160, 4000, 0),
+        mkStream("1080p WEB-DL", caso == 2 ? "https://cdn.invalid/f1.mp4"
+                                           : "https://cdn.invalid/f1.mkv", 1080, 1500, 0),
+      };
+      stream_definir_lista(l, 2);
+      stream_definir_atual(0);
+    }
+    FarolFatos f;
+    farolregra_fatos_iniciar(&f);
+    f.plat = FP_ANDROID;
+    f.addonsQtd = 1;
+    f.erro.classe = FC_FORMATO;
+    f.falhasSeguidas = 2;
+    f.externoDisponivel = 0;
+    farol_teste_fatos(&f);
+    player_abrir(0, NULL);
+    player_erro_fonte();
+    assert(farol_veredito()->regra->codigo == FAROL_C_TV_FORMATO_REPETE);
+    assert(erroFarolAcao == (caso == 2 ? FAROL_A_FONTE_OUTRO_FORMATO : FAROL_A_LIMPAR_CACHE));
     player_encerrar();
   }
 
@@ -1135,7 +1176,9 @@ static void testar_acoes_fonte_dv_dts_menor(void) {
     farol_teste_fatos(&casos[i].fx);
     player_abrir(0, NULL);
     player_erro_fonte();
-    assert(erroFarolAcao == FAROL_A_NENHUMA && erroBotoesN() == 3);
+    // Sem fonte menor a alternativa da regra (buffer) vale; sem DTS nao ha.
+    assert(!i ? erroFarolAcao == FAROL_A_NENHUMA && erroBotoesN() == 3
+             : erroFarolAcao == FAROL_A_BUFFER_MAIOR && erroBotoesN() == 4);
     assert(!strcmp(erroDica, "Tente a próxima fonte ou abra Fontes para escolher outro formato."));
     player_encerrar();
   }

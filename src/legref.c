@@ -386,7 +386,10 @@ static LegendaDocumento *montar(const Faixa *f, Evento *ev, int n, uint64_t sess
   if (ass) {
     if (f->priv && f->nPriv > 0) anexar(&b, (const char *)f->priv, strnlen((const char *)f->priv, (size_t)f->nPriv));
     if (!b.s || !strstr(b.s, "[Events]"))
-      anexar(&b, "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n", 88);
+    {
+      static const char eventos[] = "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+      anexar(&b, eventos, sizeof eventos - 1);
+    }
     else anexar(&b, "\n", 1);
   }
   for (i = 0; i < n; i++) {

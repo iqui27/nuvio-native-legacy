@@ -158,6 +158,7 @@ int stream_proxima_vod(int i) { (void)i; legadas++; return semProxima ? -1 : 1; 
 static int trocaDesligada;
 int ajustes_fonte_repor(void) { return trocaDesligada ? 0 : 2; }
 int debrid_servico_disponivel(int servico) { return servico == 0 || servico == 1; }
+int debrid_fora_de_cache(void) { return 0; }
 const char *i18n(const char *s) { return s; }
 void marco(const char *s) {
   if (vencerNaAntecipada && !strcmp(s, "fonte: tocando enquanto confere")) {

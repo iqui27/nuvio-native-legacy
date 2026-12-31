@@ -62,6 +62,14 @@ static int pausado;
 #define fonteFalhaLista 0u
 #define stream_falha_tem_saida(...) 1
 static int addons_n(void) { return nAddons; }
+static int desligado = -1;
+static int addons_ativo(int i) { return i != desligado; }
+static int playerFalhou, cartaoOffline;
+static int player_fonte_falhou(void) { return playerFalhou; }
+static int addons_motivo_vazio_dica(char *d, unsigned n, const char **dica) {
+  snprintf(d, n, "sem internet"); *dica = "confira"; return 2;
+}
+static void player_erro_fonte_corrigir(const char *a, const char *b) { (void)a; (void)b; cartaoOffline++; }
 static const char *addons_base(int i) {
   static const char *const b[] = { "https://addon0.exemplo.com/chave-secreta/x", "https://addon1.exemplo.com/chave-secreta" };
   return b[i];
@@ -137,6 +145,24 @@ int main(void) {
   }
   // Queda real com add-ons: ninguem responde, nao troca.
   zerar(); internet = 0; demora = 0; assert(!travar(120000) && rede_saude_offline());
+  // Add-on desligado nao e contatado, mesmo sendo o unico que sobra.
+  zerar(); internet = 1; bloqueio = 1; demora = 0; nAddons = 1; desligado = 0; pedidosAddon = 0;
+  travar(30000); assert(!pedidosAddon);
+  desligado = -1;
+  // Busca sem resposta antes dos 5 s: o cartao ja na tela pergunta e corrige.
+  for (internet = 0; internet <= 1; internet++) {
+    int online = internet;
+    zerar(); internet = online; bloqueio = 0; nAddons = 1; cartaoOffline = 0;
+    aguardandoFonte = 0; playerFalhou = 1;
+    rede_saude_nota(7, "https://addon0.exemplo.com/");
+    cartaoSemResposta = relogio;
+    for (int q = 0; q < 200 && cartaoSemResposta; q++) {
+      relogio += 100; vigiarCartaoSemResposta();
+      for (int i = 0; i < 8; i++) if (fios[i].vivo) { fios[i].vivo = 0; fios[i].fio(fios[i].arg); }
+    }
+    assert(cartaoOffline == !online && !cartaoSemResposta);
+    internet = online;
+  }
   bloqueio = nAddons = 0; redesonda_extra("");
   { char o[160];
     static const char *const fora[] = { "http://a.com/x", "https://192.168.0.9/x", "https://172.16.0.2:7000", "https://nas.local/x",
