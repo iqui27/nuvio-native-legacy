@@ -84,6 +84,7 @@ static void checkDirection(const char *prefix) {
   ponteiro_desenhar();
   GfxRect mirrored = target(0, 0), neighbor = target(0, 1);
   assert(fabsf(first.x + first.w + mirrored.x - homeConteudoX() - homeConteudoDireita()) < 1);
+  shot(prefix, 0, "AUTO-RTL");
   assert(neighbor.x + neighbor.w < mirrored.x);
   assert(fabsf(ancoraFoco.x - mirrored.x) < 1 && foco.coluna == 0);
   shot(prefix, 0, "RTL");
@@ -139,10 +140,10 @@ static void checkDirection(const char *prefix) {
 }
 
 // #260: forma automática (FILEIRA_NORMAL) da Home clássica de TV.
-static void checkDirectionAuto(const char *prefix) {
+static void checkDirectionAuto(const char *prefix, int landscape) {
   assert(menu_iniciar());
   assert(!homeRtlExperimental && !ajustes_menu_topo());
-  assert(fileiras[0].tipo == FILEIRA_NORMAL && !ajustes_posteres_deitados());
+  assert(fileiras[0].tipo == FILEIRA_NORMAL && ajustes_posteres_deitados() == landscape);
   GfxRect first = target(0, 0), next = target(0, 1);
   assert(first.x + first.w < next.x);
   shot(prefix, 0, "AUTO-LTR");
@@ -155,9 +156,9 @@ static void checkDirectionAuto(const char *prefix) {
   frames(1);
   ponteiro_desenhar();
   GfxRect mirrored = target(0, 0), neighbor = target(0, 1);
+  shot(prefix, 0, "AUTO-RTL");
   assert(neighbor.x + neighbor.w < mirrored.x);
   assert(fabsf(ancoraFoco.x - mirrored.x) < 1 && foco.coluna == 0);
-  shot(prefix, 0, "AUTO-RTL");
   const PonteiroAlvo *targets;
   int count = ponteiro_teste_lista(&targets);
   for (int col = 1; col >= 0; col--) {
@@ -206,7 +207,7 @@ static void checkDirectionAuto(const char *prefix) {
   assert(row2Next.x + row2Next.w < row2First.x);
   key(SDLK_LEFT);
   assert(foco.coluna == 1 && !home_pediu_menu());
-  puts("PASS Home RTL: automatic portrait rows");
+  puts("PASS Home RTL: automatic rows");
 }
 
 int main(int argc, char **argv) {
@@ -230,13 +231,15 @@ int main(int argc, char **argv) {
   enum { ROWS = 3, ITEMS = 24 };
   static CatItem items[ROWS * ITEMS];
   static CatFileira rows[ROWS];
+  const int landscape = getenv("NUVIO_TEST_HOME_RTL_LANDSCAPE") != NULL;
+  const int testRtlAuto = landscape || getenv("NUVIO_TEST_HOME_RTL_AUTO") != NULL;
   for (int r = 0; r < ROWS; r++) {
     snprintf(rows[r].chave, sizeof rows[r].chave, "scroll_%d_movie", r);
     snprintf(rows[r].titulo, sizeof rows[r].titulo, "Catalogue %d", r + 1);
     snprintf(rows[r].tipo, sizeof rows[r].tipo, "movie");
     rows[r].ini = r * ITEMS; rows[r].n = ITEMS;
     fil_registrar(rows[r].chave, rows[r].titulo, "Offline", "Filmes", ITEMS);
-    if (!getenv("NUVIO_TEST_HOME_RTL_AUTO"))
+    if (!testRtlAuto)
       assert(fil_definir_tipo(rows[r].chave, FIL_TIPO_CARTAZ));
   }
   for (int i = 0; i < ROWS * ITEMS; i++) {
@@ -248,7 +251,6 @@ int main(int argc, char **argv) {
     snprintf(items[i].backdrop, sizeof items[i].backdrop, "deploy/app/art/%02d.jpg", i % 8);
   }
   cat_definir_tudo(items, ROWS * ITEMS, rows, ROWS);
-  const int testRtlAuto = getenv("NUVIO_TEST_HOME_RTL_AUTO") != NULL;
   const int testRtl = getenv("NUVIO_TEST_HOME_RTL") != NULL || testRtlAuto;
   for (int layout = 0; layout < HOME_LAYOUT_N; layout++) {
     char path[1024];
@@ -257,13 +259,12 @@ int main(int argc, char **argv) {
     fprintf(file, "homeLayoutLocal %d\nvidroLocal 1\nanimacoes 0\n"
                   "focusedPosterBackdropExpandEnabled %d\ntrailerHero 1\nsocialLocal 1\nidioma 0\n", layout, !testRtl);
     if (testRtl) fprintf(file, "focusedPosterBackdropExpandDelaySeconds 1\n");
-    // Padrao de fabrica: posteres deitados ligados. A fatia AUTO exige retrato.
-    if (testRtlAuto) fprintf(file, "modernLandscapePostersEnabled 1\nformaCartoesLocal 0\n");
+    if (testRtlAuto) fprintf(file, "modernLandscapePostersEnabled %d\nformaCartoesLocal 0\n", !landscape);
     fclose(file); ajustes_dir(getenv("NUVIO_DADOS"));
     home_ir_topo(); frames(120);
     key(SDLK_DOWN); frames(90);
     assert(nFileiras == ROWS && foco.fileira == 0 && !focoHero);
-    if (testRtlAuto) { checkDirectionAuto(argv[1]); break; }
+    if (testRtlAuto) { checkDirectionAuto(argv[1], landscape); break; }
     if (testRtl) { checkDirection(argv[1]); break; }
     for (int i = 0; i < 12; i++) { key(SDLK_RIGHT); frames(2); }
     printf("L%d: rapid right row=%d column=%d type=%d x=%.2f velocity=%.2f\n",
