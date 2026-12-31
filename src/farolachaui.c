@@ -21,6 +21,7 @@
 #include "tex_cache.h"
 #include "text.h"
 #include "artechega.h"
+#include "focoprof.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -1673,7 +1674,7 @@ static void painel_acha(GfxRect r, float raioPx, float a) {
 static void desenha_card(int i, const CatItem *ci, float x, float y,
                          float cw, float ch, float clipTop, float clipBot, float a) {
   float f = S.animCard[i];
-  float esc = 1.0f + 0.05f * f;
+  float esc = 1.0f + foco_d1(0.05f) * f;
   GfxRect p = {
     x - cw * (esc - 1.0f) * 0.5f,
     y - ch * (esc - 1.0f) * 0.5f - 6.0f * f,

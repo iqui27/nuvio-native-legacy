@@ -2478,7 +2478,7 @@ static void rotuloPesos(TxtEstilo leve, TxtEstilo forte, const char *rot, float 
 static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f, float a,
                           float tinta, int listaTv) {
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
-  float lum = .72f + .28f * k;
+  float lum = anim_mistura(plrui_apoio(.72f), 1.0f, k);
   int cr = 243, cg = 242, cb = 239;
   if (tinta >= 0.0f) {
     cr = cg = cb = (int)(tinta * 255.0f + 0.5f);

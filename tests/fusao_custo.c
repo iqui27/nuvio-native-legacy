@@ -69,8 +69,7 @@ static void custoQuadro(GLuint arte, int via, int muda, int fundir, int i, int a
   }
   gfx_arte_cover(caixa, arte, 1.35f, 0, 0, .21f * (1 - fade) / (1 - .21f * fade));
   if (fundir) {
-#if NV_LAB_FUSAO_HOME
-    if (via != C_OPACA) {
+    if (via != C_OPACA && luzDinSeletiva()) {
       assert(progAtual == GFX_NMODOS + 2 + PV_N && !luzDinAnaliticaFalhou);
       if (aquecer && !i) {
         GLfloat fonte = -1;
@@ -78,9 +77,7 @@ static void custoQuadro(GLuint arte, int via, int muda, int fundir, int i, int a
         glGetUniformfv(luzDinAnalitica.prog, luzDinAnalitica.foco, &fonte);
         assert(fonte == (via == C_GERAL ? LUZ_GERAL : LUZ_TABELA));
       }
-    } else
-#endif
-    {
+    } else {
       assert(progAtual == GFX_LUZ_DIN);
       if (aquecer && !i) custoPrograma(progs[GFX_LUZ_DIN].prog);
     }
@@ -140,7 +137,7 @@ static void custoRegistrar(FILE *csv, JanelaCusto *j, int bloco, const char *ord
   double mediana = .5 * (j->lote[C_LOTES / 2 - 1] + j->lote[C_LOTES / 2]);
   fprintf(csv, "%d,%s,%d,%c,%d,%s,%d,%s,%d,%d,%d,%.8f,%.8f,%.8f,%.8f,%.8f,%.8f,%.8f,%llu,%ld\n",
           bloco, ordem, pos, ordem[pos - 1], cena, nomeVia[via], muda,
-          !fundir ? "separada" : NV_LAB_FUSAO_HOME ? "seletiva" : "atual",
+          !fundir ? "separada" : luzDinSeletiva() ? "seletiva" : "atual",
           C_LOTES, C_QUADROS, 3 - fundir, j->envio / C_N, j->parede / C_N, j->cpu / C_N,
           j->quadro[(95 * C_N + 99) / 100 - 1], j->quadro[(99 * C_N + 99) / 100 - 1],
           mediana, j->lote[C_LOTES - 1], (unsigned long long)j->rssAmostrado, j->rssMaxProcesso);
@@ -170,7 +167,7 @@ int main(int argc, char **argv) {
   const char *ordem = argv[2];
   assert(bloco >= 1 && bloco <= 5 && pos >= 1 && pos <= 4);
   assert(!strcmp(ordem, "ABBA") || !strcmp(ordem, "BAAB"));
-  assert(ordem[pos - 1] == (NV_LAB_FUSAO_HOME ? 'B' : 'A'));
+  assert(ordem[pos - 1] == (luzDinSeletiva() ? 'B' : 'A'));
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0 && SDL_GetPerformanceFrequency());
   SDL_Window *janela = SDL_CreateWindow("fusao_custo", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);

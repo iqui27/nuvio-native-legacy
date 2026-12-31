@@ -285,7 +285,7 @@ static void pcCartaz(const PecaResposta *p, int i, GfxRect r, float v, int vivo,
   GfxRect g = dkCartazFoco(r, 16.0f, v, a);
   pcAlvo(r, PZ_ITEM, i, vivo);
   pcArte(g, e->img, 16.0f, r.w, e->tipo == PI_PESSOA ? "aj_user-round" : "aj_film", a);
-  if (v > 0.001f && !ajustes_foco_branco()) spAroFoco(g, 16.0f / g.w, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
+  if (v > 0.001f && !ajustes_foco_branco()) spAroFoco(g, gfx_raio_px(g, 16.0f), 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
   dkTexto(21, 600, e->rot[0] ? e->rot : e->nome, NV_C_GLASS_FG, r.x + 4.0f, r.y + 342.0f + d, r.w - 8.0f, a);
   dkTexto(19, 500, e->sub, NV_C_GLASS_FG_66, r.x + 4.0f, r.y + 374.0f + d, r.w - 8.0f, a);
 }

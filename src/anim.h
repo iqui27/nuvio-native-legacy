@@ -34,10 +34,16 @@ __attribute__((weak)) unsigned anim_quadro_id = 0;
 // periodo o passo e o multiplo, e a sobra vai para o proximo (o relogio nao deriva).
 // Longe dele (painel em outra taxa) vale a medida. `teto`: depois de um quadro
 // perdido a animacao continua de onde estava em vez de saltar.
+// A taxa nominal: o SDL do Android trunca 23,976 / 29,97 / 59,94 / 119,88 para 23 / 29 / 59 / 119.
+static inline int anim_hz_nominal(int hz) {
+  int c = hz + 1;
+  return c == 24 || c == 30 || c == 48 || c == 60 || c == 120 || c == 144 || c == 240 ? c : hz;
+}
 static inline float anim_passo_tela(float dt, int hz, float teto, float *resto) {
-  if (hz > 0 && dt > 0.0f && dt <= teto) {
+  // A 24 Hz o quadro tem 41,7 ms: o mesmo tremor passa de 50 e nao e pausa.
+  if (hz > 0 && dt > 0.0f && dt <= fmaxf(teto, 1.35f / (float)hz)) {
     float t = 1.0f / (float)hz, total = dt + *resto, n = floorf(total / t + 0.5f);
-    if (n >= 1.0f && fabsf(total - n * t) < 0.35f * t) { *resto = total - n * t; return n * t; }
+    if (n >= 1.0f && fabsf(total - n * t) < 0.35f * t) { *resto = total - n * t; return fminf(n * t, teto); }
   }
   *resto = 0.0f;
   return dt > teto ? teto : dt;
@@ -47,6 +53,16 @@ static inline float anim_passo_tela(float dt, int hz, float teto, float *resto) 
 static inline float anim_mola(float atual, float alvo, float dt, float rigidez) {
   if (anim_politica_reduzida) return alvo;
   return atual + (alvo - atual) * (1.0f - expf(-rigidez * dt));
+}
+// `x += (alvo - x) * dt * k` depende da taxa. Esta e a fracao de um quadro que da a
+// MESMA curva daquela conta a 60 Hz em qualquer outra taxa (k < 60).
+static inline float anim_fracao60(float dt, float k) {
+  return dt > 0.0f ? 1.0f - powf(1.0f - k / 60.0f, dt * 60.0f) : 0.0f;
+}
+// Para quem desenha sem receber `dt`: a fracao `c` que a 60 Hz andava por quadro.
+// Sem roteador vai direto ao alvo; o quadro de dt zero (volta do segundo plano) fica onde esta.
+static inline float anim_fracao_quadro(float c) {
+  return anim_dt_quadro > 0.0f ? anim_fracao60(anim_dt_quadro, c * 60.0f) : anim_quadro_id ? 0.0f : 1.0f;
 }
 static inline float anim_clamp(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -65,6 +81,32 @@ static inline void anim_mola_exata(float *x, float *v, float alvo, float dt, flo
     *v = e * (-a * (d * c + b * s) + q * (b * c - d * s));
   }
   if (fabsf(*x - alvo) < 0.0005f && fabsf(*v) < 0.002f) { *x = alvo; *v = 0.0f; }
+}
+// A MOLA DA ILHA EM QUALQUER TAXA. A curva aprovada foi vista a 60 Hz com quatro
+// subpassos por quadro, isto e, passos semi-implicitos de 1/240 s. Dividir o dt
+// por quatro muda o passo com a taxa, e com ele a curva. Aqui o MESMO passo de
+// 1/240 s e elevado a dt*240 (potencia fechada da matriz 2x2): a 60 Hz sai a
+// curva de sempre, e as outras taxas leem pontos dela.
+static inline float anim_mola_ilha(float *v, float x, float alvo, float dt, float w, float z) {
+  const float h = 1.0f / 240.0f;
+  float d = x - alvo, v0 = *v, q = w * h, D = 1.0f - 2.0f * z * q;
+  if (anim_politica_reduzida) { *v = 0.0f; return alvo; }
+  if (dt <= 0.0f || w <= 0.0f || (d == 0.0f && v0 == 0.0f)) return x;
+  if (dt > 0.05f) dt = 0.05f;
+  if (D < 0.01f) { anim_mola_exata(&x, v, alvo, dt, w, z); return x; }   // rigida demais para 1/240 s
+  float n = dt * 240.0f, m = 1.0f - z * q - 0.5f * q * q;   // m = meio traco
+  float a = z * q - 0.5f * q * q, k = z + 0.5f * q;         // a = desvio da diagonal
+  float s = q * sqrtf(fabsf(k * k - 1.0f)), c, e;           // autovalores m +- s (ou +- i s)
+  if (s < 1e-4f) { c = powf(m, n); e = n * c / m; }
+  else if (k < 1.0f) {
+    float r = powf(D, 0.5f * n), t = n * atan2f(s, m);
+    c = r * cosf(t); e = r * sinf(t) / s;
+  } else {
+    float p = powf(m + s, n), u = powf(m - s, n);
+    c = 0.5f * (p + u); e = 0.5f * (p - u) / s;
+  }
+  *v = c * v0 + e * (-w * q * d - a * v0);
+  return alvo + c * d + e * (a * d + h * D * v0);
 }
 static inline float anim_mistura(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -92,6 +134,12 @@ static inline float anim_mistura(float a, float b, float t) { return a + (b - a)
 //
 // `v` e a velocidade, guardada pelo chamador junto da posicao. `w` e a
 // frequencia em rad/s e vale o k da cauda medida.
+//
+// INVERTER: hoje a mola PARA no instante em que o alvo passa para tras e recomeca
+// do zero, como na 2.0.8. `anim_inversao_continua` conserva a velocidade (o gesto
+// vira em arco). Muda a sensacao da rolagem: fica DESLIGADA ate o dono decidir;
+// NUVIO_INVERSAO=1 liga na bancada (main.c).
+__attribute__((weak)) int anim_inversao_continua = 0;
 static inline float anim_mola2(float *v, float atual, float alvo, float dt, float w) {
   // Um quadro perdido (aba escondida, decode longo) nao pode virar um passo
   // gigante. A forma fechada evita o overshoot do Euler semi-implicito e
@@ -99,7 +147,7 @@ static inline float anim_mola2(float *v, float atual, float alvo, float dt, floa
   if (anim_politica_reduzida) { *v = 0.0f; return alvo; }
   if (dt <= 0.0f || w <= 0.0f) return atual;
   if (dt > 0.05f) dt = 0.05f;
-  if ((alvo - atual) * (*v) < 0.0f) *v = 0.0f;
+  if (!anim_inversao_continua && (alvo - atual) * (*v) < 0.0f) *v = 0.0f;
   float x = atual - alvo;
   float e = expf(-w * dt);
   float c = (*v + w * x) * dt;
@@ -191,22 +239,30 @@ static inline void anim_expande(float *largura, float *rotulo, float alvo,
 //
 // Parado (x == 0 e alvo == 0) o passo sai na primeira comparacao. Com a
 // politica reduzida nao ha movimento nenhum: bater nao arma e o passo zera.
-typedef struct { float x, v, alvo; } AnimBorda;
+// `ida` = segundos que faltam da ida. Virar "no quadro em que passou de 90%" fazia
+// o pico e a hora da volta dependerem da taxa; aqui vale o instante de 60 Hz.
+typedef struct { float x, v, alvo, ida; } AnimBorda;
 #define ANIM_BORDA_IDA   32.0f   // rigidez da ida: ~90% em 70 ms
 #define ANIM_BORDA_VOLTA NV_MOTION_GLIDE_W   // w da volta, o mesmo NV_MOLA2_SCROLL do deslize
 static inline void anim_borda_bater(AnimBorda *b, float amplitude) {
   if (anim_politica_reduzida) return;
+  float r = amplitude != 0.0f ? 1.0f - b->x / amplitude : 0.0f;   // quanto falta, de 0 a 1
+  float n = r > 0.1f ? ceilf(logf(r * 10.0f) * 60.0f / ANIM_BORDA_IDA - 0.001f) : 1.0f;
   b->alvo = amplitude;
   b->v = 0.0f;
+  b->ida = fmaxf(n, 1.0f) / 60.0f;
 }
 // 1 enquanto ha deslocamento a desenhar.
 static inline int anim_borda_passo(AnimBorda *b, float dt, int reduzida) {
   if (b->x == 0.0f && b->alvo == 0.0f) return 0;
   if (reduzida || anim_politica_reduzida) { b->x = b->v = b->alvo = 0.0f; return 0; }
   if (b->alvo != 0.0f) {
-    b->x = b->x + (b->alvo - b->x) * (1.0f - expf(-ANIM_BORDA_IDA * dt));
-    if (fabsf(b->x) >= fabsf(b->alvo) * 0.9f) { b->alvo = 0.0f; b->v = 0.0f; }
-    return 1;
+    float t = fminf(dt, b->ida);
+    b->x = b->x + (b->alvo - b->x) * (1.0f - expf(-ANIM_BORDA_IDA * t));
+    b->ida -= t; dt -= t;
+    if (b->ida > 1e-5f) return 1;
+    b->alvo = 0.0f; b->v = 0.0f;
+    if (dt <= 1e-5f) return 1;      // o resto do quadro ja e volta
   }
   b->x = anim_mola2(&b->v, b->x, 0.0f, dt, ANIM_BORDA_VOLTA);
   if (fabsf(b->x) < 0.25f) { b->x = b->v = 0.0f; return 0; }

@@ -340,7 +340,7 @@ static void cartaz(const MapaObra *obra, GfxRect r, float f, float a) {
   if(telefoneui_ativo())largura=fmaxf(largura,r.w*gfx_escala());
 #endif
   GLuint t = url && url[0] ? tex_obter_larg(url, largura) : 0;
-  float raio = 10.0f / r.w;
+  float raio = gfx_raio_px(r, 10.0f);
   if (f > 0.01f)
     gfx_rect((GfxRect){ r.x - 40.0f, r.y - 20.0f, r.w + 80.0f, r.h + 80.0f }, 0,
              GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.5f * f * a);
@@ -1348,7 +1348,7 @@ static float exNomeA(float f) { return anim_clamp(2.0f * f - 1.0f, 0.0f, 1.0f); 
 
 static void exsvCartaz(const CatItem *ci, GfxRect r, float f, float a) {
   const char *url = ci ? posterprov_card(ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
-  float raio = 19.0f / r.w;   /* F-04: raio 19 */
+  float raio = gfx_raio_px(r, 19.0f);   /* F-04: raio 19 */
   GLuint t = url && url[0] ? tex_obter_larg(url, EX_TEX_LARG) : 0;
   if (f > 0.01f)
     gfx_rect((GfxRect){ r.x - 40.0f, r.y - 20.0f, r.w + 80.0f, r.h + 80.0f }, 0,
@@ -1853,7 +1853,7 @@ static void desenharClimas(void) {
       float ang = nk == 1 ? -0.10f : (float)(ord - 1) * 0.12f - 0.06f;
       gfx_girar(ang, p.x + p.w * 0.5f, p.y + p.h * 0.5f);
       cartaz(&c->itens[k], p, 0.0f, a);
-      gfx_anel(p, 8.0f / p.w, 1.5f, 1, 1, 1, 0.55f * a);
+      gfx_anel(p, gfx_raio_px(p, 8.0f), 1.5f, 1, 1, 1, 0.55f * a);
       gfx_sem_girar();
     }
     if (c->n == 0) {

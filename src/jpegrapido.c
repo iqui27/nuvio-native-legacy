@@ -2,6 +2,41 @@
 #include "sdlcompat.h"
 #include <stdio.h>
 #include <string.h>
+#include "coricc.h"
+
+// NUVIO_OPT_OFF=icc: a arte sai com os numeros crus do arquivo, como antes.
+static int iccLigado(void) {
+  static int ligado = -1;
+  if (ligado < 0) {
+    const char *e = getenv("NUVIO_OPT_OFF"), *p = e;
+    int v = 1;
+    while (v && p && (p = strstr(p, "icc")) != NULL) {
+      if ((p == e || strchr(" ,;:", p[-1])) && (!p[3] || strchr(" ,;:", p[3]))) v = 0;
+      p += 3;
+    }
+    ligado = v;
+  }
+  return ligado;
+}
+int arte_srgb_mem(SDL_Surface *s, const unsigned char *dados, size_t n) {
+  CiFonte a = { dados, n, NULL };
+  return s && dados && iccLigado() && ciConverter(s, &a);
+}
+static int srgbDeFILE(SDL_Surface *s, FILE *f) {
+  CiFonte a = { NULL, 0, f };
+  long n;
+  if (!s || !iccLigado() || fseek(f, 0, SEEK_END) || (n = ftell(f)) < 0) return 0;
+  a.n = (size_t)n;
+  return ciConverter(s, &a);
+}
+int arte_srgb_arquivo(SDL_Surface *s, const char *caminho) {
+  FILE *f = s && caminho && iccLigado() ? fopen(caminho, "rb") : NULL;
+  int fez;
+  if (!f) return 0;
+  fez = srgbDeFILE(s, f);
+  fclose(f);
+  return fez;
+}
 
 #ifdef __EMSCRIPTEN__
 // ---------------------------------------------------------------- Tizen ----
@@ -104,6 +139,7 @@ static SDL_Surface *jpegEscalado(const unsigned char *dados, size_t n, int largM
   jpeg_finish_decompress(&cinfo);
   jpeg_destroy_decompress(&cinfo);
   free(linha);
+  arte_srgb_mem(s, dados, n);
   return s;
 }
 
@@ -150,6 +186,7 @@ SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int 
         SDL_RWops *rw = SDL_RWFromConstMem(dados, (int)n);
         s = rw ? IMG_Load_RW(rw, 1) : NULL;
         if (s) { if (larguraOriginal) *larguraOriginal = s->w; if (alturaOriginal) *alturaOriginal = s->h; }
+        arte_srgb_mem(s, dados, n);   // o canvas ja converte; o libpng nao
         return s;
       }
     }
@@ -160,6 +197,7 @@ SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int 
     { SDL_RWops *rw = SDL_RWFromConstMem(dados, (int)n);
       s = rw ? IMG_Load_RW(rw, 1) : NULL;
       if (s) { if (larguraOriginal) *larguraOriginal = s->w; if (alturaOriginal) *alturaOriginal = s->h; }
+      arte_srgb_mem(s, dados, n);
       return s; }
   }
   if (!memcmp(dados, "RIFF", 4) && !memcmp(dados + 8, "WEBP", 4))
@@ -246,6 +284,8 @@ SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int 
       memcpy((char *)s->pixels + (size_t)y * s->pitch,
              (char *)pixels + (size_t)y * info.stride, (size_t)info.width * 4);
     AndroidBitmap_unlockPixels(env, bitmap);
+    // Da API 26 em diante o decodeArtwork ja pede sRGB ao BitmapFactory.
+    if (SDL_GetAndroidSDKVersion() < 26) arte_srgb_mem(s, dados, n);
   }
   if (bitmap) {
     jclass bc = (*env)->GetObjectClass(env, bitmap);
@@ -426,6 +466,7 @@ static SDL_Surface *carregarDeFILE(FILE *f, int largMax,
   }
   lib.finish(&cinfo);
   lib.destroy(&cinfo);
+  srgbDeFILE(s, f);
   fclose(f);
   return s;
 }

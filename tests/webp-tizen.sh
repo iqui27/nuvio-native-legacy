@@ -74,7 +74,7 @@ open(sys.argv[1], 'wb').write(g)
 PY
 
 emcc tests/webp_tizen.c src/webp.c src/jpegrapido.c -o "$SAIDA/index.html" -O1 \
-  -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS='["png","jpg"]' -sUSE_LIBJPEG=1 -sWASM_BIGINT=0 \
+  -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS='["png","jpg"]' -sUSE_LIBJPEG=1 -sUSE_ZLIB=1 -sWASM_BIGINT=0 \
   -pthread -sPTHREAD_POOL_SIZE=2 \
   -sINITIAL_MEMORY=134217728 -sALLOW_MEMORY_GROWTH=0 \
   -sEXPORTED_FUNCTIONS='["_main","_malloc","_free"]' \

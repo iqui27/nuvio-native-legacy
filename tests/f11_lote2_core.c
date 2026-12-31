@@ -158,6 +158,7 @@ void plrilha_pedir(const PlrIlhaPedido *p) {
   stIlhaPedidos++;
   if (p && p->texto) snprintf(stIlhaTexto, sizeof stIlhaTexto, "%s", p->texto);
 }
+float plrui_apoio(float al) { return al; }
 void plrui_barra(float x, float y, float w, float f, float b, int fo, const float *c, int nc, float a) {
   (void)x; (void)y; (void)w; (void)f; (void)b; (void)fo; (void)c; (void)nc; (void)a;
 }

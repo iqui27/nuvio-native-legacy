@@ -1,5 +1,6 @@
 // Ver psestilos.h.
 #include "psestilos.h"
+#include "anim.h"
 #include "psparede.h"
 #include "gfx.h"
 #include "layout.h"
@@ -152,7 +153,7 @@ void psestilos_atualizar(float dt, const PSCena *c, int modo) {
   if (modo == PS_FUNDO_PROJETOR) graoGarantir();
   if (modo == PS_FUNDO_LUZ) {
     if (luzX < 0.0f || c->reduzida) luzX = c->xFoco;
-    else luzX += (c->xFoco - luzX) * (dt * 2.2f > 1.0f ? 1.0f : dt * 2.2f);
+    else luzX += (c->xFoco - luzX) * anim_fracao60(dt, 2.2f);
   }
   if (modo == PS_FUNDO_PROJETOR && anda) {
     int i;
