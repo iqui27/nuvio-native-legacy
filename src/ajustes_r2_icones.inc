@@ -301,6 +301,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_LIVETV_TURBO] = { "aj_wifi", NULL },
   [AJ_HOME_LAYOUT] = { "aj_layout-dashboard", NULL },
   [AJ_HOME_RTL] = { "aj_arrow-left-right", NULL },
+  [AJ_HERO_ACOES] = { "aj_play", NULL },
   [AJ_LANDSCAPE] = { "aj_rectangle-horizontal", "aj_rectangle-vertical" },
   [AJ_FUNDO_DIN] = { "aj_wallpaper", NULL },
   [AJ_FUNDO_DIN_COR] = { "aj_palette", NULL },
