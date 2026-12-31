@@ -38,8 +38,8 @@ TV em modo de desenvolvedor. Siga o passo a passo da ferramenta escolhida.
 
 ### LG · webOS
 
-Use o **IPK** padrão (`space.nuvio.native.legacy_2.0.8_arm.ipk`) no webOS 4 ou
-superior — para webOS 3.x, veja a seção de versões mais abaixo. A variante `arm-highcache.ipk` aumenta o cache de imagens e exige pelo
+Use o **IPK** padrão (`space.nuvio.native.legacy_2.0.8_arm.ipk`) no webOS 3 ou
+superior. A variante `arm-highcache.ipk` aumenta o cache de imagens e exige pelo
 menos 2 GB de RAM. A versão 2.1 ainda não está disponível para LG.
 
 **Como instalar.** No webOS, o caminho doméstico é o **Homebrew Channel** com a
@@ -132,13 +132,9 @@ Ver `tools/vidaa-instalar/README.md` para instrucoes detalhadas.
 ### Quais versoes de webOS
 
 webOS **4.x** e medido, numa C9. webOS **5+** e relatado funcionando por
-usuarios. webOS **3.x** tem uma build experimental na branch `webos3` — a secao
-de webOS 3 do [README](README.md) explica o que mudou, como foi verificado
-contra dumps de simbolo de firmware retail, e as tres coisas que essa
-verificacao NAO responde. Ninguem aqui tem uma TV webOS 3, entao trate como
-experimento: para esses aparelhos o
-[fork web](https://github.com/iqui27/NuvioTVSmart-legacy-webos) e a escolha mais
-segura.
+usuarios. webOS **3.x** e relatado funcionando por testadores (webOS 3.4.3) e
+usa o **mesmo pacote** de todo mundo. Muitos desses aparelhos não decodificam
+H.265 nem HDR e têm pouca RAM livre, então prefira fontes H.264 quando puder.
 
 ### Developer Mode
 
