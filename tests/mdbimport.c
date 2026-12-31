@@ -217,7 +217,69 @@ static void previaWeTrakr(void) {
   assert(f.chamadas == 2);
 }
 
+static MdbResultado lerRetomadasWe(void *ctx, unsigned long long geracao, const char *caminho,
+                                   const char *after, MdbPagina *pagina) {
+  WeFixture *f = ctx;
+  assert(geracao == f->geracao);
+  f->chamadas++;
+  if (!strcmp(caminho, "/sync/tracking/playing/movies?compact=true")) {
+    assert(!after);
+    pagina->json = strdup("[{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt11\"},"
+                          "\"playback\":{\"status\":\"paused\",\"progress_percent\":13.5}},"
+                          "{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt22\"},"
+                          "\"playback\":{\"status\":\"playing\",\"progress_percent\":100}}]");
+  } else {
+    assert(!strcmp(caminho, "/sync/tracking/playing/episodes?compact=true"));
+    if (!after) {
+      pagina->json = strdup("[{\"type\":\"episode\",\"ids\":{\"imdb\":\"tt99\"},"
+                            "\"show_ids\":{\"imdb\":\"tt22\"},\"season_number\":0,\"number\":1,"
+                            "\"playback\":{\"status\":\"playing\",\"progress_percent\":44.01}},"
+                            "{\"type\":\"episode\",\"ids\":{\"imdb\":\"tt98\"},"
+                            "\"season_number\":0,\"number\":2,"
+                            "\"playback\":{\"status\":\"paused\",\"progress_percent\":20}}]");
+      strcpy(pagina->cursor, "ep+/=");
+    } else {
+      assert(!strcmp(after, "ep+/="));
+      if (!f->segunda) return (MdbResultado){.estado = MDB_HTTP, .http = 503};
+      pagina->json = strdup(f->segunda);
+      if (f->trocar) f->geracao = 0;
+    }
+  }
+  assert(pagina->json);
+  return (MdbResultado){.http = 200};
+}
+
+static void retomadasWeTrakr(void) {
+  WeFixture f = {.geracao = 7};
+  WeTrakrCliente cliente = {&f, sessaoWe, lerRetomadasWe};
+  MdbRegistro filme = {.tipo = MDB_LE_PLAYBACK, .midia = MDB_FILME, .ids.imdb = "tt11", .valor = 500};
+  MdbSnapshot local = {.geracao = 7, .itens = &filme, .total = 1, .capacidade = 1};
+  MdbMudanca itens[2] = {{.anterior = 123}};
+  MdbPrevia p = {.itens = itens, .capacidade = 2};
+  MdbResultado r = mdbimport_wetrakr_retomadas(&cliente, &local, &p);
+  assert(r.estado == MDB_HTTP && r.http == 503 && f.chamadas == 3);
+  assert(!p.total && !p.geracao && itens[0].anterior == 123);
+  f.segunda = "[]";
+  assert(mdbimport_wetrakr_retomadas(&cliente, &local, &p).estado == MDB_OK);
+  assert(p.fonte == MDB_FONTE_WETRAKR && p.geracao == 7 && p.total == 2);
+  assert(p.ignorados == 2 && p.conflitos == 1);
+  assert(itens[0].anterior == 500 && itens[0].remoto.valor == 1350);
+  const MdbRegistro *ep = &itens[1].remoto;
+  assert(ep->midia == MDB_EPISODIO && ep->temporada == 0 && ep->episodio == 1);
+  assert(!strcmp(ep->ids.imdb, "tt22") && ep->valor == 4401 && ep->tipo == MDB_LE_PLAYBACK);
+  assert(mdbimport_aplicar(&p, 0, 1, &local) == MDB_RECUSADO && filme.valor == 500);
+  f.segunda = "[{\"type\":\"episode\",\"show_ids\":{\"imdb\":\"tt22\"},"
+              "\"season_number\":0,\"number\":1,"
+              "\"playback\":{\"status\":\"paused\",\"progress_percent\":45}}]";
+  assert(mdbimport_wetrakr_retomadas(&cliente, &local, &p).estado == MDB_OK);
+  assert(p.total == 2 && p.conflitos == 2 && itens[1].ambiguo);
+  f.trocar = 1;
+  assert(mdbimport_wetrakr_retomadas(&cliente, &local, &p).estado == MDB_SESSAO);
+  assert(!p.total && !p.geracao);
+}
+
 int main(void) {
+  retomadasWeTrakr();
   previaWeTrakr();
   planejamentoWeTrakr();
   MdbCapacidades c = mdbimport_capacidades(MDB_FONTE_WETRAKR);

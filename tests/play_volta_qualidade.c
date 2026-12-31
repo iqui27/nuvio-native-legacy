@@ -45,9 +45,22 @@ void lab_saida_filme(void) {
 #define video_pos lab_pos
 #define addons_estado lab_addons
 #define stream_folha_aberta lab_folha
+#define video_reconectando lab_reconectando
+#define rede_saude_offline lab_offline
+#define redesonda_respostas lab_respostas
+#define video_tocando lab_tocando
+#define player_pausa_pessoa lab_pausada
+#define player_pausar lab_pausar
+#define player_erro_fonte lab_cartao
+#define redesonda_passo lab_pergunta
+#define player_fonte_url lab_url
+#define video_erro_texto lab_erro
+#define stream_folha_recarregar lab_recarregar
 #include "../src/app.c"
 #undef addons_estado
 #undef stream_folha_aberta
+#undef stream_folha_recarregar
+int stream_folha_recarregar(void);
 AddEstado addons_estado(void);
 int stream_folha_aberta(void);
 
@@ -57,12 +70,26 @@ static double retomada = -1;
 static unsigned parado;
 static int comChave;
 static int buscando, folha;
+static int reconectando, offline, perguntas, recarregar_, semSinal, pausada, cartoes;
+static unsigned respostas;
+static double posLab = 700;
+static const char *erro = "";
 static int politica, semSaida, desligada, escolhida;
-static char entregue[3][256];
+static char entregue[5][256];
 static Stream fontes[2], anterior;
 void lab_saida_filme(void);
 
 AddEstado lab_addons(void) { return buscando ? ADD_BUSCANDO : addons_estado(); }
+int lab_reconectando(void) { return reconectando; }
+int lab_offline(void) { return offline; }
+unsigned lab_respostas(void) { return respostas; }
+int lab_tocando(void) { return pronto && !pausada; }
+int lab_pausada(void) { return pausada; }
+void lab_pausar(int p) { pausada = p; }
+void lab_cartao(void) { cartoes++; }
+void lab_pergunta(unsigned agora) { (void)agora; perguntas++; }
+const char *lab_erro(void) { return erro; }
+int lab_recarregar(void) { int r = recarregar_ || stream_folha_recarregar(); recarregar_ = 0; return r; }
 int lab_folha(void) { return folha || stream_folha_aberta(); }
 int lab_logada(void) { return 1; }
 int lab_detalhe(void) { return pedir; }
@@ -79,14 +106,14 @@ double lab_duracao(void) { return pronto ? 7200 : 0; }
 int lab_carregando(void) { return !pronto; }
 void lab_ponto(double p) { retomada = p; }
 unsigned lab_parado(void) { return parado; }
-int lab_tocou(void) { return pronto; }
-double lab_pos(void) { return pronto ? 700 : 0; }
+int lab_tocou(void) { return pronto && !semSinal; }   // so a LG informa
+double lab_pos(void) { return pronto ? posLab : 0; }
 const char *lab_conta(void) { return "perfil-ficticio"; }
 int lab_perfil(void) { return 1; }
 const char *lab_url(void) { return chamadas ? entregue[chamadas - 1] : ""; }
 void lab_fonte(const char *url) {
   if (!url || !*url) return;
-  assert(chamadas < 3 && strlen(url) < sizeof entregue[0]);
+  assert(chamadas < 5 && strlen(url) < sizeof entregue[0]);
   strcpy(entregue[chamadas++], url);
   parado = 0;
 }
@@ -178,7 +205,7 @@ static void travada(const char *caso) {
   if (so || lista || espera) {
     // Sem outra fonte, ou com a lista de outro titulo, o filme nao para.
     assert(guardadaTocando && !aguardandoFonte && !fonteVODAutomatica && !fonteFalha && chamadas == 1);
-    assert(voltaAtiva == (politica ? 2 : 0) && stream_atual() == -1);
+    assert(voltaAtiva == 2 && stream_atual() == -1);
     assert(fontevolta_pegar(filme, lab_conta(), lab_perfil(), SDL_GetTicks(), NULL));
     if (so) return;
     buscando = folha = 0;
@@ -207,6 +234,96 @@ static void travada(const char *caso) {
   assert(fonteVODAutomatica && stream_automatico_excluida(1) == (!fora && !fonteFalha));
 }
 
+static void quadro(void) { app_atualizar(0, SDL_GetTicks()); }
+static void andar(void) {
+  parado = 0;
+  for (posLab = 698.8; posLab < 699.95; posLab += 0.3) quadro();
+  posLab = 700; quadro();
+  assert(vodTocou);
+}
+// O filme ja tocou e o player desistiu. `lista`: a fonte e a automatica da lista.
+static void desistiu(const char *caso, int lista) {
+  int fonteRuim = strstr(caso, "fonte") != NULL, recusa = strstr(caso, "recusa") != NULL;
+  char antes[256];
+  snprintf(antes, sizeof antes, "%s", lab_url());
+  int n = chamadas, idx = stream_atual(), pausa = strstr(caso, "pausa") != NULL;
+  semSinal = !fonteRuim && !recusa;
+  andar(); assert(chamadas == n);
+  pausada = pausa;
+  reconectando = 1; perguntas = 0; quadro();
+  assert(perguntas && chamadas == n && !aguardandoFonte);
+  reconectando = 0; falhou = 1; erro = recusa ? "HTTP 403" : "";
+  offline = !fonteRuim && !recusa;
+  if (recusa) { assert(!segurarQuedaInternet() && queda == QUEDA_DA_FONTE); return; }
+  if (fonteRuim) {
+    // Ate alguem responder nao se decide nada; respondeu, a culpa e da fonte.
+    quadro(); assert(queda == QUEDA_PERGUNTANDO && chamadas == n && !aguardandoFonte);
+    respostas++;
+    assert(!segurarQuedaInternet() && queda == QUEDA_DA_FONTE);
+    quadro();
+    // A lista tenta a mesma uma vez e depois troca: a regra de sempre.
+    if (lista) assert(chamadas == n + 1 && fonteVODRetentou);
+    return;
+  }
+  for (int i = 0; i < 5; i++) quadro();
+  assert(queda == QUEDA_SEM_INTERNET && chamadas == n && !aguardandoFonte && retomada == 700);
+  assert(stream_atual() == idx && !!fonteVODAutomatica == lista && !!guardadaTocando == !lista);
+  for (int i = 0; i < 2; i++) assert(!stream_automatico_excluida(i) || lista);
+  // Recarregar a lista sem internet nao abandona a espera.
+  if (strstr(caso, "recarrega")) { recarregar_ = 1; quadro(); assert(queda == QUEDA_SEM_INTERNET && guardadaTocando); stream_definir_lista(fontes, 2); }
+  falhou = 0; pronto = 0; quadro();
+  assert(queda == QUEDA_SEM_INTERNET && chamadas == n);
+  offline = 0; quadro();
+  assert(queda == QUEDA_NAO && chamadas == n + 1 && !strcmp(lab_url(), antes) && retomada == 700);
+  assert(!aguardandoFonte);
+  if (strstr(caso, "duas")) {
+    // Cai de novo antes de tocar: a mesma fonte continua sem culpa.
+    falhou = 1; quadro(); assert(queda == QUEDA_PERGUNTANDO && chamadas == n + 1 && !aguardandoFonte);
+    offline = 1; quadro(); assert(queda == QUEDA_SEM_INTERNET);
+    falhou = 0; offline = 0; quadro(); n++;
+    assert(queda == QUEDA_NAO && chamadas == n + 1 && !strcmp(lab_url(), antes) && retomada == 700);
+  }
+  pausada = 0;   // a espera despausa; quem tinha pausado encontra pausado
+  pronto = 1; quadro(); assert(pausada == pausa); pausada = 0;
+  for (int i = 0; i < 3; i++) quadro();
+  assert(chamadas == n + 1 && !aguardandoFonte);
+}
+// Recarregar na folha com o filme no ar: travado depois, ainda troca.
+static void recarregou(const char *caso, int lista) {
+  int n = chamadas;
+  double r = retomada;
+  if (!lista) assert(guardadaTocando); else assert(fonteVODAutomatica);
+  char antes[256]; snprintf(antes, sizeof antes, "%s", lab_url());
+  andar();
+  recarregar_ = 1; quadro();
+  assert(chamadas == n && !aguardandoFonte && guardadaTocando && !strcmp(voltaFonte.url, antes) && retomada == r);
+  stream_definir_alvo(filme); stream_definir_lista(fontes, 2);
+  quadro(); assert(chamadas == n);
+  if (strstr(caso, "erro")) {   // com a internet no ar
+    falhou = 1; quadro(); respostas++; quadro();
+    assert(aguardandoFonte && retomada == 700 && !cartoes);
+    falhou = 0; terminar_escolha(1); return;
+  }
+  SDL_Delay(1100);
+  parado = VOD_FONTE_BUFFER_MS + 1; quadro();
+  assert(aguardandoFonte && retomada == 700);
+  terminar_escolha(lista ? 1 : 0);
+  assert(chamadas == n + 1);
+}
+
+// Aberta pelo Continuar, tocou e o player deu erro com a internet no ar.
+static void errou(void) {
+  andar();
+  falhou = 1; quadro(); respostas++; quadro();
+  if (desligada) {   // sem troca automatica: o cartao, nunca a imagem congelada
+    assert(cartoes == 1 && !aguardandoFonte && chamadas == 1);
+    quadro(); assert(cartoes == 1);
+    return;
+  }
+  assert(aguardandoFonte && retomada == 700 && !cartoes);
+  falhou = 0; terminar_escolha(1);
+}
+
 int main(int argc, char **argv) {
   assert(argc == 4);
   const char *dir = getenv("NUVIO_DADOS"), *caso = argv[1];
@@ -217,9 +334,9 @@ int main(int argc, char **argv) {
   int trava = !strncmp(caso, "travada", 7);
   comChave = trava;
   semSaida = !strcmp(caso, "travada_sem_saida");
-  politica = !strcmp(caso, "travada_politica") || semSaida;
-  desligada = !strcmp(caso, "travada_desligada");
-  escolhida = !strcmp(caso, "travada_escolhida");
+  politica = !strcmp(caso, "travada_politica") || !strcmp(caso, "travada_recarregar_escolhida") || semSaida;
+  desligada = !strcmp(caso, "travada_desligada") || !strcmp(caso, "travada_erro_desligada");
+  escolhida = !strcmp(caso, "travada_escolhida") || !strcmp(caso, "travada_recarregar_escolhida");
   inicio(dir, porta, prioridade, depois);
   int manual = !strcmp(caso, "manual") || !strcmp(caso, "manual_sem_link");
   int guardada = !strcmp(caso, "guardada") || !strcmp(caso, "manual") || depois;
@@ -295,6 +412,20 @@ int main(int argc, char **argv) {
     assert(voltaAtiva && !aguardandoFonte && chamadas == 1);
     assert(!strcmp(lab_url(), anterior.url) && stream_atual() == -1);
     esperar_sonda(recuo ? FV_FALHOU : FV_OK);
+  }
+  if (trava && (strstr(caso, "queda") || strstr(caso, "recarregar") || strstr(caso, "erro"))) {
+    int lista = strstr(caso, "_lista") != NULL;
+    if (lista) travada("travada");
+    else { pronto = 1; vigiarFonteGuardada(); assert(guardadaTocando); }
+    if (strstr(caso, "queda")) desistiu(caso, lista);
+    else if (strstr(caso, "recarregar")) {
+      // Escolhida a mao com a politica ligada ja era do vigia: continua sendo.
+      if (escolhida) guardadaAutomatica = 1;
+      recarregou(caso, lista);
+    } else errou();
+    printf("VOLTA %s,%s,0,%d,%d,1,%d,%d\n", prioridade ? "maxima" : "equilibrio", caso, stream_n_candidatas(),
+           stream_item(0)->altura, chamadas, !strcmp(lab_url(), fontes[0].url) ? 1080 : 2160);
+    return 0;
   }
   if (trava) {
     travada(caso);

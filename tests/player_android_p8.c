@@ -629,6 +629,75 @@ int main(void) {
     assert(tocando && !player_duracao_divergente_aberta());
     player_encerrar();
   }
+  duracao = 1800;
+  // Trocar de fonte no meio do filme: a pessoa ja estava assistindo. Nem a
+  // escolhida nem a seguinte, se a primeira falhar, voltam a perguntar.
+  for (int falha = 0; falha <= 1; falha++) {
+    const char *id = falha ? "fixture-troca-falha" : "fixture-troca-meio";
+    abrirComMeta(id, "movie", 0, 0, 0, 30); fonteAbrir();
+    pronto = 1; ack = 1; posicao = 700; firmar(); assistir2s();
+    double saiu = posicao;
+    player_encerrar_fonte();
+    ProgRegistro r;
+    assert(prog_por_chave(id, &r) && fabs(r.posSeg - saiu) < 1.0);
+    abrirComMeta(id, "movie", 38, 0, 0, 30); fonteAbrir();
+    if (falha) {   // nem um quadro
+      player_erro_fonte();
+      player_encerrar_fonte();
+      abrirComMeta(id, "movie", 38, 0, 0, 30); fonteAbrir();
+    }
+    assert(fabs(inicio - r.posSeg) < .01);
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando && fabs(posicao - r.posSeg) < 1.0);
+    player_encerrar();
+  }
+  // Um aviso curto nao e assistir: o filme de verdade ainda pergunta.
+  { assert(prog_gravar_local("fixture-aviso-pergunta", 0, 0, 612.345, 1800, -1));
+    duracao = 60;
+    abrirComMeta("fixture-aviso-pergunta", "movie", 34, 0, 0, 30); fonteAbrir();
+    pronto = 1; ack = -1; posicao = 0; firmar();
+    player_encerrar_fonte();
+    duracao = 1800;
+    abrirComMeta("fixture-aviso-pergunta", "movie", 34, 0, 0, 30); fonteAbrir();
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(player_retomar_pergunta_aberta());
+    player_encerrar(); }
+  puts("ok troca de fonte no meio nao pergunta de novo, nem depois de uma falha");
+
+  // O aviso de 120 s do debrid nao apaga o ponto de um titulo curto, com ou sem
+  // minutagem no catalogo (acima de 12 min o proprio player para o aviso). Uma obra de 2 min de verdade continua gravando.
+  for (int min = 11; min >= 0; min -= 11) {
+    const char *id = min ? "fixture-aviso-curto" : "fixture-aviso-sem-meta";
+    ProgRegistro r;
+    assert(prog_gravar_local(id, 0, 0, 400, 660, -1));
+    duracao = 120;
+    abrirComMeta(id, "movie", 60, 0, 0, min); fonteAbrir();
+    pronto = 1; ack = -1; posicao = 2; firmar();
+    if (player_retomar_pergunta_aberta()) player_retomar_pergunta_responder(1);
+    // Tocado ate o fim, dava o titulo por visto com 120 s de duracao.
+    posicao = 116; assistir2s();
+    assert(tocando && posicao > 118);
+    player_encerrar();
+    assert(prog_por_chave(id, &r) && r.posSeg == 400 && r.durSeg == 660);
+  }
+  { ProgRegistro r;
+    duracao = 120;
+    abrirComMeta("fixture-obra-2min", "movie", 0, 0, 0, 2); fonteAbrir();
+    pronto = 1; ack = 1; posicao = 2; firmar(); assistir2s();
+    player_encerrar();
+    assert(prog_por_chave("fixture-obra-2min", &r) && r.durSeg == 120 && r.posSeg > 2);
+    // A minutagem salva de OUTRO titulo nao vale para este.
+    duracao = 7200;
+    assert(prog_gravar_local("fixture-longo", 0, 0, 3600, 7200, -1));
+    abrirComMeta("fixture-longo", "movie", 50, 0, 0, 0); fonteAbrir();
+    pronto = 1; ack = 1; firmar(); player_encerrar();
+    duracao = 2340;
+    abrirComMeta("fixture-novo", "movie", 0, 0, 0, 0); fonteAbrir();
+    pronto = 1; ack = 1; posicao = 2; firmar(); assistir2s();
+    player_encerrar();
+    assert(prog_por_chave("fixture-novo", &r) && r.durSeg == 2340 && r.posSeg > 2);
+    duracao = 1800; }
+  puts("ok aviso de 120 s nao apaga o progresso do titulo curto");
   puts("ok aviso de duração, Voltar e reabertura sem nova intervenção");
 
   testarCapitulos();
