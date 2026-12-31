@@ -99,6 +99,8 @@ void player_definir_fonte(const char *url) {
   aberturas++;
 }
 void player_definir_tentativa(int n, int t) { tentativaN = n; tentativaT = t; }
+void player_inicio_motivo(PlayMotivo m) { (void)m; }
+void player_inicio_folha(void) {}
 void player_toast(const char *txt, unsigned ms) {
   assert(txt && ms);
   avisosRecuperacao++;
