@@ -4616,6 +4616,14 @@ int addons_motivo_vazio_dica(char *dst, unsigned n, const char **dica) {
   return 1;
 }
 
+PlayEtapa addons_etapa_vazio(void) {
+  const Resumo *r = &resumo;
+  if (r->falhasVod)
+    return r->causaVod == 429 ? PE_LIMITE
+         : r->causaVod == 401 || r->causaVod == 403 ? PE_RECUSA : PE_DESCONHECIDA;
+  return r->semResposta && !r->responderam ? PE_SEM_RESPOSTA : PE_VAZIO;
+}
+
 typedef struct {
   char id[64], tipo[16], base[NV_ADDON_URL_MAX];
   FontecacheEscopo escopo;
@@ -4641,6 +4649,12 @@ static void *buscar(void *u) {
       resultadoQuando = SDL_GetTicks();
       resultadoCacheavel = n > 0 && rs.semResposta == 0 && !rs.extraIncompleta && !servidores_tem(pedido->id, pedido->tipo);
       resumo = rs;
+      // So contagens: nem nome de add-on, nem titulo, nem endereco. `responderam`
+      // ja e so quem respondeu sem fonte (com fonte conta em comFontes).
+      printf("[fonte] resumo consultados=%d com_fontes=%d vazios=%d sem_resposta=%d recusas=%d causa=%d\n",
+             rs.consultados, rs.comFontes, rs.responderam, rs.semResposta,
+             rs.falhasVod, rs.causaVod);
+      fflush(stdout);
       if (resultadoCacheavel && nv_tipo_canal(pedido->tipo))
         fontecache_canal_guardar(pedido->id, pedido->tipo, pedido->base, achados, n,
                                  pedido->escopo.sessao, pedido->escopo.geracao);

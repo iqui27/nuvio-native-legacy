@@ -191,7 +191,7 @@ void gpc_alertas(float x, float y, float a) {
   }
   snprintf(b, sizeof b, "Past Lives · %s", i18n("Noite de filme"));
   aviso(cx, y + 220, cw, 62, "aj_users", NV_C_PROFILE_1, "Ana quer assistir", 0, b, -1, a);
-  aviso(cx, y + 294, cw, 62, "aj_sparkles", NV_C_AMBER, "Atualização 2.1 pronta", 0,
+  aviso(cx, y + 294, cw, 62, "aj_sparkles", NV_C_PRESSURE_WARN, "Atualização 2.1 pronta", 0,
         i18n("Instala ao fechar o Nuvio"), -1, a);
   chip(NULL, "Dispensar tudo", x + 22, y + 372, 31, TXT_VOD_14S, 0, a);
   tx(TXT_VOD_14M, "Voltar recolhe", 0, x + 357, y + 388, 2, 170, FG66, a);
@@ -200,7 +200,7 @@ void gpc_alertas(float x, float y, float a) {
 static void salvo(const char *rel, const char *nome, const char *meta, float f, float x, float y, float a) {
   gpc_img(rel, (GfxRect){ x + 30, y, 36, 54 }, 8, a);
   tx(TXT_VOD_14M, nome, 1, x + 76, y + 15, 0, 380, FG, a);
-  tx(TXT_VOD_13M, meta, 1, x + 76, y + 33, 0, 380, FG66, a);
+  tx(TXT_PAPEL_MIN, meta, 1, x + 76, y + 33, 0, 380, FG66, a);
   if (f >= 0.0f) barra(x + 76, y + 43, 384, 4, f, FG, a);
 }
 void gpc_salvos(float x, float y, float a) {
@@ -218,7 +218,7 @@ void gpc_salvos(float x, float y, float a) {
     cx += chip(C[i].ic, C[i].t, cx, y + 72, 36, TXT_VOD_14M, 0, a) + 8;
   }
   snprintf(b, sizeof b, i18n("Continuar · %d"), 2);
-  tx(TXT_VOD_13M, b, 1, x + 21, y + 130, 0, 300, FG66, a);
+  tx(TXT_PAPEL_MIN, b, 1, x + 21, y + 130, 0, 300, FG66, a);
   snprintf(m, sizeof m, i18n("%d min restantes"), 22);
   linhaT(b, sizeof b, 2, 4, m);
   salvo("guia20/severance-poster.jpg", "Severance", b, 0.705f, x, y + 147, a);
@@ -226,7 +226,7 @@ void gpc_salvos(float x, float y, float a) {
   linhaT(b, sizeof b, 2, 3, m);
   salvo("guia20/andor-poster.jpg", "Andor", b, 0.42f, x, y + 219, a);
   snprintf(b, sizeof b, i18n("Salvos · %d"), 18);
-  tx(TXT_VOD_13M, b, 1, x + 21, y + 302, 0, 300, FG66, a);
+  tx(TXT_PAPEL_MIN, b, 1, x + 21, y + 302, 0, 300, FG66, a);
   snprintf(b, sizeof b, "%s · 2016 · 116 min", i18n("Filme"));
   salvo("guia20/arrival-poster.jpg", "Arrival", b, -1, x, y + 319, a);
   {
@@ -472,7 +472,7 @@ static void cenaPerfil(void) {
     tx(f ? TXT_VOD_22S : TXT_VOD_22M, D[i].n, 1, 202, y + 43, 0, 500, f ? NV_C_FOCUS_ROW_INK : FG, 1);
     for (int k = 0; k < 5; k++)
       ico("aj_star", 890 + 28.0f * (float)k, y + 43, 20,
-          k < D[i].est ? (f ? NV_C_FOCUS_ROW_INK : NV_C_AMBER) : (f ? NV_C_FOCUS_ROW_DETAIL : NV_C_GLASS_FG_38), k < D[i].est ? 1.0f : 0.5f);
+          k < D[i].est ? (f ? NV_C_FOCUS_ROW_INK : NV_C_PRESSURE_WARN) : (f ? NV_C_FOCUS_ROW_DETAIL : NV_C_GLASS_FG_38), k < D[i].est ? 1.0f : 0.5f);
   }
 }
 static void cenaJuntos(void) {
@@ -563,7 +563,7 @@ static void cenaMaterial(void) {
 }
 static void cenaDepois(void) {
   static const struct { const char *ic, *t, *s; unsigned c; } L[3] = {
-    { "aj_sparkles", "Atualização 2.1 pronta", "Instala ao fechar o Nuvio", NV_C_AMBER },
+    { "aj_sparkles", "Atualização 2.1 pronta", "Instala ao fechar o Nuvio", NV_C_PRESSURE_WARN },
     { "aj_book-open", "Novidades da 2.0", "Ajustes › Sobre e ajuda", NV_C_SKY },
     { "aj_message-square", "Enviar registro", "Conte o que não funcionou nesta TV", NV_C_PRESSURE_OK }
   };

@@ -11,6 +11,7 @@
 #include "tex_cache.h"
 #include "layout.h"
 #include "ajustes.h"
+#include "padrao_nuvio.h"
 #define NV_TXT_TELA
 #include "tela21.h"
 #include "svdesenho.h"
@@ -290,7 +291,17 @@ void social_desenhar(Uint32 agora) {
     static const char *const ROT[3]={"Tudo","Assistidos","Avaliações"};
     int ok=dados.estado==SOCIAL_PRONTO||dados.estado==SOCIAL_ATUALIZANDO||dados.estado==SOCIAL_STALE;
     if(!ok)c[0]=c[1]=c[2]=-1;
-    plrui_seg_ex(ROT,c,3,filtro,segSel,segFoco,il.x+42,il.y+138,1,0);}
+    int ant = pn_ilha; pn_ilha = 1;
+    float ax = il.x + 42, ay = il.y + 143;
+    for (int i = 0; i < 3; i++) {
+      char nb[16]; const char *ns = c[i] >= 0 ? (snprintf(nb, sizeof nb, "%d", c[i]), nb) : NULL;
+      const char *rt = i18n(ROT[i]);
+      float aw = pn_aba_w(rt, ns);
+      float f = anim_clamp(1.0f - fabsf(segSel - (float)i), 0.0f, 1.0f) * segFoco;
+      pn_aba((GfxRect){ ax, ay, aw, PN_FINO_H }, rt, ns, i == filtro ? 1.0f : 0.0f, f, 1.0f);
+      ax += aw + 8.0f;
+    }
+    pn_ilha = ant;}
   if(dados.estado!=SOCIAL_PRONTO&&dados.estado!=SOCIAL_ATUALIZANDO&&dados.estado!=SOCIAL_STALE) {
     int loading=dados.estado==SOCIAL_CARREGANDO;float x=il.x+48,y=il.y+SO_LISTA+16;
     if(loading)for(int i=0;i<3;i++)gfx_cor((GfxRect){x+i*18,y+12,8,8},.5f,1,1,1,ajustes_animacoes_reduzidas_usuario()?.7f:.4f+.3f*(1+sinf(tempo*6-i*1.2f)));

@@ -138,7 +138,7 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
                       : i18n("Em breve");
   float bw = gd_larg(GD_MIN, stBadge) + 40.0f;
   gs_cor((GfxRect){cx, cy, bw, 31.0f}, 15.5f, e->estado == 1 ? NV_C_STATUS_RED_TINT : NV_C_GLASS_CHIP, 1.0f);
-  gs_cor((GfxRect){cx + 12.0f, cy + 11.5f, 8.0f, 8.0f}, 4.0f, e->estado == 1 ? NV_C_STATUS_RED : NV_C_GLASS_FG_66, 1.0f);
+  gs_cor((GfxRect){cx + 12.0f, cy + 11.5f, 8.0f, 8.0f}, 4.0f, e->estado == 1 ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_66, 1.0f);
   gd_tx(GD_MIN, stBadge, NV_C_GLASS_FG, cx + 28.0f, cy + 7.0f, 300.0f);
 
   /* Relogio do jogo (oculto com «Ocultar placares») ou dia e hora do inicio. */

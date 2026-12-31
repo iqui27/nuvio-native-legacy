@@ -561,7 +561,7 @@ static void jogoDesenhar(float a) {
     } }
   if (jgVazia()) { jgMensagem(e); gfx_sem_recorte(); return; }
   if (jgAba == JA_NUMEROS) {
-    int n = jgNNum; unsigned ca = jgCor(A, NV_C_SENSE_BLUE), cb = jgCor(B, NV_C_V3_ERRO);
+    int n = jgNNum; unsigned ca = jgCor(A, NV_C_SENSE_BLUE), cb = jgCor(B, NV_C_PRESSURE_CRIT);
     if (ca == cb) cb = 0xF25C5CFFu;
     for (i = 0; i < n && i < 9; i++) {
       const JgNum *s = &jgNum[i]; float y = 185.0f + 77.0f * (float)i, w; double va = s->a, vb = s->b;

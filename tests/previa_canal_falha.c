@@ -1,6 +1,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include "../src/playmotivo.h"
+static int foraDeCache, soP2p, vazioTipo = 1;
 
 enum { ILHA_INFO = 0, ILHA_OK, ILHA_ERRO, ILHA_ACENTO };
 typedef struct { const char *chave; int tipo; const char *texto; unsigned ms; int comHora; } IlhaAvisoEx;
@@ -27,11 +31,11 @@ static void player_erro_fonte_motivo(const char *t, const char *d) { ultimaDica 
 static int debrid_sem_plano(void) { return semPlanoTeste; }
 static int debrid_sem_plano_novo(void) { return 0; }
 static const char *debrid_sem_plano_frase(int m) { (void)m; return ""; }
-static int debrid_fora_de_cache(void) { return 0; }
+static int debrid_fora_de_cache(void) { return foraDeCache; }
 static int debrid_ativo(void) { return 0; }
-static int p2p_ativo(void) { return 0; }
+static int p2p_ativo(void) { return soP2p; }
 static int stream_filtro_bloqueou(void) { return filtroBloqueou; }
-static int stream_qtd_torrents(void) { return 0; }
+static int stream_qtd_torrents(void) { return soP2p; }
 static int stream_torrents_para_p2p(void) { return 0; }
 static int stream_n(void) { return 0; }
 static int motivoDebridExpiracao(char *m, size_t n) { (void)m; (void)n; return 0; }
@@ -41,13 +45,46 @@ static int addons_motivo_vazio(char *m, size_t n) {
 }
 static int addons_motivo_vazio_dica(char *m, size_t n, const char **dica) {
   *dica = dicaAddon;
-  return addons_motivo_vazio(m, n);
+  return addons_motivo_vazio(m, n) ? vazioTipo : 0;
 }
+static PlayEtapa addons_etapa_vazio(void) { return PE_LIMITE; }
 #include "recorte.inc"
 
 static void canal(const char *id, const char *nome, int naPrevia) {
   snprintf(canalId, sizeof canalId, "%s", id); snprintf(canalNome, sizeof canalNome, "%s", nome);
   mini = naPrevia; avisos = erros = 0; avisoTexto[0] = erroTitulo[0] = motivoAddon[0] = 0;
+}
+
+// O registro diz a etapa de cada ramo, so com palavras fixas e numeros.
+static void conferirEtapa(const char *etapa) {
+  char log[600] = "", esperado[80];
+  FILE *f = tmpfile();
+  assert(f);
+  fflush(stdout);
+  int antes = dup(1);
+  assert(antes >= 0 && dup2(fileno(f), 1) == 1);
+  erroSemFonte();
+  fflush(stdout);
+  assert(dup2(antes, 1) == 1);
+  close(antes);
+  rewind(f);
+  log[fread(log, 1, sizeof log - 1, f)] = 0;
+  fclose(f);
+  snprintf(esperado, sizeof esperado, "[fonte] cartao etapa=%s total=0 motivo=0\n", etapa);
+  assert(!strcmp(log, esperado));   // a linha inteira: nada do titulo nem do add-on
+}
+static void etapas(void) {
+  canal("", "", 0);
+  snprintf(motivoAddon, sizeof motivoAddon, "AddonSecreto https://host.invalid nao respondeu");
+  dicaAddon = NULL;
+  conferirEtapa("limite");
+  vazioTipo = 2; conferirEtapa("offline"); vazioTipo = 1;
+  filtroBloqueou = 1; conferirEtapa("filtro"); filtroBloqueou = 0;
+  semPlanoTeste = 1; conferirEtapa("plano"); semPlanoTeste = 0;
+  foraDeCache = 1; conferirEtapa("cache"); foraDeCache = 0;
+  soP2p = 1; conferirEtapa("p2p"); soP2p = 0;
+  motivoAddon[0] = 0; conferirEtapa("desconhecida");
+  puts("PASS: cada ramo de erroSemFonte registra a etapa certa");
 }
 
 int main(void) {
@@ -85,5 +122,6 @@ int main(void) {
   dicaAddon = NULL;
   assert(!erroSemFonte() && strstr(ultimaDica, "recarregar"));
   puts("PASS: VOD usa a mesma dica no cartao e na folha, sem sugerir recarga no limite");
+  etapas();
   return 0;
 }
