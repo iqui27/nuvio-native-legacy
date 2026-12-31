@@ -17,7 +17,7 @@ case "${SANITIZE:-0}" in
  thread) flags+=(-fsanitize=thread -fno-omit-frame-pointer) ;;
 esac
 "${CC:-cc}" "${flags[@]}" tests/ialegenda_player.c \
-  src/{farolconsent,nvbackend,ialegenda,ialegtrad,ialegtrad_base,ialegtrad_lote,legendasui,legenda,legenda2,linguas,js,assrender,assperf,asspeso,assfios,watchstate,aiojson}.c \
+  src/{farolconsent,nvbackend,ialegenda,ialegtrad,ialegtrad_arquivos,ialegtrad_base,ialegtrad_lote,legendasui,legenda,legenda2,linguas,js,assrender,assperf,asspeso,assfios,watchstate,aiojson}.c \
   -o "$work/test" -lm
 PASTA_TRAD="$work" "$work/test" "$work/pedidos.jsonl"
 node --input-type=module - "$work/pedidos.jsonl" <<'JS'

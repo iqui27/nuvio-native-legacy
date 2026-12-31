@@ -10,7 +10,6 @@
 #include "layout.h"
 
 #define TRAD_BYTES (512 * 1024)
-#define TRAD_SLOTS 12
 
 typedef struct {
   uint64_t id;
@@ -20,6 +19,7 @@ typedef struct {
 static struct {
   char caminho[1024], modelo[448];
   uint64_t chave;
+  unsigned geracao;
   size_t bytes, n;
   char *dados;
   TradRegistro *indice;
@@ -82,6 +82,7 @@ static void cacheAbrir(const char *idioma) {
 #ifdef NV_ANDROID
   if (!layout_tv_ativo()) return;
 #endif
+  cacheTrad.geracao = ialegtrad_cache_geracao();
   const CatItem *item = cat_item(player_indice());
   if (!item || !item->imdb[0]) return;
   const char *pasta = dados_dir();
@@ -108,7 +109,7 @@ static void cacheAbrir(const char *idioma) {
   time_t maisAntigo = 0;
   for (int i = 0; i < TRAD_SLOTS; i++) {
     char nome[sizeof cacheTrad.caminho];
-    int n = snprintf(nome, sizeof nome, "%s/ialeg-%02d.bin", pasta, i);
+    int n = snprintf(nome, sizeof nome, "%s/" TRAD_ARQUIVO, pasta, i);
     if (n < 0 || (size_t)n >= sizeof nome) return;
     struct stat st = {0};
     if (stat(nome, &st) == 0 && st.st_size > 8 && st.st_size <= TRAD_BYTES) {
@@ -131,7 +132,7 @@ static void cacheAbrir(const char *idioma) {
 }
 
 static int cacheAplicar(void) {
-  if (!cacheTrad.n) return 1;
+  if (!cacheTrad.n || cacheTrad.geracao != ialegtrad_cache_geracao()) return 1;
   int antes = traduzidoN;
   for (int i = 0; i < ativo.n; i++) {
     if (ativo.traduzido[i]) continue;
@@ -152,9 +153,7 @@ static int cacheAplicar(void) {
   return antes == traduzidoN || publicar();
 }
 
-static void cacheGravar(const uint64_t *ids) {
-  if (!cacheTrad.caminho[0] || cacheTrad.bytes >= TRAD_BYTES || !tradAutorizada()) return;
-  if (!ialegenda_traducao_mesmo_modelo(cacheTrad.modelo)) return;
+static void cacheGravarLote(const uint64_t *ids) {
   FILE *f = fopen(cacheTrad.caminho, cacheTrad.bytes ? "r+b" : "wb");
   if (!f) return;
   if (!cacheTrad.bytes) {
@@ -173,4 +172,12 @@ static void cacheGravar(const uint64_t *ids) {
   }
 fim:
   if (fclose(f)) cacheFechar();
+}
+
+static void cacheGravar(const uint64_t *ids) {
+  if (!cacheTrad.caminho[0] || cacheTrad.bytes >= TRAD_BYTES || !tradAutorizada()) return;
+  if (!ialegenda_traducao_mesmo_modelo(cacheTrad.modelo)) return;
+  if (!ialegtrad_cache_travar(cacheTrad.geracao)) return;
+  cacheGravarLote(ids);
+  ialegtrad_cache_destravar();
 }

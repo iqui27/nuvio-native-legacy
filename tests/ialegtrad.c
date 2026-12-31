@@ -3,7 +3,6 @@
 // mento desligado nao envia nada, salto cancela e rearma, somente o trecho
 // traduzido entra na segunda faixa. Nenhum byte de rede real.
 #include "../src/ialegenda.c"
-#define NV_TESTE_CACHE_TRAD
 #include "../src/ialegtrad.c"
 #include "ialegtrad_base.h"
 #include "ialegtrad_lote.h"
@@ -17,6 +16,11 @@
 static int episodioTeste = 1, perfilTeste = 1;
 static const char *pastaTeste;
 const char *dados_dir(void) { return pastaTeste; }
+int dados_apagar(const char *nome) {
+  char caminho[1024];
+  snprintf(caminho, sizeof caminho, "%s/%s", pastaTeste, nome);
+  return remove(caminho) == 0;
+}
 int perfis_ativo(void) { return perfilTeste; }
 unsigned long long farolconsent_identidade(int *via, unsigned long long *g) { return 1; }
 int player_indice(void) { return 0; }
@@ -505,6 +509,19 @@ static void provarCache(void) {
   ialegtrad_alimentar(srt, "eng", 200);
   assert(traduzidoN == 5);
   zerar();
+  episodioTeste = 42;
+  ialegtrad_alimentar(srt, "eng", 200);
+  ialegtrad_quadro(157);
+  ialegtrad_cache_esquecer();
+  unsigned gen;
+  assert(esperarTraducao(&gen) == IALEG_PRONTO);
+  ialegtrad_quadro(157);
+  for (int i = 0; i < 12; i++) {
+    snprintf(caminho, sizeof caminho, "%s/ialeg-%02d.bin", pastaTeste, i);
+    assert(access(caminho, F_OK) == -1);
+  }
+  zerar();
+  puts("PASS: lote em voo nao recria o cache apagado");
   puts("PASS: limite do cache expulsa a faixa mais antiga");
   puts("PASS: cache parcial, isolamento e reabertura completa sem rede");
 }

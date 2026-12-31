@@ -65,6 +65,13 @@ int main(void) {
   sync_iniciar();
   for (i = 0; i < 60 && sync_estado() == SYNC_RODANDO; i++) usleep(500000);
   sync_passo(1000);
+  // Como no app, o primeiro ciclo pode parar na escolha de perfil.
+  if (perfis_precisa_escolher()) {
+    perfis_definir_ativo(1);
+    sync_iniciar();
+    for (i = 0; i < 60 && sync_estado() == SYNC_RODANDO; i++) usleep(500000);
+    sync_passo(2000);
+  }
   perfis_definir_ativo(3);
   trakt_definir("token-de-quem-estava-logado", "cliente-do-app");
   dados_gravar("progresso.txt", "tt0111161\t1200\t8520\n");
@@ -84,8 +91,17 @@ int main(void) {
           !strcmp(perfis_dono(), "fixture-user-00000000-0000-4000-8000-000000000001"),
           perfis_dono());
 
+  char slot[32];
+  for (i = 0; i < 12; i++) {
+    snprintf(slot, sizeof slot, "ialeg-%02d.bin", i);
+    confere("cache de traducao semeado", dados_gravar(slot, "fala"), slot);
+  }
   sessao_sair();
   sync_esquecer_usuario();
+  for (i = 0; i < 12; i++) {
+    snprintf(slot, sizeof slot, "ialeg-%02d.bin", i);
+    confere("cache de traducao apagado", !existe(slot), slot);
+  }
 
   printf("\nDEPOIS de sair:\n");
   confere("sessao encerrada",              !sessao_logada(), "");

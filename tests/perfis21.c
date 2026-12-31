@@ -582,8 +582,17 @@ int main(int argc, char **argv) {
     assert(strstr(pushCorpo, "\"avatar_url\":null")); }
 
   // 5) REMOVER: o corpo leva p_profile_id com o INDICE do perfil.
+  char slot[32];
+  for (int i = 0; i < 12; i++) {
+    snprintf(slot, sizeof slot, "ialeg-%02d.bin", i);
+    assert(dados_gravar(slot, "fala"));
+  }
   permissoes[4] = 1;
   assert(perfis_remover(4) == 1);
+  for (int i = 0; i < 12; i++) {
+    snprintf(slot, sizeof slot, "ialeg-%02d.bin", i);
+    assert(!dados_ler(slot));
+  }
   assert(permissoes[4] == 0);
   assert(strstr(removerCorpo, "\"p_profile_id\":4"));
   assert(!strstr(removerCorpo, "p_profiles"));

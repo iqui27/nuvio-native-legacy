@@ -3,6 +3,7 @@
 // A segunda mostra apenas falas traduzidas, nos tempos e estilos originais.
 
 #include "ialegtrad.h"
+#include "ialegtrad_arquivos.h"
 #include "ialegtrad_base.h"
 
 #include <math.h>
@@ -51,8 +52,7 @@ static int tradAutorizada(void) {
   return ialegenda_consentimento() && farolconsent_llm_ativo();
 }
 
-#if defined(NV_TPK) || defined(NV_WEBOS) || defined(NV_ANDROID) || defined(NV_TESTE_CACHE_TRAD)
-#define TRAD_CACHE
+#ifdef TRAD_CACHE
 #include "ialegtrad_cache.inc"
 #endif
 
