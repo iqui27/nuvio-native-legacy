@@ -5,8 +5,21 @@
 // O ajuste "Capitulos" e por TV e nasce desligado: o teste o liga.
 static int capitulosLigados(void) { return 1; }
 #define ajustes_capitulos capitulosLigados
+// Video de mentira (so vale com comVideo = 1): posicao fixa e buscas anotadas.
+#define video_pos teste_video_pos
+#define video_pronto teste_video_pronto
+#define video_pausar teste_video_pausar
+#define video_buscar teste_video_buscar
+#define video_url_atual teste_video_url
 #include "../src/player.c"
 #undef ajustes_capitulos
+static double videoEm, buscaEm;
+static int buscas;
+double teste_video_pos(void) { return videoEm; }
+int teste_video_pronto(void) { return 1; }
+void teste_video_pausar(int p) { (void)p; }
+void teste_video_buscar(double s) { buscas++; buscaEm = s; }
+const char *teste_video_url(void) { return "http://127.0.0.1/filme"; }   // sem sonda de rede
 #include <assert.h>
 
 static int falhas;
@@ -123,15 +136,35 @@ int main(void) {
   ok(posSeg == 1050.0f && capFoco == 0, "OK no Ending: 1050 s");
 
   puts("capitulos/teclas: CIMA durante a busca abre a fileira; OK confirma o capitulo");
-  { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN;
-    barraFoco = 1; posSeg = 500.0f;
-    e.key.keysym.sym = SDLK_RIGHT; player_evento(&e);
-    ok(scrubbing == 1, "buscando");
-    e.key.keysym.sym = SDLK_UP; player_evento(&e);
-    ok(capFoco == 1 && scrubbing == 1, "CIMA abre a fileira e a busca fica de pe");
+  { static const MkvCap fora[] = { { 0, "A" }, { 604, "B" }, { 754, "C" } };   // fora da grade de 10 s
+    // {onde esta o video, DIREITAs na fileira, inicio do capitulo}
+    static const struct { double de; int direita; double alvo; } casos[] = {
+      { 590.0, 1, 604.0 },   // a grade levaria para 600, no capitulo anterior
+      { 752.0, 0, 754.0 },   // perto do cartao de 750: nao buscava nada
+    };
+    SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN;
+    capmkv_zerar(); capmkv_aplicar(fora, 3);
+    comVideo = 1;
+    for (i = 0; i < 2; i++) {
+      int k;
+      barraFoco = 1; tocando = 1; videoEm = casos[i].de; posSeg = (float)videoEm; buscas = 0;
+      e.key.keysym.sym = SDLK_RIGHT; player_evento(&e);
+      ok(scrubbing == 1, "buscando");
+      e.key.keysym.sym = SDLK_UP; player_evento(&e);
+      ok(capFoco == 1 && scrubbing == 1, "CIMA abre a fileira e a busca fica de pe");
+      e.key.keysym.sym = SDLK_RIGHT;
+      for (k = 0; k < casos[i].direita; k++) player_evento(&e);
+      e.key.keysym.sym = SDLK_RETURN; player_evento(&e);
+      ok(capFoco == 0 && scrubbing == 0 && posSeg == (float)casos[i].alvo, "OK: vai para o comeco do capitulo");
+      ok(buscas == 1 && buscaEm == casos[i].alvo, "uma unica busca, no inicio exato");
+      ok(seguraTile < 0.0, "sem quadro de pouso segurado");
+    }
+    // O avanco seguinte e um avanco comum: volta a pousar na grade.
+    barraFoco = 1; videoEm = 590.0; posSeg = 590.0f; buscas = 0;
     e.key.keysym.sym = SDLK_RIGHT; player_evento(&e);
     e.key.keysym.sym = SDLK_RETURN; player_evento(&e);
-    ok(capFoco == 0 && scrubbing == 0 && posSeg == (float)c[capSel].inicio, "OK: busca o comeco do capitulo"); }
+    ok(buscas == 1 && fmod(seguraTile, 10.0) == 0.0, "o avanco seguinte usa a grade de novo");
+    comVideo = 0; tocando = 0; seguraTile = -1.0; }
 
   puts("capitulos/ponteiro: arquivo sem capitulos depois de um com");
   capmkv_zerar();
