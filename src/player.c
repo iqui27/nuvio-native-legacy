@@ -105,6 +105,8 @@ static inline int juntosui_suprime_plrilha_player(void) { return 0; }
 #include "audioescolha.h"
 #include "idioma.h"
 #include "fontesonda.h"
+#include "redesaude.h"
+extern __attribute__((weak)) int rede_saude_resumo(int *falhas, int *hosts, char *ultHost, size_t tam, unsigned *haMs);
 #include "farolanel.h"
 #include "farolerro.h"
 #include "farolcod.h"
@@ -211,6 +213,8 @@ extern __attribute__((weak)) int rede_url_final_tipo(const char *url, int segund
     char *mime, unsigned mimeTam, long *corpo);
 extern __attribute__((weak)) int stream_proxima_vod(int atual);
 extern __attribute__((weak)) int stream_farol_tem_proxima(void);
+extern __attribute__((weak)) int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao);
+extern __attribute__((weak)) int farolacao_fonte_escolher(int acao, const FarolFonteLinha *l, int n, unsigned geracao);
 #include "tbburn.h"
 #include "tbrelogio.h"
 #include "legmemoria.h"
@@ -1914,6 +1918,29 @@ static int erroBotao, erroFarolAcao;
 static pthread_mutex_t erroSondaTrava = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic unsigned erroSondaGer;
 static char erroSondaTexto[192];
+// No webOS e no Android video_parar apaga o texto do erro: a causa da fonte
+// descartada fica aqui (so em memoria) ate a proxima fonte ou outro pedido.
+static char erroTextoGuardado[256];
+static uint64_t erroTextoFonte;   // de qual fonte da lista e a copia (0 = nenhuma)
+static int erroTextoNaoGuardar;   // "Tentar de novo": a falha na tela ja nao vale
+static void erroTextoZerar(void) { erroTextoGuardado[0] = 0; erroTextoNaoGuardar = 0; }
+// So em memoria: o indice muda quando a lista cresce, o torrent ou o link nao.
+static uint64_t erroFonteAtual(void) {
+  const Stream *s = stream_item(stream_atual());
+  uint64_t h = 1469598103934665603ull;
+  if (!s) return 0;
+  for (const char *p = s->infoHash[0] ? s->infoHash : s->url; *p; p++)
+    h = (h ^ (unsigned char)*p) * 1099511628211ull;
+  return s->infoHash[0] ? (h ^ (unsigned)s->fileIdx) * 1099511628211ull : h;
+}
+static const char *erroTextoVigente(void) {
+  const char *vivo = video_erro_texto();
+  if (vivo && *vivo) return vivo;
+  // Fila esgotada deixa a lista sem fonte atual: a causa ainda e a da ultima.
+  // Outra fonte escolhida, ou busca nova que voltou vazia, nao a herda.
+  uint64_t agora = erroFonteAtual();
+  return (agora ? agora == erroTextoFonte : stream_n() > 0) ? erroTextoGuardado : "";
+}
 enum { ERRO_BTN_PROXIMA = 0, ERRO_BTN_FAROL, ERRO_BTN_FONTES, ERRO_BTN_SENSE };
 static int erroTemProxima(void) {
   if (ehCanal() || erroFarolAcao == FAROL_A_PROXIMA_FONTE) return 0;
@@ -1921,6 +1948,17 @@ static int erroTemProxima(void) {
   // automática não pode ocultar uma opção que a pessoa ainda pode pedir.
   if (farolacao_fonte_executar && stream_farol_tem_proxima) return stream_farol_tem_proxima();
   return stream_proxima_vod && stream_proxima_vod(stream_atual()) >= 0;
+}
+// "Menor", "sem DV" e "sem DTS" pedem uma candidata assim: haver outra fonte
+// qualquer nao basta. E o mesmo crivo do executor.
+static int erroTemFonteDaAcao(int acao) {
+  if (!erroTemProxima()) return 0;
+  if ((acao != FAROL_A_FONTE_MENOR && acao != FAROL_A_FONTE_SEM_DV && acao != FAROL_A_FONTE_SEM_DTS) ||
+      !farolacao_fonte_escolher || !stream_farol_fontes) return 1;
+  FarolFonteLinha l[FAROL_FONTE_MAX];
+  unsigned ger = 0;
+  int n = stream_farol_fontes(l, FAROL_FONTE_MAX, &ger);
+  return farolacao_fonte_escolher(acao, l, n, ger) >= 0;
 }
 static int erroBotoesN(void) {
   return (erroTemProxima() ? 1 : 0) + (erroFarolAcao != FAROL_A_NENHUMA ? 1 : 0) + 2;
@@ -2039,6 +2077,7 @@ static void erroExecutarFarol(void) {
     return;
   }
   if (farol_registrar_acao) farol_registrar_acao(acao);
+  if (acao == FAROL_A_TENTAR_DE_NOVO) { erroTextoZerar(); erroTextoNaoGuardar = 1; }
   pedFarolAcao = acao;
 }
 static void erroEscolher(int i) {
@@ -2169,9 +2208,18 @@ static void erroResumoSemUrl(const char *err, char *dst, size_t n) {
   memcpy(dst, err, k);
   dst[k] = 0;
 }
+// Sem falha de transporte desde um pedido que respondeu ha pouco: so assim o
+// cartao pode dizer que a internet esta de pe (offline==0 nao prova).
+#define ERRO_REDE_OK_MS 30000u
+static int erroInternetProvada(void) {
+  int falhas = 0, hosts = 0;
+  unsigned ha = 0;
+  return rede_saude_resumo && rede_saude_resumo(&falhas, &hosts, NULL, 0, &ha) &&
+         !falhas && ha <= ERRO_REDE_OK_MS;
+}
 static void erroCausaDoPlayer(void) {
   erroDicaGeral = 0;
-  const char *err = video_erro_texto();
+  const char *err = erroTextoVigente();
   int http = 0, causa = fontesonda_causa(err, &http);
 #ifdef NV_WEBOS_HLS_TEST
   if (err && !strncmp(err, "HLS: ", 5)) {
@@ -2205,6 +2253,26 @@ static void erroCausaDoPlayer(void) {
         l2 = erroTemProxima() ? "Tente a próxima fonte ou abra Fontes para escolher outro formato."
                               : "Abra Fontes para escolher outra opção ou recarregar.";
       }
+      // Sem a fonte que a acao pede, o cartao nao a promete nem oferece.
+      if ((acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_MENOR ||
+           acao == FAROL_A_FONTE_OUTRO_FORMATO || acao == FAROL_A_FONTE_SEM_DV ||
+           acao == FAROL_A_FONTE_SEM_DTS) && !erroTemFonteDaAcao(acao)) {
+        acao = FAROL_A_NENHUMA;
+        l2 = erroTemProxima() ? "Tente a próxima fonte ou abra Fontes para escolher outro formato."
+                              : "Abra Fontes para escolher outra opção ou recarregar.";
+      }
+      if (v->regra->codigo == FAROL_C_REDE_NAO_CHEGA && !erroInternetProvada()) {
+        l1 = "Sua conexão não chegou até a fonte.";
+        l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
+      }
+      // Nao ha retomada sozinha quando a internet volta.
+      if (v->regra->codigo == FAROL_C_REDE_FORA)
+        l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
+      // uMS 100 (generico) e 202 (midia ausente) nao provam problema de formato.
+      if ((v->regra->codigo == FAROL_C_TV_FORMATO ||
+           v->regra->codigo == FAROL_C_TV_FORMATO_REPETE) && temUltimoFarol &&
+          (!strcmp(ultimoFarol.cod, "ums_100") || !strcmp(ultimoFarol.cod, "ums_202")))
+        l1 = "Não foi possível abrir a fonte";
       snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n(l1));
       snprintf(erroDica, sizeof erroDica, "%s", i18n(l2));
 #ifndef RESOLVER_TESTE
@@ -2499,7 +2567,7 @@ void player_registrar_erro_farol_silencioso(void) {
   int erroIdentificado = erroFalhou ? video_erro_identificado() : 0;
 #endif
   player_inicio_falha();
-  const char *err = video_erro_texto();
+  const char *err = erroTextoVigente();
   int http = 0, causa = fontesonda_causa(err, &http);
   FarolErro fe;
   char cs[24];
@@ -2618,7 +2686,7 @@ static void erroSemVideo(void) {
 }
 // Desfaz o de cima quando a fonte que parecia morta volta a entregar. Ver a
 // nota no watchdog de canal em app.c.
-void player_limpar_erro_fonte(void) { if (erroFonte) { erroFonte = 0; tocando = 1; erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0; erroTitulo[0] = erroDica[0] = 0; erroDicaGeral = 0; atomic_fetch_add(&erroSondaGer, 1); pthread_mutex_lock(&erroSondaTrava); erroSondaTexto[0] = 0; pthread_mutex_unlock(&erroSondaTrava); temUltimoFarol = 0; ultimoFarolAddonId = 0; ultimoFarolTentativa = 0; ultimoFarolSeq = 0; resolverregra_falha_limpar(); } }
+void player_limpar_erro_fonte(void) { if (erroFonte) { erroFonte = 0; tocando = 1; erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0; erroTitulo[0] = erroDica[0] = 0; erroDicaGeral = 0; atomic_fetch_add(&erroSondaGer, 1); pthread_mutex_lock(&erroSondaTrava); erroSondaTexto[0] = 0; pthread_mutex_unlock(&erroSondaTrava); temUltimoFarol = 0; ultimoFarolAddonId = 0; ultimoFarolTentativa = 0; ultimoFarolSeq = 0; resolverregra_falha_limpar(); erroTextoZerar(); } }
 // Leitura do estado para o watchdog de canal do app.c: uma fonte ao vivo que
 // falhou (ou nao abre no prazo) deve trocar para a proxima da lista sozinha.
 int  player_fonte_falhou(void) { return erroFonte; }
@@ -3983,6 +4051,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   int abrindoPassivo = proxPassiva;
   proxPassiva = 0;
   farolTentativaIniciar();
+  erroTextoZerar();
   perdiResetarSessao();
   engasgoN = 0; engasgoAntes = 0;
 #ifdef NV_DV_TRUEHD_TEST
@@ -4798,6 +4867,7 @@ void player_recuperacao_restaurar(PlrRecuperacao espera) {
 void player_definir_fonte(const char *url) {
   if ((!aberto && !mini) || !url || !*url) return;
   farolTentativaIniciar();
+  erroTextoZerar();
   if (!travaFonte(url)) return;
   if (retomarTroca.ativo) {
     if (retomarMesmaObra() && epT == retomarTroca.t && epE == retomarTroca.e)
@@ -4876,6 +4946,14 @@ void player_voltar_a_esperar(void) {
   // automatica conserva a espera entre duas tentativas.
   if (!recuperacao.ativa) recuperacao = (PlrRecuperacao){0};
   if (dvtela_ativa()) { dvtela_sair(DVT_SAIDA_FONTE, dvRelogio()); video_dv_tela(0); }
+  if (!erroTextoNaoGuardar && video_falhou()) {
+    const char *t = video_erro_texto();
+    if (t && *t) {
+      snprintf(erroTextoGuardado, sizeof erroTextoGuardado, "%s", t);
+      erroTextoFonte = erroFonteAtual();
+    }
+  }
+  erroTextoNaoGuardar = 0;
   if (comVideo) { video_parar(); comVideo = 0; }
   mkvass_parar();
   mkvass_video_aberto(0);
@@ -5832,6 +5910,7 @@ static void fecharSessao(int manter, int trocaFonte) {
 }
 
 void player_encerrar(void) {
+  erroTextoZerar();
   player_duck_conquista(0.0f);
   // O filtro temporario das acoes de fonte do Farol vale para ESTA reproducao.
   // player_encerrar_fonte (troca de fonte da mesma reproducao) o conserva.

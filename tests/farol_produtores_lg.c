@@ -108,6 +108,7 @@ static double fundoAlvo;
 static const char *fundoDe;
 static const char *erro_player = "";
 static const char *video_erro_texto(void) { return erro_player; }
+static const char *erroTextoVigente(void) { return video_erro_texto(); }
 static int video_registro_negado(void) { return 0; }
 // FAROL6B: o erro de fonte tambem grava o FarolErro normalizado e a
 // proveniencia debrid da fonte corrente — os mesmos nomes dos estaticos de

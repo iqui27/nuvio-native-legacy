@@ -66,6 +66,7 @@ int intro_ativo_contrib(double pos, double *inicio, double *fim, int *tipo, int 
 int intro_confirmar_aniskip(const IntroAlvoAni *alvo) { return 0; }
 int intro_contrib_enviar(const IntroContribEnvio *p) { return 0; }
 int intro_contrib_pode(const IntroContribEnvio *p) { return 0; }
+int intro_voto_aniskip_enviar(const IntroAlvoAni *alvo, int perfil, int voto) { return 0; }
 const JsMotor *juntos_motor(void) { return NULL; }
 void juntos_registrar_diario(void) {}
 int juntosui_escolhendo_filme(void) { return 0; }

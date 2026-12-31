@@ -19,7 +19,10 @@ static int c_xtreamLimitada = 0;
 static int c_regNegado = 0;
 static int c_videoFalhou = 0;
 static int c_videoErrIdent = 0;
+static int c_tocarOk = 0;
 static int c_offline = 0;
+static int c_redeTemOk = 0, c_redeFalhas = 0;
+static unsigned c_redeHaMs = 0;
 static int c_addonsN = 1;
 static int c_debridSemPlano = 0;
 static int c_debridRecusa = 0;
@@ -146,10 +149,11 @@ const char *video_url_atual(void) { return c_urlAtual; }
 int video_registro_negado(void) { return c_regNegado; }
 int video_falhou(void) { return c_videoFalhou; }
 int video_erro_identificado(void) { return c_videoErrIdent; }
-int video_tocar(const char *u) { (void)u; return 0; }
+int video_tocar(const char *u) { (void)u; return c_tocarOk; }
 int video_tocar_posicao(const char *u, double s) { (void)u; (void)s; return 0; }
 int video_tocar_retomada(const char *u, double s, double p) { (void)u; (void)s; (void)p; return 0; }
-void video_parar(void) {}
+// Como no webOS e no Android: parar apaga a falha e o texto dela.
+void video_parar(void) { c_erroTexto = ""; c_videoFalhou = 0; }
 void video_pausar(int p) { (void)p; }
 void video_buscar(double s) { (void)s; }
 void video_buscar_preciso(double s) { (void)s; }
@@ -233,6 +237,12 @@ int xtream_url_limitada(const char *u) { (void)u; return c_xtreamLimitada; }
 int xtream_conexoes_limitadas(void) { return 0; }
 int xtream_canal_limitado(const char *id) { (void)id; return 0; }
 int rede_saude_offline(void) { return c_offline; }
+int rede_saude_resumo(int *falhas, int *hosts, char *ultHost, size_t tam, unsigned *haMs) {
+  *falhas = c_redeFalhas; *hosts = c_redeFalhas > 0;
+  if (ultHost && tam) ultHost[0] = 0;
+  if (haMs) *haMs = c_redeHaMs;
+  return c_redeTemOk;
+}
 int addons_n(void) { return c_addonsN; }
 int addons_ocupado(void) { return 0; }
 int addons_motivo_vazio(char *d, unsigned n) { if (d && n) d[0] = 0; return 0; }
@@ -787,7 +797,10 @@ static void resetCenario(void) {
   c_regNegado = 0;
   c_videoFalhou = 0;
   c_videoErrIdent = 0;
+  c_tocarOk = 0;
   c_offline = 0;
+  c_redeTemOk = c_redeFalhas = 0;
+  c_redeHaMs = 0;
   c_addonsN = 1;
   c_debridSemPlano = 0;
   c_debridRecusa = 0;
@@ -805,6 +818,164 @@ static void desenharCartao(void) {
   c_nBotoes = 0;
   c_nAlvos = 0;
   corpoErro((GfxRect){ 0.0f, 0.0f, erroLargura(), alturaErro() }, 1.0f, NULL);
+}
+
+static void duasFontes(void) {
+  Stream l[2] = {
+    mkStream("2160p Remux", "https://cdn.invalid/f0.mkv", 2160, 4000, 0),
+    mkStream("1080p WEB-DL", "https://cdn.invalid/f1.mkv", 1080, 1500, 0),
+  };
+  stream_definir_lista(l, 2);
+  stream_definir_atual(0);
+}
+
+static void falhar(const char *erro) {
+  c_erroTexto = erro;
+  c_videoFalhou = 1;
+  c_videoErrIdent = 1;
+  player_abrir(0, NULL);
+  player_erro_fonte();
+}
+
+static void testar_promessas(void) {
+  // 403 sem outra fonte: nada de "Separei outra" nem botao morto.
+  resetCenario();
+  falhar("40403 server error:40403");
+  assert(!strcmp(erroTitulo, FT_FONTE_RECUSOU_L1));
+  assert(!strcmp(erroDica, "Abra Fontes para escolher outra opção ou recarregar."));
+  assert(erroFarolAcao == FAROL_A_NENHUMA && erroBotoesN() == 2);
+  player_encerrar();
+
+  // Sem internet: nao promete tentar sozinho.
+  resetCenario();
+  c_offline = 1;
+  falhar("40403 server error:40403");
+  assert(!strcmp(erroTitulo, FT_REDE_FORA_L1));
+  assert(!strcmp(erroDica, "Confira a internet da TV e tente de novo, ou escolha outra fonte."));
+  player_encerrar();
+
+#ifndef NV_ANDROID
+  const char *redeErro = "300 Network error";
+#else
+  const char *redeErro = "2001 player error:2";
+#endif
+  // Sem resposta recente (ou com falha depois dela) nao afirma a internet.
+  struct { int tem, falhas; unsigned ha; int provada; } rede[] = {
+    { 0, 0, 0, 0 }, { 1, 2, 1000, 0 }, { 1, 0, 31000u, 0 }, { 1, 0, 1000, 1 },
+  };
+  for (size_t i = 0; i < sizeof rede / sizeof rede[0]; i++) {
+    resetCenario();
+    c_redeTemOk = rede[i].tem;
+    c_redeFalhas = rede[i].falhas;
+    c_redeHaMs = rede[i].ha;
+    falhar(redeErro);
+    assert(farol_veredito()->regra->codigo == FAROL_C_REDE_NAO_CHEGA);
+    assert(!strcmp(erroTitulo, rede[i].provada ? FT_REDE_NAO_CHEGA_L1
+                                               : "Sua conexão não chegou até a fonte."));
+    assert(!strcmp(erroDica, rede[i].provada ? FT_REDE_NAO_CHEGA_L2
+        : "Confira a internet da TV e tente de novo, ou escolha outra fonte."));
+    assert(erroFarolAcao == FAROL_A_RECONECTAR_REDE);
+    player_encerrar();
+  }
+
+#ifndef NV_ANDROID
+  // uMS 100 e 202 nao culpam o formato; o 203 continua culpando.
+  const char *formato[] = { "100 Playing error", "202 Media Not Found", "203 AV Type Not Founded" };
+  for (int i = 0; i < 3; i++) {
+    resetCenario();
+    duasFontes();
+    falhar(formato[i]);
+    int cod = farol_veredito()->regra->codigo;
+    assert(cod == FAROL_C_TV_FORMATO || cod == FAROL_C_TV_FORMATO_REPETE);
+    assert(!strcmp(erroTitulo, i < 2 ? "Não foi possível abrir a fonte"
+        : cod == FAROL_C_TV_FORMATO ? FT_TV_FORMATO_L1 : FT_TV_FORMATO_REPETE_L1));
+    player_encerrar();
+  }
+#endif
+  puts("ok  cartao nao promete fonte, internet, retomada nem formato sem prova");
+}
+
+// Video carregado que falha, fonte descartada (video_parar) e cartao depois.
+static void descartarCom403(void) {
+  resetCenario();
+  duasFontes();
+  c_tocarOk = 1;
+  player_abrir(0, "https://cdn.invalid/f0.mkv");
+  assert(comVideo);
+  c_erroTexto = "40403 server error:40403";
+  c_videoFalhou = c_videoErrIdent = 1;
+  player_voltar_a_esperar();
+  assert(!c_erroTexto[0]);
+}
+
+static void assertCausa403(int temCausa) {
+  player_erro_fonte();
+  FarolErro fe;
+  assert(player_ultimo_erro_farol(&fe, NULL));
+  assert(temCausa ? fe.classe == FC_HTTP : fe.classe == FC_NENHUMA);
+  assert(temCausa == !strcmp(erroTitulo, FT_FONTE_RECUSOU_L1));
+}
+
+static void testar_causa_guardada(void) {
+  // Fila esgotada: o app deixa a lista sem fonte atual antes do cartao.
+  descartarCom403();
+  stream_definir_atual(-1);
+  assertCausa403(1);
+  player_encerrar();
+
+  // Outra fonte escolhida que morre antes de abrir (torrent sem peers).
+  descartarCom403();
+  stream_definir_atual(1);
+  assertCausa403(0);
+  player_encerrar();
+
+  // Busca nova que voltou vazia.
+  descartarCom403();
+  stream_definir_lista(NULL, 0);
+  assertCausa403(0);
+  player_encerrar();
+
+  descartarCom403();
+  player_voltar_a_esperar();   // a segunda parada, sem texto, nao apaga a causa
+  assertCausa403(1);
+  player_encerrar();
+
+  // Outra fonte, ou outro titulo, que falha sem texto nao herda o 403.
+  descartarCom403();
+  player_definir_fonte("https://cdn.invalid/f1.mkv");
+  assertCausa403(0);
+  player_encerrar();
+
+  descartarCom403();
+  player_abrir(0, NULL);
+  assertCausa403(0);
+  player_encerrar();
+
+  descartarCom403();
+  player_encerrar();
+  assert(!erroTextoGuardado[0]);
+
+  descartarCom403();
+  assertCausa403(1);
+  player_limpar_erro_fonte();
+  assertCausa403(0);
+  player_encerrar();
+
+  // "Tentar de novo" com o video ainda falho: a busca nova nao leva a causa.
+  resetCenario();
+  c_tocarOk = 1;
+  player_abrir(0, "https://cdn.invalid/f0.mkv");
+  c_erroTexto = "40403 server error:40403";
+  c_videoFalhou = c_videoErrIdent = 1;
+  player_erro_fonte();
+  erroFarolAcao = FAROL_A_TENTAR_DE_NOVO;
+  erroExecutarFarol();
+  assert(player_pediu_farol_acao() == FAROL_A_TENTAR_DE_NOVO);
+  player_voltar_a_esperar();
+  assertCausa403(0);
+  player_encerrar();
+
+  puts("ok  causa sobrevive a parada do video e nao passa para outra fonte");
 }
 
 static void testar_veredito_3_botoes_e_fontes(void) {
@@ -948,6 +1119,23 @@ static void testar_acoes_fonte_dv_dts_menor(void) {
     player_encerrar();
   }
 
+  // Ha outra fonte, mas nao a que a acao pede: maior, ou tambem com DTS.
+  for (int i = 0; i < 2; i++) {
+    resetCenario();
+    Stream l[2] = {
+      mkStream("1080p SDR DTS", "https://cdn.invalid/f0.mkv", 1080, 1200, 0),
+      mkStream("2160p SDR DTS", "https://cdn.invalid/f1.mkv", 2160, 4000, 0),
+    };
+    stream_definir_lista(l, 2);
+    stream_definir_atual(0);
+    farol_teste_fatos(&casos[i].fx);
+    player_abrir(0, NULL);
+    player_erro_fonte();
+    assert(erroFarolAcao == FAROL_A_NENHUMA && erroBotoesN() == 3);
+    assert(!strcmp(erroDica, "Tente a próxima fonte ou abra Fontes para escolher outro formato."));
+    player_encerrar();
+  }
+
   // 3) FONTE_SEM_DV (disparado por erroFarolAcao = FAROL_A_FONTE_SEM_DV).
   resetCenario();
   {
@@ -982,7 +1170,9 @@ static void testar_acoes_fonte_dv_dts_menor(void) {
   c_erroTexto = "40403 server error:40403";
   player_abrir(0, NULL);
   player_erro_fonte();
-  assert(erroBotoesN() == 3);
+  assert(erroBotoesN() == 2 && erroFarolAcao == FAROL_A_NENHUMA);
+  erroFarolAcao = FAROL_A_PROXIMA_FONTE;   // a lista mudou depois do desenho
+  erroBotao = 0;
   tecla(SDLK_RETURN);
   int idx = -1;
   assert(stream_farol_troca_escolheu(&idx) == 0);
@@ -1121,6 +1311,7 @@ static void testar_prioridades_e_legado(void) {
 
   // 3) player_erro_fonte_motivo preserva texto explicito e erroFarolAcao.
   resetCenario();
+  duasFontes();
   c_erroTexto = "40403 server error:40403";
   player_abrir(0, NULL);
   player_erro_fonte_motivo("Motivo explicito", "Dica explicita");
@@ -1134,6 +1325,7 @@ static void testar_prioridades_e_legado(void) {
   SDL_Keycode backs[] = { SDLK_AC_BACK, SDLK_ESCAPE, SDLK_BACKSPACE, SDLK_DELETE };
   for (size_t i = 0; i < sizeof backs / sizeof backs[0]; i++) {
     resetCenario();
+    duasFontes();
     c_erroTexto = "40403 server error:40403";
     player_abrir(0, NULL);
     player_erro_fonte();
@@ -1161,6 +1353,8 @@ int main(void) {
   testar_acoes_fonte_dv_dts_menor();
   testar_demais_acoes_e_toque();
   testar_prioridades_e_legado();
+  testar_promessas();
+  testar_causa_guardada();
 
   puts("farol_cartao: PASS");
   return 0;
