@@ -5959,7 +5959,7 @@ static void desenhaCartazTv(const CatItem *ci, int idx, GfxRect base, GfxRect ca
                             float a, RevelaArte *rv, Uint32 agora) {
   int red = bibReduzido(), emOrdem = estado() == EST_ITENS && edModo == ED_ORDEM && idx >= 0;
   float esc = base.w > 0.0f ? card.w / base.w : 1.0f, foco1 = fmaxf(f, lev);
-  float raioP = (float)NV_R_TILE * esc, raio = raioPx(raioP, card.w, card.h);
+  float raioP = ajustes_raio_poster_px() * esc, raio = raioPx(raioP, card.w, card.h);
   float ar = a * bibRepousoA(0.83f, foco1);
   const char *arte = NULL;
   GLuint tex = card.y + card.h > gradeY() - 40.0f ? bibPoster(ci, BIB_CARD_W * 1.12f, &arte) : 0;
@@ -6605,8 +6605,9 @@ static void desenhaLinhaTv(const CatItem *ci, float y, float f, float a) {
     const char *arte;
     GLuint tex = bibPoster(ci, BIB_TL_MINI_W, &arte);
     float am = a * anim_mistura(0.9f, 1.0f, v);
-    if (tex) gfx_arte_cover(mini, tex, tex_aspecto(arte), (float)NV_R_BADGE * K, 0, am);
-    else bibCapaVazia(mini, (float)NV_R_BADGE * K, am);
+    float rMini = fminf(ajustes_raio_poster_px(), (float)NV_R_BADGE) * K;
+    if (tex) gfx_arte_cover(mini, tex, tex_aspecto(arte), rMini, 0, am);
+    else bibCapaVazia(mini, rMini, am);
   }
   if (!ci) return;
   float tx = r.x + 96.0f * K, c2 = r.x + (vistos ? 936.0f : 688.0f) * K, lt = c2 - tx - 24.0f * K;
