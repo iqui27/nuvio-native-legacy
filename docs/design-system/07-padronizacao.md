@@ -176,6 +176,47 @@ Decidida sobre as pranchas «Decisão · Linha / Abas / Fundo / Estado / Selo / 
 - [ ] Cascata da prévia, cartaz e fundo assentando, barra enchendo — provar quadro a quadro na TV
 - [ ] Campos sem dado somem
 
+### PR 13b · Biblioteca: cabeçalho, grade, fundo, Coleções e Listas
+Alvo: pranchas «Lote 3 · Grade e fundo / Collections (Pilha) / Lists (Linha e prévia)» (regra no `DESIGN.md`). Cabeçalho já existe (`desenhaPilulaTv`, `biblioteca.c:5025`): manter seta + ícone, conferir que nada tem contorno.
+- [ ] Source "All" com ícone de camadas sem pílula, mesclado no fundo, ao lado do relógio
+- [ ] Grade: 7 × 208×312, passo 248 × 420, título 20 embaixo, selo da origem, "Filme · ano" no foco
+- [ ] Ajuste "Fundo da Biblioteca": Preto / Arte do foco (fábrica) / Cor de destaque (`fundo_ajustes`, `fundo.c:465`)
+- [ ] Coleções em Pilha, contagem embaixo do nome, sem placa
+- [ ] Listas em linha 84 + prévia com dono, privacidade, descrição, números, assistidos e quatro cartazes; campo sem dado some
+
+### PR 14 · Menu que sai do botão
+Alvo: a prancha «Lote 3 · Menu do filtro» (regra no `DESIGN.md`). Base no código: o painel de origem ancorado na pílula (`desenhaOrigensPilula`, `biblioteca.c:7567`; medidas `BIB_ORP_*`, `:361-374`). Vira uma peça comum (`pn_menu`) usada por todos os seletores da Biblioteca.
+
+| Ponto | Hoje (painel de Origem) | Prancha (alvo) |
+|---|---|---|
+| Lugar na TV | preso na borda direita da tela (`tvOrig`) | embaixo da pílula que abriu, alinhado à esquerda dela |
+| Ponta | não tem | 18 px, apontando para a pílula |
+| Material | sólido `glass-solid`, sem desfoque, sombra 0 24 48 70% | vidro com desfoque 40 (o do menu de contexto); sólido só com "Vidro" desligado; sombra 0 24 60 55% |
+| Contorno | não tem | não tem |
+| Canto / largura | `NV_R_PANEL` / 400 fixa | 28 / mínima 340, cresce com o texto |
+| Rótulo | «Origem» caption 16, apagado | 14/600 caixa alta espaçado, apagado |
+| Linha | 76 (passo 80), canto `NV_R_TILE` | 64, canto 20, letra 22/500 (linha 64 da 2ª rodada) |
+| Foco | `NV_C_BIBLIO_ROW_SOLID` com sombra | papel branco no lugar; Discreto 17% |
+| Escolhido | marca/logo da origem, nome em negrito | check à direita + valor em 600 |
+| Véu | 42% | 35% |
+| Abrir | fade 160 ms + desce 12 px | cresce do ponto da pílula: escala .86→1 + 8 px, 340 ms na mola; opacidade 220 ms |
+| Fechar | fade | recolhe para a pílula em 200 ms |
+| Ordenar / Tipo / Exibição | OK cicla no próprio seletor (`:3884-3887`) | OK abre o menu |
+
+- [ ] `pn_menu` comum (vidro, ponta, linhas, check, mola de abrir/fechar)
+- [ ] Origem/Fontes passam ao `pn_menu` (logo da origem fica à esquerda da linha)
+- [ ] Ordenar, Tipo, Gênero, Assistidos abrem o `pn_menu` em vez de ciclar
+- [ ] Medir o desfoque 40 na C9 e na TCL com a grade atrás (o painel é sólido hoje de propósito, «sempre sólido, 0 blur» na prancha B2-02); se não aguentar, sólido na TV fraca, sem mudar o resto
+- [ ] Abrir e fechar provados quadro a quadro contra a prancha
+
+### PR 15 · Balão de dica
+Alvo: a prancha «Biblioteca · Dica do Source» (regra no `DESIGN.md`). Não existe peça parecida no código; a mais próxima é o aviso em pílula do lembrete (`glemDesenharAvisoPill`, `guialembrete.c:527`), sem ponta. A "vez só" segue o padrão das apresentações (`dados_gravar`, `pipintro.c:9-11`).
+- [ ] `pn_dica` comum: vidro e ponta do `pn_menu`, ícone 48, título 22/600, frase 19; ancorada numa peça
+- [ ] Marca por dica no arquivo de dados; um balão por vez
+- [ ] Entra 900 ms após a tela assentar, fica 6 s, recolhe para a peça; qualquer tecla fecha; não pega o foco
+- [ ] Primeiro uso: «All» do Source na Biblioteca; foco no «All» recolhe o balão e abre o menu no mesmo ponto
+- [ ] Provar entrada e saída quadro a quadro contra a prancha
+
 ## Fundo: estudo antes da decisão
 
 O dono quer o fundo padronizado em **dois modos**, escolhidos no ajuste:
