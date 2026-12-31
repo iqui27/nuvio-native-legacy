@@ -914,6 +914,10 @@ void gfx_chrome_dens(float out[3]);
 #define GFX_VIDRO_DENS_MODAL 0.86f
 void gfx_vidro_material(GfxRect r, float raio, float dens, float a);
 extern int gfx_vidro_sem_aro;   // set around one glass draw: no light rim
+// Cor chapada que cobriria o proximo vidro inteiro. Sobre o video, entra nele;
+// gfx_vidro_tampa_gasta() diz se entrou (senao quem pediu ainda precisa pintar).
+void gfx_vidro_tampa(float cr, float cg, float cb, float ca);
+int  gfx_vidro_tampa_gasta(void);
 // 1 while drawing a glass LAYER above the screen (sidebar): earlier glasses it
 // covers no longer force it flat (set/cleared by the caller around the draw).
 extern int gfx_vidro_camada;
@@ -1119,10 +1123,13 @@ int gfx_furo_veu_guia(float baixo);
 // tem de cobrir tudo o que aparece por baixo dele. `desenhar` roda todo quadro (e as
 // vezes duas vezes): so desenho pelo gfx.h, sem texto e sem passo de animacao. `i` e a
 // copia: GFX_CENA_*.
-enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENAS };
-extern int gfx_cena_ligada;   // so no Android; 0 = sempre as passadas
+enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENA_FOLHA, GFX_CENAS };
+extern int gfx_cena_ligada;   // Android 1, webOS 2 (so sobre video); 0 = sempre as passadas
 extern int gfx_cena_usos, gfx_cena_copias;
 void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), void *ctx);
+// O mesmo para a placa de uma folha sobre o video: so usa a copia quando ela e o primeiro
+// desenho depois do furo (e do veu chapado). Fora disso `desenhar` pinta como sempre.
+void gfx_cena_sobre_video(int i, void (*desenhar)(void *), void *ctx);
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.
@@ -1267,6 +1274,7 @@ extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
+int gfx_veu_tabelas(void);   // quantos veus pretos sobre video sairam da tabela (teste)
 int  gfx_programas_enxutos(void);
 // O cartao do titulo (GFX_JANELA, janela em gfx_janela_atual) com as duas rampas de
 // tres paradas da mesma tinta, em x e em y (fracao de r), numa passada. `pg`/`e` =

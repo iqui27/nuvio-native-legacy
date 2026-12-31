@@ -61,6 +61,9 @@ static void esquecerPermissaoDaVaga(int indice) {
 
 static _Atomic uint64_t sessaoGeracao = 1;
 static _Atomic uint64_t identidadeGeracao = 1;
+// Primeira sessao da identidade em uso. Dela ate a sessao atual so houve
+// renovacao de token: o mesmo dono, com as mesmas fontes.
+static _Atomic uint64_t sessaoBase = 1;
 // Versão local das mutações de perfil. Uma consulta que começou antes de um
 // push/delete local não pode publicar a lista antiga depois dele: isso tanto
 // reverteria a interface quanto faria a limpeza de avatares confundir um
@@ -122,6 +125,19 @@ static int perfis_identidade_travar(uint64_t geracao) {
   pthread_mutex_unlock(&sessaoTrava);
   return 0;
 }
+uint64_t perfis_fonte_base(void) {
+  return atomic_load_explicit(&sessaoBase, memory_order_acquire);
+}
+int perfis_fonte_atual(uint64_t geracao) {
+  return geracao >= perfis_fonte_base() && geracao <= perfis_sessao_geracao();
+}
+int perfis_fonte_travar(uint64_t geracao) {
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  pthread_mutex_lock(&sessaoTrava);
+  if (perfis_fonte_atual(geracao)) return 1;
+  pthread_mutex_unlock(&sessaoTrava);
+  return 0;
+}
 void perfis_sessao_destravar(void) { pthread_mutex_unlock(&sessaoTrava); }
 void perfis_ao_abrir_sessao(void (*antes)(void)) { sessaoAntes = antes; }
 static void sessaoAvancar(void) {
@@ -131,6 +147,8 @@ static void sessaoAvancar(void) {
 static void identidadeAvancar(void) {
   uint64_t g = atomic_fetch_add_explicit(&identidadeGeracao, 1, memory_order_acq_rel) + 1;
   if (!g) atomic_fetch_add_explicit(&identidadeGeracao, 1, memory_order_acq_rel);
+  // A base sobe antes da sessao: nenhum leitor aceita o dono anterior no meio.
+  atomic_store_explicit(&sessaoBase, perfis_sessao_geracao() + 1, memory_order_release);
   sessaoAvancar();
 }
 void perfis_invalidar_sessao(void) {

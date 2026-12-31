@@ -732,7 +732,7 @@ static float cbTexto(TxtEstilo est, const char *s, unsigned cor, float x, float 
   TxtLinha l;
   if (!s || !s[0]) return 0.0f;
   l = linhaTinta(est, s, cor, 0.0f);
-  if (a > 0.002f) linhaPintar(l, cor, x, y, a);
+  if (a > 0.002f) linhaPintar(l, cor, x, y - txt_degrau_sobe(est), a);
   return (float)l.w;
 }
 // A caixa de linha do texto no app tem 1,21 do corpo; o no da prancha tem a

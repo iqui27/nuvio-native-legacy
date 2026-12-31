@@ -21,6 +21,7 @@
 #include "jsw.h"
 #include "jellyfin.h"   // jellyfin_backend(): same backend naming everywhere
 #include "perfis.h"
+#include "perfisessao.h"
 #include "srvidx.h"
 #include <ctype.h>
 
@@ -3561,48 +3562,8 @@ int plex_episodios(const char *id, SrvEp *out, int max) {
   return n;
 }
 
-// Optional profile-epoch linkage keeps isolated Plex fixtures usable while
-// complete apps reject every old opening, including A -> B -> A.
-#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
-#define PX_PERFIL_OPCIONAL __attribute__((weak_import))
-#elif defined(__GNUC__) || defined(__clang__)
-#define PX_PERFIL_OPCIONAL __attribute__((weak))
-#else
-#define PX_PERFIL_OPCIONAL
-#endif
-extern uint64_t perfis_sessao_geracao(void) PX_PERFIL_OPCIONAL;
-extern int perfis_sessao_atual(uint64_t) PX_PERFIL_OPCIONAL;
-extern int perfis_sessao_travar(uint64_t) PX_PERFIL_OPCIONAL;
-extern void perfis_sessao_destravar(void) PX_PERFIL_OPCIONAL;
-static uint64_t preparoPerfilLer(void) {
-#if defined(__GNUC__) || defined(__clang__)
-  return perfis_sessao_geracao ? perfis_sessao_geracao() : 0;
-#else
-  return perfis_sessao_geracao();
-#endif
-}
-static int preparoPerfilAtual(uint64_t g) {
-#if defined(__GNUC__) || defined(__clang__)
-  return perfis_sessao_atual ? perfis_sessao_atual(g) : g == 0;
-#else
-  return perfis_sessao_atual(g);
-#endif
-}
-static int preparoPerfilTravar(uint64_t g) {
-#if defined(__GNUC__) || defined(__clang__)
-  return perfis_sessao_travar ? perfis_sessao_travar(g) : g == 0;
-#else
-  return perfis_sessao_travar(g);
-#endif
-}
-static void preparoPerfilDestravar(void) {
-#if defined(__GNUC__) || defined(__clang__)
-  if (perfis_sessao_destravar) perfis_sessao_destravar();
-#else
-  perfis_sessao_destravar();
-#endif
-}
-
+// The captured index and account belong to the profile's owner: a renewed token
+// keeps the query, while every other opening, including A -> B -> A, ends it.
 struct PlexPreparo {
   PxConta conta;
   SrvIdx indice;
@@ -3615,7 +3576,7 @@ struct PlexPreparo {
 // account, queues, index or list while checking a captured query.
 static int preparoValeLocked(const PlexPreparo *p) {
   return p && !parar && p->perfil == perfilLido && p->perfil == perfis_ativo() &&
-         preparoPerfilAtual(p->sessaoPerfil) && p->geracao == geracao &&
+         nv_perfil_fonte_atual(p->sessaoPerfil) && p->geracao == geracao &&
          p->indiceVersao == indiceVersao && p->nIndice == idx.n &&
          p->conectado == (estado == PX_EST_CONECTADO) &&
          !memcmp(&p->conta, &conta, sizeof conta) &&
@@ -3630,8 +3591,8 @@ PlexPreparo *plex_preparo_capturar(void) {
   PlexPreparo *p = calloc(1, sizeof *p);
   if (!p) return NULL;
   garantir();
-  p->sessaoPerfil = preparoPerfilLer();
-  if (!preparoPerfilTravar(p->sessaoPerfil)) { free(p); return NULL; }
+  p->sessaoPerfil = nv_perfil_sessao_ler();
+  if (!nv_perfil_fonte_travar(p->sessaoPerfil)) { free(p); return NULL; }
   pthread_mutex_lock(&trava);
   conferirPerfilLocked();
   p->conta = conta; p->perfil = perfilLido; p->geracao = geracao;
@@ -3644,7 +3605,7 @@ PlexPreparo *plex_preparo_capturar(void) {
   if (grupo) p->job = rede_job_criar(grupo);
   int ok = preparoValeLocked(p) && (!p->nIndice || p->indice.v) && (!p->conectado || p->job);
   pthread_mutex_unlock(&trava);
-  preparoPerfilDestravar();
+  nv_perfil_sessao_destravar();
   if (!ok) { plex_preparo_liberar(p); return NULL; }
   return p;
 }
@@ -3728,13 +3689,13 @@ int plex_preparo_consultar(const PlexPreparo *p, const char *id, const char *tip
   // Holding the original profile opening across publication closes the
   // final generation check/register race with a UI profile switch.
   int cancelou = cancelado && cancelado(ctx);
-  if (cancelou || !preparoPerfilTravar(p->sessaoPerfil)) goto fim;
+  if (cancelou || !nv_perfil_fonte_travar(p->sessaoPerfil)) goto fim;
   pthread_mutex_lock(&trava);
   if (preparoValeLocked(p) && registrarPreparoLocked(pb)) {
     n = pb->n; *saida = lista; lista = NULL;
   }
   pthread_mutex_unlock(&trava);
-  preparoPerfilDestravar();
+  nv_perfil_sessao_destravar();
 fim:
   if (preparoInterrompido(&c)) { free(*saida); *saida = NULL; n = -1; }
   pthread_setspecific(preparoChave, anterior);

@@ -75,6 +75,13 @@ void perfis_invalidar_token(void);
 uint64_t perfis_identidade_geracao(void);
 int perfis_identidade_atual(uint64_t geracao);
 int perfis_sessao_atual(uint64_t geracao);
+// FONTES: valem para a conta e o perfil, nao para um token. A sessao capturada
+// continua valida depois de um 401 renovado; trocar de conta, de perfil ou sair
+// a invalida. Destravar com perfis_sessao_destravar. A base identifica o dono e
+// nao muda na renovacao: serve para comparar, nunca para pedir a rede da conta.
+int perfis_fonte_atual(uint64_t geracao);
+int perfis_fonte_travar(uint64_t geracao);
+uint64_t perfis_fonte_base(void);
 int perfis_sessao_travar(uint64_t geracao);
 // Para o fio da UI: 1 = travou, 0 = sessao vencida, -1 = tentar no proximo quadro.
 int perfis_sessao_tentar(uint64_t geracao);

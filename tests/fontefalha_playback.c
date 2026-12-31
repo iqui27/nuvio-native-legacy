@@ -105,6 +105,11 @@ void player_erro_fonte_motivo(const char *titulo, const char *subtitulo) {
   if (titulo && !strcmp(titulo, "A fonte não respondeu a tempo.")) errosPrazo++;
 }
 void player_fechar_mini(void) { mini = 0; }
+static int ganchoSoToken;
+// No meio de uma chamada: token novo da mesma conta ou outro dono.
+static void vencerNoGancho(void) {
+  if (ganchoSoToken) perfis_invalidar_token(); else perfis_invalidar_sessao();
+}
 int video_falhou(void) { return falhou; }
 int video_reconectando(void) { return reconectando; }
 int video_pronto(void) { return pronto; }
@@ -132,7 +137,7 @@ int stream_falha_proxima_sem_perda(const FonteFalhaSessao *s, unsigned ger) {
 int stream_troca_sem_perda(unsigned ger, int atual, int destino) {
   assert(atual == 0);
   revalidacoes++;
-  if (vencerAoConferir) { perfis_invalidar_token(); vencerAoConferir = 0; }
+  if (vencerAoConferir) { vencerNoGancho(); vencerAoConferir = 0; }
   return ger == lista && destino == 1 && aprovarSonda;
 }
 void stream_vod_falhou(int i) { (void)i; mortas++; }
@@ -147,7 +152,7 @@ const char *i18n(const char *s) { return s; }
 void marco(const char *s) {
   if (vencerNaAntecipada && !strcmp(s, "fonte: tocando enquanto confere")) {
     vencerNaAntecipada = 0;
-    perfis_invalidar_token();
+    vencerNoGancho();
   }
 }
 uint64_t badges_bit(const char *s) { return bit4k && !strcmp(s, "r-4k"); }
@@ -192,7 +197,7 @@ int stream_canal_prazo_longo(int i) { (void)i; return 0; }
 int stream_automatico_canal(void) { assert(!"VOD policy must not dispatch channel"); return -1; }
 int stream_primeira_boa(int n) { (void)n; legadas++; assert(!"VOD policy must bypass legacy selection"); return -1; }
 int stream_primeira_boa_sessao(int n, uint64_t sessao) {
-  if (entradaTeste == FJOB_ADDON) { assert(perfis_sessao_atual(sessao) && fonteJob.listaGeracao == lista); return 1; }
+  if (entradaTeste == FJOB_ADDON) { assert(perfis_fonte_atual(sessao) && fonteJob.listaGeracao == lista); return 1; }
   (void)sessao; return stream_primeira_boa(n);
 }
 int stream_filtro_permite(const Stream *s) { (void)s; return 1; }
@@ -207,12 +212,12 @@ int stream_verificar_proxima_vod_pedido(int i, int n, int *conferidas, uint64_t 
   assert(cancelado && ctx);
   if (cancelado(ctx)) { *conferidas = 0; return -1; }
   origemVerificada = curta ? i : -1;
-  assert(sessao == perfis_sessao_geracao());
+  assert(perfis_fonte_atual(sessao));
   if (geracao != lista) { *conferidas = 0; return -1; }
   return stream_verificar_proxima_vod(i, n, conferidas);
 }
 int stream_canal_primeira_viva_sessao(int n, uint64_t sessao) {
-  if (entradaTeste == FJOB_CANAL) { assert(perfis_sessao_atual(sessao)); return 1; }
+  if (entradaTeste == FJOB_CANAL) { assert(perfis_fonte_atual(sessao)); return 1; }
   (void)sessao; return stream_canal_primeira_viva(n);
 }
 int stalker_resolver_sessao(const char *id, char *url, unsigned n, uint64_t sessao) {
@@ -236,7 +241,7 @@ int perfis_ativo(void) { return 1; }
 #endif
 const char *sessao_usuario(void) { return ""; }
 void debrid_contexto_capturar(DebridContexto *c) {
-  if (vencerAoCapturar) { perfis_invalidar_token(); vencerAoCapturar = 0; }
+  if (vencerAoCapturar) { vencerNoGancho(); vencerAoCapturar = 0; }
   if (c) memset(c, 0, sizeof *c);
 }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
@@ -305,9 +310,9 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *s, unsigned ger, int escolhi
   return stream_falha_verificar(s, ger, escolhida, cancelado, ctx, idx, serv, url, n);
 }
 int stream_falha_aplicar_sessao(int idx, unsigned ger, int serv, const char *url, uint64_t sessao) {
-  assert(sessao == perfis_sessao_geracao());
-  if (vencerAoAplicar) { perfis_invalidar_token(); vencerAoAplicar = 0; }
-  if (!perfis_sessao_travar(sessao)) return 0;
+  assert(perfis_fonte_atual(sessao));
+  if (vencerAoAplicar) { vencerNoGancho(); vencerAoAplicar = 0; }
+  if (!perfis_fonte_travar(sessao)) return 0;
   int ok = stream_falha_aplicar(idx, ger, serv, url);
   perfis_sessao_destravar();
   return ok;
@@ -572,7 +577,7 @@ static void cancelarNaoPublicaWorker(void) {
 static void pedidoNovoEsperaSlotSemHerdarOrcamento(int outroPerfil) {
   resetar(); falhou = 1; tentarProximaFonteVOD(); concluirWorker();
   assert(fontefalha_tentativas(fonteJob.falha) == 2);
-  if (outroPerfil) { perfis_invalidar_token(); lista++; fonteFalhaLista = lista; }
+  if (outroPerfil) { perfis_invalidar_sessao(); lista++; fonteFalhaLista = lista; }
   fontefalha_sessao_liberar(fonteFalha);
   fonteFalha = fontefalha_sessao_nova(&configuracao, 3, 1); assert(fonteFalha);
   FonteFalhaSessao *nova = fonteFalha;
@@ -762,12 +767,12 @@ static void entradaVODSemPolitica(void) {
     int tipo = tipos[i];
     for (int quando = 0; quando < 3; ++quando) {
       iniciarEntradaTeste(tipo);
-      if (quando == 0) perfis_invalidar_token();
+      if (quando == 0) perfis_invalidar_sessao();
       concluirWorker();
-      if (quando == 1) perfis_invalidar_token();
+      if (quando == 1) perfis_invalidar_sessao();
       if (quando == 2) {
         processarFonteJob(); assert(fonteEscolhida == 1);
-        perfis_invalidar_token();
+        perfis_invalidar_sessao();
       }
       colherEntradaTeste(); conferirPedidoVencido(1);
       assert(fonteNextManualIdx == -1);
@@ -809,7 +814,7 @@ static void entradaVODSemPolitica(void) {
     assert(fonteEscolhida == 1 && !worker && !errosGenericos);
     for (int modo = 0; modo < 3; ++modo) {
       iniciarEntradaTeste(tipo); concluirWorker(); pedirEntradaTeste(tipo);
-      if (modo == 0) perfis_invalidar_token();
+      if (modo == 0) perfis_invalidar_sessao();
       if (modo == 1) vencerAoCapturar = 1;
       if (modo == 2) { sair = 1; cancelarFonteSeSaiu(); }
       colherEntradaTeste(); conferirPedidoVencido(modo != 2);
@@ -835,7 +840,7 @@ static void entradaVODSemPolitica(void) {
     cancelarFonteSeSaiu(); concluirWorker(); colherEntradaTeste();
     assert(fonteEscolhida == 1 && !errosGenericos && !guias);
     iniciarEntradaTeste(tipo); fa_publicar(fa_rodada_atual(), 0, lista);
-    perfis_invalidar_token(); vigiarAntecipada(); assert(!aberturas);
+    perfis_invalidar_sessao(); vigiarAntecipada(); assert(!aberturas);
     concluirWorker(); colherEntradaTeste(); conferirPedidoVencido(1);
   }
   // A lista nova invalida a URL, mas a folha ainda pertence a sessao inicial.
@@ -854,28 +859,21 @@ static void entradaVODSemPolitica(void) {
   vigiarAntecipada();
   assert(!vencerNaAntecipada && !aberturas && antAberta == -1);
   concluirWorker(); colherEntradaTeste(); conferirPedidoVencido(1);
-  // A antecipada ja aberta sob o mesmo perfil sobrevive so se tocou.
-  for (int modo = 0; modo < 6; ++modo) {
+  // A antecipada pertence a quem a abriu: outro dono ou outra lista a encerram,
+  // mesmo tocando. A renovacao do token esta em tokenRenovadoContinua.
+  for (int modo = 0; modo < 5; ++modo) {
     iniciarEntradaTeste(FJOB_ADDON);
     fa_publicar(fa_rodada_atual(), 0, lista);
     vigiarAntecipada();
     assert(antAberta == 0 && aberturas == 1 && fonteVODTentativas == 1);
-    Uint32 desde = fonteVODDesde;
     pronto = tocou = modo != 1;
-    if (modo == 2) perfis_invalidar_sessao();
-    else if (modo == 3) lista++;
-    else {
-      if (modo == 4) fa_concluir(fa_rodada_atual(), 0, 0);
-      if (modo == 5) { concluirWorker(); processarFonteJob(); }
-      perfis_invalidar_token();
-    }
+    if (modo == 2) fa_concluir(fa_rodada_atual(), 0, 0);
+    if (modo == 3) { concluirWorker(); processarFonteJob(); }
+    if (modo == 4) lista++; else perfis_invalidar_sessao();
     if (worker) concluirWorker();
     colherEntradaTeste();
     assert(!worker && !aguardandoFonte && antAberta == -1 && aberturas == 1);
-    if (modo == 0 || modo == 5) {
-      assert(!errosGenericos && !paradas && fonteEscolhida == 0);
-      assert(fonteVODDesde == desde && fonteVODTentativas == 1 && fonteVODAutomatica);
-    } else assert(errosGenericos == 1 && paradas == 1 && fonteEscolhida == -1);
+    assert(errosGenericos == 1 && paradas == 1 && fonteEscolhida == -1);
     assert(!guias && !folhas);
   }
   iniciarEntradaTeste(FJOB_CANAL); concluirWorker(); colherEntradaTeste();
@@ -896,9 +894,9 @@ static void sessaoVencidaNaTroca(void) {
         assert(fonteJob.tipo == (politica ? FJOB_FALHA : FJOB_PROXIMA_VOD));
         FonteFalhaSessao *viva = fonteFalha;
         int tentativas = fonteVODTentativas;
-        if (!depois) perfis_invalidar_token();
+        if (!depois) perfis_invalidar_sessao();
         concluirWorker();
-        if (depois) { assert(fonteJob.resultado == 1); perfis_invalidar_token(); }
+        if (depois) { assert(fonteJob.resultado == 1); perfis_invalidar_sessao(); }
         processarFonteJob();
         conferirPedidoVencido(1);
         assert(fonteVODTentativas == tentativas && fonteFalha == viva);
@@ -909,7 +907,7 @@ static void sessaoVencidaNaTroca(void) {
   // Player fechado, Voltar ou PiP entre a resposta e o consumo.
   for (int modo = 0; modo < 3; modo++) {
     prepararCurta(1); tentarProximaFonteVOD(); concluirWorker();
-    perfis_invalidar_token(); aberto = sair = modo == 1; mini = modo == 2;
+    perfis_invalidar_sessao(); aberto = sair = modo == 1; mini = modo == 2;
     processarFonteJob(); conferirPedidoVencido(mini);
     if (mini) { aberto = 1; mini = 0; orientarFalhaVOD(); assert(!guias); }
   }
@@ -943,7 +941,7 @@ static void sessaoNaEntrega(void) {
       tentarProximaFonteVOD(); concluirWorker(); processarFonteJob();
       assert(fonteEscolhida == 1 && aplicacoes == (politica && !curta) && !aberturas);
       // A lista recebeu a resposta valida, mas o player ainda nao a abriu.
-      perfis_invalidar_token(); validarEntregaVOD();
+      perfis_invalidar_sessao(); validarEntregaVOD();
       assert(!aguardandoFonte && fonteEscolhida == -1 && errosGenericos == 1);
       orientarFalhaVOD();
       assert(!aberturas && !folhas && !guias && !trocaCurtaPendente());
@@ -959,7 +957,7 @@ static void sessaoDaFila(void) {
     for (int durante = 0; durante <= 1; durante++) {
       prepararCurta(politica); tentarProximaFonteVOD(); concluirWorker();
       assert(pedirProximaFonteVOD(0, 2) && fontePendenteTipo == tipo);
-      if (durante) vencerAoCapturar = 1; else perfis_invalidar_token();
+      if (durante) vencerAoCapturar = 1; else perfis_invalidar_sessao();
       processarFonteJob();
       assert(!vencerAoCapturar);
       conferirPedidoVencido(1);
@@ -967,7 +965,7 @@ static void sessaoDaFila(void) {
     // Um sucessor valido na mesma geracao tambem tem direito ao slot.
     prepararCurta(politica); agora = fonteVODDesde + 30001;
     tentarProximaFonteVOD(); concluirWorker();
-    perfis_invalidar_token(); aprovarSonda = 1;
+    perfis_invalidar_sessao(); aprovarSonda = 1;
     assert(pedirFonteJob(tipo, fontePedidoGeracao, NULL, 0) == 1);
     processarFonteJob();
     assert(worker && !errosGenericos && !aplicacoes && fonteEscolhida == -2);
@@ -976,7 +974,7 @@ static void sessaoDaFila(void) {
     assert(fonteEscolhida == 1 && aplicacoes == politica && !errosGenericos);
     // A troca antecipada pertence ao perfil que a iniciou, mesmo na fila.
     prepararCurta(politica); tentarProximaFonteVOD(); concluirWorker();
-    perfis_invalidar_token(); aprovarSonda = 1;
+    perfis_invalidar_sessao(); aprovarSonda = 1;
     assert(pedirFonteJob(tipo, fontePedidoGeracao, NULL, 0) == 1);
     processarFonteJob(); conferirPedidoVencido(1);
   }
@@ -991,7 +989,7 @@ static void sessaoDaColetaParcial(void) {
     retomarPoliticaFonte();
     assert(fonteFalhaEsperando && !worker && trocaCurtaPendente() == curta);
     // Mesmo sem novo lote, o prazo da espera termina com a sessao.
-    perfis_invalidar_token(); retomarPoliticaFonte();
+    perfis_invalidar_sessao(); retomarPoliticaFonte();
     conferirPedidoVencido(1);
     coletaParcial = 0; retomarPoliticaFonte();
     assert(!worker && errosGenericos == 1 && fontefalha_tentativas(fonteFalha) == 1);
@@ -1040,7 +1038,7 @@ static void validarAposSonda(void) {
       assert(trocaCurtaPendente() && fonteEscolhida == 1 && !aplicacoes);
       if (mudanca == 0) aprovarSonda = 0;
       if (mudanca == 1) { lista++; esperarFolha = 1; }
-      if (mudanca == 2) perfis_invalidar_token();
+      if (mudanca == 2) perfis_invalidar_sessao();
       if (mudanca == 3) novaGeracaoFonte();
       if (mudanca == 4) pronto = 1;
       if (mudanca == 5) bufferFim = 0.8;
@@ -1075,7 +1073,7 @@ static void validarAposSonda(void) {
     // A sessão venceu durante a chamada. O caminho comum também não pode
     // retornar à fila anterior com as credenciais do perfil novo.
     prepararCurta(politica); agora = fonteVODDesde + 30001;
-    tentarProximaFonteVOD(); concluirWorker(); perfis_invalidar_token();
+    tentarProximaFonteVOD(); concluirWorker(); perfis_invalidar_sessao();
     processarFonteJob(); conferirPedidoVencido(1);
     prepararCurta(politica); tentarProximaFonteVOD();
     concluirWorker(); lista++; esperarFolha = 1;
@@ -1125,14 +1123,14 @@ static void validarAposSonda(void) {
   tentarProximaFonteVOD(); workerEsperar = 1;
   concluirWorker(); processarFonteJob();
   assert(fonteFalhaEsperando && !trocaCurtaPendente());
-  perfis_invalidar_token(); retomarPoliticaFonte();
+  perfis_invalidar_sessao(); retomarPoliticaFonte();
   conferirPedidoVencido(1);
 
   // O slot ocupado so fica livre depois de a lista ser substituida.
   for (int politica = 0; politica <= 1; politica++) {
     prepararCurta(politica); tentarProximaFonteVOD(); concluirWorker();
     assert(pedirProximaFonteVOD(0, 2) && fontePendenteTipo);
-    if (politica) perfis_invalidar_token(); else { lista++; esperarFolha = 1; }
+    if (politica) perfis_invalidar_sessao(); else { lista++; esperarFolha = 1; }
     processarFonteJob();
     if (politica) conferirPedidoVencido(1); else conferirRecusa();
   }
@@ -1187,7 +1185,7 @@ static void recuperarApenasPedidoAtual(void) {
     if (manual) assert(tbRecuperarComecar(1, "teste"));
     else { falhou = 1; tentarProximaFonteVOD(); }
     assert(tbRec.fase && !worker && fonteCurtaOrigem == -1);
-    perfis_invalidar_token(); vigiarTbRecuperar();
+    perfis_invalidar_sessao(); vigiarTbRecuperar();
     assert(!tbRec.fase && cancelamentosRec == 1 && !leiturasRec && !tbRecForcarMotivo);
     conferirPedidoVencido(1);
   }
@@ -1205,6 +1203,122 @@ static void recuperarApenasPedidoAtual(void) {
   assert(aberturas == 1 && !worker && !folhaParaTocar);
   recuperarInicial = resultadoRec = 0;
 }
+#if !defined(I613_APP) && defined(NV_PERFIL_SESSAO_FORTE)
+typedef struct {
+  int escolhida, erros, aplicacoes, aberturas, paradas, aguardando, antecipada;
+  int tentativas, esperando, automatica;
+  Uint32 desde;
+} FotoPedido;
+static FotoPedido fotografar(void) {
+  assert(!worker && !fioFonteVivo && !folhas && !guias && !fontePendenteTipo);
+  return (FotoPedido){fonteEscolhida, errosGenericos, aplicacoes, aberturas, paradas,
+    aguardandoFonte, antAberta, fonteVODTentativas, fonteFalhaEsperando,
+    fonteVODAutomatica, fonteVODDesde};
+}
+static void renovarSe(int agoraSim) { if (agoraSim) perfis_invalidar_token(); }
+// Primeira escolha do titulo e Next manual, com ou sem uma fonte ja aberta.
+static FotoPedido percorrerEntrada(int tipo, int antecipada, int quando) {
+  prepararCurta(0); limparFonteVOD(); fa_nova_rodada();
+  vencerAoCapturar = quando == 1;
+  pedirEntradaTeste(tipo);
+  assert(worker && !vencerAoCapturar);
+  if (antecipada) {
+    fa_publicar(fa_rodada_atual(), 0, lista);
+    vencerNaAntecipada = quando == 2;
+    vigiarAntecipada();
+    assert(!vencerNaAntecipada && antAberta == 0 && aberturas == 1);
+    pronto = tocou = antecipada == 2;
+  }
+  renovarSe(quando == 3); vigiarAntecipada();
+  concluirWorker(); renovarSe(quando == 4);
+  processarFonteJob(); renovarSe(quando == 5);
+  colherEntradaTeste();
+  entradaTeste = 0;
+  return fotografar();
+}
+// Troca depois de uma falha: prazo curto ou normal, com ou sem politica.
+static FotoPedido percorrerTroca(int politica, int curta, int quando) {
+  prepararCurta(politica); aprovarSonda = 1;
+  if (!curta) agora = fonteVODDesde + 30001;
+  vencerAoCapturar = quando == 1;
+  tentarProximaFonteVOD();
+  assert(worker && !vencerAoCapturar);
+  renovarSe(quando == 3);
+  concluirWorker(); renovarSe(quando == 4);
+  vencerAoConferir = quando == 6 && curta;
+  vencerAoAplicar = quando == 7 && politica;
+  processarFonteJob(); renovarSe(quando == 5);
+  validarEntregaVOD();
+  assert(!vencerAoConferir && !vencerAoAplicar);
+  return fotografar();
+}
+static FotoPedido percorrerEspera(int curta, int quando) {
+  prepararCurta(1); aprovarSonda = 1;
+  if (!curta) agora = fonteVODDesde + 30001;
+  tentarProximaFonteVOD(); workerEsperar = 1;
+  concluirWorker(); processarFonteJob();
+  coletaParcial = 1; workerEsperar = 0;
+  renovarSe(quando == 3);
+  retomarPoliticaFonte(); assert(fonteFalhaEsperando && !worker);
+  renovarSe(quando == 4);
+  coletaParcial = 0; retomarPoliticaFonte(); assert(worker);
+  concluirWorker(); processarFonteJob(); validarEntregaVOD();
+  return fotografar();
+}
+// O token vence e renova na mesma conta em qualquer ponto do pedido. O
+// resultado tem de ser identico ao do mesmo pedido sem renovacao.
+static void tokenRenovadoContinua(void) {
+  trocaSense = reservaSense = 0;
+  ganchoSoToken = 1;
+  uint64_t dono = perfis_identidade_geracao(), sessao = perfis_sessao_geracao();
+  int casos = 0;
+  for (int quando = 1; quando <= 5; quando++) {
+    for (int modo = 0; modo < 4; modo++) {
+      int tipo = modo == 3 ? FJOB_NEXT_MANUAL : FJOB_ADDON;
+      if (quando == 2 && (!modo || modo == 3)) continue;
+      FotoPedido sem = percorrerEntrada(tipo, modo % 3, 0);
+      FotoPedido com = percorrerEntrada(tipo, modo % 3, quando);
+      assert(!memcmp(&sem, &com, sizeof sem));
+      assert(com.escolhida == 1 && !com.erros && !com.paradas);
+      casos++;
+    }
+  }
+  for (int quando = 1; quando <= 7; quando++) {
+    if (quando == 2) continue;
+    for (int i = 0; i < 4; i++) {
+      // Ganchos que so existem no prazo curto (6) ou com politica (7).
+      if ((quando == 6 && !(i >> 1)) || (quando == 7 && !(i & 1))) continue;
+      FotoPedido sem = percorrerTroca(i & 1, i >> 1, 0);
+      FotoPedido com = percorrerTroca(i & 1, i >> 1, quando);
+      assert(!memcmp(&sem, &com, sizeof sem));
+      assert(com.escolhida == 1 && !com.erros);
+      casos++;
+    }
+  }
+  for (int quando = 3; quando <= 4; quando++) for (int curta = 0; curta <= 1; curta++) {
+    FotoPedido sem = percorrerEspera(curta, 0), com = percorrerEspera(curta, quando);
+    assert(!memcmp(&sem, &com, sizeof sem));
+    assert(com.escolhida == 1 && !com.erros);
+    casos++;
+  }
+  // O mesmo arquivo sendo renovado no servico tambem chega ao player.
+  iniciarRecuperacaoCurta(1);
+  perfis_invalidar_token(); vigiarTbRecuperar();
+  assert(!tbRec.fase && !cancelamentosRec && leiturasRec == 1 && aberturas == 1 && !errosGenericos);
+  recuperarInicial = resultadoRec = 0;
+  // Se o servico desiste depois da renovacao, a troca curta segue para a proxima.
+  iniciarRecuperacaoCurta(-1);
+  perfis_invalidar_token(); vigiarTbRecuperar();
+  assert(!tbRec.fase && tbRecForcarMotivo == 2);
+  recuperarInicial = resultadoRec = 0; aprovarSonda = 1;
+  tentarProximaFonteVOD(); assert(worker && trocaCurtaPendente());
+  concluirWorker(); processarFonteJob(); validarEntregaVOD();
+  assert(fonteEscolhida == 1 && !errosGenericos && !folhas);
+  assert(perfis_identidade_atual(dono) && perfis_sessao_geracao() >= sessao + (uint64_t)casos);
+  ganchoSoToken = 0;
+  printf("token renovado: %d pontos do pedido com o mesmo resultado OK\n", casos + 2);
+}
+#endif
 static void outraFonteRecusadaChegaAoSense(void) {
   resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   reservaSense = fonteVODTentativas = tocou = 1;
@@ -1257,6 +1371,9 @@ int main(int argc, char **argv) {
 #ifndef I613_APP
   entradaVODSemPolitica();
   entradaPoliticaFria();
+#ifdef NV_PERFIL_SESSAO_FORTE
+  tokenRenovadoContinua();
+#endif
 #endif
 #endif
   limparFonteVOD(); puts("fontefalha playback: trigger, resume and stale-worker regressions passed");

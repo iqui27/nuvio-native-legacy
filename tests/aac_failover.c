@@ -33,19 +33,10 @@ typedef struct { int perfil; unsigned lista; } OrigemPedidoFonte;
 static OrigemPedidoFonte fonteRespostaOrigem = {0, 3}, fonteParcialOrigem;
 static int fonteParcial;
 static int temRespostaVOD, sessaoAtual, validarChamadas;
-static int antIdentidade = 1, identidade = 1, atual = 1, tocou;
-enum { FA_CONFERINDO = 1, FA_RUIM = 3 };
+static int atual = 1;
 static int nv_perfil_sessao_atual(int perfil) { return perfil == sessaoAtual; }
-static int perfis_identidade_atual(int id) { return id == identidade; }
+static int nv_perfil_fonte_atual(int perfil) { return nv_perfil_sessao_atual(perfil); }
 static unsigned stream_lista_geracao(void) { return 3; }
-static int fa_ver(int *estado, unsigned *lista) {
-  *estado = FA_CONFERINDO;
-  *lista = stream_lista_geracao();
-  return atual;
-}
-static int video_fonte_tocou(void) { return tocou; }
-static int video_falhou(void) { return 0; }
-static int player_fonte_falhou(void) { return 0; }
 static OrigemPedidoFonte origemPedidoFonte(void) {
   return (OrigemPedidoFonte){sessaoAtual, stream_lista_geracao()};
 }
@@ -125,21 +116,15 @@ int main(void) {
   assert(sheet == 3 && !contexto[0] && opened == 1);
   puts("PASS auto-next: resolved candidate starts; exhausted candidates open Sources with a message");
 
-  // Candidata ja tocando. Um token novo da mesma conta nao cobra outra
-  // tentativa. A troca de identidade desfaz a abertura antes de sair.
+  // Candidata ja aberta e pedido de outro dono: a abertura e desfeita antes de
+  // sair, sem cobrar outra tentativa nem abrir a folha.
   int antes = message, folhasAntes = sheet;
-  temRespostaVOD = tocou = 1; sessaoAtual++;
-  atual = antAberta = fonteEscolhida = 2;
-  aguardandoFonte = 2; fonteVODTentativas = 1; fonteVODDesde = 42;
-  consume();
-  assert(!aguardandoFonte && antAberta == -1 && !desfeitas && !temRespostaVOD);
-  assert(opened == 1 && sheet == folhasAntes && message == antes && validarChamadas == 3);
-  assert(fonteVODTentativas == 1 && fonteVODDesde == 42);
-  temRespostaVOD = 1; identidade++;
+  temRespostaVOD = 1; sessaoAtual++;
   antAberta = fonteEscolhida = aguardandoFonte = 2;
+  fonteVODTentativas = 1;
   consume();
   assert(!aguardandoFonte && antAberta == -1 && desfeitas == 1);
   assert(opened == 1 && sheet == folhasAntes && message == antes && validarChamadas == 4);
   assert(fonteVODTentativas == 1);
-  puts("PASS antecipada em execucao e troca de identidade");
+  puts("PASS antecipada desfeita na troca de identidade");
 }

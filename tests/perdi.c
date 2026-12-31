@@ -47,6 +47,15 @@ int main(void) {
   t = perdi_trecho(v, 6, 100.0, -6000, PERDI_TRECHO_MAX, &falas);
   assert(t && falas == 2 && !strstr(t, "saiu"));
   free(t);
+  // As marcas saem no relogio do VIDEO: e nelas que "O que eu perdi?" salta.
+  // Legenda 30 s atrasada: a fala da cue 10 s e ouvida aos 40 s.
+  t = perdi_trecho(v, 6, 130.0, -30000, PERDI_TRECHO_MAX, &falas);
+  assert(t && strstr(t, "[0:00:40]") && strstr(t, "[0:02:05]"));
+  free(t);
+  // Adiantada 30 s: aparece antes; e nunca ha marca negativa.
+  t = perdi_trecho(v, 6, 70.0, 30000, PERDI_TRECHO_MAX, &falas);
+  assert(t && strstr(t, "[0:00:00]") && strstr(t, "[0:01:05]"));
+  free(t);
   assert(!perdi_trecho(v, 6, 5.0, 0, PERDI_TRECHO_MAX, &falas) && falas == 0);
   assert(!perdi_trecho(NULL, 0, 5.0, 0, PERDI_TRECHO_MAX, NULL));
   // Teto: cai o comeco, em fronteira de linha; o recente fica.

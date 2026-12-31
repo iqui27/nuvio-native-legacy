@@ -87,6 +87,8 @@ int arte_reserva_registrar(const char *url, const char *imdb, int poster);
 //   fanart/full/<tt>/<m|s>/<id tmdb>              so com a chave pessoal
 //   anime/large/<tt|kitsu:N|mal:N|anilist:N>/<m|s>/<ano>/<titulo>
 // O titulo vai codificado por af_codificar (artefontes.h).
+// tmdb, tmdbalt e tmdblogo terminam em /<2 letras> (/pt, /ja) quando o idioma
+// dos metadados nao e o ingles: a url e a chave do cache.
 #define ARTE_VIRTUAL_PREFIXO "https://nuvio.invalid/arte/"
 
 // 0 = `url` nao e virtual (baixe como esta); 1 = `saida` tem a url real;

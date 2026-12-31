@@ -370,8 +370,13 @@ static void *lgVideosLer(void *u) {
 
 static void lgVideosIniciar(void) {
   const char *raiz = getenv("NUVIO_USB_MEDIA");
+  char descoberta[USBMEDIA_CAMINHO];
   pthread_t t;
-  if (!raiz || !*raiz || perfil_infantil_ativo()) return;
+  if (perfil_infantil_ativo()) return;
+  if (!raiz || !*raiz) {
+    if (!usbmedia_volume(descoberta, sizeof descoberta)) return;
+    raiz = descoberta;
+  }
   lgVideos.aberta = 1;
   // Voltar fecha a previa sem cancelar o fio: o OK seguinte so a reabre,
   // porque reler no meio derrubaria a varredura em curso.

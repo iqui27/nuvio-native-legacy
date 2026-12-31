@@ -351,6 +351,10 @@ int stream_troca_sem_perda(unsigned lista, int origem, int destino);
 // Primeira VOD nao tentada na ordem do addon, inclusive antes da atual.
 // Pula a atual e as ja falhadas; leitura protegida contra troca de lista.
 int  stream_proxima_vod(int atual);
+// `tocando` veio do link guardado e nao tem indice. Diz se a lista tem outro
+// arquivo que o automatico pode abrir; *gemea = a linha do mesmo arquivo, ou -1.
+// As copias que nao se distinguem dela saem do automatico nesta lista.
+int  stream_outra_vod(const Stream *tocando, int *gemea);
 int  stream_incompativel(int indice);
 // Confere a proxima da ordem do addon fora do fio de desenho; -1 se acabou.
 // Devolve tambem quantas candidatas consumiram o orcamento (se nao NULL).
