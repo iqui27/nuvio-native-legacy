@@ -419,6 +419,10 @@ Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:
 
 Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija este arquivo.
 
+## Estado verificado em 2026-12-31 04:41 UTC
+
+- Branch `cursor/cache-seek-proxy-d67b`, PR [#1691](https://github.com/iqui27/nuvio-native-legacy/pull/1691), correção `db0966427` e quinto merge normal de `origin/integracao/2.1` `9ec7e61a1`. As notas USB #1286 e #961 da integração foram preservadas. Revisão adversarial: P1 `parar()` com cliente pendurado; P2 falha de cache cai para a origem; P2 Range com fim além do tamanho e sufixo `bytes=-N`. Falha-antes: clamp/sufixo davam 416, cache fechado dava 503, `parar()` com cliente mudo estourava o alarme. Passa-depois: `tests/dc_proxy.sh` → `dc_proxy: ok`. Também P3: token no caminho, shutdown do cliente antes do join, accept não mata a thread, `buscar` serializado. Portable strict-hex com `--lote-tests tests/dc_proxy.sh tests/dc_prefixo.sh`: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Player e Samsung Tizen 10 continuam pendentes. Sem merge na integração, sem deploy. A #764 permanece aberta.
+
 ## Estado verificado em 2026-12-31 04:34 UTC
 
 - Branch `cursor/cache-seek-proxy-d67b`, PR [#1691](https://github.com/iqui27/nuvio-native-legacy/pull/1691), quarto merge normal de `origin/integracao/2.1` `93d1270fb`. A nota RTL Home no topo deste arquivo veio da integração e foi preservada. Contrato de seek/fallback e proxy `127.0.0.1` revalidados fora do player: falha-antes sem `dc_seek.c`/`dc_proxy.c`; `tests/dc_proxy.sh` → `dc_proxy: ok`; `tests/dc_prefixo.sh` passou. Portable strict-hex com `--lote-tests tests/dc_proxy.sh tests/dc_prefixo.sh`: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Player e Samsung Tizen 10 continuam pendentes. Sem merge na integração, sem deploy. A #764 permanece aberta.
@@ -485,3 +489,4 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 - 2026-12-31 04:26 UTC: segundo merge de `origin/integracao/2.1` `1147bf475`. `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
 - 2026-12-31 04:29 UTC: terceiro merge de `origin/integracao/2.1` `bbbea563e`. PR [#1691](https://github.com/iqui27/nuvio-native-legacy/pull/1691). `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
 - 2026-12-31 04:34 UTC: quarto merge de `origin/integracao/2.1` `93d1270fb`. `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
+- 2026-12-31 04:41 UTC: correções da revisão adversarial na PR #1691 (`db0966427`) e quinto merge de `origin/integracao/2.1` `9ec7e61a1`. `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
