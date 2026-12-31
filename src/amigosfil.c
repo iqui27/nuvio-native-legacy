@@ -195,6 +195,11 @@ static void alvoToqueFixo(GfxRect r, float corte, int coluna, int cartao) {
 }
 #endif
 
+// Espelha só o desenho. A rolagem e os índices continuam lógicos.
+static float afTelaX(float x, float w, float somaBordas) {
+  return somaBordas ? somaBordas - x - w : x;
+}
+
 #include "amigosfil_estilos.inc"
 
 int amigosfil_indice_cat(int coluna) {
@@ -368,7 +373,7 @@ void amigosfil_atualizar(float dt, int focada, int *colunaP) {
   }
 }
 
-static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agora) {
+static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agora, float somaBordas) {
   float w = amigosfilDireita() - x0, h = alt - 24.0f;
   float f = focada ? 1.0f : 0.0f, raio = 26.0f / h;
   GfxRect r;
@@ -377,7 +382,7 @@ static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agor
   float tx, tw, bd = 92.0f;
   (void)agora;
   if (w > 1180.0f) w = 1180.0f;
-  r = (GfxRect){ x0, y + 12.0f, w, h };
+  r = (GfxRect){ afTelaX(x0, w, somaBordas), y + 12.0f, w, h };
   if (f > 0.01f) {
     r = foco_zoom(r, f);
     gfx_vidro_elevacao(r, f, 1.0f);
@@ -421,12 +426,12 @@ static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agor
                focada, NULL, 0, 0, 1.0f);
 }
 
-void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
-                        int coluna, Uint32 agora) {
+void amigosfil_desenhar_tv(float x0, float y, float alt, float corte, int focada,
+                        int coluna, Uint32 agora, float somaBordas) {
   int n = socialvis_n_amigos(), i;
   if (ajustes_amigos_estilo() != 5) {
     ultX0 = x0; ultAlt = alt;
-    afDesenhar(x0, y, corte, focada, coluna, agora); return;
+    afDesenhar(x0, y, corte, focada, coluna, agora, somaBordas); return;
   }
   float fy = y + 24.0f;
   // A rolagem anda em _atualizar, com a margem e a altura do ultimo desenho
@@ -440,14 +445,14 @@ void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
 #ifdef NV_TOUCH_UI
     alvoToqueFixo((GfxRect){ x0, y, toque.regiao.w, alt }, corte, 0, -1);
 #endif
-    desenhaConvite(x0, y, alt, focada, agora); return;
+    desenhaConvite(x0, y, alt, focada, agora, somaBordas); return;
   }
 
   for (i = 0; i < n && i <= SV_AMIGOS_MAX; i++) {
     float rx = rostoX(i, x0, alt);
     const SvAmigo *a = socialvis_amigo(i);
     float fr = fRosto[i];
-    GfxRect face = { rx, fy, AF_D, AF_D };
+    GfxRect face = { afTelaX(rx, AF_D, somaBordas), fy, AF_D, AF_D };
     if (rx > NV_TELA_W + 40.0f) break;
     // O PAINEL QUE ABRE AO LADO, antes do rosto seguinte. Recortado pela
     // abertura: o conteudo fica no lugar final e aparece por dentro, sem
@@ -459,6 +464,7 @@ void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
       float ca = anim_clamp((t - 0.25f) / 0.6f, 0.0f, 1.0f);
       int k;
       GfxRect pr = { px, py, vis + (t > 1.0f ? pw * (t - 1.0f) : 0.0f), ph };
+      pr.x = afTelaX(pr.x, pr.w, somaBordas);
       if (pr.w > 2.0f * AF_RAIO_PAINEL) {
         if (ajustes_vidro()) gfx_vidro_folha(pr, AF_RAIO_PAINEL / ph, 1.0f);
         else gfx_cor(pr, AF_RAIO_PAINEL / ph, 0.18f, 0.172f, 0.212f, 0.92f);
@@ -467,6 +473,7 @@ void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
         for (k = 0; k < a->nTit; k++) {
           GfxRect c = { px + AF_PAD + (float)k * (larguraCartao(alt) + AF_GAP_CART),
                         py + AF_PAD, larguraCartao(alt), alturaCartao(alt) };
+          c.x = afTelaX(c.x, c.w, somaBordas);
           float fc = (focada && i == coluna) ? fCartao[k] : 0.0f;
 #ifdef NV_TOUCH_UI
           { GfxRect alvo = c;
@@ -486,7 +493,7 @@ void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
     { const char *nome = a->nome;
       TxtLinha rep = txt_linha_corta(TXT_CAPTION, nome, 214, 212, 222, 255, AF_P - 16.0f);
       TxtLinha foc = txt_linha_corta(TXT_CAPTION, nome, 255, 255, 255, 255, AF_P - 16.0f);
-      float nx = rx + (AF_D - (float)rep.w) * 0.5f;
+      float nx = face.x + (AF_D - (float)rep.w) * 0.5f;
       // O nome sobe com o foco do rosto, que cresce 8 %.
       svd_txt_foco(rep, foc, nx, fy + AF_D + 30.0f, svd_foco_visual(fr), 1.0f); }
   }

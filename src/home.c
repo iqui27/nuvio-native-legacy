@@ -2689,7 +2689,7 @@ static int fileiraRtl(int r) {
   if (!homeRtlExperimental || r < 0 || r >= nFileiras ||
       !layout_tv_ativo() || m6_ativo()) return 0;
   if (fileiras[r].tipo == FILEIRA_POSTER) return 1;
-  return fileiras[r].tipo != FILEIRA_SOCIAL && ajustes_home_layout() != HOME_LAYOUT_DINAMICA;
+  return ajustes_home_layout() != HOME_LAYOUT_DINAMICA;
 }
 
 // Para elementos com desenho próprio, espelhe o retângulo já dimensionado.
@@ -3933,6 +3933,9 @@ static void home_evento_(const SDL_Event *e) {
       return;
     }
   }
+  const int rtl = (k == SDLK_LEFT || k == SDLK_RIGHT) && fileiraRtl(foco.fileira);
+  if (rtl)
+    k = k == SDLK_LEFT ? SDLK_RIGHT : SDLK_LEFT;
   // A FILEIRA DE AMIGOS ANDA POR DENTRO antes da home: direita entra nos
   // cartoes do rosto em foco, esquerda volta ao rosto (amigosfil.h).
   if (foco.fileira >= 0 && foco.fileira < nFileiras &&
@@ -3948,9 +3951,6 @@ static void home_evento_(const SDL_Event *e) {
   }
   // Hero, friends and horizontal row scrolling own their arrows.
   if (k != SDLK_LEFT && k != SDLK_RIGHT && navigationMove(k)) return;
-  const int rtl = (k == SDLK_LEFT || k == SDLK_RIGHT) && fileiraRtl(foco.fileira);
-  if (rtl)
-    k = k == SDLK_LEFT ? SDLK_RIGHT : SDLK_LEFT;
   if (k == SDLK_RIGHT) {
     // O `&&` aqui era um curto-circuito com efeito colateral: escrito como
     // `if (fileira == 0 && !focus_mover(...))`, o focus_mover so era chamado
@@ -11621,7 +11621,7 @@ static void home_desenhar_(Uint32 agora) {
           if (foco.fileira == r && !focoHero) snprintf(pos, sizeof pos, "%d / %d", foco.coluna + 1, fileiras[r].n);
           else snprintf(pos, sizeof pos, "%d", fileiras[r].n);
           TxtLinha lp = txt_linha(TXT_M6_CAP_FORTE, pos, GFX_TOK_BYTES(NV_C_GLASS_FG_5), NV_C_GLASS_FG_5 & 255u);
-          txt_desenhar(lp, homeConteudoDireita() - lp.w, y + (tl.h - lp.h) * .5f);
+          txt_desenhar(lp, tituloRtl ? homeConteudoX() : homeConteudoDireita() - lp.w, y + (tl.h - lp.h) * .5f);
         }
       } else if (tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA) {
         // Os dois textos trocam pela mola da fileira: o total sai primeiro, a
@@ -11668,8 +11668,8 @@ static void home_desenhar_(Uint32 agora) {
         ponteiroSocialFileira = r;
         amigosfil_ponteiro(ponteiroSocial);
 #endif
-        amigosfil_desenhar(homeConteudoX() + bordaX(r), cardY, alturaFil(r), corte,
-                           foco.fileira == r && !focoHero, foco.coluna, agora);
+        amigosfil_desenhar_tv(homeConteudoX() + bordaX(r), cardY, alturaFil(r), corte,
+                           foco.fileira == r && !focoHero, foco.coluna, agora, somaBordas);
         if (foco.fileira == r && !focoHero) temItemFoco = 0;
         y = yProx;
         continue;
