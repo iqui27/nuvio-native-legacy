@@ -530,6 +530,17 @@ int main(void) {
     assert(lerSob(&titMontados) >= 2 && lerSob(&titProx) == 1 && lerSob(&titVivo) == 1);
     simkl_esquecer();
     assert(!lerSob(&titVivo));   // forgotten with the library
+    // "Next episode" off, and no row asked for: the look runs, only for them.
+    proximoTeste = 0; SOB(passadas = refeitas = titMontados = 0;)
+    simkl_biblioteca_iniciar(); usleep(700000);
+    assert(lerSob(&passadas) == 1 && !lerSob(&refeitas) && lerSob(&titMontados) >= 2 && lerSob(&titVivo) == 1);
+    // Another account in the middle of it: its own look follows.
+    SOB(passadas = 0;)
+    simkl_esquecer(); simkl_biblioteca_iniciar(); usleep(180000);
+    simkl_esquecer(); simkl_biblioteca_iniciar(); usleep(900000);
+    assert(lerSob(&passadas) == 2 && lerSob(&titVivo) == 1);
+    proximoTeste = 1;
+    simkl_esquecer();
     simkl_titulos(&(SimklTitulos){0}); simkl_novas(&(SimklNovas){0});
     free(bibTexto); bibTexto = NULL;
     SOB(nNovas = avisa = refeitas = 0;) }

@@ -1451,6 +1451,7 @@ static pthread_cond_t bibMudou = PTHREAD_COND_INITIALIZER;
 static SimklTitulos titulos;
 void simkl_titulos(const SimklTitulos *f) { titulos = *f; }
 static void titulosRefazer(SmkPedido pedido);
+static void titulosProcurar(SmkPedido pedido);
 
 static void scrobbleZerar(void);
 
@@ -2404,6 +2405,7 @@ fim:
   // Last, with the load over: it may ask for another episode list, and the
   // readers waiting for this load do not need that.
   if (__atomic_exchange_n(&bibNova, 0, __ATOMIC_ACQ_REL) && simklvisto_refazer) simklvisto_refazer();
+  titulosProcurar(pedido);
   return NULL;
 }
 
@@ -3003,8 +3005,9 @@ static pthread_mutex_t novasTrava = PTHREAD_MUTEX_INITIALIZER;
 static int novasViva, novasOutra;   // one at a time; another profile's row asked meanwhile
 static SmkPedido novasDe;
 
+// The watched titles need the answers too, whatever Continue watching shows.
 static int novasVivo(void *ctx) {
-  return ajustes_cw_proximo() && !(novas.tocando && novas.tocando()) &&
+  return (titulos.montar || ajustes_cw_proximo()) && !(novas.tocando && novas.tocando()) &&
          pedidoAtual(((NovasCorrida *)ctx)->pedido);
 }
 // Public pages, kept by Simkl's cache and out of its quota: without the account.
@@ -3043,7 +3046,7 @@ static int novasVistos(void *ctx, const long long *simkl, int n, SimklepsEp **ep
 }
 static void novasAvisar(void *ctx) {
   titulosRefazer(((NovasCorrida *)ctx)->pedido);
-  if (!desc_refazer_continuar || !novasVivo(ctx)) return;
+  if (!desc_refazer_continuar || !ajustes_cw_proximo() || !novasVivo(ctx)) return;
   printf("[simkl] new anime seasons changed: building the row again\n");
   fflush(stdout);
   desc_refazer_continuar();
@@ -3061,6 +3064,7 @@ static void *novasFio(void *arg) {
   novasViva = novasOutra = 0;
   pthread_mutex_unlock(&novasTrava);
   if (outra && desc_refazer_continuar) desc_refazer_continuar();   // it looks for its own then
+  if (outra) titulosProcurar(pedidoCapturar());
   return NULL;
 }
 
@@ -3077,6 +3081,20 @@ static void novasProcurar(SmkPedido pedido, SimklNovaItem *itens, int n) {
   }
   pthread_mutex_unlock(&novasTrava);
   if (!c) free(itens);
+}
+
+// The same look, for the watched titles: from the library in memory.
+static void titulosProcurar(SmkPedido pedido) {
+  char *lib = NULL;
+  int n;
+  if (!titulos.montar || !novas.passar) return;
+  if (pedidoTravar(pedido)) {
+    if (bibCorpo && bibDoPedido(pedido)) lib = strdup(bibCorpo);
+    pedidoDestravar();
+  }
+  SimklNovaItem *itens = lib ? novasItens(lib, &n) : NULL;
+  free(lib);
+  if (itens) novasProcurar(pedido, itens, n);
 }
 
 // Adds the new seasons known to the next-up candidates. Returns the list for
