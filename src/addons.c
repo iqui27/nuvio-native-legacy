@@ -21,6 +21,8 @@
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) int addonstats_isolado_s(const char *chave) { (void)chave; return 0; }
 __attribute__((weak)) int rede_saude_offline(void) { return 0; }
+// A chave do TMDB mora em descoberta.c; sem ela (testes) nada e traduzido.
+__attribute__((weak)) const char *idtt_chave(void) { return ""; }
 #endif
 #include "faroltexto.h"
 #include "aionotice.h"
@@ -2967,8 +2969,6 @@ struct ArmFontes {
   Uint32 ttQuando;
   char tt[ARM_ALT_TAM];
 };
-// A chave do TMDB mora em descoberta.c; sem ela (testes) nada e traduzido.
-__attribute__((weak)) const char *idtt_chave(void) { return ""; }
 
 // O "tt" do titulo da consulta, resolvido uma vez para todos os addons. "" sem
 // traducao; `*falhou` = 1 quando nao deu para saber. A falha vale 5 s: os fios
