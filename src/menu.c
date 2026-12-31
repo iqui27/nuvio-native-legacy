@@ -544,8 +544,10 @@ int menu_iniciar(void) {
   return 1;
 }
 
+static int voltaRtl;
 void menu_abrir(void) {
   if (aberto) return;
+  voltaRtl = 0;
   menuEntradaEm = SDL_GetTicks();
 #ifdef NV_TOUCH_UI
   tvToqueLimpar();
@@ -561,6 +563,11 @@ void menu_abrir(void) {
   conta = 0;
 }
 void menu_fechar(void) { menuEntradaEm = SDL_GetTicks(); aberto = 0; conta = 0; linha = destino; }
+void menu_abrir_rtl(void) {
+  if (aberto) return;
+  menu_abrir();
+  voltaRtl = 1;
+}
 void menu_abrir_sobre(int semRailFixa) {
   if (aberto) return;
   menu_abrir();
@@ -718,6 +725,11 @@ void menu_evento(const SDL_Event *e) {
     return;
   }
 
+  // Só na entrada pela fileira RTL: esquerda volta, direita repetida não fecha.
+  if (voltaRtl && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    if (k == SDLK_LEFT) menu_fechar();
+    return;
+  }
   // DIREITA devolve o foco ao conteudo sem escolher (#750). Por cima da
   // pagina do titulo ja era assim; agora vale na barra comum da TV tambem.
   // Apenas OK confirma a linha destacada. No desktop a seta mantem o atalho

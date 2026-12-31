@@ -8409,8 +8409,10 @@ void app_evento(const SDL_Event *e) {
   // app_atualizar. Diferido por um quadro, as teclas que vierem logo depois do
   // ESQUERDA — e num controle elas vem — sao entregues a tela de tras, que
   // ainda acha que e a dona do foco.
-  if (tela == TELA_HOME && home_pediu_menu() && sidebar_permitida()) {
-    menu_abrir();
+  int pedidoHome = tela == TELA_HOME ? home_pediu_menu() : 0;
+  if (pedidoHome && sidebar_permitida()) {
+    if (pedidoHome == HOME_MENU_RTL) menu_abrir_rtl();
+    else menu_abrir();
     saiuPorEsquerda = saiuPorCima = 0;
   }
 }
