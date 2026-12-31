@@ -10,6 +10,7 @@ __attribute__((weak)) int ajustes_guia_nomes_limpos(void) { return wave_a_nomes_
 __attribute__((weak)) void ajustes_definir_guia_nomes_limpos(int v) { wave_a_nomes_limpos_ = v ? 1 : 0; }
 __attribute__((weak)) int ajustes_guia_transparente(void) { return wave_a_transparente_; }
 __attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_transparente_ = v ? 1 : 0; }
+#define GV_CONFERE_MS 0u   /* a conferencia parada roda sem esperar 10 s */
 #include "../src/guia.c"
 #include "../src/guiav5ui.c"
 #include <assert.h>
@@ -131,6 +132,37 @@ int main(void) {
   snprintf((char *)canais[5].nome, 6, "Canal"); completa();
   rules.kids = 1; completa(); CONFERE(gv_total_n == 0, "Kids deixou passar %d canais", gv_total_n);
   rules.kids = 0; completa(); CONFERE(gv_total_n == N_CANAIS, "depois do Kids: %d", gv_total_n);
+
+  /* Trocar de categoria na faixa: a mesma ordem da passada completa, sem reler a lista. */
+  { static int ordem[N_CANAIS];
+    const char *G[] = { cat0, "", GV_FAV, "CANAIS | GRUPO REGIONAL 000", "CANAIS | GRUPO REGIONAL 432", "" };
+    double pior = 0;
+    for (unsigned g = 0; g < sizeof G / sizeof *G; g++) {
+      char nome[64]; snprintf(nome, sizeof nome, "%s", G[g]);
+      snprintf(gv_grupo, sizeof gv_grupo, "%s", nome); gv_off = gv_lin = 0;
+      double t = agora_ms(); int foi = gv_refiltrar(); t = agora_ms() - t; if (t > pior) pior = t;
+      CONFERE(foi, "filtro %u releu a lista", g);
+      unsigned a = resumo(); int m = gv_match; memcpy(ordem, gv_idx, sizeof *ordem * (size_t)m); completa();
+      CONFERE(a == resumo() && m == gv_match && !memcmp(ordem, gv_idx, sizeof *ordem * (size_t)m), "filtro %u difere da passada completa", g);
+    }
+    printf("trocar de categoria %.3f ms no pior caso\n", pior);
+    snprintf(gv_grupo, sizeof gv_grupo, "%s", GV_RECENT); CONFERE(!gv_refiltrar(), "Recentes sem passada completa");
+    snprintf(gv_grupo, sizeof gv_grupo, "%s", "nao existe"); CONFERE(!gv_refiltrar(), "categoria que nao existe");
+    gv_grupo[0] = 0; canaisRevisao++; CONFERE(!gv_refiltrar(), "filtro com a lista antiga"); completa();
+    rules.hide_adult ^= 1; CONFERE(!gv_refiltrar(), "filtro com o bloqueio antigo"); rules.hide_adult ^= 1; completa();
+  }
+
+  /* Conferencia parada: sem mudanca nao rele a lista; favorito e oculto vindos de fora aparecem. */
+  { double pior = 0; gv_cats_total = -1;
+    for (int k = 0; k < 200; k++) { double t = agora_ms(); gv_snapshot(); t = agora_ms() - t; if (t > pior) pior = t; }
+    CONFERE(gv_cats_total == -1, "parado, a lista foi relida sem mudar nada");
+    printf("parado %.3f ms no pior quadro\n", pior);
+    int antes = gv_favs; guia_alternar_favorito(canais[25000].id);
+    int q = 0; while (gv_favs == antes && q < 200) { gv_snapshot(); q++; }
+    CONFERE(gv_favs == antes + 1, "favorito de fora nao apareceu em %d quadros", q);
+    guia_alternar_favorito(canais[25000].id); for (q = 0; gv_favs != antes && q < 200; q++) gv_snapshot();
+    CONFERE(gv_favs == antes, "favorito removido de fora ficou");
+  }
 
   /* Bloqueio mudou sem ninguem avisar: a proxima chamada do desenho refaz tudo, e so uma vez. */
   snprintf(rules.blocked_channel, sizeof rules.blocked_channel, "%s", canais[3].id); gv_snapshot();
