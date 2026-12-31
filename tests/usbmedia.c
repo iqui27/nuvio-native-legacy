@@ -2,7 +2,10 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static void parseBasico(void) {
   UsbMediaNome n;
@@ -127,12 +130,66 @@ static void scanProfundidade(const char *raiz) {
   assert(idx.n == 0);
 }
 
+static void escrever(const char *caminho) {
+  FILE *f = fopen(caminho, "w");
+  assert(f);
+  fclose(f);
+}
+
+static int existe(const char *caminho) {
+  struct stat st;
+  return lstat(caminho, &st) == 0;
+}
+
+// Descoberta so leitura: aceita volume sem permissao de escrita, ignora link
+// e nao cria arquivo de prova. Bases injetadas nao exigem ponto de montagem.
+static void descobrirVolume(void) {
+  char modelo[] = "/tmp/nuvio-usbmedia-vol.XXXXXX";
+  char *raiz = mkdtemp(modelo);
+  char container[512], volume[512], filho[512], link[512], saida[USBMEDIA_CAMINHO];
+  char prova[512];
+  const char *bases[2];
+  assert(raiz);
+  snprintf(container, sizeof container, "%s/usb", raiz);
+  snprintf(volume, sizeof volume, "%s/usb/stick", raiz);
+  snprintf(filho, sizeof filho, "%s/usb/stick/Filme.2020.mkv", raiz);
+  snprintf(link, sizeof link, "%s/usb/atalho", raiz);
+  snprintf(prova, sizeof prova, "%s/usb/stick/.nuvio-prova", raiz);
+  assert(mkdir(container, 0755) == 0);
+  assert(mkdir(volume, 0755) == 0);
+  escrever(filho);
+  assert(symlink(volume, link) == 0);
+  assert(chmod(volume, 0555) == 0);
+
+  bases[0] = container;
+  bases[1] = NULL;
+  saida[0] = 'x';
+  assert(usbmedia_volume_em(bases, 1, saida, sizeof saida));
+  assert(!strcmp(saida, volume));
+  assert(!existe(prova));
+
+  bases[0] = link;
+  assert(!usbmedia_volume_em(bases, 1, saida, sizeof saida));
+  assert(!saida[0]);
+
+  bases[0] = "/nao/existe/nuvio-usbmedia-base";
+  assert(!usbmedia_volume_em(bases, 1, saida, sizeof saida));
+
+  assert(chmod(volume, 0755) == 0);
+  unlink(link);
+  unlink(filho);
+  rmdir(volume);
+  rmdir(container);
+  rmdir(raiz);
+}
+
 int main(int argc, char **argv) {
   assert(argc == 3);
   parseBasico();
   scanFixture(argv[1]);
   scanLimites(argv[1]);
   scanProfundidade(argv[2]);
+  descobrirVolume();
   puts("usbmedia ok");
   return 0;
 }
