@@ -509,3 +509,9 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 - 2026-12-31 04:34 UTC: quarto merge de `origin/integracao/2.1` `93d1270fb`. `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
 - 2026-12-31 04:41 UTC: correções da revisão adversarial na PR #1691 (`db0966427`) e quinto merge de `origin/integracao/2.1` `9ec7e61a1`. `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
 - 2026-12-31 04:45 UTC: merge de `origin/integracao/2.1` `9f40be0a7`. `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
+
+
+### #1538 · Progresso da tradução de legendas · 2026-12-30
+
+- `devin/1798655006-1538-progresso` · `7ef57abe8` sobre `0265724f4`. Menu e folha mostram a porcentagem de falas publicadas sobre as lidas, somente com tradução ativa. Novos lotes da embutida podem aumentar o total.
+- PASS em `legendas_traducao_ui`, `faixas_canal`, `ialegtrad`, `ialegenda_player` e portable strict-hex (34/34). Capturas Linux GLES 1920×1080 com estado simulado. Pendentes revisão visual, TV física e a UI de chave/fluxo em outra fatia.

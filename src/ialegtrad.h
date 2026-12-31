@@ -57,6 +57,7 @@ void ialegtrad_definir_fluxo(int fluxo);
 int  ialegtrad_fluxo(void);
 
 /* ---- internals de teste: o produto usa legenda2 e ialegenda de verdade -- */
+/* Captura para a UI e os testes. O total da embutida cresce durante a leitura. */
 typedef struct {
   int cuesTotal;        // cues reconhecidos no corpo alimentado
   int cuesTraduzidos;   // com traducao aplicada no documento publicado

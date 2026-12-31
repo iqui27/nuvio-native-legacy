@@ -508,8 +508,24 @@ void ialegtrad_quadro(double posSeg) {
 void ialegtrad_stats(IaLegTradStats *s) {
   if (!s) return;
   pthread_mutex_lock(&travaTrad);
-  s->cuesTotal = ativo.n;
-  s->cuesTraduzidos = publicadas();
+  // O denominador cobre so o que a janela pode alcancar ou ja alcancou:
+  // falas validas traduzidas ou ainda nao passadas. Cue invalido nunca entra
+  // na janela, e o trecho pulado num salto para a frente tambem nao — contar
+  // os dois impedia o progresso de chegar a 100%. A exclusao do passado so
+  // vale no fluxo da posicao: no episodio inteiro o passado segue sendo
+  // traduzido, e tira-lo da conta mostrava 100% com centenas de falas
+  // faltando.
+  int posicao = ialegtrad_fluxo() == IALEGTRAD_FLUXO_POSICAO;
+  int total = 0;
+  for (int i = 0; i < ativo.n; i++) {
+    if (!ialegenda_fala_valida(ativo.cues[i].texto)) continue;
+    if (ativo.traduzido[i]) { total++; continue; }
+    if (posicao && ultimaPos >= 0 && ativo.cues[i].fim < ultimaPos - TRAD_ANTES) continue;
+    total++;
+  }
+  int traduzidas = publicadas();
+  s->cuesTotal = total;
+  s->cuesTraduzidos = traduzidas > total ? total : traduzidas;
   s->publicacoes = publicacoes;
   s->pedidos = pedidos;
   pthread_mutex_unlock(&travaTrad);

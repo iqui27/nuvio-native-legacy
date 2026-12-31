@@ -692,7 +692,11 @@ int main(int argc, char **argv) {
   ESPERAR(leu(1601.5, "Fala 1601"));
   IaLegTradStats st;
   ialegtrad_stats(&st);
-  assert(st.cuesTotal == 1602 && st.cuesTraduzidos <= IALEG_MAX_FALAS);
+  // O denominador novo cobre so o traduzivel (valido e nao passado): no fim
+  // da reproducao o que falta traduzir ja passou e sai da conta. O fechamento
+  // em 100% com salto para a frente esta coberto em tests/ialegtrad.c.
+  assert(st.cuesTotal >= st.cuesTraduzidos && st.cuesTraduzidos > 0);
+  assert(st.cuesTotal <= 1602 && st.cuesTraduzidos <= IALEG_MAX_FALAS);
   assert(!legenda2_cues(2.5, &b, 1) && !ialegtrad_cobre(2.5));
   assert(legenda_cues(2.5, 0, &a, 1) && !strcmp(a.texto, "Line 2"));
   farolconsent_invalidar();

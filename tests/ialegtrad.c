@@ -487,6 +487,84 @@ int main(void) {
     printf("PASS: piloto so aceita ingles\n");
   }
 
+  // ---- progresso: o denominador so conta fala traduzivel -------------------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    char parcial[4000];
+    size_t o = 0;
+    // 2 cues muito antes do ponto de entrada (nunca entram na janela)
+    o += (size_t)snprintf(parcial + o, sizeof parcial - o,
+        "1\n00:00:10,000 --> 00:00:18,000\nHello world early A\n\n"
+        "2\n00:00:20,000 --> 00:00:28,000\nHello world early B\n\n");
+    // 3 validos a partir de 500 s
+    for (int i = 0; i < 3; i++) {
+      int ini = 500 + i * 10, fim = ini + 8;
+      o += (size_t)snprintf(parcial + o, sizeof parcial - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world mid %d\n\n",
+          i + 3, ini / 60, ini % 60, fim / 60, fim % 60, i);
+    }
+    // 1 invalido (endereco) dentro do trecho
+    o += (size_t)snprintf(parcial + o, sizeof parcial - o,
+        "6\n00:09:10,000 --> 00:09:18,000\nvisite http://example.com agora\n\n");
+    ialegtrad_alimentar(parcial, "eng", 600.0);
+    reproduzir(500, 556, 1.0);
+    IaLegTradStats st; ialegtrad_stats(&st);
+    assert(st.cuesTotal == 3);
+    assert(st.cuesTraduzidos == 3);
+    printf("PASS: denominador do progresso alcanca 100%% (%d/%d)\n",
+           st.cuesTraduzidos, st.cuesTotal);
+    ialegtrad_encerrar();
+  }
+
+  // ---- salto para a frente: o trecho pulado sai do denominador -------------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    // Video de 20 min: a janela inicial nao cobre o meio, e o trecho pulado
+    // (200-880 s) nunca recebe traducao.
+    static char longo[24000];
+    size_t o = 0;
+    for (int i = 0; i < 100; i++)
+      o += (size_t)snprintf(longo + o, sizeof longo - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world cue %d\n\n",
+          i + 1, (i * 12) / 60, (i * 12) % 60, (i * 12 + 8) / 60, (i * 12 + 8) % 60, i);
+    ialegtrad_alimentar(longo, "eng", 1200.0);
+    reproduzir(0, 30, 2.0);
+    ialegtrad_invalidar();      // salto para 900s
+    reproduzir(900, 1100, 2.0);
+    IaLegTradStats st; ialegtrad_stats(&st);
+    assert(st.cuesTraduzidos == st.cuesTotal && st.cuesTotal > 0);
+    printf("PASS: salto a frente fecha 100%% (%d/%d)\n", st.cuesTraduzidos, st.cuesTotal);
+    ialegtrad_encerrar();
+  }
+
+  // ---- episodio inteiro: o passado em traducao fica no denominador --------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_EPISODIO);
+    static char longo2[24000];
+    size_t o = 0;
+    for (int i = 0; i < 100; i++)
+      o += (size_t)snprintf(longo2 + o, sizeof longo2 - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world cue %d\n\n",
+          i + 1, (i * 12) / 60, (i * 12) % 60, (i * 12 + 8) / 60, (i * 12 + 8) % 60, i);
+    ialegtrad_alimentar(longo2, "eng", 1200.0);
+    segurar = 1;                // resposta lenta: nada traduz antes da leitura
+    ialegtrad_quadro(900);      // reprodutora abre aos 15 min de 20
+    IaLegTradStats st; ialegtrad_stats(&st);
+    // No episodio inteiro o passado segue em traducao: as 100 falas validas
+    // continuam no denominador mesmo atras da posicao, e o progresso nao
+    // fecha 100% com as centenas de falas anteriores ainda sem traducao.
+    assert(st.cuesTotal == 100);
+    assert(st.cuesTraduzidos < st.cuesTotal);
+    printf("PASS: episodio inteiro mantem o passado no denominador (%d/%d)\n",
+           st.cuesTraduzidos, st.cuesTotal);
+    ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_POSICAO);
+    ialegtrad_encerrar();
+  }
+
   provarByok();
 
   printf("ialegtrad: ok\n");
