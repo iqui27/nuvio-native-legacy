@@ -16,7 +16,22 @@ const X_TEXTOS = {
     trilhaVazia: "Abra um filme ou série na TV para ver a trilha.", trilhaNada: "Não achamos a trilha deste título.", trilhaErro: "A busca da trilha falhou.", ouvir: "Ouvir em", procura: "Procurando a trilha", deNovo: "Tentar de novo",
     tudo: "Tudo", avisosL: "Avisos", erros: "Falhas", filtraL: "Filtrar linhas", semLinhas: "Nenhuma linha com esse filtro", semReg: "O registro não está disponível nesta TV.", copiar: "Copiar", copiado: "Copiado", baixar: "Baixar .txt",
     recTit: "Mande o registro para o suporte", recDet: "A TV envia o que aconteceu nela, sem senhas, e devolve um código. Mande o código no seu pedido de ajuda.", recBtn: "Enviar registro", recFaz: "A TV está enviando", recOk: "Relatório recebido", recOkSub: "Mande este código no pedido de ajuda. Vale por 30 dias.", recCod: "Copiar código", recErro: "O envio falhou. Tente de novo em instantes.", recRede: "A TV está sem internet. Ela envia sozinha quando a rede voltar.", recConta: "Entre na sua conta na TV para enviar.",
-    lerQr: "Ler o QR da TV", qrSub: "Aponte para o QR que aparece na TV.", qrOu: "Ou digite os 6 números", qrNega: "A câmera está bloqueada. Libere nos ajustes do navegador ou digite o código.", qrSem: "Este aparelho não abriu a câmera. Digite o código.", qrOutro: "Esse QR não é do Nuvio.", cam: "Imagem da câmera" },
+    lerQr: "Ler o QR da TV", qrSub: "Aponte para o QR que aparece na TV.", qrOu: "Ou digite os 6 números", qrNega: "A câmera está bloqueada. Libere nos ajustes do navegador ou digite o código.", qrSem: "Este aparelho não abriu a câmera. Digite o código.", qrOutro: "Esse QR não é do Nuvio.", cam: "Imagem da câmera",
+    tvsTitulo: "Minhas TVs", tvsSub: "Escolha qual TV este celular controla.", tvsSubUma: "Esta TV está salva neste celular.",
+    nesteCelular: "Neste celular", naSuaConta: "Na sua conta", controlandoAgora: "Controlando agora", salvaNesteCelular: "Salva neste celular", tvAtiva: "Ativa", tvAtivaAgora: "TV ativa",
+    perfilTv: "Perfil {n}", umaTvDisponivel: "1 disponível", tvsDisponiveis: "{n} disponíveis",
+    adicionarTv: "Adicionar outra TV", adicionarTvSub: "A TV atual continua salva.", adicionarTitulo: "Adicionar TV", adicionarSub: "Escolha uma TV da conta ou pareie com um código.", adicionarSubSemConta: "Pareie com o QR ou com o código da TV.",
+    contaMesma: "Mesma conta Nuvio", contaCarregando: "Buscando TVs da sua conta…", contaErro: "Não foi possível carregar as TVs da conta.", contaErroSub: "Confira a internet e tente de novo.",
+    contaVazia: "Nenhuma TV encontrada nesta conta.", contaTudo: "Todas as TVs da conta já estão neste celular.", contaSemAcesso: "Não foi possível confirmar sua conta.", contaSemAcessoSub: "Reconecte a TV atual e tente de novo.",
+    pareamentoAberto: "Pronta para conectar", abrirPareamento: "Abra Conectar celular na TV", indisponivelVincular: "Indisponível para vincular agora", perfilInfantilTv: "Perfil infantil ativo na TV — troque para um perfil adulto",
+    vincular: "Vincular", comoVincular: "Como vincular", salva: "Salva", ouCodigo: "Ou pareie com um código", digitarCodigo: "Digitar os 6 números",
+    segurancaTv: "A TV de destino precisa aprovar a conexão. O nome deste celular aparece nela antes de permitir.",
+    menuDaTv: "Menu · {n}", avisosDaTv: "Avisos · {n}", ajustes: "Ajustes", ajudaSuporte: "Ajuda e suporte", atualizarTvs: "Atualizar TVs",
+    removerTv: "Remover {n} deste celular", removerTitulo: "Remover {n}?", removerSub: "As outras TVs continuam salvas. Para usar {n} de novo, será preciso parear outra vez.", removerAtivaSub: "As outras TVs continuam salvas. {f} passa a ser a TV ativa. Para usar {n} de novo, será preciso parear outra vez.", removerUnicaSub: "Esta é a única TV salva. O celular para de controlar e de receber avisos dela. Para usar de novo, será preciso parear outra vez.", removerSoEsta: "Só esta TV será removida.", removerUnicaDetalhe: "Nenhum vínculo fica salvo neste celular.", removerConfirm: "Remover esta TV", tvRemovida: "{n} foi removida deste celular.", tvRemovidaUltima: "{n} foi removida. Nenhuma TV ficou salva neste celular.",
+    vincularTitulo: "Vincular {n}", vincularCodigoSub: "Digite os 6 números que aparecem na TV.", vincularCodigoSubAberto: "O pareamento está aberto. Digite os 6 números que aparecem na TV.", vincularAgora: "Vincular à TV",
+    vinculando: "Vinculando…", vinculandoTitulo: "Conectando à TV", vinculandoSub: "Estamos enviando o pedido para {n}.", vinculandoDica: "A TV atual continua salva mesmo depois da aprovação.",
+    codigoInvalido: "Código não encontrado ou vencido. Confira os números na TV.", tvIndisponivel: "Essa TV não está disponível para vincular agora.", erroVincular: "Não foi possível vincular. Confira o código e tente de novo.",
+    abrirNaTvTitulo: "Abra Celulares na TV", abrirNaTvSub: "Em {n}, abra Perfil e Stats › Celulares › Conectar celular. Depois volte aqui com os 6 números.", jaAbri: "Já abri, digitar código", tentarNovamente: "Tentar de novo" },
   en: { digitar: "Type", canais: "Channels", trilha: "Soundtrack", fonte: "Live TV source", fonteSub: "Xtream or M3U playlist", aio: "AIOStreams", aioSub: "Connect your instance",
     registro: "TV log", registroSub: "What happened, for support", recibo: "Get help", reciboSub: "Sends the log and gives you a code", outra: "Connect to another TV", outraSub: "Scan the QR or type the code",
     antiga: "Update Nuvio on the TV", antigaSub: "Its version cannot take typing, channels or sources from the phone yet.", semResp: "The TV did not answer. Try again.", semLib: "Could not set up the secure connection. Check your internet.",
@@ -30,7 +45,22 @@ const X_TEXTOS = {
     trilhaVazia: "Open a movie or series on the TV to see its soundtrack.", trilhaNada: "We found no soundtrack for this title.", trilhaErro: "The soundtrack search failed.", ouvir: "Listen on", procura: "Looking for the soundtrack", deNovo: "Try again",
     tudo: "All", avisosL: "Warnings", erros: "Failures", filtraL: "Filter lines", semLinhas: "No lines match", semReg: "The log is not available on this TV.", copiar: "Copy", copiado: "Copied", baixar: "Download .txt",
     recTit: "Send the log to support", recDet: "The TV sends what happened on it, without passwords, and returns a code. Include the code when you ask for help.", recBtn: "Send log", recFaz: "The TV is sending", recOk: "Report received", recOkSub: "Include this code when you ask for help. Valid for 30 days.", recCod: "Copy code", recErro: "Sending failed. Try again in a moment.", recRede: "The TV is offline. It will send by itself when the network returns.", recConta: "Sign in on the TV to send.",
-    lerQr: "Scan the TV QR", qrSub: "Point at the QR shown on the TV.", qrOu: "Or type the 6 numbers", qrNega: "The camera is blocked. Allow it in the browser settings or type the code.", qrSem: "This device could not open the camera. Type the code.", qrOutro: "That QR is not from Nuvio.", cam: "Camera view" },
+    lerQr: "Scan the TV QR", qrSub: "Point at the QR shown on the TV.", qrOu: "Or type the 6 numbers", qrNega: "The camera is blocked. Allow it in the browser settings or type the code.", qrSem: "This device could not open the camera. Type the code.", qrOutro: "That QR is not from Nuvio.", cam: "Camera view",
+    tvsTitulo: "My TVs", tvsSub: "Choose which TV this phone controls.", tvsSubUma: "This TV is saved on this phone.",
+    nesteCelular: "On this phone", naSuaConta: "In your account", controlandoAgora: "Controlling now", salvaNesteCelular: "Saved on this phone", tvAtiva: "Active", tvAtivaAgora: "Active TV",
+    perfilTv: "Profile {n}", umaTvDisponivel: "1 available", tvsDisponiveis: "{n} available",
+    adicionarTv: "Add another TV", adicionarTvSub: "The current TV stays saved.", adicionarTitulo: "Add TV", adicionarSub: "Choose a TV from your account or pair with a code.", adicionarSubSemConta: "Pair with the TV’s QR code or code.",
+    contaMesma: "Same Nuvio account", contaCarregando: "Looking for TVs in your account…", contaErro: "Could not load the TVs in your account.", contaErroSub: "Check your connection and try again.",
+    contaVazia: "No TVs found in this account.", contaTudo: "All TVs in the account are already on this phone.", contaSemAcesso: "Could not confirm your account.", contaSemAcessoSub: "Reconnect the current TV and try again.",
+    pareamentoAberto: "Ready to connect", abrirPareamento: "Open Connect phone on TV", indisponivelVincular: "Unavailable to link right now", perfilInfantilTv: "Kids profile active on TV — switch to an adult profile",
+    vincular: "Link", comoVincular: "How to link", salva: "Saved", ouCodigo: "Or pair with a code", digitarCodigo: "Type the 6 digits",
+    segurancaTv: "The destination TV must approve the connection. It shows this phone’s name before you allow it.",
+    menuDaTv: "Menu · {n}", avisosDaTv: "Alerts · {n}", ajustes: "Settings", ajudaSuporte: "Help & support", atualizarTvs: "Refresh TVs",
+    removerTv: "Remove {n} from this phone", removerTitulo: "Remove {n}?", removerSub: "The other TVs stay saved. To use {n} again, you will need to pair it again.", removerAtivaSub: "The other TVs stay saved. {f} becomes the active TV. To use {n} again, you will need to pair it again.", removerUnicaSub: "This is the only saved TV. This phone will stop controlling it and receiving its alerts. To use it again, you will need to pair it again.", removerSoEsta: "Only this TV will be removed.", removerUnicaDetalhe: "No TV stays saved on this phone.", removerConfirm: "Remove this TV", tvRemovida: "{n} was removed from this phone.", tvRemovidaUltima: "{n} was removed. No TV is saved on this phone.",
+    vincularTitulo: "Link {n}", vincularCodigoSub: "Type the 6 digits shown on the TV.", vincularCodigoSubAberto: "Pairing is open. Type the 6 digits shown on the TV.", vincularAgora: "Link to TV",
+    vinculando: "Linking…", vinculandoTitulo: "Connecting to TV", vinculandoSub: "We’re sending the request to {n}.", vinculandoDica: "The current TV stays saved even after the new TV approves.",
+    codigoInvalido: "Code not found or expired. Check the digits on the TV.", tvIndisponivel: "This TV is unavailable to link right now.", erroVincular: "Could not link. Check the code and try again.",
+    abrirNaTvTitulo: "Open Phones on the TV", abrirNaTvSub: "On {n}, open Profile and Stats › Phones › Connect phone. Then come back here with the 6 digits.", jaAbri: "I opened it, type the code", tentarNovamente: "Try again" },
   es: { digitar: "Escribir", canais: "Canales", trilha: "Banda sonora", fonte: "Fuente de TV en vivo", fonteSub: "Xtream o lista M3U", aio: "AIOStreams", aioSub: "Conectar tu instancia",
     registro: "Registro de la TV", registroSub: "Lo que pasó, para soporte", recibo: "Pedir ayuda", reciboSub: "Envía el registro y genera un código", outra: "Conectar a otra TV", outraSub: "Lee el QR o escribe el código",
     antiga: "Actualiza Nuvio en la TV", antigaSub: "Su versión aún no permite escribir, canales ni fuentes desde el teléfono.", semResp: "La TV no respondió. Inténtalo de nuevo.", semLib: "No se pudo preparar la conexión segura. Revisa internet.",
@@ -44,7 +74,22 @@ const X_TEXTOS = {
     trilhaVazia: "Abre una película o serie en la TV para ver su banda sonora.", trilhaNada: "No encontramos la banda sonora de este título.", trilhaErro: "Falló la búsqueda de la banda sonora.", ouvir: "Escuchar en", procura: "Buscando la banda sonora", deNovo: "Intentar de nuevo",
     tudo: "Todo", avisosL: "Avisos", erros: "Fallos", filtraL: "Filtrar líneas", semLinhas: "Ninguna línea con ese filtro", semReg: "El registro no está disponible en esta TV.", copiar: "Copiar", copiado: "Copiado", baixar: "Descargar .txt",
     recTit: "Envía el registro a soporte", recDet: "La TV envía lo que pasó en ella, sin contraseñas, y devuelve un código. Incluye el código en tu pedido de ayuda.", recBtn: "Enviar registro", recFaz: "La TV está enviando", recOk: "Informe recibido", recOkSub: "Incluye este código en tu pedido de ayuda. Vale 30 días.", recCod: "Copiar código", recErro: "El envío falló. Inténtalo en un momento.", recRede: "La TV no tiene internet. Lo enviará sola cuando vuelva la red.", recConta: "Inicia sesión en la TV para enviar.",
-    lerQr: "Leer el QR de la TV", qrSub: "Apunta al QR que aparece en la TV.", qrOu: "O escribe los 6 números", qrNega: "La cámara está bloqueada. Permítela en los ajustes del navegador o escribe el código.", qrSem: "Este dispositivo no abrió la cámara. Escribe el código.", qrOutro: "Ese QR no es de Nuvio.", cam: "Imagen de la cámara" },
+    lerQr: "Leer el QR de la TV", qrSub: "Apunta al QR que aparece en la TV.", qrOu: "O escribe los 6 números", qrNega: "La cámara está bloqueada. Permítela en los ajustes del navegador o escribe el código.", qrSem: "Este dispositivo no abrió la cámara. Escribe el código.", qrOutro: "Ese QR no es de Nuvio.", cam: "Imagen de la cámara",
+    tvsTitulo: "Mis TVs", tvsSub: "Elige qué TV controla este teléfono.", tvsSubUma: "Esta TV está guardada en este teléfono.",
+    nesteCelular: "En este teléfono", naSuaConta: "En tu cuenta", controlandoAgora: "Controlando ahora", salvaNesteCelular: "Guardada en este teléfono", tvAtiva: "Activa", tvAtivaAgora: "TV activa",
+    perfilTv: "Perfil {n}", umaTvDisponivel: "1 disponible", tvsDisponiveis: "{n} disponibles",
+    adicionarTv: "Añadir otra TV", adicionarTvSub: "La TV actual sigue guardada.", adicionarTitulo: "Añadir TV", adicionarSub: "Elige una TV de la cuenta o vincula con un código.", adicionarSubSemConta: "Vincula con el QR o con el código de la TV.",
+    contaMesma: "Misma cuenta Nuvio", contaCarregando: "Buscando TVs en tu cuenta…", contaErro: "No se pudieron cargar las TVs de la cuenta.", contaErroSub: "Comprueba la conexión e inténtalo de nuevo.",
+    contaVazia: "No hay TVs en esta cuenta.", contaTudo: "Todas las TVs de la cuenta ya están en este teléfono.", contaSemAcesso: "No se pudo confirmar tu cuenta.", contaSemAcessoSub: "Reconecta la TV actual e inténtalo de nuevo.",
+    pareamentoAberto: "Lista para conectar", abrirPareamento: "Abre Conectar teléfono en la TV", indisponivelVincular: "No disponible para vincular ahora", perfilInfantilTv: "Perfil infantil activo en la TV — cambia a un perfil adulto",
+    vincular: "Vincular", comoVincular: "Cómo vincular", salva: "Guardada", ouCodigo: "O vincula con un código", digitarCodigo: "Escribir los 6 números",
+    segurancaTv: "La TV de destino debe aprobar la conexión. Antes de permitirla, muestra el nombre de este teléfono.",
+    menuDaTv: "Menú · {n}", avisosDaTv: "Avisos · {n}", ajustes: "Ajustes", ajudaSuporte: "Ayuda y soporte", atualizarTvs: "Actualizar TVs",
+    removerTv: "Quitar {n} de este teléfono", removerTitulo: "¿Quitar {n}?", removerSub: "Las demás TVs siguen guardadas. Para volver a usar {n}, tendrás que vincularla otra vez.", removerAtivaSub: "Las demás TVs siguen guardadas. {f} pasa a ser la TV activa. Para volver a usar {n}, tendrás que vincularla otra vez.", removerUnicaSub: "Esta es la única TV guardada. El teléfono dejará de controlarla y de recibir sus avisos. Para volver a usarla, tendrás que vincularla otra vez.", removerSoEsta: "Solo se quitará esta TV.", removerUnicaDetalhe: "No queda ninguna TV guardada en este teléfono.", removerConfirm: "Quitar esta TV", tvRemovida: "{n} se quitó de este teléfono.", tvRemovidaUltima: "{n} se quitó. No quedó ninguna TV guardada en este teléfono.",
+    vincularTitulo: "Vincular {n}", vincularCodigoSub: "Escribe los 6 números que aparecen en la TV.", vincularCodigoSubAberto: "La vinculación está abierta. Escribe los 6 números que aparecen en la TV.", vincularAgora: "Vincular a la TV",
+    vinculando: "Vinculando…", vinculandoTitulo: "Conectando a la TV", vinculandoSub: "Estamos enviando la solicitud a {n}.", vinculandoDica: "La TV actual sigue guardada incluso después de la aprobación.",
+    codigoInvalido: "Código incorrecto o caducado. Comprueba los números en la TV.", tvIndisponivel: "Esta TV no está disponible para vincular ahora.", erroVincular: "No se pudo vincular. Comprueba el código e inténtalo de nuevo.",
+    abrirNaTvTitulo: "Abre Teléfonos en la TV", abrirNaTvSub: "En {n}, abre Perfil y estadísticas › Teléfonos › Conectar teléfono. Después vuelve aquí con los 6 números.", jaAbri: "Ya lo abrí, escribir el código", tentarNovamente: "Intentar de nuevo" },
 };
 for (const l of Object.keys(X_TEXTOS)) Object.assign(N_TEXTOS[l], X_TEXTOS[l]);
 
@@ -113,6 +158,13 @@ const nChip = (rot, at, on) => '<button class="c" ' + at + (on === undefined ? "
 function nLimpaSessao() {
   nLimparCelular();
   nSessao++; nVezPag++; nOutra = null;
+  // A vinculacao em andamento precisa sobreviver a limpeza do transporte: a
+  // resposta ainda vai decidir se a nova TV entra ou se a anterior volta.
+  const op = nTvsUi.ocupado === "vincular" ? { alvo: nTvsUi.alvo, codigo: nTvsUi.codigo,
+    ocupado: nTvsUi.ocupado, mostrarCodigo: nTvsUi.mostrarCodigo, origem: nTvsUi.origem } : null;
+  nTvsUi = { conta: { chave: "", lista: null, carregando: false, erro: "", sub: "", em: 0 },
+    alvo: null, codigo: "", erro: "", ocupado: "", remover: "", mostrarCodigo: false, origem: "" };
+  if (op) Object.assign(nTvsUi, op);
   for (const fim of nPedidos.values()) fim(null);
   nPedidos.clear(); nPar = null;
   nPega = null; nDeve = false; nUltimo = null; nTelaAnt = "";
@@ -127,7 +179,7 @@ function nLimpaSessao() {
 // não usa o segredo do Companion e não guarda o endereço de uso único.
 let nOutra = null;
 const nContaTitulo = nLocal("Minha conta em outra TV", "My account on another TV", "Mi cuenta en otra TV");
-const nContaSub = nLocal("Entre com os seis números da tela", "Sign in with the six digits on screen", "Entra con los seis números de la pantalla");
+const nContaSub = nLocal("Login Nuvio com os seis números da tela", "Nuvio sign-in with the six digits on screen", "Acceso Nuvio con los seis números de la pantalla");
 function nVerContaTv() {
   const a = nOutra;
   const aviso = nLocal("Só use o código de uma TV que você conhece. Você vai confirmar o login na próxima página.",
@@ -200,7 +252,246 @@ function nMenuTv() {
     nBl(nLin("broadcast", N.fonte, N.fonteSub, nFaz("pag", "fonte")), nLin("stack", N.aio, N.aioSub, nFaz("pag", "aio")),
       nLin("lock-key", nContaTitulo, nContaSub, nFaz("pag", "conta")));
 }
-const nMenuSuporte = () => (nAtivo() && nChave() && st.snap.tvOnline !== 0 ? nBl(nLin("terminal-window", N.registro, N.registroSub, nFaz("pag", "registro")), nLin("receipt", N.recibo, N.reciboSub, nFaz("pag", "recibo"))) : "");
+
+// ---- Minhas TVs --------------------------------------------------------------
+const nTemContaTvs = () => nAtivo() && Array.isArray(st.recursos) && st.recursos.includes("tvs_conta_v1");
+const nChaveContaTvs = () => st.cred ? st.cred.tvId + "|" + st.cred.celId : "";
+function nPrepararTvs() {
+  if (!nTemContaTvs()) return;
+  const c = nTvsUi.conta;
+  if (c.carregando) return;
+  if (c.chave !== nChaveContaTvs()) { nCarregaTvsConta(false, false); return; }
+  if (c.lista && !c.erro && c.em && Date.now() - c.em > 30000) nCarregaTvsConta(true, false);
+}
+async function nCarregaTvsConta(forcar = false, pintar = true) {
+  if (!nTemContaTvs()) return;
+  const chave = nChaveContaTvs(), c = nTvsUi.conta;
+  if (c.carregando || (!forcar && c.chave === chave && c.lista)) return;
+  const mesmaConta = c.chave === chave;
+  const pedido = { chave, lista: mesmaConta ? c.lista : null, carregando: true, erro: "", sub: "", em: mesmaConta ? c.em : 0 };
+  nTvsUi.conta = pedido;
+  if (pintar) render();
+  let res;
+  try { res = await listarTvsConta(); }
+  catch { res = { ok: false, status: 0, tvs: [] }; }
+  if (nTvsUi.conta !== pedido) return;
+  if (res.ok) { pedido.lista = res.tvs; pedido.em = Date.now(); }
+  else if (res.status === 403) { pedido.erro = N.contaSemAcesso; pedido.sub = N.contaSemAcessoSub; pedido.icone = "lock-key"; pedido.em = Date.now(); }
+  else if (res.status === 429) { pedido.erro = T.muitasTentativas; pedido.sub = ""; pedido.icone = "circle-notch"; pedido.em = Date.now(); }
+  else { pedido.erro = N.contaErro; pedido.sub = N.contaErroSub; pedido.icone = "wifi-slash"; pedido.em = Date.now(); }
+  pedido.carregando = false;
+  render();
+}
+function nStatusTvAtual() {
+  const online = nAtivo() && st.wsStatus === "online" && st.snap?.tvOnline !== 0;
+  if (online) return { online: true, cls: "ok", rotulo: N.tvAtiva, detalhe: N.controlandoAgora };
+  const info = statusCabecalho();
+  let detalhe = info.txt || T.statusReconectando;
+  if (!st.snap) detalhe = T.statusReconectando;
+  else if (st.wsStatus === "substituido") detalhe = T.statusOutraAba;
+  else if (st.snap.status === "restrito" || st.snap.status === "pausado_perfil") detalhe = T.statusPausado;
+  else if (st.snap.tvOnline === 0) detalhe = T.tvDesconectadaTitulo;
+  return { online: false, cls: info.cls === "warn" ? "warn" : "", rotulo: N.tvAtiva, detalhe };
+}
+function nTvsLocaisHtml() {
+  const tvs = listarTvsLocais().sort((a, b) => (b.ativa ? 1 : 0) - (a.ativa ? 1 : 0));
+  const linhas = tvs.map((t) => {
+    const nome = t.nomeTv || T.tvPadrao;
+    if (t.ativa) {
+      const status = nStatusTvAtual();
+      const perfil = nAtivo() ? st.snap?.perfilNome : "";
+      const detalhe = status.detalhe + (perfil ? " · " + fmt(N.perfilTv, { n: perfil }) : "");
+      return '<div class="li nTvAtiva">' + ph("television-simple") +
+      '<div><b>' + esc(nome) + '</b><small>' + esc(detalhe) + '</small></div>' +
+        '<span class="nTag ' + status.cls + '">' + esc(status.rotulo) + '</span></div>';
+    }
+    const detalhe = N.salvaNesteCelular + (t.perfilNome ? " · " + fmt(N.perfilTv, { n: t.perfilNome }) : "");
+    return '<div class="li">' + ph("television-simple") +
+      '<button class="nTvEscolher" ' + nFaz("usarTv", t.tvId) + '><div><b>' + esc(nome) + '</b><small>' + esc(detalhe) + '</small></div></button>' +
+      '<button class="r pq nTira" ' + nFaz("removerTv", t.tvId) + ' aria-label="' + esc(fmt(N.removerTv, { n: nome })) + '">' + ph("sign-out") + '</button></div>';
+  });
+  return nBl(...linhas);
+}
+function nTvContaItem(tv, locais) {
+  const nome = tv.nomeTv || T.tvPadrao, local = locais.has(tv.tvId);
+  const atual = local && tv.tvId === st.cred?.tvId;
+  const base = local ? (atual ? nStatusTvAtual().detalhe : N.salvaNesteCelular)
+    : !tv.podeVincular ? (tv.inf ? N.perfilInfantilTv : N.indisponivelVincular)
+    : tv.pareamentoAberto ? N.pareamentoAberto : N.abrirPareamento;
+  const detalhe = base + (tv.perfilNome ? " · " + fmt(N.perfilTv, { n: tv.perfilNome }) : "");
+  let acao = "";
+  if (local && tv.tvId === st.cred?.tvId) {
+    const status = nStatusTvAtual();
+    acao = '<span class="nTag ' + status.cls + '">' + esc(status.rotulo) + '</span>';
+  } else if (local) acao = '<span class="nTag">' + esc(N.salva) + '</span>';
+  else if (tv.podeVincular) {
+    const rotulo = tv.pareamentoAberto ? N.vincular : N.comoVincular;
+    acao = '<button class="c nMini" ' + nFaz(tv.pareamentoAberto ? "vincularTv" : "abrirVincularTv", tv.tvId) +
+      ' aria-label="' + esc(rotulo + ": " + nome) + '">' + esc(rotulo) + '</button>';
+  }
+  return '<div class="li">' + ph("television-simple") + '<div><b>' + esc(nome) + '</b><small>' +
+    esc(detalhe) + '</small></div>' + acao + '</div>';
+}
+function nTvsContaHtml(naFolha) {
+  if (!nTemContaTvs()) return "";
+  const c = nTvsUi.conta, locais = new Set(listarTvsLocais().map((x) => x.tvId));
+  const acao = '<button class="r pq nAtualiza" ' + nFaz("recarregarTvs") + (c.carregando ? " disabled" : "") +
+    ' aria-label="' + esc(N.atualizarTvs) + '">' + ph("arrow-clockwise", 0, c.carregando ? "gira" : "") + '</button>';
+  if (!c.lista && !c.erro) {
+    return nSecao(N.naSuaConta, "", nBl('<div class="li" role="status">' + ph("circle-notch", 0, "gira") +
+      '<div><b>' + esc(N.contaCarregando) + '</b></div></div>'), acao);
+  }
+  if (c.erro && !c.lista) {
+    return nSecao(N.naSuaConta, "", nBl(
+      '<div class="li" role="alert">' + ph(c.icone || "wifi-slash") + '<div><b>' + esc(c.erro) + '</b>' +
+        (c.sub ? '<small>' + esc(c.sub) + '</small>' : "") + '</div></div>',
+      nLin("arrow-clockwise", N.tentarNovamente, "", nFaz("recarregarTvs"))), acao);
+  }
+  const disponiveis = (c.lista || []).filter((tv) => !locais.has(tv.tvId));
+  const lista = naFolha ? (c.lista || []) : disponiveis;
+  if (!lista.length) {
+    const msg = !naFolha && c.lista?.length ? N.contaTudo : N.contaVazia;
+    return nSecao(N.naSuaConta, naFolha && c.lista?.length ? N.contaMesma : "",
+      nBl(nLin(msg === N.contaVazia ? "television-simple" : "check-circle", msg)), acao);
+  }
+  const n = disponiveis.length;
+  const contagem = naFolha ? N.contaMesma : n === 1 ? N.umaTvDisponivel : fmt(N.tvsDisponiveis, { n });
+  return nSecao(N.naSuaConta, contagem, nBl(...lista.map((tv) => nTvContaItem(tv, locais))), acao);
+}
+function nAbrirAdicionarTv() {
+  nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.erro = ""; nTvsUi.mostrarCodigo = false;
+  nTvsUi.origem = "folha";
+  nFolha = "tvs-add";
+  nCarregaTvsConta(true, false);
+  render();
+}
+function nVerTvsAdicionar() {
+  if (nTvsUi.alvo) return nVerVincularTv();
+  const temConta = nTemContaTvs();
+  return nFolhaHtml("tvs-add", N.adicionarTitulo, nVoltaTopo(nFaz("fecha")) +
+    '<div class="ch"><h2>' + esc(N.adicionarTitulo) + '</h2><p>' + esc(temConta ? N.adicionarSub : N.adicionarSubSemConta) + '</p></div>' +
+    nTvsContaHtml(true) +
+    (temConta ? '<div class="nDivisor"><span>' + esc(N.ouCodigo) + '</span></div>' : "") +
+    nBot(N.lerQr, nFaz("qr"), "pri", "qr-code") +
+    nBot(N.digitarCodigo, nFaz("qrManual"), "", "keyboard") +
+    nBl(nLin("lock-key", N.segurancaTv)));
+}
+function nPrepararVincularTv(tvId, jaAberto) {
+  const tv = nTvsUi.conta.lista?.find((x) => x.tvId === tvId);
+  if (!tv) return;
+  nTvsUi.origem = nFolha === "tvs-add" ? "folha" : "aba";
+  nTvsUi.alvo = tv; nTvsUi.codigo = ""; nTvsUi.erro = "";
+  nTvsUi.mostrarCodigo = !!jaAberto || !!tv.pareamentoAberto;
+  nFolha = "tvs-add";
+  render();
+  if (nTvsUi.mostrarCodigo) $("nTvCod")?.focus();
+}
+function nVerVincularTv() {
+  const tv = nTvsUi.alvo, nome = tv.nomeTv || T.tvPadrao;
+  if (!nTvsUi.mostrarCodigo) {
+    return nFolhaHtml("tvs-add", N.adicionarTitulo, nVoltaTopo(nFaz("voltarAdicionar")) +
+      '<div class="ch"><h2>' + esc(N.abrirNaTvTitulo) + '</h2><p>' + esc(fmt(N.abrirNaTvSub, { n: nome })) + '</p></div>' +
+      nBl(nLin("television-simple", nome, N.abrirPareamento)) +
+      nFim(nBot(N.jaAbri, nFaz("mostrarCodigoTv"), "pri", "keyboard"), nBot(N.voltar, nFaz("voltarAdicionar"))));
+  }
+  const ocupado = nTvsUi.ocupado === "vincular";
+  return nFolhaHtml("tvs-add", N.adicionarTitulo, nVoltaTopo(nFaz("voltarAdicionar")) +
+    '<div class="ch"><h2>' + esc(fmt(N.vincularTitulo, { n: nome })) + '</h2><p>' +
+    esc(tv.pareamentoAberto ? N.vincularCodigoSubAberto : N.vincularCodigoSub) + '</p></div>' +
+    nDigs("nTvCod", nTvsUi.codigo, T.codLabel, ocupado) + nErro(nTvsUi.erro) +
+    nFim(nBot(ocupado ? N.vinculando : N.vincularAgora, nFaz("vincularTvCodigo") +
+      (ocupado || nTvsUi.codigo.length !== 6 ? " disabled" : ""), "pri", ocupado ? "circle-notch" : "television-simple"),
+      nBot(N.voltar, nFaz("voltarAdicionar"))));
+}
+function nVincularEspera() {
+  const nome = nTvsUi.alvo?.nomeTv || T.tvPadrao;
+  const espera = nGuarda("vincular-tv", "television-simple", N.vinculandoTitulo, fmt(N.vinculandoSub, { n: nome }),
+    '<div class="meio" role="status">' + ph("circle-notch", 0, "gira") + '</div>' + nBl(nLin("television-simple", N.vinculandoDica)) +
+    nFim(nBot(T.cancelar, nFaz("cancelarVincular"), "", "x")));
+  espera.semAbas = true;
+  return espera;
+}
+function nCancelarVincularTv() {
+  if (nTvsUi.ocupado !== "vincular") return;
+  pedidoPar++;
+  st.pareando = false;
+  if (restaurarTvAnterior()) retomarTv();
+  nTvsUi.ocupado = ""; nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.erro = ""; nTvsUi.origem = "";
+  nFolha = ""; st.tab = "controle"; nSub = "tv";
+  render();
+}
+async function nVincularTvCodigo() {
+  const tv = nTvsUi.alvo;
+  if (!tv || nTvsUi.ocupado || nTvsUi.codigo.length !== 6) return;
+  const origem = st.cred?.tvId || "", contaAnterior = nTvsUi.conta, recursosAnteriores = st.recursos;
+  nTvsUi.ocupado = "vincular"; nTvsUi.erro = ""; st.tab = "controle"; nSub = "tv"; nFolha = ""; render();
+  const res = await vincularTvConta(tv.tvId, nTvsUi.codigo);
+  if (nTvsUi.alvo !== tv) { if (nTvsUi.ocupado === "vincular") nTvsUi.ocupado = ""; return; }
+  if (!res.ok && res.status === 0 && st.cred?.tvId !== origem) {
+    nTvsUi.ocupado = ""; nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.erro = "";
+    render();
+    return;
+  }
+  nTvsUi.ocupado = "";
+  st.tab = "controle"; nSub = "tv";
+  if (res.ok) { nFolha = ""; nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.origem = ""; render(); return; }
+  // A tentativa nao troca a sessao ativa quando falha. Restaura a lista e os
+  // recursos que ja estavam na tela para a pessoa corrigir o codigo sem recarregar.
+  if (st.cred?.tvId === origem) { nTvsUi.conta = contaAnterior; st.recursos = recursosAnteriores; }
+  nTvsUi.erro = res.status === 404 ? N.codigoInvalido : res.status === 409 ? N.tvIndisponivel
+    : res.status === 403 ? N.contaSemAcesso : res.status === 429 ? T.muitasTentativas : N.erroVincular;
+  nTvsUi.mostrarCodigo = true; nFolha = "tvs-add";
+  render();
+}
+function nUsarTv(tvId) {
+  if (!tvId || tvId === st.cred?.tvId) return;
+  if (!ativarTv(tvId)) { dizer(N.tvIndisponivel); return; }
+  nSub = "tv"; st.tab = "controle";
+  nFolha = "";
+  render();
+}
+function nAbrirRemoverTv(tvId) {
+  if (!estadoTvs.vinculos[tvId]) return;
+  nTvsUi.remover = tvId;
+  nFolha = "sair";
+  render();
+}
+function nVerRemoverTv() {
+  const c = estadoTvs.vinculos[nTvsUi.remover];
+  if (!c) return "";
+  const nome = c.nomeTv || T.tvPadrao;
+  const tvs = listarTvsLocais(), uma = tvs.length <= 1, ativa = st.cred?.tvId === nTvsUi.remover;
+  const fallback = tvs.find((t) => t.tvId !== nTvsUi.remover);
+  const sub = uma ? N.removerUnicaSub : ativa && fallback
+    ? fmt(N.removerAtivaSub, { n: nome, f: fallback.nomeTv || T.tvPadrao })
+    : fmt(N.removerSub, { n: nome });
+  return nFolhaHtml("sair", N.removerConfirm, nVoltaTopo(nFaz("fecha")) +
+    '<div class="ch"><h2>' + esc(fmt(N.removerTitulo, { n: nome })) + '</h2><p>' +
+    esc(sub) + '</p></div>' +
+    nBl(nLin("television-simple", nome, uma ? N.removerUnicaDetalhe : N.removerSoEsta)) +
+    nFim(nBot(N.removerConfirm, nFaz("removerTvConfirmar"), "per", "sign-out"), nBot(N.voltar, nFaz("fecha"))));
+}
+function nConfirmarRemoverTv() {
+  const tvId = nTvsUi.remover, c = estadoTvs.vinculos[tvId];
+  if (!c) { nFolha = ""; nTvsUi.remover = ""; render(); return; }
+  const nome = c.nomeTv || T.tvPadrao, ativa = st.cred?.tvId === tvId;
+  const tinhaOutra = listarTvsLocais().length > 1;
+  nFolha = ""; nTvsUi.remover = "";
+  if (ativa) {
+    sairDaTv();
+    st.tab = "controle"; nSub = "tv";
+    render();
+    dizer(fmt(tinhaOutra ? N.tvRemovida : N.tvRemovidaUltima, { n: nome }));
+    return;
+  }
+  removerVinculoLocal(tvId);
+  atualizarCachePush({ remover: tvId });
+  if (!credenciaisPushLocais().length) cancelarAssinaturaPushLocal();
+  encerrarVinculo(c).catch(() => {});
+  dizer(fmt(N.tvRemovida, { n: nome }));
+  render();
+}
+const nMenuSuporte = () => (nAtivo() && nChave() && st.snap.tvOnline !== 0 ? nLin("terminal-window", N.registro, N.registroSub, nFaz("pag", "registro")) + nLin("receipt", N.recibo, N.reciboSub, nFaz("pag", "recibo")) : "");
 
 // ---- Digitar --------------------------------------------------------------------
 function nVerCampo(e) {
@@ -575,6 +866,21 @@ function nFuncao(f, v) {
   else if (f === "qr") nAbreQr();
   else if (f === "qrManual") nDigitarQr();
   else if (f === "qrEntrar" && nQr.cod.length === 6) nUsaCodigo(nQr.cod);
+  else if (f === "adicionarTv") nAbrirAdicionarTv();
+  else if (f === "usarTv") nUsarTv(v);
+  else if (f === "recarregarTvs") nCarregaTvsConta(true);
+  else if (f === "vincularTv") nPrepararVincularTv(v, true);
+  else if (f === "abrirVincularTv") nPrepararVincularTv(v, false);
+  else if (f === "mostrarCodigoTv") { nTvsUi.mostrarCodigo = true; nTvsUi.codigo = ""; nTvsUi.erro = ""; render(); $("nTvCod")?.focus(); }
+  else if (f === "voltarAdicionar") {
+    nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.erro = ""; nTvsUi.mostrarCodigo = false;
+    if (nTvsUi.origem === "aba") { nTvsUi.origem = ""; nFecha(); return; }
+    render();
+  }
+  else if (f === "vincularTvCodigo") nVincularTvCodigo();
+  else if (f === "cancelarVincular") nCancelarVincularTv();
+  else if (f === "removerTv") nAbrirRemoverTv(v);
+  else if (f === "removerTvConfirmar") nConfirmarRemoverTv();
 }
 function nFolhaCanal() {
   const c = nC.l && nC.l.find((x) => x.id === nC.edita);
@@ -596,6 +902,13 @@ document.addEventListener("input", (ev) => {
     if (nOutra.erro) { nOutra.erro = ""; render(); }
   }
   else if (a.id === "nQrCod") { nQr.cod = a.value.replace(/\D/g, "").slice(0, 6); const b = nq('[data-n="qrEntrar"]'); if (b) b.disabled = nQr.cod.length !== 6; }
+  else if (a.id === "nTvCod") {
+    nTvsUi.codigo = a.value.replace(/\D/g, "").slice(0, 6);
+    a.value = fmtCod(nTvsUi.codigo);
+    const b = nq('[data-n="vincularTvCodigo"]');
+    if (b) b.disabled = nTvsUi.codigo.length !== 6 || nTvsUi.ocupado === "vincular";
+    if (nTvsUi.erro) { nTvsUi.erro = ""; render(); }
+  }
 });
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && ev.target.id === "nContaCod") { ev.preventDefault(); nAbrirContaTv(); }
