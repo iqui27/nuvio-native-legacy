@@ -25,6 +25,11 @@ for modo in mt st; do
       exit 1
     fi
   done
+  HTML_VER=$(sed -n "s/.*NV_APP_VERSAO[[:space:]]*=[[:space:]]*[\"']\\([^\"']*\\)[\"'].*/\\1/p" "$SITE/$V/$modo/index.html" | head -1)
+  if [ "$HTML_VER" != "$V" ]; then
+    echo "vidaa-publicar.sh: $modo/index.html NV_APP_VERSAO='$HTML_VER', versao.txt='$V' — nada publicado" >&2
+    exit 1
+  fi
 done
 
 (cd servidor/tv && npx wrangler deploy)

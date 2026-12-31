@@ -13,6 +13,24 @@
 static int falhas;
 #define CHECK(c) do { if (!(c)) { printf("FALHOU %s:%d: %s\n", __FILE__, __LINE__, #c); falhas++; } } while (0)
 
+// Linhas em ordem visual, como foram rasterizadas (gancho de text.c).
+static char desenhadas[16][512];
+static int nDesenhadas;
+void arabe_teste_visual(const char *v) {
+  if (nDesenhadas < 16) snprintf(desenhadas[nDesenhadas++], sizeof desenhadas[0], "%s", v);
+}
+
+// Alguma linha desenhada comeca (ponta esquerda) ou termina (ponta direita) assim?
+static int desenhou(const char *trecho, int naDireita) {
+  size_t n = strlen(trecho);
+  int i;
+  for (i = 0; i < nDesenhadas; i++) {
+    size_t t = strlen(desenhadas[i]);
+    if (t >= n && !strncmp(desenhadas[i] + (naDireita ? t - n : 0), trecho, n)) return 1;
+  }
+  return 0;
+}
+
 static int cps(const char *s, unsigned *cp, int max) {
   const unsigned char *p = (const unsigned char *)s;
   int n = 0;
@@ -108,6 +126,58 @@ int main(void) {
     // O corte poe "…" no fim LOGICO: na linha RTL ele fica na ponta esquerda.
     { falta = txt_visual_da_linha(fam, TXT_DET_SIN, "يعود جون ويك…", v, sizeof v, &nc);
       CHECK(falta == 0 && !strncmp(v, "…", 3)); } }
+
+  // 8. Paragrafo RTL quebrado antes de um nome latino: a linha nova continua
+  // da direita para a esquerda, com o nome na ponta direita.
+  { const char *l1 = "يعود المسلسل الشهير", *l2 = "Breaking Bad الآن";
+    char par[256];
+    float larg = (float)txt_largura(TXT_DET_SIN, l1), w2 = (float)txt_largura(TXT_DET_SIN, l2);
+    int i;
+    if (w2 > larg) larg = w2;
+    larg += 1.0f;
+    snprintf(par, sizeof par, "%s %s", l1, l2);
+    nDesenhadas = 0; txt_novo_quadro();
+    CHECK(txt_bloco(TXT_DET_SIN, par, 255, 255, 255, 0, 0, larg, 40.0f, 1.0f, 0) == 80.0f);
+    CHECK(desenhou("Breaking Bad", 1) && !desenhou("Breaking Bad", 0));
+
+    // Caminho das reticencias: a segunda e ultima linha e cortada.
+    snprintf(par, sizeof par, "%s Dark الآن %s %s", l1, l1, l1);
+    nDesenhadas = 0; txt_novo_quadro();
+    txt_bloco_corta(TXT_DET_SIN, par, 254, 255, 255, 0, 0, larg, 40.0f, 1.0f, 2);
+    CHECK(desenhou("Dark", 1) && !desenhou("Dark", 0));
+
+    // \n abre outro paragrafo, com direcao propria: este e latino e fica como era.
+    snprintf(par, sizeof par, "%s\nLost الآن", l1);
+    nDesenhadas = 0; txt_novo_quadro();
+    txt_bloco(TXT_DET_SIN, par, 253, 255, 255, 0, 0, larg, 40.0f, 1.0f, 0);
+    CHECK(desenhou("Lost", 0) && !desenhou("Lost", 1));
+
+    // Linha so latina num paragrafo RTL nao recebe marca (viraria caixa).
+    snprintf(par, sizeof par, "%s Breaking Bad Better Call Saul", l1);
+    nDesenhadas = 0; txt_novo_quadro();
+    txt_bloco(TXT_DET_SIN, par, 252, 255, 255, 0, 0, larg, 40.0f, 1.0f, 0);
+    for (i = 0; i < nDesenhadas; i++) CHECK(!temCp(desenhadas[i], 0x200F)); }
+
+  // 9. O mesmo em hebraico, que usa outra fonte de reserva.
+  { const char *l1 = "הסדרה המוכרת חוזרת", *l2 = "Breaking Bad עכשיו";
+    char par[256];
+    float larg = (float)txt_largura(TXT_DET_SIN, l1), w2 = (float)txt_largura(TXT_DET_SIN, l2);
+    if (w2 > larg) larg = w2;
+    snprintf(par, sizeof par, "%s %s", l1, l2);
+    nDesenhadas = 0; txt_novo_quadro();
+    txt_bloco(TXT_DET_SIN, par, 251, 255, 255, 0, 0, larg + 1.0f, 40.0f, 1.0f, 0);
+    CHECK(desenhou("Breaking Bad", 1) && !desenhou("Breaking Bad", 0)); }
+
+  // 10. A fonte da linha pode nao ter o glifo do RLM (aqui, a reserva CJK): o
+  // passe que tira pontuacao sem glifo nao pode leva-lo antes do bidi.
+  { const char *l1 = "يعود المسلسل الشهير مرة أخرى", *l2 = "Breaking Bad 東京 الآن";
+    char par[256];
+    float larg = (float)txt_largura(TXT_DET_SIN, l1), w2 = (float)txt_largura(TXT_DET_SIN, l2);
+    if (w2 > larg) larg = w2;
+    snprintf(par, sizeof par, "%s %s", l1, l2);
+    nDesenhadas = 0; txt_novo_quadro();
+    txt_bloco(TXT_DET_SIN, par, 250, 255, 255, 0, 0, larg + 1.0f, 40.0f, 1.0f, 0);
+    CHECK(desenhou("Breaking Bad 東京", 1)); }
 
   // Arabic uses the real Bold face at every UI weight; Latin remains synthetic.
   { const char *ar = "يعود جون ويك إلى الشاشة الكبيرة";

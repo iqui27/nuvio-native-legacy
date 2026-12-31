@@ -171,6 +171,19 @@ static int tipo_base(unsigned c) {
   return T_L;
 }
 
+int bidi_primeiro_forte(const char *s) {
+  const unsigned char *p = (const unsigned char *)s;
+  int len;
+  for (; *p && *p != '\n'; p += len) {
+    unsigned c = decodificar(p, &len);
+    // O BOM cai na faixa arabe de tipo_base, mas quem desenha o tira antes.
+    int t = c == 0xFEFF ? T_N : tipo_base(c);
+    if (t == T_L) return 0;
+    if (t == T_R) return 1;
+  }
+  return -1;
+}
+
 static unsigned espelho(unsigned c) {
   switch (c) {
     case '(': return ')'; case ')': return '(';
