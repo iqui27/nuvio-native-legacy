@@ -12,43 +12,50 @@ static void bibGradeFundoTv(Uint32 agora) {
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(bibFundo()), 1.0f);
 }
 
-// Cristal compacto (prancha 4b42f095 .cc2): 536x204, canto 24, vidro 8% (ou sólido),
+// Cristal compacto usando o mesmo shader GFX_CRISTAL da Home (home.c:9646):
+// 536x204, canto 24, gfx_cristal tingido pela arte principal + gfx_vidro_elevacao no foco,
 // leque de até 3 capas 88x132 (-34px) à esquerda, título 24/700 + apoio 18 à direita.
-static void bibCristalCartaoTv(GfxRect r, const char *titulo, const char *sub,
-                               const char *const *urls, int nUrls, float f, float a) {
+static void bibCristalCartaoTv(GfxRect base, const char *titulo, const char *sub,
+                               const char *fundoUrl, const char *const *urls, int nUrls, float f, float a) {
   float v = anim_clamp(f, 0.0f, 1.0f);
-  int claro = ajustes_foco_branco();
-  float tInk = claro ? pn_luz(v) : 0.0f;
-  float rp = 24.0f;
-  if (ajustes_vidro()) gfx_cor(r, rp / r.h, 1.0f, 1.0f, 1.0f, 0.08f * (claro ? (1.0f - v) : 1.0f) * a);
-  else gfx_cor(r, rp / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), (claro ? (1.0f - v) : 1.0f) * a);
-  if (v > 0.004f) pn_foco(r, rp, v * a);
+  float esc = bibReduzido() ? 1.0f : (1.0f + 0.04f * v);
+  float rw = base.w * esc, rh = base.h * esc;
+  GfxRect r = { base.x - (rw - base.w) * 0.5f, base.y - (rh - base.h) * 0.5f, rw, rh };
+  float rp = 24.0f * esc;
 
-  float cw = 88.0f, ch = 132.0f, cy = r.y + (r.h - ch) * 0.5f;
+  const char *paF = (fundoUrl && fundoUrl[0]) ? fundoUrl : (nUrls > 0 && urls[0] && urls[0][0] ? urls[0] : NULL);
+  GLuint txF = paF ? tex_obter_larg(paF, 640.0f) : 0;
+  if (v > 0.01f) gfx_vidro_elevacao(r, v, a);
+  if (txF) {
+    gfx_cristal(r, txF, tex_aspecto(paF), rp / r.h, v, 0.0f, 2.0f, 0.3f, 0.0f, a);
+  } else {
+    gfx_cor(r, rp / r.h, GFX_TOK_RGB(NV_C_HOME21_C_121316), 0.94f * a);
+    gfx_anel(r, rp / r.h, 1.0f, 1.0f, 1.0f, 1.0f, (0.06f + 0.14f * v) * a);
+  }
+
+  float cw = 88.0f * esc, ch = 132.0f * esc, cy = r.y + (r.h - ch) * 0.5f;
   int n = nUrls > 3 ? 3 : nUrls;
   for (int j = n - 1; j >= 0; j--) {
-    GfxRect cr = { r.x + 24.0f + (float)j * 54.0f, cy, cw, ch };
+    GfxRect cr = { r.x + (24.0f + (float)j * 54.0f) * esc, cy, cw, ch };
     if (!gfx_efeitos_minimos())
-      gfx_sombra_caixa(cr, 8.0f, 0.0f, 6.0f, 16.0f, (unsigned)(0.45f * a * 255.0f));
+      gfx_sombra_caixa(cr, 8.0f * esc, 0.0f, 6.0f, 16.0f, (unsigned)(0.45f * a * 255.0f));
     GLuint tex = urls[j] && urls[j][0] ? tex_obter_larg(urls[j], 160.0f) : 0;
-    if (tex) gfx_arte_cover(cr, tex, tex_aspecto(urls[j]), 8.0f, 0, a);
-    else bibCapaVazia(cr, 8.0f, a);
+    if (tex) gfx_arte_cover(cr, tex, tex_aspecto(urls[j]), 8.0f * esc, 0, a);
+    else bibCapaVazia(cr, 8.0f * esc, a);
   }
   if (n == 0) {
-    GfxRect cr = { r.x + 24.0f, cy, cw, ch };
-    bibCapaVazia(cr, 8.0f, a);
+    GfxRect cr = { r.x + 24.0f * esc, cy, cw, ch };
+    bibCapaVazia(cr, 8.0f * esc, a);
   }
 
-  unsigned cPri = pn_mistura(NV_C_GLASS_FG, NV_C_GLASS_BG, tInk);
-  unsigned cMut = pn_mistura(NV_C_GLASS_FG_66, bibCorAlpha(NV_C_GLASS_BG, 0.62f), tInk);
-  float fanW = n > 0 ? cw + (float)(n - 1) * 54.0f : cw;
-  float tx = r.x + 24.0f + fanW + 24.0f;
-  float tw = fmaxf(120.0f, r.x + r.w - 24.0f - tx);
+  float fanW = n > 0 ? cw + (float)(n - 1) * 54.0f * esc : cw;
+  float tx = r.x + 24.0f * esc + fanW + 24.0f * esc;
+  float tw = fmaxf(120.0f, r.x + r.w - 24.0f * esc - tx);
   float ty = r.y + (r.h - (sub && sub[0] ? 64.0f : 32.0f)) * 0.5f;
-  float used = txt_bloco_corta(TXT_VOD_24B, titulo ? titulo : "", GFX_TOK_BYTES(cPri), tx, ty, tw, 30.0f, a, 2);
+  float used = txt_bloco_corta(TXT_VOD_24B, titulo ? titulo : "", GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, 30.0f, a, 2);
   if (sub && sub[0]) {
-    TxtLinha sl = txt_linha_corta_bruta(TXT_VOD_18R, sub, GFX_TOK_BYTES(cMut), 255, tw);
-    txt_desenhar_alpha(sl, tx, ty + used + 6.0f, GFX_TOK_A(cMut) * a);
+    TxtLinha sl = txt_linha_corta_bruta(TXT_VOD_18R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, tw);
+    txt_desenhar_alpha(sl, tx, ty + used + 6.0f, anim_mistura(0.72f, 0.94f, v) * a);
   }
 }
 
@@ -56,17 +63,19 @@ static void bibColecaoCristalTv(int i, GfxRect r, float f, float a) {
   if (i < 0 || i >= nSagas) return;
   const BibSaga *s = &sagas[i];
   char capas[3][NV_ARTE_URL_MAX] = {{0}};
+  char fundo[NV_ARTE_URL_MAX] = "";
   const char *urls[3] = { NULL, NULL, NULL };
   int n = 0;
   for (int j = 0; j < s->nCapas && n < 3; j++) {
     CatItem tmp;
     const CatItem *ci = itemFiltro(s->capa[j], &tmp);
+    if (j == 0 && ci && ci->backdrop[0]) snprintf(fundo, sizeof fundo, "%s", ci->backdrop);
     const char *url = ci ? posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
     if (url && url[0]) { snprintf(capas[n], sizeof capas[0], "%s", url); urls[n] = capas[n]; n++; }
   }
   char sub[64] = "";
   if (s->n > 0) snprintf(sub, sizeof sub, i18n(s->n == 1 ? "%d filme" : "%d filmes"), s->n);
-  bibCristalCartaoTv(r, s->nome, sub, urls, n, f, a);
+  bibCristalCartaoTv(r, s->nome, sub, fundo[0] ? fundo : NULL, urls, n, f, a);
 }
 
 static void bibListaPilhaTv(const LstLista *l, GfxRect base, float f, float a) {
@@ -136,7 +145,7 @@ static void bibListaCristalTv(const LstLista *l, GfxRect r, float f, float a) {
     snprintf(cnt, sizeof cnt, i18n(l->itens == 1 ? "%d título" : "%d títulos"), l->itens);
     snprintf(sub, sizeof sub, "%s · %s", orig, cnt);
   } else snprintf(sub, sizeof sub, "%s", orig);
-  bibCristalCartaoTv(r, l->titulo, sub, urls, n, f, a);
+  bibCristalCartaoTv(r, l->titulo, sub, NULL, urls, n, f, a);
 }
 
 // Coleções em Pilha (prancha 4b42f095): cartaz 208x312 com dois atrás (+7/-5 brilho 75% e +14/-10 brilho 55%).

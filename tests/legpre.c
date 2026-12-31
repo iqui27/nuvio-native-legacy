@@ -25,6 +25,7 @@ static double retomarPct;
 static int epT, epE, retomarPerguntado, saindo, pediuSair;
 static int durFonteCurta, durFonteForaCache, durFonteManter;
 static int durDivDialogo, durDivBotao, durDivAvaliada;
+static void outroCorteZerar(void) {}
 static Uint32 durFonteSkipEm;
 static struct { int ativo, t, e; } retomarTroca;
 static void farolTentativaIniciar(void) {}

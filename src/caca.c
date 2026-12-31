@@ -117,7 +117,7 @@ typedef struct {
   char chave[96];
   char corpo[256];
   // Immutable request headers, captured on the main thread before enqueueing.
-  char aut[3100], via[64], perfil[64];
+  char aut[NV_AUT_TAM], via[64], perfil[64];
 } Job;
 typedef struct {
   char chave[96];
@@ -324,7 +324,7 @@ static void listaGravar(const char *chave, const CacaFilme *v, int n, const char
 // ---------------------------------------------------------------------------
 static char *pedirServico(const char *caminho, int *st) {
   const char *cab[5] = { 0 };
-  char aut[600], via[64], pf[64], url[400];
+  char aut[NV_AUT_TAM], via[64], pf[64], url[400];
   *st = 0;
   if (!NV_REC_URL[0]) return NULL;
   if (!recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, pf, sizeof pf)) return NULL;

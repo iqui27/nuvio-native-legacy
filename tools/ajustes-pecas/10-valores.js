@@ -185,7 +185,8 @@ const VALEM={
                   'Esquerda':scr([fr(13,18,38,2),seq(3).map(i=>C(15+i*6,26,2.4,i==2?MAG:L))])},
  PLR_INFO_POS:{'Ao lado':scr([fr(13,18,38,2),fr(15,24,15,4,MAG),seq(3).map(i=>C(37+i*6,26,2.4,L))]),
                'Acima':scr([fr(13,18,38,2),fr(35,11,15,4,MAG),seq(3).map(i=>C(37+i*6,26,2.4,L))])},
- BUSCA_CELULAR:{'Perguntar':iC('circle-help',AM),'Sempre':iC('smartphone',VE),'Nunca':iC('ban',CZ)},
+ OUTRO_CORTE:{'Perguntar':iC('circle-help',AM),'Manual':iC('hand',CZ)},
+BUSCA_CELULAR:{'Perguntar':iC('circle-help',AM),'Sempre':iC('smartphone',VE),'Nunca':iC('ban',CZ)},
  // A Automática já usa a varinha de '*'. As demais seguem a prévia pvCartoes.
  CARTAO_FORMA:{
    'Pôsteres':()=>seq(3).map(i=>fr(5+i*19,8,16,24,L,i==1?1:.5)),

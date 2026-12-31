@@ -12792,11 +12792,14 @@ static void em_v334(void) {
   pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v335(void) {
+  pcIcone("aj_hand", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+}
+static void em_v336(void) {
   pcRet(5.0f, 8.0f, 16.0f, 24.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.5f);
   pcRet(24.0f, 8.0f, 16.0f, 24.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(43.0f, 8.0f, 16.0f, 24.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v336(void) {
+static void em_v337(void) {
   pcRet(12.0f, 8.0f, 18.0f, 14.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(12.0f, 24.0f, 11.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(12.0f, 30.0f, 16.0f, 2.0f, 1.0f, PC_C(NV_C_GLASS_FG), 0.75f);
@@ -12804,26 +12807,26 @@ static void em_v336(void) {
   pcRet(34.0f, 24.0f, 11.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 0.5f);
   pcRet(34.0f, 30.0f, 16.0f, 2.0f, 1.0f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v337(void) {
+static void em_v338(void) {
   pcRet(20.0f, 4.0f, 24.0f, 32.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(23.0f, 18.0f, 12.0f, 4.0f, 2.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.9f);
   pcRet(23.0f, 25.0f, 18.0f, 2.0f, 1.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.8f);
   pcRet(23.0f, 29.0f, 14.0f, 2.0f, 1.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.8f);
 }
-static void em_v338(void) {
+static void em_v339(void) {
   pcRet(6.0f, 13.25f, 24.0f, 13.5f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(34.0f, 13.25f, 24.0f, 13.5f, 2.0f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v339(void) {
+static void em_v340(void) {
   pcRet(8.0f, 6.5f, 48.0f, 27.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcRet(12.0f, 25.0f, 28.0f, 4.0f, 2.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.9f);
 }
-static void em_v340(void) {
+static void em_v341(void) {
   pcRet(14.0f, 6.5f, 36.0f, 27.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcDisco(41.0f, 13.0f, 2.5f, PC_C(NV_C_AJ_FOCO_TINTA), 0.8f);
   pcArea("M18 30L28 17L35 25L39 21L46 30Z", PC_C(NV_C_AJ_FOCO_TINTA), 0.8f);
 }
-static void em_v341(void) {
+static void em_v342(void) {
   pcRet(5.0f, 14.0f, 8.0f, 12.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.5f);
   pcRet(16.0f, 11.0f, 32.0f, 18.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(51.0f, 14.0f, 8.0f, 12.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.5f);
@@ -13278,6 +13281,7 @@ static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "v339", em_v339 },
   { "v340", em_v340 },
   { "v341", em_v341 },
+  { "v342", em_v342 },
 };
 
 // op, emblema, valor em portugues; -1 vale para qualquer opcao.
@@ -13781,14 +13785,16 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_PLR_BOTOES_LADO, 440, "Esquerda" },
   { AJ_PLR_INFO_POS, 441, "Ao lado" },
   { AJ_PLR_INFO_POS, 442, "Acima" },
+  { AJ_OUTRO_CORTE, 243, "Perguntar" },
+  { AJ_OUTRO_CORTE, 443, "Manual" },
   { AJ_BUSCA_CELULAR, 243, "Perguntar" },
   { AJ_BUSCA_CELULAR, 396, "Sempre" },
   { AJ_BUSCA_CELULAR, 430, "Nunca" },
-  { AJ_CARTAO_FORMA, 443, "Pôsteres" },
-  { AJ_CARTAO_FORMA, 444, "Rico" },
-  { AJ_CARTAO_FORMA, 445, "Pôster grande" },
-  { AJ_CARTAO_FORMA, 446, "Paisagem média" },
-  { AJ_CARTAO_FORMA, 447, "Faixa com título" },
-  { AJ_CARTAO_FORMA, 448, "Destaque 4:3" },
-  { AJ_CARTAO_FORMA, 449, "Palco" },
+  { AJ_CARTAO_FORMA, 444, "Pôsteres" },
+  { AJ_CARTAO_FORMA, 445, "Rico" },
+  { AJ_CARTAO_FORMA, 446, "Pôster grande" },
+  { AJ_CARTAO_FORMA, 447, "Paisagem média" },
+  { AJ_CARTAO_FORMA, 448, "Faixa com título" },
+  { AJ_CARTAO_FORMA, 449, "Destaque 4:3" },
+  { AJ_CARTAO_FORMA, 450, "Palco" },
 };

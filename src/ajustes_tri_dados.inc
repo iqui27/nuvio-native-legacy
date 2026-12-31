@@ -249,6 +249,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_FONTE_IDIOMA_AUDIO, 2, "aj_captions" },
   { AJ_FONTE_PRAZO, 2, "aj_circle-help" },
   { AJ_FONTE_REPOR, 2, "aj_layers" },
+  { AJ_OUTRO_CORTE, 2, "aj_list-video" },
   { AJ_TAM_MAX, 2, "aj_type" },
   { AJ_FONTE_GRUPO, 2, "aj_layers" },
   { AJ_FONTE_GRUPO_SESSOES, 2, "aj_sliders-horizontal" },

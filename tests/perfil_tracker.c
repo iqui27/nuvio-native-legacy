@@ -12,6 +12,7 @@
 #define diario_perfil_dados teste_diario_perfil_dados
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 #include <assert.h>
 
 static int tkLigado, skLigado, tkOk, skOk, tkChamadas, skChamadas;

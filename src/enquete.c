@@ -184,7 +184,7 @@ static int lerCorpo(const char *r, Resp *out) {
 
 static void executar(const Op *op) {
   const char *cab[4];
-  char aut[3200], via[40], pf[40], url[300], corpo[200], id[100];
+  char aut[NV_AUT_TAM], via[40], pf[40], url[300], corpo[200], id[100];
   Resp r;
   int st = 0;
   char *txt;

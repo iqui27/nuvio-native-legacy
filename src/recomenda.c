@@ -1503,7 +1503,7 @@ static void limparEstado(int apagar) {
 // Buffers do fio. ESTATICOS e nao na pilha porque o token do Supabase tem ate
 // 3000 caracteres e a pilha de um fio no webOS nao e lugar para isso; so o fio
 // de rede os toca, e ele e um so.
-static char fioAut[3200];
+static char fioAut[NV_AUT_TAM];
 static char fioVia[32];
 static char fioPerfil[40];
 static char fioUrl[600];
@@ -1788,7 +1788,7 @@ static int      fioSlugsTem;
 
 static int corpoSlugsTrakt(char *corpo, size_t tam) {
   const char *tcab[4];
-  char aut[3200], chave[160], *lista;
+  char aut[NV_AUT_TAM], chave[160], *lista;
   const char *p;
   size_t k;
   int n = 0;
@@ -2841,7 +2841,7 @@ static void tratarIdentidade(const char **cab) {
     } else {
       // Pela conta Nuvio: a prova e o token do Trakt.
       const char *tcab[4];
-      char aut[3200], chave[160];
+      char aut[NV_AUT_TAM], chave[160];
       if (trakt_ativo() && trakt_cabecalhos(tcab, aut, sizeof aut, chave, sizeof chave) &&
           !strncmp(aut, "Authorization: Bearer ", 22)) {
         jsonEsc(tok, sizeof tok, aut + 22);
@@ -3099,7 +3099,7 @@ static int lerFeedCorpo(const char *r, CatItem *saida, int max) {
 
 static int lerFeedAmigos(CatItem *saida, int max) {
   const char *cab[4];
-  char aut[3200], via[32], url_[300], *r;
+  char aut[NV_AUT_TAM], via[32], url_[300], *r;
   int st = 0, n;
   if (!perfis_sessao_atual(recSessaoFio())) return 0;
   recAtualizarToken();

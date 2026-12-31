@@ -1938,6 +1938,15 @@ static char durFonteAviso[320];
 static int durDivDialogo, durDivBotao, durDivAvaliada;
 static double durDivReal, durDivEsp, durDivPct;
 
+// "So resta outro corte": a fonte falhou, o video esta parado e a fila so tem
+// outro corte. app.c pede e consome a resposta. Botao 0 Automatico, 1 Manual.
+static int outroCorteDialogo, outroCorteBotao, outroCorteResp;
+static float outroCorteAnim;
+static PlrCurvaAnim outroCorteCurva;
+static void outroCorteZerar(void) {
+  outroCorteDialogo = outroCorteResp = 0; outroCorteAnim = 0.0f; outroCorteCurva = (PlrCurvaAnim){0};
+}
+
 // Auto-failover de variantes ao vivo (4K -> FHD -> HD) com trava anti-loop
 #define AV_VAR_HIST 16
 static char avVarTentadas[AV_VAR_HIST][80];
@@ -2691,6 +2700,7 @@ static void erroFonteSemFailover(void) {
   erroBotao = 0;
   erroAnim = 0.0f; erroCurva = (PlrCurvaAnim){0}; erroAnimAtivo = 0;
   retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0; contribDialogo = 0;
+  outroCorteZerar();
   erroFarolAcao = FAROL_A_NENHUMA;
   pedFarolAcao = 0;
   atomic_fetch_add(&erroSondaGer, 1);
@@ -4280,6 +4290,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   durFonteAvisada = durFontePulou = pedProximaFonte = durFonteCurta = durFonteForaCache = 0;
   durFonteAcaoAte = 0; durFonteSkipEm = 0; durFonteManter = 0;
   durDivDialogo = 0; durDivBotao = 0; durDivAvaliada = 0;
+  outroCorteZerar();
   avVarTentadasN = 0; avUrlTentadasN = 0; avFailoverHops = 0;
   avVarAtualId[0] = 0; avVarAtualRot[0] = 0;
   abrindoExp = 0; abrindoT = 0.0f; abrindoDesde = 0; prontoAnel = 0;
@@ -4929,6 +4940,13 @@ static int recuperacaoTV(void) {
          layout_tv_ativo() && !telefoneui_ativo() && !retomandoFundo();
 }
 
+// Folha, Central, tela do Dolby Vision e guia de add-on passam na frente: ela
+// espera e aparece quando a camada fecha.
+static int outroCorteNaTela(void) {
+  return player_outro_corte_aberta() && !erroFonte && !addonguia_aberto() && !dvtela_visivel() && !central_aberta() &&
+         !stream_folha_aberta() && stream_folha_anim() < 0.05f && !faixas_aberta() && !episodios_aberto();
+}
+
 static int recuperacaoInterrompida(void) {
   return pausaPessoa || scrubbing || retomandoSalto || creditosAuto.buscaPendente ||
          retomarDialogo || durDivDialogo || pedRecarregar;
@@ -4987,6 +5005,7 @@ void player_definir_fonte(const char *url) {
   durFonteAvisada = pedProximaFonte = durFonteCurta = durFonteForaCache = 0;
   durFonteSkipEm = 0; durFonteManter = 0;
   durDivDialogo = 0; durDivBotao = 0; durDivAvaliada = 0;
+  outroCorteZerar();
   // Fonte nova: a duracao esperada conhecida nao vale mais (mesmo titulo,
   // episodio outro, catalogo pode ter andado).
   durFonteEsperadaOk = 0;
@@ -5072,6 +5091,7 @@ void player_voltar_a_esperar(void) {
   // Fonte descartada com a pergunta P8 no ar: ela morre junto (a proxima fonte abre
   // direto no ponto, sem repetir a pergunta que ja foi feita).
   retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0; contribDialogo = 0;
+  outroCorteZerar();
 }
 
 // Consome o pedido de abrir a folha de faixas: quem le, zera.
@@ -5108,7 +5128,7 @@ int   player_foco_na_barra(void) { return barraFoco; }
 // Skip Intro), the loading card expands, or the pause panel is shown.
 int   player_cima_dele(void) { return retomarDialogo || visivel || skipFoco || player_carregando() || pausao_visivel() || player_opcoes_aberta(); }
 int   player_overlay_ativo(void) {
-  return visivel || erroFonte || retomarDialogo || dvtela_ativa() || pausao_visivel() ||
+  return visivel || erroFonte || retomarDialogo || outroCorteDialogo || dvtela_ativa() || pausao_visivel() ||
          posplay_visivel() || reacao_visivel() || skipFoco || player_opcoes_aberta();
 }
 float player_fileira(void) { return fileira; }
@@ -6018,6 +6038,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   retido = manter; if (!manter) retidoVoo = 0;
   prepararRetencao = 0; saidaIlhaDesde = 0;
   esperandoFonte = 0; aberto = 0; saindo = 0; pediuSair = 0;
+  outroCorteZerar();
   recuperacao = (PlrRecuperacao){0};
   erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0;
   cinemaArteIniciar(NULL);
@@ -7310,6 +7331,28 @@ void player_duracao_divergente_responder(int manter) {
   } else {
     pedProximaFonte = 1;
   }
+}
+
+// app.c ja parou o video (player_voltar_a_esperar) e guardou o ponto.
+int player_outro_corte_perguntar(void) {
+  if (!aberto || saindo || mini || ehCanal()) return 0;
+  if (outroCorteDialogo) return 1;
+  outroCorteZerar();
+  opcoesFecharAgora(); perdiFechar(); nesteAberto = cenasAberto = 0;
+  recuperacao = (PlrRecuperacao){0};   // sem "Retomando…": nada esta sendo aberto
+  durFonteSkipEm = 0; pedProximaFonte = 0;
+  visivel = 0; outroCorteBotao = 1; outroCorteDialogo = 1;
+  inicioDialogo("dialogo_outro_corte");
+  return 1;
+}
+int player_outro_corte_aberta(void) {
+  return outroCorteDialogo && aberto && !saindo && !ehCanal();
+}
+int player_outro_corte_resposta(void) { int v = outroCorteResp; outroCorteResp = 0; return v; }
+// O OK que ja vinha apertado quando ela apareceu nao responde.
+static void outroCorteResponder(int resposta) {
+  if (!player_outro_corte_aberta() || outroCorteAnim <= 0.5f) return;
+  outroCorteDialogo = 0; outroCorteResp = resposta;
 }
 
 // player_regra_concluiu com o estado do player: e o que as saidas chamam.
@@ -8939,6 +8982,16 @@ void player_evento(const SDL_Event *e) {
       retomarDialogo = 0; player_inicio_saida(PS_VOLTAR); saindo = 1; pediuSair = 1;
       return;
     }
+    return;
+  }
+  if (outroCorteDialogo && !erroFonte && !ehCanal()) {
+    if (k == SDLK_LEFT || k == SDLK_UP) { outroCorteBotao = 0; return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { outroCorteBotao = 1; return; }
+    if (e->key.repeat) return;
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)
+      outroCorteResponder(outroCorteBotao ? PLR_OUTRO_CORTE_MANUAL : PLR_OUTRO_CORTE_AUTOMATICO);
+    else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE)
+      outroCorteResponder(PLR_OUTRO_CORTE_VOLTAR);
     return;
   }
   if (durDivDialogo && !erroFonte && !ehCanal()) {
@@ -10697,6 +10750,7 @@ void player_atualizar(float dt, Uint32 agora) {
   mtv.cobrePausa = pausao_visivel() ? passoFadeReduzido(mtv.cobrePausa, mtvAberta(), dt) : 0;
   if (reacao_p5c_ativa()) { visivel = 0; ultimoInput = agora; }
   if (retomarDialogo) { visivel = 0; retomarAnimAtivo = 1; }
+  if (outroCorteDialogo) visivel = 0;
   // F11-24: o cartao de erro fica sozinho sobre a imagem, sem a barra por tras.
   if (erroFonte && !ehCanal()) visivel = 0;
   if (erroFonte && !ehCanal()) erroAnimAtivo = 1;
@@ -10712,7 +10766,8 @@ void player_atualizar(float dt, Uint32 agora) {
     rebufAnim = passoCurvaAnim(&rebufCurva, rebufAnim, querRebuf, 120.0f, 180.0f, dt, red);
     if (!querRebuf && rebufAnim <= 0.005f) rebufMostrouEm = 0;
     erroAnim = passoCurvaAnim(&erroCurva, erroAnim, erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red);
-    retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red); }
+    retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red);
+    outroCorteAnim = passoCurvaAnim(&outroCorteCurva, outroCorteAnim, outroCorteNaTela(), 320.0f, 180.0f, dt, red); }
   if (contribDialogo && SDL_GetTicks() - contribDesde > CONTRIB_PRAZO_MS) contribDialogo = 0;
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
   // formas: com os controles visiveis o dono achou pior e pediu de volta o
@@ -11776,7 +11831,8 @@ static int ponteiroNoPlayer(void) {
   // "O que achou?" com os controles escondidos e dono das teclas
   // (reacao_evento): o alvo de tela inteira do player cobriria as pilulas dele.
   return ponteiro_ativo() && aberto && !saindo &&
-         !posplay_visivel() && !pausao_visivel() && !(reacao_visivel() && !visivel);
+         !posplay_visivel() && !pausao_visivel() && !(reacao_visivel() && !visivel) &&
+         !outroCorteDialogo;   // so os botoes da pergunta respondem
 }
 // Uma folha já é dona do controle enquanto nasce da Ilha. O fundo não deve
 // pausar, buscar nem deslocar o foco até que ela devolva o controle.
@@ -12601,6 +12657,33 @@ static void corpoDurDiv(GfxRect r, float a, void *u) {
   }
 }
 
+static void outroCortePonteiroFocar(int i, int b) { (void)b; outroCorteBotao = i ? 1 : 0; }
+static void outroCortePonteiroAcao(int i, int b) {
+  (void)b;
+  outroCorteBotao = i ? 1 : 0;
+  outroCorteResponder(i ? PLR_OUTRO_CORTE_MANUAL : PLR_OUTRO_CORTE_AUTOMATICO);
+}
+static const char *outroCorteTexto(void) {
+  return i18n("A fonte falhou e só restam fontes de outro corte: cenas e duração podem mudar. Quando isso acontecer, trocar no automático ou deixar você escolher?");
+}
+// Texto (3 linhas, 4 com a interface maior) e a fileira de botoes.
+static float alturaOutroCorte(float w) {
+  float h = txt_bloco(TXT_ILHA_SUB, outroCorteTexto(), 0, 0, 0, 0, 0, w - 56.0f, 26.0f, 0.0f, 5);
+  return fmaxf(216.0f, 16.0f + h + 20.0f + 76.0f);
+}
+static void corpoOutroCorte(GfxRect r, float a, void *u) {
+  float x = r.x + 28.0f, y = r.y + r.h - 76.0f, w;
+  (void)u;
+  txt_bloco(TXT_ILHA_SUB, outroCorteTexto(), 243, 242, 239, x, r.y + 16.0f, r.w - 56.0f, 26.0f, a, 5);
+  for (int i = 0; i < 2; i++) {
+    w = plrui_botao_video(x, y, i18n(i ? "Manual" : "Automático"), i ? "pl_layers" : "aj_refresh-cw",
+                          foco_vivo(&outroCorteBotao, i, outroCorteBotao == i), a);
+    if (a > .9f && outroCorteDialogo)
+      ponteiro_alvo(x, y, w, 60, outroCortePonteiroFocar, outroCortePonteiroAcao, i, 0);
+    x += fmaxf(w, (r.w - 72.0f) * 0.5f) + 16.0f;
+  }
+}
+
 static void desenharOsd(Uint32 agora, float a, float ac, const CatItem *c);
 // O QUE FICA FORA DO FURO. Video em tela cheia com barras (Original, 2.39:1,
 // 4:3...): PRETO de verdade, (0,0,0,1). O Glass UI (5a058b6c) trocou o chapado
@@ -13126,7 +13209,7 @@ void player_desenhar(Uint32 agora) {
     if (!player_com_video()) imagem = 1;
     cineUlt = agora;
     // The DV screen keeps the opening alive: it only falls with the real frame, DV or not.
-    abrecine_passo(&cine, ((player_carregando() && !retomandoFundo() && !recuperando) || dvtela_ativa()) && !ehCanal(), imagem, ajustes_abertura_detalhada(),
+    abrecine_passo(&cine, ((player_carregando() && !retomandoFundo() && !recuperando) || dvtela_ativa()) && !ehCanal() && !outroCorteDialogo, imagem, ajustes_abertura_detalhada(),
                    agora, dtc, ajustes_animacoes_reduzidas());
     if (erroFonte || saindo || ehCanal() || recuperando) cine.veu = 0.0f;
     if (aberturaPagina && (cine.veu >= 1.0f || !player_abertura_cruzando())) aberturaPagina = 0; }
@@ -13286,7 +13369,9 @@ void player_desenhar(Uint32 agora) {
     // A CINEMA tem o proprio crossfade (o veu dela), que espera o quadro real.
     // F11-23 (M11b): no REBUFFER (a imagem ja apareceu) nao ha preto da abertura —
     // zero veus sobre o video, so o anel de 56 px.
-    if (quadroMorno || abrecine_cinema(&cine) || retomandoFundo() || recuperando ||
+    // Na pergunta do outro corte so o logo e o anel da Cinema saem: a arte fica
+    // inteira por baixo, sem passar pelo preto.
+    if (quadroMorno || (abrecine_cinema(&cine) && !outroCorteDialogo) || retomandoFundo() || recuperando ||
         (!ehCanal() && inicioImagem && (rebufAnim > 0.005f || video_bufferando_ms() >= 600))) abrindoFundo = 0.0f;
     else if (player_carregando() && !ehCanal()) abrindoFundo = 1.0f;
     else if (abrindoFundo > 0.0f) {
@@ -13316,7 +13401,7 @@ void player_desenhar(Uint32 agora) {
   // Uma abertura NOVA (a anterior acabou, ou o player reabriu): volta ao compacto
   // e zera o relogio. Ao acabar, o estado fica como esta para o cartao sair com o
   // mesmo conteudo (a saida e a da ilha, plrilha.c).
-  if (player_carregando() && !ehCanal() && !recuperando) {
+  if (player_carregando() && !ehCanal() && !recuperando && !outroCorteDialogo) {
     if (!abrindoViva) { abrindoDesde = agora; abrindoExp = 1; abrindoT = 1.0f; abrFitIdx = -2; }
     abrindoViva = 1;
   } else abrindoViva = 0;
@@ -13417,7 +13502,7 @@ void player_desenhar(Uint32 agora) {
     else snprintf(lin, sizeof lin, "%s", i18n("Sintonizando…"));
     pd.texto = lin; pd.respira = 1; pd.semFim = 1; pd.aberta = 1;
     plrilha_pedir(&pd);
-  } else if (player_carregando() && !recuperando && !retomadaNaIlha &&
+  } else if (player_carregando() && !recuperando && !retomadaNaIlha && !outroCorteDialogo &&
              !addonguia_aberto() && !stream_folha_aberta() && stream_folha_anim() < 0.05f &&
              // F11-22 (P9b): quando dvtela_visivel() esta ativo, dvtelaui.c ja desenha o cartao 720 px.
              !dvtela_visivel() &&
@@ -13460,6 +13545,17 @@ void player_desenhar(Uint32 agora) {
     pd.w = 660.0f; pd.h = 216.0f;
     pd.corpo = corpoDurDiv; pd.modal = 1; pd.video = 1;
     plrilha_pedir(&pd);
+  } else if ((outroCorteNaTela() || outroCorteAnim > 0.01f) && !erroFonte && !ehCanal()) {
+    PlrIlhaPedido pd;
+    veuPergunta(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, entrada * outroCorteAnim);
+    if (outroCorteNaTela()) {
+      memset(&pd, 0, sizeof pd);
+      pd.icone = "aj_triangle-alert"; pd.corIcone = 1;
+      pd.texto = i18n("Só resta outro corte");
+      pd.w = 660.0f; pd.h = alturaOutroCorte(660.0f);
+      pd.corpo = corpoOutroCorte; pd.modal = 1; pd.video = 1;
+      plrilha_pedir(&pd);
+    }
   } else if ((erroFonte || erroAnim > 0.01f) && !ehCanal() && !addonguia_aberto()) {
     // F11-24 (P6a): Pergunta central W1WJJ (840 px, y383, #181A1F Solido / $glass-modal Vidro).
     PlrIlhaPedido pd;

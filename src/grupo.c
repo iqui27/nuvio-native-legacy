@@ -1089,7 +1089,7 @@ typedef struct {
   uint64_t geracao;
   char  url[384];
   char  corpo[8192];
-  char  auth[3200];
+  char  auth[NV_AUT_TAM];
   char  via[64];
   char  perfilHdr[32];
 } GrHttpReq;
@@ -1346,7 +1346,7 @@ static int preencher_auth_req(GrHttpReq *r) {
   }
   if (recomenda_ativo()) {
     const char *cab[5] = { NULL, NULL, NULL, NULL, NULL };
-    char aut[512] = {0}, via[64] = {0}, pf[32] = {0};
+    char aut[NV_AUT_TAM] = {0}, via[64] = {0}, pf[32] = {0};
     if (recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, pf, sizeof pf)) {
       copiar_str(r->auth, sizeof r->auth, aut);
       copiar_str(r->via, sizeof r->via, via);

@@ -32,7 +32,7 @@ MINUTO = {"trava", "destrava", "minuto", "erro_tardio", "carga_tardia", "fundo"}
 FINS = {"fim", "fim_curto", "fim_sem_quadro", "fim_erro"}
 EVENTOS = ENTRADAS | PREPAROS | DECISOES | SINAIS | FINS | ALVOS | MOTIVOS | SAIDAS | CLASSES | {
     "esperas_ativas", "erro_desfeito", "fundo", "folha", "sala", "cancelado",
-    "pedido", "dialogos_ativos", "pergunta", "dialogo_duracao",
+    "pedido", "dialogos_ativos", "pergunta", "dialogo_duracao", "dialogo_outro_corte",
     "carga", "quadro", "novo_quadro", "erro", "parada", "estavel"
 } | MINUTO
 META_DIRETA = "imagem_2s_estavel_30s_sem_troca_sem_intervencao"
@@ -46,6 +46,7 @@ class Pedido:
     dialogos_ativos: bool = False
     pergunta: bool = False
     dialogo_duracao: bool = False
+    dialogo_outro_corte: bool = False
     decisao: Optional[int] = None
     parcial: bool = False
     primeira_carga: Optional[int] = None
@@ -88,7 +89,7 @@ class Pedido:
 
     @property
     def com_intervencao(self):
-        return self.pergunta or self.dialogo_duracao or self.folha or self.sala
+        return self.pergunta or self.dialogo_duracao or self.dialogo_outro_corte or self.folha or self.sala
 
     @property
     def sem_intervencao(self):
@@ -182,6 +183,8 @@ class Pedido:
             self.pergunta = True
         elif nome == "dialogo_duracao":
             self.dialogo_duracao = True
+        elif nome == "dialogo_outro_corte":
+            self.dialogo_outro_corte = True
         elif nome in SINAIS and self.quadro is None and tentativa:
             # A marca precede o quadro. Só tem valor se o quadro vier nesta carga.
             self.sinal = nome
@@ -344,6 +347,7 @@ def resumir(pedidos):
         "cargas_tardias": sum(p.cargas_tardias for p in pedidos),
         "com_pergunta": sum(p.pergunta for p in pedidos),
         "com_dialogo_duracao": sum(p.dialogo_duracao for p in pedidos),
+        "com_dialogo_outro_corte": sum(p.dialogo_outro_corte for p in pedidos),
         "com_intervencao": com,
         "sem_intervencao": sem,
         "intervencao_desconhecida": len(pedidos) - com - sem,
@@ -415,7 +419,8 @@ def imprimir_resumo(r):
           "após quadro {erro_apos_quadro}, com parada {com_parada}".format(**r))
     print("  Com pergunta {com_pergunta}, primeiros quadros confirmados {quadro_confirmado}, "
           "estimados {quadro_estimado}, sem marca {quadro_sem_marca}".format(**r))
-    print("  Com alerta de duração {com_dialogo_duracao}, com intervenção {com_intervencao}, "
+    print("  Com alerta de duração {com_dialogo_duracao}, pergunta de outro corte {com_dialogo_outro_corte}, "
+          "com intervenção {com_intervencao}, "
           "sem intervenção {sem_intervencao}, desconhecida {intervencao_desconhecida}".format(**r))
     print("  Nova carga em {com_nova_carga} pedidos, cargas extras {cargas_extras}, "
           "decisões parciais {decisoes_parciais}".format(**r))

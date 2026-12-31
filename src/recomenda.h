@@ -575,6 +575,14 @@ void recomenda_ao_mudar_alcance(void (*fn)(int nivel));
 // Authorization, X-Nuvio-Auth e, num perfil que nao e o principal,
 // X-Nuvio-Perfil — sem este, o evento cairia na pessoa do perfil principal.
 // `cab` precisa de 4 posicoes; os buffers sao do chamador. 0 = sem identidade.
+// Tamanho unico do buffer do cabecalho Authorization: o token da conta
+// Nuvio e um JWT que chega perto de 3000 caracteres, mais o prefixo
+// "Authorization: Bearer ". Todo chamador de recomenda_cabecalhos usa ESTA
+// constante — um buffer menor trunca o cabecalho em silencio e a rota
+// responde 401 sem Companion, grupo, fontes nem caca (ver o gate
+// tests/cabecalho_aut_regra.sh).
+#define NV_AUT_TAM 3200
+
 int  recomenda_cabecalhos(const char **cab, char *aut, size_t na, char *via, size_t nv,
                           char *perfil, size_t np);
 

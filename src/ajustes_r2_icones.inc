@@ -16,6 +16,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_FONTE_IDIOMA_AUDIO] = { "aj_languages", NULL },
   [AJ_FONTE_PRAZO] = { "aj_hourglass", NULL },
   [AJ_FONTE_REPOR] = { "aj_life-buoy", NULL },
+  [AJ_OUTRO_CORTE] = { "aj_list-video", NULL },
   [AJ_TAM_MAX] = { "aj_arrow-up-to-line", NULL },
   [AJ_FOLHA_CLASSICA] = { "aj_panels-top-left", NULL },
   [AJ_FONTE_CARGA_BRILHO] = { "aj_sun-dim", NULL },
