@@ -38,6 +38,11 @@ SALA_MAX = "5"
 # override seguro via ?api= em testes locais HTTP/HTTPS quando valido).
 REC_URL = "https://nuvio-recomendacoes.henriquef29.workers.dev"
 
+# Login opcional em /c. NUVIO_LOGIN_PUBLIC_KEY e a chave de cliente do
+# projeto oficial (publishable ou anon). Chega ao navegador. Configurar
+# fora do git pelo fluxo --conta de tools/juntos-publicar.sh. Nunca usar
+# service_role. Sem esse binding o pareamento por codigo continua disponivel.
+
 # Segredos (wrangler secret put, NUNCA aqui):
 #   SALA_SEGREDO          o MESMO valor do nuvio-recomendacoes (assina os bilhetes)
 #   SALA_SEGREDO_ANTIGO   opcional, so durante uma troca de segredo

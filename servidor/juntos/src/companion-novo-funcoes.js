@@ -157,12 +157,13 @@ const nChip = (rot, at, on) => '<button class="c" ' + at + (on === undefined ? "
 // Nenhum gesto, formulario ou pedido pendente pode atravessar uma troca de perfil ou TV.
 function nLimpaSessao() {
   nLimparCelular();
+  nCancelarLogin();
   nSessao++; nVezPag++; nOutra = null;
   // A vinculacao em andamento precisa sobreviver a limpeza do transporte: a
   // resposta ainda vai decidir se a nova TV entra ou se a anterior volta.
   const op = nTvsUi.ocupado === "vincular" ? { alvo: nTvsUi.alvo, codigo: nTvsUi.codigo,
     ocupado: nTvsUi.ocupado, mostrarCodigo: nTvsUi.mostrarCodigo, origem: nTvsUi.origem } : null;
-  nTvsUi = { conta: { chave: "", lista: null, carregando: false, erro: "", sub: "", em: 0 },
+  nTvsUi = { conta: nConta ? nTvsUi.conta : { chave: "", lista: null, carregando: false, erro: "", sub: "", em: 0 },
     alvo: null, codigo: "", erro: "", ocupado: "", remover: "", mostrarCodigo: false, origem: "" };
   if (op) Object.assign(nTvsUi, op);
   for (const fim of nPedidos.values()) fim(null);
@@ -254,19 +255,19 @@ function nMenuTv() {
 }
 
 // ---- Minhas TVs --------------------------------------------------------------
-const nTemContaTvs = () => nAtivo() && Array.isArray(st.recursos) && st.recursos.includes("tvs_conta_v1");
-const nChaveContaTvs = () => st.cred ? st.cred.tvId + "|" + st.cred.celId : "";
+const nTemContaTvs = () => !!nConta || (!nOcultarConta && nAtivo() && Array.isArray(st.recursos) && st.recursos.includes("tvs_conta_v1"));
+const nChaveContaTvs = () => nConta ? "conta|" + nConta.chave : st.cred ? st.cred.tvId + "|" + st.cred.celId : "";
 function nPrepararTvs() {
   if (!nTemContaTvs()) return;
   const c = nTvsUi.conta;
-  if (c.carregando) return;
+  if (c.carregando && c.chave === nChaveContaTvs()) return;
   if (c.chave !== nChaveContaTvs()) { nCarregaTvsConta(false, false); return; }
-  if (c.lista && !c.erro && c.em && Date.now() - c.em > 30000) nCarregaTvsConta(true, false);
+  if (c.em && Date.now() - c.em >= 30000 && (!c.erro || nConta)) nCarregaTvsConta(true, false);
 }
 async function nCarregaTvsConta(forcar = false, pintar = true) {
   if (!nTemContaTvs()) return;
   const chave = nChaveContaTvs(), c = nTvsUi.conta;
-  if (c.carregando || (!forcar && c.chave === chave && c.lista)) return;
+  if (c.chave === chave && (c.carregando || (!forcar && c.lista))) return;
   const mesmaConta = c.chave === chave;
   const pedido = { chave, lista: mesmaConta ? c.lista : null, carregando: true, erro: "", sub: "", em: mesmaConta ? c.em : 0 };
   nTvsUi.conta = pedido;
@@ -274,12 +275,19 @@ async function nCarregaTvsConta(forcar = false, pintar = true) {
   let res;
   try { res = await listarTvsConta(); }
   catch { res = { ok: false, status: 0, tvs: [] }; }
-  if (nTvsUi.conta !== pedido) return;
-  if (res.ok) { pedido.lista = res.tvs; pedido.em = Date.now(); }
-  else if (res.status === 403) { pedido.erro = N.contaSemAcesso; pedido.sub = N.contaSemAcessoSub; pedido.icone = "lock-key"; pedido.em = Date.now(); }
+  if (nTvsUi.conta !== pedido || nChaveContaTvs() !== chave) return;
+  if (res.ok) {
+    pedido.lista = res.tvs; pedido.em = Date.now();
+  }
+  else if (res.status === 401 || res.status === 403) {
+    pedido.lista = null; pedido.erro = N.contaSemAcesso; pedido.sub = nConta ? A.renovar : N.contaSemAcessoSub;
+    pedido.icone = "lock-key"; pedido.em = Date.now();
+  }
   else if (res.status === 429) { pedido.erro = T.muitasTentativas; pedido.sub = ""; pedido.icone = "circle-notch"; pedido.em = Date.now(); }
   else { pedido.erro = N.contaErro; pedido.sub = N.contaErroSub; pedido.icone = "wifi-slash"; pedido.em = Date.now(); }
   pedido.carregando = false;
+  if (nConta && res.status !== 401 && res.status !== 403 && (res.ok || nConta.expira >= Date.now() + 60000))
+    nLerPerfisConta(nConta, pedido, forcar && pintar);
   render();
 }
 function nStatusTvAtual() {
@@ -341,7 +349,7 @@ function nTvsContaHtml(naFolha) {
     return nSecao(N.naSuaConta, "", nBl('<div class="li" role="status">' + ph("circle-notch", 0, "gira") +
       '<div><b>' + esc(N.contaCarregando) + '</b></div></div>'), acao);
   }
-  if (c.erro && !c.lista) {
+  if (c.erro && (!c.lista || nConta)) {
     return nSecao(N.naSuaConta, "", nBl(
       '<div class="li" role="alert">' + ph(c.icone || "wifi-slash") + '<div><b>' + esc(c.erro) + '</b>' +
         (c.sub ? '<small>' + esc(c.sub) + '</small>' : "") + '</div></div>',
@@ -432,7 +440,7 @@ async function nVincularTvCodigo() {
   const res = await vincularTvConta(tv.tvId, nTvsUi.codigo);
   if (vez !== nVezVinculo) return;
   if (nTvsUi.alvo !== tv) { if (nTvsUi.ocupado === "vincular") nTvsUi.ocupado = ""; return; }
-  if (!res.ok && res.status === 0 && st.cred?.tvId !== origem) {
+  if (!res.ok && res.status === 0 && (st.cred?.tvId || "") !== origem) {
     nTvsUi.ocupado = ""; nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.erro = "";
     render();
     return;
@@ -442,7 +450,7 @@ async function nVincularTvCodigo() {
   if (res.ok) { nFolha = ""; nTvsUi.alvo = null; nTvsUi.codigo = ""; nTvsUi.origem = ""; render(); return; }
   // A tentativa nao troca a sessao ativa quando falha. Restaura a lista e os
   // recursos que ja estavam na tela para a pessoa corrigir o codigo sem recarregar.
-  if (st.cred?.tvId === origem) { nTvsUi.conta = contaAnterior; st.recursos = recursosAnteriores; }
+  if ((st.cred?.tvId || "") === origem) { nTvsUi.conta = contaAnterior; st.recursos = recursosAnteriores; }
   nTvsUi.erro = res.status === 404 ? N.codigoInvalido : res.status === 409 ? N.tvIndisponivel
     : res.status === 403 ? N.contaSemAcesso : res.status === 429 ? T.muitasTentativas : N.erroVincular;
   nTvsUi.mostrarCodigo = true; nFolha = "tvs-add";
@@ -840,6 +848,8 @@ function nFuncao(f, v) {
   const c = nC.l && nC.l.find((x) => x.id === v);
   if (f === "pag") nAbre(v);
   else if (f === "abrirConta") nAbrirContaTv();
+  else if (f === "entrarNuvio") nEntrarConta();
+  else if (f === "sairNuvio") nSairConta();
   else if (f === "chamadoCanais") { st.chamado = null; nAbre("canais"); }
   else if (f === "campo") nMandaCampo();
   else if (f === "limpar") { nF.campo.texto = ""; render(); $("nTexto")?.focus(); }

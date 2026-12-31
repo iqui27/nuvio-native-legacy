@@ -1466,3 +1466,126 @@ test("Companion multi-TV: convidado com escopo perfil nao ve nem vincula TVs da 
     ...cel, alvoTvId: TV_B, codigo: codigoB, nomeCel: "Visita",
   })).status, 403);
 });
+
+const CONTA_TVS = "/v1/companion/conta/tvs";
+const CONTA_VINCULAR = CONTA_TVS + "/vincular";
+
+test("Companion conta: sem celular pareado, inventario vem do token e nao cria perfil social", async (t) => {
+  const { apiTv, apiPub, sqlite, env } = cenario(t);
+  const ler = (token, extra = {}) => apiTv(token, "POST", CONTA_TVS, extra, 7);
+  assert.equal((await apiPub(CONTA_TVS, { conta: "nuvio:aaa" })).status, 401);
+  assert.equal((await apiPub(CONTA_VINCULAR, {})).status, 401);
+  assert.equal((await ler("invalido")).status, 401);
+  assert.equal((await apiTv("tok-a", "GET", CONTA_TVS)).status, 405);
+  assert.equal((await ler("tok-a", { texto: "x".repeat(1024) })).status, 413);
+  assert.equal((await ler("tok-a", [])).status, 400);
+  const vazia = await ler("tok-a");
+  assert.equal(vazia.status, 200);
+  assert.deepEqual(vazia.body.tvs, []);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM pessoa").get().n, 0);
+  for (const [token, tvId, nomeTv] of [["tok-a", TV_A, "Sala"], ["tok-b", TV_B, "Quarto"]]) {
+    assert.equal((await apiTv(token, "POST", "/v1/companion/tv/sessao", {
+      tvId, nomeTv, perfil: 2, perfilNome: "Ana", inf: 0,
+    }, 2)).status, 200);
+  }
+  const lista = await ler("tok-a", { conta: "nuvio:bbb", tvId: TV_B, perfil: 2 });
+  assert.equal(lista.status, 200);
+  assert.equal(lista.headers.get("cache-control"), "no-store");
+  assert.deepEqual(lista.body.tvs.map(tv => tv.tvId), [TV_A]);
+  assert.equal(lista.body.tvs[0].perfilNome, "Ana");
+  assert.doesNotMatch(JSON.stringify(lista.body), /nuvio:|codigo|segredo|bilhete|Quarto|tok-a/i);
+  assert.deepEqual((await ler("tok-b")).body.tvs.map(tv => tv.tvId), [TV_B]);
+  assert.equal((await apiPub("/v1/companion/celular/tvs", { conta: "nuvio:aaa" })).status, 403);
+  // Nem um Trakt ligado ao perfil, nem o token temporario do QR sao login de conta.
+  for (const via of ["trakt", "nuvio"]) {
+    const valor = via === "trakt" ? "trakt-teste" : "semalg." + b64url(new TextEncoder().encode(JSON.stringify({ is_anonymous: true }))) + ".teste";
+    sqlite.prepare("INSERT INTO sessao (hash, id, nome, expira) VALUES (?, ?, '', 9999999999)")
+      .run(createHash("sha256").update(via + ":" + valor).digest("hex"), "nuvio:aaa");
+    const r = await worker.fetch(new Request("https://w.test" + CONTA_TVS, {
+      method: "POST", headers: { authorization: "Bearer " + valor, "x-nuvio-auth": via }, body: "{}",
+    }), env);
+    assert.equal(r.status, 401);
+  }
+});
+
+test("Companion conta: primeiro vinculo exige codigo de uso unico, mesma conta e aprovacao da TV", async (t) => {
+  const { apiTv, apiPub, sqlite } = cenario(t);
+  const iniciar = (tvId, token = "tok-a") => apiTv(token, "POST", "/v1/companion/parear/iniciar",
+    { tvId, nomeTv: "Sala", perfil: 2, escopo: "perfil", parReqId: 19 }, 2);
+  const vincular = (alvoTvId, codigo, token = "tok-a") => apiTv(token, "POST", CONTA_VINCULAR,
+    { alvoTvId, codigo, conta: "nuvio:bbb", escopo: "casa", nomeCel: "Companion" });
+  const a = (await iniciar(TV_A)).body, b = (await iniciar(TV_B, "tok-b")).body;
+  assert.equal((await vincular(TV_B, b.codigo)).status, 404);
+  assert.equal((await vincular(TV_A, a.codigo, "tok-b")).status, 404);
+  assert.equal((await vincular(TV_A, b.codigo)).status, 404);
+  assert.equal((await vincular(TV_A, "12")).status, 400);
+  assert.equal((await vincular("invalido", a.codigo)).status, 400);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM companion_dispositivo").get().n, 0);
+  const pendente = await vincular(TV_A, a.codigo);
+  assert.equal(pendente.status, 200);
+  assert.equal(pendente.headers.get("cache-control"), "no-store");
+  assert.equal(pendente.body.estado, "pendente");
+  assert.equal(pendente.body.escopo, "perfil");
+  assert.equal(pendente.body.perfilDono, 2);
+  assert.equal(pendente.body.parReqId, 19);
+  assert.equal((await verificarBilheteHmac(pendente.body.bilhete)).pendente, 1);
+  assert.equal((await vincular(TV_A, a.codigo)).status, 404);
+  const { celId, celSegredo } = pendente.body;
+  const sessao = () => apiPub("/v1/companion/celular/sessao", { tvId: TV_A, celId, celSegredo });
+  assert.equal((await sessao()).body.estado, "pendente");
+  assert.equal((await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar",
+    { tvId: TV_A, celId, aceitar: 1, parReqId: 19 }, 2)).status, 200);
+  assert.equal((await sessao()).body.estado, "ativo");
+  assert.equal((await vincular(TV_B, b.codigo, "tok-b")).status, 200);
+});
+
+test("Companion conta: infantil, codigo vencido, limites e indisponibilidade do servidor", async (t) => {
+  const { apiTv, sqlite } = cenario(t);
+  const a = (await apiTv("tok-a", "POST", "/v1/companion/parear/iniciar", {
+    tvId: TV_A, perfil: 1, nomeTv: "Sala", escopo: "casa",
+  })).body;
+  const vincular = () => apiTv("tok-a", "POST", CONTA_VINCULAR, { alvoTvId: TV_A, codigo: a.codigo });
+  sqlite.prepare("UPDATE companion_codigo SET expira=1").run();
+  assert.equal((await vincular()).status, 404);
+  await apiTv("tok-a", "POST", "/v1/companion/tv/sessao", { tvId: TV_A, perfil: 3, inf: 1 });
+  const lista = await apiTv("tok-a", "POST", CONTA_TVS);
+  assert.equal(lista.body.tvs[0].podeVincular, 0);
+  assert.equal((await vincular()).status, 409);
+  for (let i = 0; i < 8; i++) assert.equal((await vincular()).status, 409);
+  assert.equal((await vincular()).status, 429);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM companion_dispositivo").get().n, 0);
+  const sem = cenario(t, { semCompanion: true });
+  assert.equal((await sem.apiTv("tok-a", "POST", CONTA_TVS)).status, 503);
+});
+
+test("Companion conta: valida a sessão assinada da conta Nuvio sem criar perfil social", async t => {
+  const url = "https://sb.test/companion/jwks";
+  const { sqlite, apiTv } = cenario(t, { env: { NUVIO_JWKS_URL: url } });
+  for (const arq of ["migracao-015-ident-hora.sql", "migracao-016-jwks.sql"])
+    sqlite.exec(readFileSync(new URL(arq, import.meta.url), "utf8"));
+  const agora = Math.floor(Date.now() / 1000);
+  const par = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const publica = await crypto.subtle.exportKey("jwk", par.publicKey);
+  const kid = "companion-local";
+  sqlite.prepare("INSERT INTO nuvio_jwks(url,chaves,expira,rebusca) VALUES (?,?,?,?)")
+    .run(url, JSON.stringify([{ ...publica, kid, alg: "ES256" }]), agora + 3600, agora + 3600);
+  sqlite.prepare("INSERT INTO nuvio_conta(sub,ultima_verificacao,nome,revogado) VALUES ('aaa',?,'',0)").run(agora);
+  const cod = dados => b64url(new TextEncoder().encode(JSON.stringify(dados)));
+  const assinar = async extra => {
+    const corpo = cod({ kid, alg: "ES256" }) + "." + cod({ sub:"aaa", iat:agora, exp:agora + 600,
+      role:"authenticated", is_anonymous:false, ...extra });
+    const assinatura = await crypto.subtle.sign({ name:"ECDSA", hash:"SHA-256" }, par.privateKey, new TextEncoder().encode(corpo));
+    return corpo + "." + b64url(new Uint8Array(assinatura));
+  };
+  assert.equal((await apiTv("tok-a", "POST", "/v1/companion/tv/sessao", { tvId:TV_A, perfil:1 })).status, 200);
+  const antes = sqlite.prepare("SELECT count(*) n FROM pessoa").get().n;
+  const ler = async extra => apiTv(await assinar(extra), "POST", CONTA_TVS, {}, 3);
+  const lista = await ler({});
+  assert.equal(lista.status, 200);
+  assert.deepEqual(lista.body.tvs.map(v => v.tvId), [TV_A]);
+  assert.equal((await ler({ is_anonymous:true })).status, 401);
+  assert.equal((await ler({ exp:agora - 1 })).status, 401);
+  sqlite.prepare("UPDATE nuvio_conta SET revogado=? WHERE sub='aaa'").run(agora);
+  assert.equal((await ler({})).status, 401);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM pessoa").get().n, antes);
+});
