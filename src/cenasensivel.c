@@ -42,3 +42,38 @@ int64_t cenasensivel_confirmar(const CenaMapa *mapa, const CenaReproducao *atual
       candidato.intervalo.fimMs != visivel->intervalo.fimMs) return 0;
   return candidato.intervalo.fimMs;
 }
+
+static int mesmo_cartao(const CenaCartao *a, const CenaCartao *b) {
+  return mesma_edicao(&a->edicao, &b->edicao) &&
+         a->intervalo.inicioMs == b->intervalo.inicioMs &&
+         a->intervalo.fimMs == b->intervalo.fimMs;
+}
+
+int cenasensivel_quadro(CenaQuadro *quadro, const CenaMapa *mapa,
+                        const CenaReproducao *atual, int64_t agoraMs, int osd,
+                        int focado, CenaCartao *cartao) {
+  CenaCartao candidato;
+  if (cartao) *cartao = (CenaCartao){0};
+  if (!quadro) return 0;
+  if (agoraMs < 0 || !cenasensivel_oferecer(mapa, atual, &candidato)) {
+    *quadro = (CenaQuadro){0};
+    return 0;
+  }
+  if (!quadro->ativo || !mesmo_cartao(&quadro->cartao, &candidato) ||
+      agoraMs < quadro->desdeMs) {
+    quadro->cartao = candidato;
+    quadro->desdeMs = agoraMs;
+    quadro->ativo = 1;
+  }
+  if (focado) quadro->desdeMs = agoraMs;
+  quadro->visivel = (agoraMs - quadro->desdeMs < CENA_CARTAO_MS) || osd;
+  if (!quadro->visivel) return 0;
+  if (cartao) *cartao = quadro->cartao;
+  return 1;
+}
+
+int64_t cenasensivel_ok(const CenaQuadro *quadro, const CenaMapa *mapa,
+                        const CenaReproducao *atual) {
+  if (!quadro || !quadro->visivel) return 0;
+  return cenasensivel_confirmar(mapa, atual, &quadro->cartao);
+}
