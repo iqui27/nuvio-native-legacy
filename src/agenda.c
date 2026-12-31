@@ -855,7 +855,10 @@ void agenda_filmes_atualizar(void) {
       pthread_mutex_lock(&trava);
       for (int i = 0; i < b->n; i++) for (int k = 0; k < nLembretes; k++)
         if (b->resultado[i] != -2 && !strcmp(b->ids[i], lembretes[k].imdb)) {
-          lembretes[k].ultima = b->agora;
+          // -1 e "nao consegui saber" (rede ainda subindo, addon lento): vence
+          // de novo em 30 min, sem campo novo no arquivo.
+          lembretes[k].ultima = b->resultado[i] == -1
+            ? b->agora - (6 * 60 * 60 - 30 * 60) : b->agora;
           filmeResultado(&lembretes[k], b->resultado[i]);
         }
       gravarLembretes(); pthread_mutex_unlock(&trava);
