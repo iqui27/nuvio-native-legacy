@@ -436,6 +436,8 @@ int addons_catalogos_canal(int i, AddCatCanal *saida, int max);
 int addons_motivo_vazio(char *dst, unsigned n);
 // Mesmo resultado para o cartao e a folha. Se houver dica especifica
 // (ja traduzida), ela substitui a sugestao generica de recarregar.
+// Devolve 2 quando repetir a busca resolve (sem internet): a folha mantem o
+// Recarregar mesmo com dica.
 int addons_motivo_vazio_dica(char *dst, unsigned n, const char **dica);
 // A BUSCA PUBLICADA, LIDA DE UMA VEZ: id + tipo do alvo de addons_buscar (pagina
 // de detalhe ou player) e, em `motivo`, o que addons_motivo_vazio diz DELA

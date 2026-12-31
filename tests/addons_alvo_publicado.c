@@ -40,6 +40,7 @@ char *rede_baixar_medido(const char *url, int seconds, const char *const *header
 #include "../src/addons.c"
 #include <assert.h>
 #include "farolacao_addon.h"
+#include "redesaude.h"
 #include "ilhaacao.h"
 
 // Captura a publicação final na fronteira com a folha de streams.
@@ -446,6 +447,34 @@ int main(int argc, char **argv) {
   assert(!addons_motivo_vazio_dica(motivo, sizeof motivo, &dica) && !dica);
   pluginSources = pluginsEnabled = 0;
   puts("  fonte do plugin: nenhum diagnóstico de lista vazia");
+
+  // Sem internet a culpa nao e do add-on; recusa e resposta vazia continuam.
+  lista(2, "Add-on");
+  addonstats_zerar();
+  atomic_store(&noAr, 0);
+  for (int i = 0; i < nAddon; i++) addon[i].mudoSeg = 0;
+  addons_buscar("tt6100000", "movie");
+  r4_drenar();
+  char titulo[160];
+  // Os dois mudos, com internet: a culpa continua deles.
+  assert(resumo.consultados == 2 && !resumo.falhasVod);
+  resumo.responderam = 0; resumo.semResposta = 2;
+  assert(addons_motivo_vazio_dica(titulo, sizeof titulo, &dica) == 1);
+  assert(!strcmp(titulo, "2 add-ons não responderam"));
+  for (int i = 0; i < 3; i++)
+    rede_saude_nota_desde(7, i ? "https://a.test/" : "https://b.test/", 1);
+  assert(rede_saude_offline());
+  assert(addons_motivo_vazio_dica(titulo, sizeof titulo, &dica) == 2);
+  assert(!strcmp(titulo, "A TV está sem internet."));
+  assert(dica && !strcmp(dica, "Confira a internet da TV e tente de novo, ou escolha outra fonte."));
+  resumo.responderam = 1; resumo.semResposta = 1;
+  assert(addons_motivo_vazio_dica(titulo, sizeof titulo, &dica) == 1);
+  assert(!strcmp(titulo, "1 sem este título · 1 sem resposta"));
+  resumo.responderam = 0; resumo.semResposta = 2;
+  resumo.falhasVod = resumo.consultados; resumo.causaVod = 403;
+  assert(addons_motivo_vazio_dica(titulo, sizeof titulo, &dica) == 1);
+  assert(!strcmp(titulo, "O provedor recusou (HTTP 403)"));
+  puts("  sem internet: a causa vence o add-on mudo, nunca a recusa");
 
   addons_encerrar();
   puts("addons_alvo_publicado: PASSA");

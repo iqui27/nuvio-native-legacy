@@ -1226,6 +1226,7 @@ static double retomarFonteSeg = -1.0;
 // O ponto salvo passou do fim da fonte atual, que por isso tocou do inicio.
 // Vale ate uma fonte aplicar a retomada ou a sessao acabar.
 static int pontoRecusado;
+static double pontoRecusadoSeg;   // o maior ponto recusado enquanto a guarda vale
 #ifdef NV_SHOT_HOOKS
 // Capturas: o ponto (s) do arquivo que a fonte desta abertura vai buscar (-1 = nenhum).
 double player_shot_retomada_fonte(void) { return retomarFonteSeg; }
@@ -2962,7 +2963,7 @@ static int recomecoSegura(double pos, double dur) {
   // FONTE CURTA: o ponto passou do fim dela, e a mesma fracao chega muito
   // antes. Aqui valem os segundos, tambem na fonte que assumir a posicao.
   if (pontoRecusado) {
-    double alvo = recomeco.pos > 0.0 ? recomeco.pos : retomarSeg;
+    double alvo = fmax(recomeco.pos, pontoRecusadoSeg);
     if (pos <= alvo) return 1;
     printf("[player] fonte curta: passou do ponto salvo (%.0f s), a posicao real vale\n", alvo);
     fflush(stdout);
@@ -3047,11 +3048,11 @@ void player_recomecar(void) {
 static int partesVirt(double *vp, double *vd, int *ultima);
 // O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
 // qualquer % > 0) e o guarda dele: o Start over confirmado e o salto recusado
-// o armam (recomecoPedido).
+// o armam (recomecoPedido), e a fonte curta que recusou o ponto tambem.
 static int recomecoRewatchPct(void) {
   const CatItem *c = item();
   int rt = 0, re = 0, rp = 0;
-  if (!recomecoPedido || !sessaoRewatch || !c || !c->imdb[0]) return 0;
+  if ((!recomecoPedido && !pontoRecusado) || !sessaoRewatch || !c || !c->imdb[0]) return 0;
   return rewatch_parcial_de(c->imdb, &rt, &re, &rp) && rt == epT && re == epE && rp > 0 ? rp : 0;
 }
 // A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
@@ -3114,9 +3115,7 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   recomecoPontoArquivoIni = 0.0;
   return 0;
 }
-// O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
-// ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
-int player_guarda_arquivo(void) {
+static int guardaArquivoAgora(void) {
   int temPos;
   double vp = posSeg, vd = duracaoSeg;
   if (!aberto && !mini) return 0;
@@ -3124,7 +3123,15 @@ int player_guarda_arquivo(void) {
   if (temPos) partesVirt(&vp, &vd, NULL);
   return recomecoGuardaArquivo(vp, vd, temPos);
 }
-int player_recomeco_ativo(void) { return recomecoPedido && player_guarda_arquivo(); }
+// O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
+// ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
+// O video de aviso (avisoNoAr) nao diz onde a pessoa parou.
+static int avisoNoAr(void);
+int player_guarda_arquivo(void) {
+  return guardaArquivoAgora() ||
+         ((aberto || mini) && comVideo && duracaoReal && !ehCanal() && avisoNoAr());
+}
+int player_recomeco_ativo(void) { return recomecoPedido && guardaArquivoAgora(); }
 // START OVER QUE MANTEVE O PONTO DO ARQUIVO (app.c, tocarParteGuardada: o
 // guarda armado, a escolha normal abriu OUTRA fonte) : enquanto o guarda vale,
 // o ponto do arquivo fica para o Retomar. Passou do ponto antigo (ou concluiu),
@@ -4270,6 +4277,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   aplicarAspecto();
 
   const CatItem *c = item();
+  ialegtrad_serie(c && !canalSessao ? c->tipo : NULL, c && !canalSessao ? c->imdb : NULL);
   float d = c ? duracaoDeMeta(c->meta) : 0.0f;
   duracaoSeg = d > 1.0f ? d : PLR_DUR_PADRAO;
   duracaoReal = durCurtaAvisado = durPassouAvisado = 0;
@@ -5628,6 +5636,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // ser outra obra" ja disparava para este caso — a partir daqui ele tambem
   // segura a gravacao.)
   double catDur = identidadeValida() ? duracaoCatalogo() : 0.0;
+  int aviso = identidadeValida() && avisoNoAr();
   int duracaoErrada = !jaRetido && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
                       !ehCanal() && !partesAtiva() && identidadeValida() && duracaoNaoEDoTitulo();
   if (duracaoErrada) {
@@ -5689,7 +5698,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // ponto dele para o Retomar voltar no mesmo arquivo; concluido, sai.
   { PartesPonto pt; char alvoA[64];
     alvoStream(alvoA, sizeof alvoA);
-    if (!jaRetido && comVideo && !sessaoPassiva && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
+    if (!jaRetido && !aviso && comVideo && !sessaoPassiva && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
       const PartesLista *sl = partes_sessao_de(alvoA) ? partes_sessao_lista() : NULL;
       int k = partes_sessao_indice(), nx = sl ? partes_seguinte(sl, k) : -1;
       if (assistiu) partes_ponto_esquecer(alvoA, sessao_usuario(), perfis_ativo());
@@ -5713,7 +5722,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         pt.pos = posSeg;
         partes_ponto_guardar(alvoA, sessao_usuario(), perfis_ativo(), &pt);
       }
-    } else if (!jaRetido && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
+    } else if (!jaRetido && !aviso && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
   // Concluido e concluido: o registro leva o "alcancado tocando" que o selo
   // de visto do catalogo (cat_visto) le, como o markAsCompleted do oficial.
   if (assistiu) chegou = 1;
@@ -5845,7 +5854,7 @@ static void fecharSessao(int manter, int trocaFonte) {
           // So o Start over confirmado guarda o parcial anterior; a API
           // legada (player_do_inicio: Minha Noite, cenas, partes, Juntos)
           // abre sem retomar e grava o ponto novo.
-          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), recomecoPedido);
+          player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), recomecoPedido || pontoRecusado);
         sync_sujar_progresso();
       }
       // E para a CONTA. Trakt e conta sao dois destinos diferentes: nem todo
@@ -7012,6 +7021,11 @@ static int duracaoNaoEDoTitulo(void) {
     int serie = !strcmp(c->tipo, "series");
     prog_chave(chave, sizeof chave, c->imdb, serie ? epT : 0, serie ? epE : 0);
     return prog_por_chave(chave, &r) && player_duracao_suspeita((double)duracaoSeg, r.durSeg); }
+}
+
+// O proprio aviso, sem os trechos de parte: nem o ponto do arquivo vale nele.
+static int avisoNoAr(void) {
+  return duracaoSeg <= PLR_AVISO_MAX_S && !partesAtiva() && duracaoNaoEDoTitulo();
 }
 
 // TMDB ja enriquece CatEp.duracao. Sem o episodio, so dois vizinhos da mesma
@@ -9979,9 +9993,15 @@ void player_atualizar(float dt, Uint32 agora) {
       // O ponto salvo podia caber no filme anterior e cair depois do fim
       // desta fonte. A pergunta P8 ja o recusa. O caminho automatico tambem
       // precisa recusar, inclusive quando Continuar assistindo pulou a pergunta.
-      int foraDaFonte = retomarSeg >= d && retomarFonteSeg < 0.0 &&
-                        !posPedida.usada && !ehCanal() && !partesAtiva();
-      if (!foraDaFonte && pontoRecusado && retomarFonteSeg < 0.0) {
+      // O ponto vindo da fonte anterior tem 5 s de folga: o mesmo arquivo
+      // caido no fim continua sendo buscado.
+      double pontoFim = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
+      int foraDaFonte = (retomarFonteSeg >= 0.0 ? pontoFim > d + 5.0 && !juntos_no_player()
+                                                : pontoFim >= d && !posPedida.usada) &&
+                        !ehCanal() && !partesAtiva();
+      // Tocar um trecho da fonte curta e trocar de novo nao solta a guarda.
+      if (!foraDaFonte && pontoRecusado &&
+          (retomarFonteSeg < 0.0 || retomarFonteSeg >= pontoRecusadoSeg)) {
         // Esta fonte comporta o ponto: a guarda da fonte curta acabou.
         pontoRecusado = 0;
         if (!recomecoPedido) recomeco.ativo = 0;
@@ -10005,6 +10025,7 @@ void player_atualizar(float dt, Uint32 agora) {
           // filme pode comportar o ponto original sem redefinir o episodio.
           retomadaAplicada = 1;
           // Sair cedo desta fonte nao pode apagar o ponto salvo.
+          pontoRecusadoSeg = pontoRecusado ? fmax(pontoRecusadoSeg, pontoFim) : pontoFim;
           pontoRecusado = 1;
           recomecoArmar();
         }

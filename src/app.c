@@ -946,6 +946,9 @@ static void largarFonteParcial(void) {
   if (fonteParcial) fonteParcial = autoEsperaN = 0;
 }
 static int fonteFalhaAutoHealMotivo;
+// A falha real que esgotou a fila no worker: o cartao mostra ela, e nao um
+// palpite sobre a lista (cache do debrid, conta sem plano).
+static int fonteEsgotadaMotivo;
 static int falhaVODOrientada;
 // O motivo 2 tambem vale para o prazo normal. So a troca antecipada
 // exige que a fonte que sobreviveu as sondas preserve a qualidade.
@@ -1364,7 +1367,7 @@ static void limparFonteVOD(void) {
   temRespostaVOD = 0;
   largarFonteParcial();
   fonteFalhaEsperando = fonteFalhaN = 0;
-  fonteFalhaAutoHealMotivo = 0;
+  fonteFalhaAutoHealMotivo = fonteEsgotadaMotivo = 0;
   limparTrocaCurta(); fonteCurtaDesde = 0;
   fonteFalhaManual = -1;
   fonteFalhaPos = -1.0; fonteFalhaLista = 0;
@@ -3150,7 +3153,7 @@ static int trocaCurtaValida(int destino) {
 // O -1 sozinho devolveria a escolha ao seletor do novo perfil. Encerrar
 // a espera sem adotar a URL nem as tentativas da copia do worker.
 static void encerrarPedidoVencido(void) {
-  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = 0;
+  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = fonteEsgotadaMotivo = 0;
   temRespostaVOD = 0;
   largarFonteParcial();
   fonteNextManualIdx = -1;
@@ -3172,7 +3175,7 @@ static int origemCurtaMudou(void) {
 static void recusarTrocaCurta(void) {
   // Uma troca de perfil nunca abre a folha da conta anterior.
   if (!nv_perfil_fonte_atual(fonteCurtaPerfil)) { encerrarPedidoVencido(); return; }
-  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = 0;
+  aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = fonteEsgotadaMotivo = 0;
   temRespostaVOD = 0;
   fonteEscolhida = -1;
   if (fonteCurtaMantida && !origemCurtaMudou()) {
@@ -3373,8 +3376,13 @@ static void processarFonteJob(void) {
         int motivo = fonteFalhaAutoHealMotivo;
         fonteFalhaAutoHealMotivo = 0;
         if (fonteEscolhida < 0 && trocaCurtaPendente()) recusarTrocaCurta();
-        else if (fonteEscolhida < 0)
-          (void)senseTentarAutoHealEsgotamento(job->falhaEstado, motivo);
+        else if (fonteEscolhida < 0) {
+          // Antes do Sense: ao escalar ele mesmo abre a folha.
+          int guarda = job->falhaEstado == FONTEFALHA_FIM && motivo > 0 &&
+                       !addons_busca_parcial() && !stream_folha_aberta();
+          if (!senseTentarAutoHealEsgotamento(job->falhaEstado, motivo) && guarda)
+            fonteEsgotadaMotivo = motivo;
+        }
       }
     } else if (geracao == fontePedidoGeracao &&
                geracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire) &&
@@ -4591,6 +4599,7 @@ static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   if (motivo != 2) limparTrocaCurta();
   if (!fonteCurtaMantida) juntos_preferir_reserva();
   fonteFalhaAutoHealMotivo = motivo;
+  fonteEsgotadaMotivo = 0;
   fonteCurtaPedido = geracao;
   fonteCurtaDesde = fonteCurtaMantida ? fonteVODDesde : 0;
   aguardandoFonte = 2;
@@ -6172,6 +6181,14 @@ static int travadaPedeTroca(void) {
   }
 #endif
   return travadaTemProxima();
+}
+// Espera longa pela busca: com um add-on so o detector nunca via dois hosts.
+static void sondarEsperaFonte(void) {
+  static Uint32 desde;
+  Uint32 agora = SDL_GetTicks();
+  if (aguardandoFonte != 1 || addons_estado() != ADD_BUSCANDO) desde = 0;
+  else if (!desde) desde = agora ? agora : 1;
+  else if (agora - desde >= REDESONDA_ESPERA_MS) perguntarInternet(agora);
 }
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
@@ -9910,7 +9927,10 @@ static int senseExecutarConserto(int acao) {
 
 static void senseEscalarErroVOD(int motivo) {
   fonteVODAutomatica = 0;
-  if (motivo == 2 || motivo == 3)
+  if ((motivo == 2 || motivo == 3) && rede_saude_offline())
+    player_erro_fonte_motivo(i18n("A TV está sem internet."),
+        i18n("Confira a internet da TV e tente de novo, ou escolha outra fonte."));
+  else if (motivo == 2 || motivo == 3)
     player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
                                               : "A fonte respondeu, mas não entregou dados suficientes."),
         i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
@@ -10039,8 +10059,9 @@ static void concluirProximaVOD(int resultado, int conferidas, unsigned lista) {
   // O consumidor ja cobra a candidata final; somar as anteriores do job.
   if (conferidas > 1) fonteVODTentativas += conferidas - 1;
   if (resultado < 0 && motivo && !addons_busca_parcial() &&
-      !stream_regra_bloqueou() && !stream_folha_aberta())
-    (void)senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, motivo);
+      !stream_regra_bloqueou() && !stream_folha_aberta() &&
+      !senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, motivo))
+    fonteEsgotadaMotivo = motivo;
 }
 
 // O guia toma o foco. Aguarde as tentativas do player e do Sense e deixe
@@ -13780,6 +13801,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     if (addons_estado() != ADD_BUSCANDO) guiaTorrentRepetir = 0;
   }
+  sondarEsperaFonte();
   FonteFalhaSessao *previaFonte = NULL;
   if (aguardandoFonte == 1 && !guiaTorrentRepetir && fonteParcialValida() &&
       (addons_estado() != ADD_BUSCANDO || decisaoParcialPronta(&previaFonte))) {
@@ -13982,6 +14004,7 @@ void app_atualizar(float dt, Uint32 agora) {
       else if (!repetirPrimeira)
         stream_definir_atual(fonteEscolhida);
       if (s) {
+        fonteEsgotadaMotivo = 0;
         // A afirmacao de HDR/DV vai ANTES do tocar: e ela que o bind do ACB
         // descreve ao tv.display. Sem isto o C9 exibe tudo mapeado em SDR.
         video_definir_dv(s->dolbyVision);
@@ -14035,7 +14058,9 @@ void app_atualizar(float dt, Uint32 agora) {
         printf("[fonte] primeira da lista nao serviu; conferindo a seguinte (%d/%d)\n",
                fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
         player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
-        (void)pedirProximaFonteVOD(stream_atual(), 0);
+        // Continuacao do mesmo failover: a causa nao se perde no pedido.
+        int esgotada = fonteEsgotadaMotivo;
+        if (pedirProximaFonteVOD(stream_atual(), 0)) fonteEsgotadaMotivo = esgotada;
       }
       // AS REGRAS DE AUTO-PLAY NAO DEIXARAM NENHUMA (#202: so add-ons
       // permitidos sem "usar os outros", ou regex exigida que nada casa): a
@@ -14048,9 +14073,12 @@ void app_atualizar(float dt, Uint32 agora) {
       }
       else {
         int eraCanal = player_id_canal()[0] != 0;   // a previa que falha fecha a sessao do canal
+        int esgotada = eraCanal ? 0 : fonteEsgotadaMotivo;
         limparFonteVOD();
-        const char *dica = erroSemFonte();
-        if (!eraCanal) {
+        // Ja abre a folha, com o contexto proprio.
+        if (esgotada > 0) senseEscalarErroVOD(esgotada);
+        const char *dica = esgotada > 0 ? NULL : erroSemFonte();
+        if (!eraCanal && esgotada <= 0) {
           folhaParaTocar = 1;
           // A dica pertence ao resultado atual. A folha já a mostra no corpo
           // vazio e preserva o contexto do episódio ao recarregar a lista.

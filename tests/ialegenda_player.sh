@@ -19,7 +19,7 @@ esac
 "${CC:-cc}" "${flags[@]}" tests/ialegenda_player.c \
   src/{farolconsent,nvbackend,ialegenda,ialegtrad,ialegtrad_arquivos,ialegtrad_base,ialegtrad_lote,legendasui,legenda,legenda2,linguas,js,assrender,assperf,asspeso,assfios,watchstate,aiojson}.c \
   -o "$work/test" -lm
-PASTA_TRAD="$work" "$work/test" "$work/pedidos.jsonl"
+NUVIO_DADOS="$work" PASTA_TRAD="$work" "$work/test" "$work/pedidos.jsonl"
 node --input-type=module - "$work/pedidos.jsonl" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
