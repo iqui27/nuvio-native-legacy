@@ -575,7 +575,7 @@ static int primeiroFilhoPasta(const char *base, char *out, size_t n) {
 static int acharMontagem(const char *base, int fundo, char *out, size_t n) {
   DIR *d;
   struct dirent *e;
-  if (volumeServe(base, 1)) return copiarRaiz(base, out, n);
+  if (volumeServe(base, 1) && !usbmedia_nome_contentor(base)) return copiarRaiz(base, out, n);
   if (fundo > USBMEDIA_DESCOBERTA_FUNDO || !pastaLegivel(base)) return 0;
   d = opendir(base);
   if (!d) return 0;
@@ -597,12 +597,7 @@ static int acharMontagem(const char *base, int fundo, char *out, size_t n) {
   return 0;
 }
 
-static int pareceContentor(const char *path) {
-  const char *b = strrchr(path, '/');
-  b = b ? b + 1 : path;
-  return !strcmp(b, "usb") || !strcmp(b, "media_rw") ||
-         !strcmp(b, "storage") || !strcmp(b, "media");
-}
+
 
 int usbmedia_volume_em(const char *const *bases, unsigned nbases, char *out, size_t n) {
   unsigned i;
@@ -614,7 +609,7 @@ int usbmedia_volume_em(const char *const *bases, unsigned nbases, char *out, siz
     if (!base || !base[0] || !pastaLegivel(base)) continue;
     // Contentor conhecido: o volume e o filho. Pasta comum e a propria raiz,
     // mesmo que tenha Movies/ ou Series/ dentro.
-    if (pareceContentor(base) && primeiroFilhoPasta(base, out, n)) return 1;
+    if (usbmedia_nome_contentor(base) && primeiroFilhoPasta(base, out, n)) return 1;
     if (copiarRaiz(base, out, n)) return 1;
   }
   return 0;

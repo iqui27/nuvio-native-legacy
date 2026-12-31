@@ -9,6 +9,7 @@
 // registrado em log e nenhum arquivo e aberto para ler conteudo — apenas
 // lstat/readdir. Links simbolicos nunca sao seguidos.
 
+#include <string.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -60,6 +61,18 @@ void usbmedia_index_iniciar(UsbMediaIndex *idx, UsbMediaItem *itens, size_t capa
 // ("video.mkv", "cd1.mkv") quando ela propria traz ano ou episodio — fallback
 // fraco demais viraria o nome da biblioteca ou do disco. Devolve 1 quando
 // sobrou um titulo utilizavel.
+// Basename de pasta-contentor de montagem (Android/Linux): nunca e volume,
+// mesmo sendo ponto de montagem — o volume e um filho dela.
+static inline int usbmedia_nome_contentor(const char *path) {
+  const char *b = 0;
+  const char *p;
+  if (!path) return 0;
+  for (p = path; *p; p++) if (*p == '/') b = p + 1;
+  if (!b) b = path;
+  return !strcmp(b, "usb") || !strcmp(b, "media_rw") ||
+         !strcmp(b, "storage") || !strcmp(b, "media");
+}
+
 int usbmedia_nome_parse(const char *arquivo, const char *pasta, UsbMediaNome *out);
 
 // 1 quando a extensao e de um container de video conhecido, sem inferir codec.

@@ -143,6 +143,20 @@ static int existe(const char *caminho) {
 
 // Descoberta so leitura: aceita volume sem permissao de escrita, ignora link
 // e nao cria arquivo de prova. Bases injetadas nao exigem ponto de montagem.
+// O contentor (/storage, usb, media_rw, media) nunca e o volume — nem no
+// caminho de producao, onde /storage e ponto de montagem no Android.
+static void nomeContentor(void) {
+  assert(usbmedia_nome_contentor("/storage"));
+  assert(usbmedia_nome_contentor("/mnt/media_rw"));
+  assert(usbmedia_nome_contentor("/opt/storage/usb"));
+  assert(usbmedia_nome_contentor("/media"));
+  assert(!usbmedia_nome_contentor("/opt/media/USBDrive1"));
+  assert(!usbmedia_nome_contentor("/storage/usbstick"));
+  assert(!usbmedia_nome_contentor("/mnt/usbbak2"));
+  assert(!usbmedia_nome_contentor(NULL));
+  assert(!usbmedia_nome_contentor(""));
+}
+
 static void descobrirVolume(void) {
   char modelo[] = "/tmp/nuvio-usbmedia-vol.XXXXXX";
   char *raiz = mkdtemp(modelo);
@@ -194,6 +208,7 @@ int main(int argc, char **argv) {
   scanLimites(argv[1]);
   scanProfundidade(argv[2]);
   descobrirVolume();
+  nomeContentor();
   puts("usbmedia ok");
   return 0;
 }
