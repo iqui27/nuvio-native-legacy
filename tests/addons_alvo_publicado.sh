@@ -30,7 +30,7 @@ mkdir -p "$work/dados"
   tests/addons_alvo_publicado.c src/farolacao_addon.c src/js.c src/addonevent.c src/addonmodo.c src/jsw.c \
   src/stream_parse.c src/cachemarca.c src/dobra.c src/badges.c \
   src/watchstate.c src/addonstats.c src/fontefalha.c src/idcanal.c src/linguas.c \
-  src/legextras.c src/aiojson.c src/fontefiltro.c src/fontesmortas.c \
+  src/legextras.c src/aiojson.c src/fontefiltro.c src/fontesmortas.c src/redesaude.c \
   -lm -o "$work/alvo-publicado"
 NUVIO_DADOS="$work/dados" "$work/alvo-publicado" "$work/fonte"
 bash tests/f10_lote1_streams.sh "$work/fonte"
