@@ -207,7 +207,7 @@ static void desenhar_partes(float ox, float oyFolha, float oyPergunta, float a, 
   if (veu) fr_veu(alfa);
   if ((tela == FCUI_FECHADO ? telaSaindo : tela) == FCUI_FOLHA) {
     float fx = ox, fy = oyFolha;
-    if (ox > 0.0f) { fx = 1872.0f / gfx_escala() - 1872.0f; fy = 31.0f / gfx_escala() - 31.0f; }   // o canto real da pilula
+    if (ox > 0.0f && gfx_escala() < 1.0f) { fx = 1872.0f / gfx_escala() - 1872.0f; fy = 31.0f / gfx_escala() - 31.0f; }   // o canto real da pilula
     folha(fx, fy, alfa);
   } else pergunta(ox, oyPergunta, alfa);
 }

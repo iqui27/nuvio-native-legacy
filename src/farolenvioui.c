@@ -732,7 +732,7 @@ static int desenhar_previa(FarolEnvioUiTela tela, FeuiItem *it, float ox, float 
 
 static int desenhar_folha(FarolEnvioUiTela tela, FeuiItem *it, float ox, float oy, float alfa) {
   int sucesso = tela == FEUI_TELA5_ENVIADO;
-  if (ox > 0.0f) { ox = 1872.0f / gfx_escala() - 1872.0f; oy = 31.0f / gfx_escala() - 31.0f; }   // o canto real da pilula
+  if (ox > 0.0f && gfx_escala() < 1.0f) { ox = 1872.0f / gfx_escala() - 1872.0f; oy = 31.0f / gfx_escala() - 31.0f; }   // o canto real da pilula
   const float pad = NV_R_PANEL_LG, w = sucesso ? 696 : 576;
   GfxRect r = { ox + (sucesso ? 1112 : 1232), oy + 31, w + 2 * pad, 0 };
   float x = r.x + pad, y = r.y + NV_SP_BUTTONS + 40 + NV_SP_BLOCKS;

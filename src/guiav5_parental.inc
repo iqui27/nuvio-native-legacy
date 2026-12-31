@@ -243,8 +243,10 @@ static void pr_canais(void){
 }
 /* A folha do relogio desenhada por uma pagina: cresce da capsula ate `h`. */
 static GfxRecorteAnt pr_folha(float t,float h,const char *tit,float *og){
-  float k=anim_saida(t);GfxRect c=gd_capsula(),r={anim_mistura(c.x,PR_FX,k),31,anim_mistura(c.w,640,k),anim_mistura(c.h,h,k)};
-  gd_sombra(r,36,1);gd_painel(r,anim_mistura(c.h*.5f,36,k),1,1);gd_relogio(r.x+r.w,1);
+  float k=anim_saida(t);GfxRect c=gd_capsula(),r={anim_mistura(c.x,PR_FX,k),anim_mistura(31+PR_DY,31,k),anim_mistura(c.w,640,k),anim_mistura(c.h,h,k)};
+  gd_sombra(r,36,1);gd_painel(r,anim_mistura(c.h*.5f,36,k),1,1);
+  /* A 90% a capsula fica abaixo da linha do titulo: a hora desce com ela e assenta no cabecalho. */
+  rel_desenhar(r.x+r.w-REL_PAD,anim_mistura(GD_CAPS_Y+GD_CAPS_H*.5f,REL_YC,k),gd_rel_hora(),1);
   *og=gfx_opacidade_grupo;gfx_opacidade_grupo=*og*anim_clamp((t-.12f)/.6f,0,1);
   GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
   gd_tx(GD_TITLE,tit,NV_C_GLASS_FG,PR_FX+28,46,410);

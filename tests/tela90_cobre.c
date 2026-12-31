@@ -12,6 +12,7 @@
 #include "dicascontrole.h"
 #include "faroldica.h"
 #include "farolconsentui.h"
+#include "farolenvioui.h"
 #include "farolfio.h"
 #include "gfx.h"
 #include "homem6.h"
@@ -21,6 +22,7 @@
 #include "rewatchui.h"
 #include "sensecard.h"
 #include "sensefio.h"
+#include "serieaud.h"
 #include "teclado.h"
 #include "tex_cache.h"
 #include "text.h"
@@ -29,6 +31,7 @@
 #include <SDL2/SDL_image.h>
 #include "gl_compat.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +53,13 @@ static void d_comp(void) { companionui_atualizar(1.0f / 60.0f, SDL_GetTicks()); 
 static void d_dicas(void) { dicascontrole_atualizar(1.0f / 60.0f, SDL_GetTicks()); dicascontrole_desenhar(SDL_GetTicks()); }
 static void d_vazio(void) { gfx_cor((GfxRect){ 0, 0, 2400, 1400 }, 0, 0.05f, 0.05f, 0.06f, 1); homevazio_desenhar(1.0f); }
 static void d_aviso(void) { gfx_cor((GfxRect){ 0, 0, 2400, 1400 }, 0, 0.05f, 0.05f, 0.06f, 1); m6_aviso_fim(400.0f, "Primeira linha", "Segunda linha", 1.0f); }
+static void d_confirma(void) { rewatchui_confirmar_desenhar(1.0f); }
+// Os cartoes dos numeros da temporada, na coluna da rolagem (ROL_X = 120 dos dois lados).
+static void d_numeros(void) { static NotasSecao n; SaBloco b = { .temporada = 1, .tempIdx = -1, .aberto = -1, .notas = &n };
+  gfx_cor((GfxRect){ 0, 0, 2400, 1400 }, 0, 0.05f, 0.05f, 0.06f, 1); serieaud_bloco(120.0f, 100.0f, &b, 1.0f); }
+// A folha dos enviados numa grade centrada: tela de celular 20:9 (100%) e Resolver a 90%.
+static void d_envio(void) { const float e = gfx_escala(); { int o[5]; farolenvioui_passo(1.0f / 60.0f, o, o + 1, o + 2, o + 3, o + 4); }
+  farolenvioui_desenhar(e < 1.0f ? (1920.0f / e - 1920.0f) * 0.5f : 240.0f, 0.0f, 1.0f); }
 static void d_fio(void) { sensefio_passo(1.0f / 60.0f); sensefio_desenhar((GfxRect){ 900, 620, 260, 390 }, 200.0f); }
 
 // Quem desenha estas e a Home ou a pagina do titulo, ja dentro da camada de texto delas.
@@ -90,6 +100,23 @@ static void cena(const char *nome, void (*des)(void), int lados, int centro) {
   }
 }
 
+// A caixa do que foi pintado por cima do fundo liso (a cor do canto), em px da tela.
+static void caixa(const char *nome, int limiar, int c[4]) {
+  const unsigned char *f = px + (1079 * 1920) * 4; int x, y;
+  c[0] = 1920; c[1] = 1080; c[2] = c[3] = -1;
+  for (y = 0; y < 1080; y++) for (x = 0; x < 1920; x++) { const unsigned char *p = px + ((1079 - y) * 1920 + x) * 4;
+    if (abs(p[0] - f[0]) + abs(p[1] - f[1]) + abs(p[2] - f[2]) <= limiar) continue;
+    if (x < c[0]) c[0] = x;
+    if (x > c[2]) c[2] = x;
+    if (y < c[1]) c[1] = y;
+    if (y > c[3]) c[3] = y; }
+  printf("  %s: caixa x %d..%d y %d..%d\n", nome, c[0], c[2], c[1], c[3]);
+}
+static void esperar(const char *nome, const char *que, int valor, float certo) {
+  if (fabsf(valor - certo) <= 8.0f) return;
+  printf("FALHA %s: %s em %d, esperado %.0f\n", nome, que, valor, certo); falhas++;
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS"); SDL_GLContext gl;
   if (!dir || !dir[0]) { printf("NUVIO_DADOS ausente; recusando\n"); return 2; }
@@ -125,7 +152,16 @@ int main(void) {
   { static FarolFio f; f.nEv = 1; f.liga = FFIO_PESSOA; snprintf(f.quem, sizeof f.quem, "Fulana de Tal");
     snprintf(f.ev[0].titulo, sizeof f.ev[0].titulo, "Outro titulo"); snprintf(f.ev[0].poster, sizeof f.ev[0].poster, "deploy/app/art/05.jpg"); f.ev[0].nota10 = 9;
     sensefio_mostrar(&f, "Uma frase curta", &item); cena("sensefio", d_fio, 8, 0); sensefio_apagar(); }
-  cena("home-vazia", d_vazio, 0, 0);
+  { const float e = gfx_escala_txt(); int c[4];
+    cena("home-vazia", d_vazio, 0, 0); caixa("home-vazia", 6, c); esperar("home-vazia", "o meio", (c[0] + c[2]) / 2, 960.0f);
+    cena("numeros", d_numeros, 0, 0); caixa("numeros", 6, c);
+    esperar("numeros", "a esquerda", c[0], 120.0f * e); esperar("numeros", "a direita", c[2], 1920.0f - 120.0f * e);
+    rewatchui_confirmar_abrir("tt1000001", "Titulo de teste", 20, 1, 1); cena("confirmar", d_confirma, 3, 0); caixa("confirmar", 60, c);
+    esperar("confirmar", "o meio", (c[0] + c[2]) / 2, 960.0f); esperar("confirmar", "o topo", c[1], 540.0f - 210.0f * e);
+    rewatchui_confirmar_fechar();
+    farolenvioui_abrir_lista(0); cena("envio-folha", d_envio, 0, 0); caixa("envio-folha", 60, c);
+    if (e < 1.0f) esperar("envio-folha", "a direita", c[2], 1872.0f); else esperar("envio-folha", "a esquerda", c[0], 240.0f + 1232.0f);
+    farolenvioui_fechar(); }
   cena("aviso-fim", d_aviso, 0, 1);
   trocaarte_abrir(&item); cena("trocar-arte", d_troca, 4, 0); trocaarte_fechar();
   camadaDeQuemChama = 0;
