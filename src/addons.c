@@ -4,6 +4,7 @@
 #include "plugins.h"
 #include "idbase.h"
 #include "armids.h"
+#include "idtt.h"
 #include "idcanal.h"
 #include "addonmodo.h"
 #include "idioma.h"
@@ -1998,6 +1999,12 @@ static void *buscarLegendas(void *u) {
     }
     free(server);
     if (srv && ns < 0 && !jfid_e(B.id)) prepararExtras(&B);
+    // Addon de legendas tambem casa pelo IMDb. Os extras acima ja sairam pelo id
+    // do item; daqui em diante B.id so monta o pedido.
+    if (idtt_externo(B.id)) {
+      char tt[ARM_ALT_TAM];
+      if (idtt_stream(B.id, B.tipo, idtt_chave(), tt, sizeof tt) > 0) snprintf(B.id, sizeof B.id, "%s", tt);
+    }
     B.origens = B.id[0] && !jfid_e(B.id) ? capturarPedidos(B.sessao, &B.nLotes, NULL) : NULL;
     B.lotes = calloc((size_t)(B.nLotes > 0 ? B.nLotes : 1), sizeof *B.lotes);
     if (!B.lotes) printf("[legendas] candidatos: memoria indisponivel\n");
@@ -2955,7 +2962,34 @@ struct ArmFontes {
   pthread_mutex_t trava;
   int feito, n;
   char alt[ARM_COLS + 1][ARM_ALT_TAM];
+  // Item de catalogo com id do TMDB/TVDB: o "tt" do mesmo titulo (idtt.h).
+  int ttFeito, ttRes;
+  Uint32 ttQuando;
+  char tt[ARM_ALT_TAM];
 };
+// A chave do TMDB mora em descoberta.c; sem ela (testes) nada e traduzido.
+__attribute__((weak)) const char *idtt_chave(void) { return ""; }
+
+// O "tt" do titulo da consulta, resolvido uma vez para todos os addons. "" sem
+// traducao; `*falhou` = 1 quando nao deu para saber. A falha vale 5 s: os fios
+// que esperavam nao repetem o prazo, e a segunda tentativa pergunta de novo.
+static const char *ttDaConsulta(Consulta *c, int *falhou) {
+  struct ArmFontes *arm = c->arm;
+  *falhou = 0;
+  if (!arm || !idtt_externo(c->id)) return "";
+  pthread_mutex_lock(&arm->trava);
+  if (!arm->ttFeito || (arm->ttRes < 0 && SDL_GetTicks() - arm->ttQuando > 5000u)) {
+    arm->ttRes = idtt_stream(c->id, c->tipo, idtt_chave(), arm->tt, sizeof arm->tt);
+    arm->ttFeito = 1;
+    arm->ttQuando = SDL_GetTicks();
+    printf("[addons] id do catalogo %s: %s\n", c->id,
+           arm->ttRes > 0 ? arm->tt : arm->ttRes < 0 ? "IMDb nao respondeu" : "sem IMDb");
+    fflush(stdout);
+  }
+  *falhou = arm->ttRes < 0;
+  pthread_mutex_unlock(&arm->trava);
+  return arm->ttRes > 0 ? arm->tt : "";
+}
 
 // 1 = o /stream do addon declara este prefixo; 0 = declara outros; -1 = nao disse.
 static int streamAceita(const AddonPedido *a, const char *id) {
@@ -2971,7 +3005,8 @@ static int streamAceita(const AddonPedido *a, const char *id) {
 }
 
 // Query each declared mapped namespace once; ARM returns unique alternate IDs.
-static int streamIdsExtras(Consulta *c, const AddonPedido *a, int cobreOriginal,
+// `id` e o da consulta, ou o "tt" dele (ttDaConsulta): o mesmo para todos os addons.
+static int streamIdsExtras(Consulta *c, const AddonPedido *a, const char *id, int cobreOriginal,
                            char (*out)[ARM_ALT_TAM]) {
   struct ArmFontes *arm = c->arm;
   int n = 0, k;
@@ -2979,10 +3014,10 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, int cobreOriginal,
 
   // Avoid ARM when the addon accepts only the original namespace.
   { int precisa = 0;
-    if ((!cobreOriginal || !idbase_e_imdb(c->id)) && streamAceita(a, "tt1") == 1) precisa = 1;
+    if ((!cobreOriginal || !idbase_e_imdb(id)) && streamAceita(a, "tt1") == 1) precisa = 1;
     for (k = 0; k < ARM_COLS && !precisa; k++) {
       char amostra[32];
-      if (cobreOriginal && !strncmp(c->id, arm_prefixo(k), strlen(arm_prefixo(k)))) continue;
+      if (cobreOriginal && !strncmp(id, arm_prefixo(k), strlen(arm_prefixo(k)))) continue;
       snprintf(amostra, sizeof amostra, "%s1", arm_prefixo(k));
       if (streamAceita(a, amostra) == 1) precisa = 1;
     }
@@ -2990,7 +3025,7 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, int cobreOriginal,
   pthread_mutex_lock(&arm->trava);
   if (!arm->feito) {
     arm->feito = 1;
-    arm->n = arm_ids_stream(c->id, c->tipo, arm->alt, ARM_COLS + 1);
+    arm->n = arm_ids_stream(id, c->tipo, arm->alt, ARM_COLS + 1);
     if (arm->n > 0) {
       printf("[addons] ARM: %d ids do mesmo titulo para as fontes\n", arm->n);
       fflush(stdout);
@@ -2998,7 +3033,7 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, int cobreOriginal,
   }
   pthread_mutex_unlock(&arm->trava);
   for (k = 0; k < arm->n && n < ARM_COLS + 1; k++) {
-    if (!strcmp(c->id, arm->alt[k]) || streamAceita(a, arm->alt[k]) != 1) continue;
+    if (!strcmp(id, arm->alt[k]) || streamAceita(a, arm->alt[k]) != 1) continue;
     snprintf(out[n++], ARM_ALT_TAM, "%s", arm->alt[k]);
   }
   return n;
@@ -3092,7 +3127,7 @@ static int candidatoStream(const AddonPedido *p, const char *tipo, const char *i
   if (aceitaStream(p, tipo, id)) return 1;
   if (!aceitaStream(p, tipo, NULL) ||
       (strcmp(tipo, "movie") && strcmp(tipo, "series")) ||
-      (!idbase_e_imdb(id) && !arm_id_anime(id))) return 0;
+      (!idbase_e_imdb(id) && !arm_id_anime(id) && !idtt_externo(id))) return 0;
   if (streamAceita(p, "tt1") == 1) return 1;
   for (int k = 0; k < ARM_COLS; k++) {
     char sample[32];
@@ -3226,6 +3261,7 @@ typedef struct {
   const AddonPedido *a;
   Uint32 inicio;
   int prazoS, ac, nExtra, xi;
+  const char *id;            // o id que o addon recebeu no pedido principal
   char extra[ARM_COLS + 1][ARM_ALT_TAM];
   Stream *l;
   int n, respondeu, falhaVod, falhas, recusaVod;
@@ -3262,7 +3298,7 @@ static int avisoDeErroVod(const char *corpo) {
 static void *fioIdsExtras(void *u) {
   IdsExtras *x = u;
   char url[NV_ADDON_PEDIDO_MAX], idX[3 * IDCANAL_LONGO_MAX + 1];
-  if (x->ac == 1) { x->nExtra = streamIdsExtras(x->c, x->a, 1, x->extra); x->xi = 0; }
+  if (x->ac == 1) { x->nExtra = streamIdsExtras(x->c, x->a, x->id, 1, x->extra); x->xi = 0; }
   for (; x->xi < x->nExtra && !consultaCancelada(x->c); x->xi++) {
     char *cx;
     Stream *ax = NULL;
@@ -3362,8 +3398,18 @@ static void *fioFontes(void *u) {
     int nExtra = 0, xi = 0, ac = -1;
     int vod = !strcmp(c->tipo, "movie") || !strcmp(c->tipo, "series");
     if (vod) ac = streamAceita(origem, c->id);
+    // Titulo com id do TMDB/TVDB: quem nao declara esse id recebe o "tt", e dai
+    // em diante e a consulta de um titulo do IMDb.
+    if (vod && ac != 1 && idtt_externo(c->id)) {
+      int falhou = 0;
+      const char *tt = ttDaConsulta(c, &falhou);
+      if (consultaCancelada(c)) continue;
+      if (tt[0]) { primario = tt; ac = streamAceita(origem, tt); }
+      // Sem saber o IMDb nao se diz que o addon "nao tem este titulo".
+      else if (falhou && ac == 0) continue;
+    }
     if (ac == 0) {
-      nExtra = streamIdsExtras(c, origem, 0, extra);
+      nExtra = streamIdsExtras(c, origem, primario, 0, extra);
       if (!nExtra) { c->baldes[meu].respondeu = 1; continue; }
       primario = extra[0]; xi = 1;
     }
@@ -3392,7 +3438,7 @@ static void *fioFontes(void *u) {
     if (exUsar) {
       memset(&ex, 0, sizeof ex);
       atomic_init(&ex.parar, 0);
-      ex.c = c; ex.a = origem; ex.inicio = inicioAddon; ex.prazoS = prazoS; ex.ac = ac;
+      ex.c = c; ex.a = origem; ex.inicio = inicioAddon; ex.prazoS = prazoS; ex.ac = ac; ex.id = primario;
       ex.nExtra = nExtra; ex.xi = xi;
       memcpy(ex.extra, extra, sizeof ex.extra);
       exVivo = pthread_create(&exFio, NULL, fioIdsExtras, &ex) == 0;
