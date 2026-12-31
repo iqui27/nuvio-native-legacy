@@ -74,6 +74,10 @@ typedef struct {
 // Mesmos limites de texto que o Worker. Falas excluidas ficam no original.
 int ialegenda_fala_valida(const char *texto);
 
+// Endpoint do modelo configurado e conferencia do lote pronto para o cache.
+int  ialegenda_traducao_modelo(char *dst, size_t cap);
+int  ialegenda_traducao_mesmo_modelo(const char *modelo);
+
 // Pede a traducao de uma janela de falas en->pt-BR. Exige consentimento;
 // sem ele devolve 0 e nada e enviado. `geracao` invalida em salto/troca.
 // Uma janela por vez em voo; pedir de novo substitui (a anterior morre).

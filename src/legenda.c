@@ -24,6 +24,7 @@ static unsigned geracaoMkv, donoMkv, revisaoMkv;
 // inteiro, a cada quadro.
 static double maiorDur;
 static int docAss;   // the current document is ASS/SSA (sob trava)
+static char externaIdioma[24];
 static int externaIngles; // pertence a geracao, sob a mesma trava dos cues
 static void (*observadorTroca)(void);
 
@@ -1497,7 +1498,7 @@ unsigned legenda_ingles_ativa(void) {
   return g;
 }
 
-int legenda_ingles_copiar(unsigned dono, LegendaCue **saida) {
+int legenda_ingles_copiar(unsigned dono, LegendaCue **saida, char idioma[24]) {
   int n = 0;
   if (!saida) return 0;
   *saida = NULL;
@@ -1509,9 +1510,10 @@ int legenda_ingles_copiar(unsigned dono, LegendaCue **saida) {
   LegendaCue *v = malloc((size_t)n * sizeof *v);
   if (!v) return 0;
   pthread_mutex_lock(&trava);
-  if (ligada && externaIngles && !docAss && dono == geracao && n == nCues)
+  if (ligada && externaIngles && !docAss && dono == geracao && n == nCues) {
     memcpy(v, cues, (size_t)n * sizeof *v);
-  else n = 0;
+    memcpy(idioma, externaIdioma, sizeof externaIdioma);
+  } else n = 0;
   pthread_mutex_unlock(&trava);
   if (!n) free(v);
   else *saida = v;
@@ -1533,6 +1535,7 @@ unsigned legenda_carregar_idioma(const char *url, const char *idioma, LegendaBai
     p->pre = downloadSessao(url);
   }
   ligada=1;p->g=++geracao;free(cues);cues=NULL;nCues=0;maiorDur=0;docAss=0;
+  memcpy(externaIdioma, p->idioma, sizeof externaIdioma);
   externaIngles = ingles(p->idioma);
   corpoGuardar(NULL, 0);
   pthread_mutex_unlock(&trava);

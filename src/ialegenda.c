@@ -85,6 +85,7 @@ static char     traIds[IALEG_MAX_FALAS][24];
 static char    *traTextos[IALEG_MAX_FALAS];   // malloc cada, NULL = sem traducao
 static int      traN;
 static unsigned traGenResposta;
+static char traUrl[448];
 static int64_t tentarApos; // Retry-After pode chegar a INT_MAX mesmo em TVs de 32 bits.
 static uint64_t cotaIdentidade;
 static int cotaPerfil;
@@ -282,6 +283,25 @@ static int iaBase(char *dst, size_t cap) {
 #endif
   else return 0;
   return dst[0] != 0;
+}
+
+// O Worker nao divulga o modelo. Sua identidade local e a versao do
+// contrato e o servidor. A chave pessoal nunca participa do cache.
+int ialegenda_traducao_modelo(char *dst, size_t cap) {
+  char chave[IALEG_BYOK_CHAVE_MAX], base[416];
+  int direto = iaChaveGemini(chave, sizeof chave);
+  iaZerar(chave, sizeof chave);
+  if (!direto && !iaBase(base, sizeof base)) return 0;
+  int n = direto ? snprintf(dst, cap, "%s", IALEG_GEMINI_URL)
+                 : snprintf(dst, cap, "%s/v1/ia/traduzir", base);
+  return n > 0 && (size_t)n < cap;
+}
+
+int ialegenda_traducao_mesmo_modelo(const char *modelo) {
+  pthread_mutex_lock(&trava);
+  int mesmo = traEstado == IALEG_PRONTO && !strcmp(traUrl, modelo);
+  pthread_mutex_unlock(&trava);
+  return mesmo;
 }
 
 static int iaMesmoServidor(const char *url, const char *rota) {
@@ -922,6 +942,7 @@ int ialegenda_traducao_pedir(const char *conjunto, const IaLegFala *falas, int n
   j->gen = traGeracao;
   traEstado = IALEG_PENDENTE;
   for (int i = 0; i < IALEG_MAX_FALAS; i++) { free(traTextos[i]); traTextos[i] = NULL; }
+  memcpy(traUrl, j->url, sizeof traUrl);
   traN = n;
   memcpy(traIds, j->ids, sizeof j->ids);
   pthread_mutex_unlock(&trava);

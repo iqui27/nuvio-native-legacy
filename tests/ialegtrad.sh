@@ -10,4 +10,4 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 "${CC:-cc}" "${flags[@]}" tests/ialegtrad.c src/ialegtrad_base.c src/ialegtrad_lote.c src/aiojson.c src/legenda.c src/linguas.c src/js.c src/assrender.c src/assperf.c src/asspeso.c src/assfios.c src/watchstate.c -Isrc \
   -I"$sdl/include" $(pkg-config --cflags sdl2 2>/dev/null || true) \
   "$strip" -o "$work/t" -lm 2>&1 | grep -E "error" | head -5 || true
-[ -x "$work/t" ] && "$work/t" && echo "PASS: ialegtrad"
+[ -x "$work/t" ] && PASTA_TRAD="$work" "$work/t" && echo "PASS: ialegtrad"

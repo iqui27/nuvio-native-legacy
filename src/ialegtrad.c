@@ -51,6 +51,11 @@ static int tradAutorizada(void) {
   return ialegenda_consentimento() && farolconsent_llm_ativo();
 }
 
+#if defined(NV_TPK) || defined(NV_WEBOS) || defined(NV_ANDROID) || defined(NV_TESTE_CACHE_TRAD)
+#define TRAD_CACHE
+#include "ialegtrad_cache.inc"
+#endif
+
 void ialegtrad_definir_fluxo(int fluxo) {
   fluxoTeste = fluxo == IALEGTRAD_FLUXO_EPISODIO;
 }
@@ -71,6 +76,9 @@ static void parar(TradEstado fim) {
   if (fim == TRAD_PARADO) legenda_observar_troca(NULL);
   legenda2_remover_traducao();
   secundaria = legenda2_selecao();
+#endif
+#ifdef TRAD_CACHE
+  cacheFechar();
 #endif
   ialegtrad_liberar_lote(&ativo);
   traduzidoN = pendN = faltaPublicar = 0;
@@ -110,6 +118,9 @@ static int atualizarEmbutida(unsigned origem) {
     return 0;
   revisaoCapturada = revisao;
   proximaBusca = -1;
+#ifdef TRAD_CACHE
+  if (!cacheAplicar()) return 0;
+#endif
   return 1;
 }
 #endif
@@ -206,8 +217,8 @@ int ialegtrad_cobre(double posOriginal) {
   return cobre;
 }
 
-// Recebe a posse da copia. Nunca guarda o arquivo bruto nem grava em disco.
-static int iniciar(LegendaCue *lidos, int n, unsigned origem, unsigned destino) {
+// Recebe a posse da copia. Nunca guarda o arquivo bruto.
+static int iniciar(LegendaCue *lidos, int n, unsigned origem, unsigned destino, const char *idioma) {
   primaria = origem;
   secundaria = destino;
 #ifndef NV_TESTE_IALEGENDA
@@ -232,6 +243,19 @@ static int iniciar(LegendaCue *lidos, int n, unsigned origem, unsigned destino) 
   }
   sessao++;
   estado = TRAD_ARMADO;
+#ifdef TRAD_CACHE
+  cacheAbrir(ativo.original ? legenda_documento_info(ativo.original)->idioma : idioma);
+  if (!selecaoAtual() || !tradAutorizada()) {
+    parar(TRAD_PARADO);
+    return 0;
+  }
+  if (!cacheAplicar()) {
+    estado = TRAD_FALHOU;
+    return 0;
+  }
+#else
+  (void)idioma;
+#endif
   return 1;
 }
 
@@ -271,6 +295,7 @@ int ialegtrad_permitir(int permitir) {
   if (origem) {
     ialegenda_definir_consentimento(1);
     if (tradAutorizada()) {
+      char idioma[24] = {0};
       LegendaCue *lidos = NULL;
       int n = 0;
 #ifndef NV_TESTE_IALEGENDA
@@ -278,8 +303,8 @@ int ialegtrad_permitir(int permitir) {
         atualizarEmbutida(origem);
       else
 #endif
-        n = legenda_ingles_copiar(origem, &lidos);
-      ok = iniciar(lidos, n, origem, destino);
+        n = legenda_ingles_copiar(origem, &lidos, idioma);
+      ok = iniciar(lidos, n, origem, destino, idioma);
     }
   }
   pthread_mutex_unlock(&travaTrad);
@@ -315,7 +340,7 @@ void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double dura
   if (tradAutorizada() && ingles && corpo && *corpo && !legenda_eh_ass(corpo)) {
     LegendaCue *lidos = NULL;
     int n = legenda_extrair_srt(corpo, &lidos);
-    iniciar(lidos, n, 0, destino);
+    iniciar(lidos, n, 0, destino, idiomaFaixa);
   }
   pthread_mutex_unlock(&travaTrad);
 }
@@ -379,6 +404,11 @@ static int colher(void) {
   if (st == IALEG_COTA) return -1;
   if (st == IALEG_DESLIGADA) return -2;
   if (st != IALEG_PRONTO) return 0;
+#ifdef TRAD_CACHE
+  uint64_t ids[TRAD_JANELA];
+  for (int q = 0; q < pendN; q++)
+    ids[q] = cacheFala(cacheTrad.chave, &ativo.cues[pendentes[q]]);
+#endif
   for (int q = 0; q < pendN; q++) {
     int i = pendentes[q];
     char id[24];
@@ -386,6 +416,9 @@ static int colher(void) {
     if (!ialegenda_traducao_texto(gen, id, ativo.cues[i].texto, sizeof ativo.cues[i].texto)) return 0;
     ativo.traduzido[i] = (unsigned short)++traduzidoN;
   }
+#ifdef TRAD_CACHE
+  cacheGravar(ids);
+#endif
   pendN = 0;
   ialegenda_traducao_cancelar(); // ja aplicado, liberar a copia da resposta
   return publicar();

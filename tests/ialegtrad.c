@@ -3,12 +3,28 @@
 // mento desligado nao envia nada, salto cancela e rearma, somente o trecho
 // traduzido entra na segunda faixa. Nenhum byte de rede real.
 #include "../src/ialegenda.c"
+#define NV_TESTE_CACHE_TRAD
 #include "../src/ialegtrad.c"
 #include "ialegtrad_base.h"
 #include "ialegtrad_lote.h"
 #include "linguas.h"
+#include "catalogo.h"
+#include <utime.h>
+#include <sys/stat.h>
 #include <assert.h>
 #include <unistd.h>
+
+static int episodioTeste = 1, perfilTeste = 1;
+static const char *pastaTeste;
+const char *dados_dir(void) { return pastaTeste; }
+int perfis_ativo(void) { return perfilTeste; }
+unsigned long long farolconsent_identidade(int *via, unsigned long long *g) { return 1; }
+int player_indice(void) { return 0; }
+void player_episodio_atual(int *t, int *e) { *t = 1; *e = episodioTeste; }
+const CatItem *cat_item(int i) {
+  static const CatItem item = {.imdb = "tt123"};
+  return &item;
+}
 
 // ---- poster simulado: traduz ecoando "PT:<texto>" para cada id ------------
 int farolconsent_llm_ativo(void) { return 1; }
@@ -420,6 +436,79 @@ static void passadoPertoPrimeiro(void) {
   printf("PASS: episodio inteiro cobre o passado do mais perto para o mais longe\n");
 }
 
+static void provarCache(void) {
+  zerar();
+  pastaTeste = getenv("PASTA_TRAD");
+  assert(pastaTeste);
+  chaveModo = 1;
+  ialegenda_definir_consentimento(1);
+  ialegtrad_alimentar(srt, "eng", 200);
+  reproduzir(157, 158, 0.5);
+  assert(traduzidoN == 5 && chamadas == 1);
+  zerar();
+  episodioTeste++;
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(!traduzidoN);
+  episodioTeste--;
+  perfilTeste++;
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(!traduzidoN);
+  perfilTeste--;
+  ialegtrad_alimentar(srt, "en-US", 200);
+  assert(!traduzidoN);
+  chaveModo = 0;
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(!traduzidoN);
+  chaveModo = 1;
+  char *fala = strstr(srt, "Hello");
+  *fala = 'Y';
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(!traduzidoN);
+  *fala = 'H';
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(traduzidoN == 5 && ialegtrad_cobre(151));
+  assert(!strcmp(ativo.cues[15].texto, "PT:Hello world cue 15"));
+  ialegtrad_quadro(157);
+  assert(!pendN && !chamadas);
+  ialegtrad_quadro(0);
+  assert(pendN == 15);
+  reproduzir(0, 1, 0.5);
+  assert(traduzidoN == 20 && chamadas == 1);
+  zerar();
+  ialegtrad_alimentar(srt, "eng", 200);
+  ialegtrad_quadro(0);
+  assert(!pendN && !chamadas && traduzidoN == 20 && ialegtrad_cobre(1));
+  zerar();
+  // Envelhece a primeira entrada para tornar a expulsao deterministica.
+  char caminho[1024];
+  snprintf(caminho, sizeof caminho, "%s/ialeg-00.bin", pastaTeste);
+  struct stat st;
+  assert(!stat(caminho, &st) && st.st_size > 1);
+  assert(!truncate(caminho, st.st_size - 1));
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(traduzidoN == 19 && !ativo.traduzido[14]);
+  zerar();
+  struct utimbuf antigo = {1, 1};
+  assert(!utime(caminho, &antigo));
+  for (episodioTeste = 2; episodioTeste <= 13; episodioTeste++) {
+    ialegtrad_alimentar(srt, "eng", 200);
+    ialegtrad_quadro(157);
+    unsigned gen;
+    assert(esperarTraducao(&gen) == IALEG_PRONTO);
+    ialegtrad_quadro(157);
+    assert(traduzidoN == 5);
+  }
+  episodioTeste = 1;
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(!traduzidoN);
+  episodioTeste = 2;
+  ialegtrad_alimentar(srt, "eng", 200);
+  assert(traduzidoN == 5);
+  zerar();
+  puts("PASS: limite do cache expulsa a faixa mais antiga");
+  puts("PASS: cache parcial, isolamento e reabertura completa sem rede");
+}
+
 int main(void) {
   planejarLotes();
   passadoPertoPrimeiro();
@@ -653,6 +742,7 @@ int main(void) {
   }
 
   provarByok();
+  provarCache();
 
   printf("ialegtrad: ok\n");
   return 0;
