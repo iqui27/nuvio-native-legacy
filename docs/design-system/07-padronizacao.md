@@ -125,7 +125,7 @@ Decidida sobre as pranchas «Decisão · Linha / Abas / Fundo / Estado / Selo / 
 | Selo do DESIGN.md em Detalhes e Guia de addons | `badge_desenhar` 28/21 em `detail.c`; `chip` 42/26 em `addonguia.c:158` | 30, pílula, 16/600, padding 14. Os outros selos ficam |
 | Letra ≥ 14 fora da prévia | `TXT_AJ_MINI12` em `desempenho.c`, `diagnostico_ilha.inc`, `ajustes_ux_guia.inc`; `TXT_VOD_13M/13B` em `guiapecas.c`, `tecladocel.c`, `ajustes_pecas.inc`; `TXT_MONO13` em `registro_*.inc` | 14 (`TXT_PAPEL_MIN`). `ajustes_ux_previa.inc` e `estreia21_ui_previa.inc` ficam |
 | Canto do cartaz segue o ajuste | Biblioteca `NV_R_TILE` 20 (`biblioteca.c:5962,6594`); `PN_CARTAZ_R` 16 e `pn_cartaz_raio`; `bt_ergue` com `NV_R_CARD` no Cinema | `ajustes_raio_poster_px()` |
-| Margem 120/104 · 96 | `NV_MARGEM_X/Y` 80/60 no Guia de TV (`guia.c:133-134`), Diagnóstico (`diagnostico.c:2589-3241`), Agenda, Addons, lembrete; `NV_SP_TV_SAFE` 48 no Hub (`aiostreamsui.c:201`), Biblioteca, Grupo, Companion, Farol | página com menu `NV_CONTENT_PAD` 120 / 104; tela cheia 96. Conferir cada tela antes: algumas usam 48 como respiro interno, não como margem |
+| Margem 120/104 · 96 | `NV_MARGEM_X/Y` 80/60 no Guia de TV (`guia.c:133-134`), Diagnóstico (`diagnostico.c:2589-3241`), Agenda, Addons, lembrete; `NV_SP_TV_SAFE` 48 no Hub (`aiostreamsui.c:201`), Biblioteca, Grupo, Companion, Farol | página com menu `NV_CONTENT_PAD` 120 à esquerda e `NV_LEGACY_CONTENT_RIGHT` 104 à direita; tela cheia 96. Conferir cada tela antes: algumas usam 48 como respiro interno, não como margem |
 | Gesto parado | `pn_pose` sobe `NV_MV_FOCO_LIFT` (`padrao_nuvio.h:171`); `bt_ergue` sobe e anda 9 px (`detail_troca.inc:221-237`) | sem subida nem passo; cartaz só escala 1,08 |
 | Discreto 4 px | `pn_foco` +2 px (`padrao_nuvio.h:196`); `plrui_cresce`/`tfCresce` até 6% (`folhatv.h:290-294`) | branco 17%, 4 px maior, em toda peça |
 
@@ -159,8 +159,8 @@ Decidida sobre as pranchas «Decisão · Linha / Abas / Fundo / Estado / Selo / 
 - [ ] Mudar o ajuste e ver todas as telas acompanharem
 
 ### PR 11 · Margem
-- [ ] Guia de TV, Diagnóstico, Agenda, Addons: 80/60 → 96 ou 120/104 conforme a tela
-- [ ] Hub: 48 → 120/104
+- [ ] Guia de TV, Diagnóstico, Agenda, Addons: 80/60 → 96 (tela cheia) ou 120 esq. · 104 dir. (página)
+- [ ] Hub: 48 → 120 esq. · 104 dir.
 - [ ] Apagar `NV_MARGEM_*` e o uso de `NV_SP_TV_SAFE` como margem de tela
 
 ### PR 12 · Gesto do foco
