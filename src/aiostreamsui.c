@@ -199,18 +199,36 @@ static int  hub4PairEvento(const SDL_Event *e);
 static void hub4PairAtualizar(float dt, Uint32 agora);
 static void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint32 agora);
 // HUB-1 layout, typography, surface tokens, motion (MV-01/MV-02/MV-08) & W1WJJ Pergunta.
-#define HUB_RAIL_X           NV_CONTENT_PAD
+// INTERFACE MENOR QUE 100% (escala.h): o Hub inteiro desenha entre HUB_INI e HUB_FIM, na tela
+// virtual. As margens ficam no mesmo pixel (120 esq. / 104 dir.) e a largura que sobra vai para a lista.
+static float hubFator(void) { float t = gfx_escala_txt(); return t < 1.0f ? t : 1.0f; }
+static float hubTxtK(void) { return gfx_escala_txt() / hubFator(); }
+static float hubLigar(void) {
+  float ant = gfx_escala_txt_entrar();
+  if (gfx_escala_txt() >= 1.0f) gfx_escala_sair(ant);
+  return ant;
+}
+#define HUB_INI()            float hubAnt_ = hubLigar()
+#define HUB_FIM()            gfx_escala_sair(hubAnt_)
+#define HUB_ANC(v)           ((v) / hubFator())   /* px da tela real, em unidades da camada */
+#define HUB_DW               (NV_LAYOUT_REAL_W / hubFator() - NV_LAYOUT_REAL_W)
+#define HUB_DH               (NV_LAYOUT_REAL_H / hubFator() - NV_LAYOUT_REAL_H)
+#define HUB_DIR              (HUB_DW - (HUB_ANC(NV_LEGACY_CONTENT_RIGHT) - NV_LEGACY_CONTENT_RIGHT))
+#define HUB_PE               (HUB_DH - (HUB_ANC(80.0f) - 80.0f))
+#define HUB_SOBRA            (HUB_DIR - (HUB_ANC(NV_CONTENT_PAD) - NV_CONTENT_PAD))
+#define HUB_TOPO             (HUB_ANC(REL_TOPO) - REL_TOPO)
+#define HUB_RAIL_X           HUB_ANC(NV_CONTENT_PAD)
 #define HUB_RAIL_W           88.0f
 #define HUB_ISLAND_Y         120.0f
-#define HUB_ISLAND_H         880.0f
-#define HUB_LIST_X           232.0f
-#define HUB_LIST_W           704.0f
-#define HUB_INSP_X           960.0f
+#define HUB_ISLAND_H         (880.0f + HUB_PE)
+#define HUB_LIST_X           (HUB_RAIL_X + 112.0f)
+#define HUB_LIST_W           (704.0f + HUB_SOBRA)
+#define HUB_INSP_X           (960.0f + HUB_DIR)
 #define HUB_INSP_W           856.0f
-#define HUB_WIDE_W           1584.0f
+#define HUB_WIDE_W           (1584.0f + HUB_SOBRA)
 #define HUB_INSP_PAD         28.0f
 #define HUB_TITULO           ((TxtEstilo)TXT_VOD_32S)   /* titulo de ilha */
-#define HUB_WIZ_X            1048.0f   /* painel do assistente; a cena fica solta a esquerda */
+#define HUB_WIZ_X            (1048.0f + HUB_DIR)   /* painel do assistente; a cena fica solta a esquerda */
 #define HUB_WIZ_W            768.0f
 #define HUB_W1WJJ_ACT_SLOT_H 72.0f
 #define HUB_W1WJJ_ACT_TOP_GAP 12.0f
