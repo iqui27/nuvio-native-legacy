@@ -12,6 +12,12 @@
 const LegUiCand *ialegtrad_base(const LegUiCand *faixas, int n,
                               const char *id, const char *idioma);
 
+// Lista os indices das candidatas a base de traducao em ingles, embutidas
+// primeiro e depois as dos addons, na ordem dada. Mesmo filtro de
+// ialegtrad_base (dialogo original em SRT/VTT, ou ASS embutida). Devolve a
+// quantidade preenchida, no maximo `max`. So consulta; nao seleciona nada.
+int ialegtrad_base_listar(const LegUiCand *faixas, int n, int *sai, int max);
+
 // Antes de iniciar o mkvass, vincula a escolha ao dono do primeiro lote.
 void ialegtrad_overlay(const VideoFaixa *faixa);
 

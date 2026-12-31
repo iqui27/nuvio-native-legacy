@@ -30,6 +30,24 @@ const LegUiCand *ialegtrad_base(const LegUiCand *faixas, int n,
   return addon;
 }
 
+int ialegtrad_base_listar(const LegUiCand *faixas, int n, int *sai, int max) {
+  int total = 0, i;
+  if (!faixas || !sai || max <= 0) return 0;
+  for (i = 0; i < n && total < max; i++) {
+    const LegUiCand *f = &faixas[i];
+    if (!f->embutida || !ling_tem_nome(f->idioma) || !ling_casa(f->idioma, "en") || !dialogoOriginal(f)) continue;
+    sai[total++] = i;
+  }
+  { int a0 = total;
+    for (i = 0; i < n && total < max; i++) {
+      const LegUiCand *f = &faixas[i];
+      if (f->embutida || !ling_tem_nome(f->idioma) || !ling_casa(f->idioma, "en") || !dialogoOriginal(f)) continue;
+      sai[total++] = i;
+    }
+    (void)a0; }
+  return total;
+}
+
 int ialegtrad_capturar_embutida(IaLegTradLote *lote, uint64_t sessao, unsigned geracao,
                                const LegUiCand *ativa, const char *id, const char *idioma) {
   if (!lote || !sessao || !geracao || !id || !*id) return 0;

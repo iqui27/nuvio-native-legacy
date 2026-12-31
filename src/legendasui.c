@@ -16,6 +16,7 @@
 #include "escala.h"
 #include "catalogo.h"
 #include "legauto.h"
+#include "ialegtrad_base.h"
 #include "video.h"
 #include "tbburn.h"
 #include "ponteiro.h"
@@ -274,7 +275,7 @@ static void iniciarBuscaManual(void) {
 // LR_MANTER_TEMP (2.1): keeps a temporary subtitle on.
 typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_IDIOMA,
                LR_QUEIMAR, LR_QSEG, LR_QFAIXA, LR_MANTER_TEMP, LR_BUSCAR,
-               LR_SEGUNDA, LR_ESTILO, LR_AUDIO, LR_TRAD } LuiTipo;
+               LR_SEGUNDA, LR_ESTILO, LR_AUDIO, LR_TRAD, LR_TBASE } LuiTipo;
 
 static const char *(*tradResumo)(void);
 static void (*tradAbrir)(void);
@@ -409,6 +410,22 @@ static uint64_t recAssinatura(void) {
 static int temIdioma(int slot) {
   const char *p = prefLinha(slot);
   return p[0] && strcmp(p, "forced") && strcmp(p, "*");
+}
+
+
+// A linha Traduzir lista as faixas de ingles que podem ser a base (#1538):
+// embutidas primeiro, depois as dos addons, so quando a traducao ainda nao
+// esta ativa. OK escolhe a faixa e abre a folha de traducao num toque so.
+static void linhasBaseTraducao(const char *prefixo) {
+  int idx[6], n, i;
+  if (!tradAbrir || legenda2_traduzida()) return;
+  n = ialegtrad_base_listar(cand, nCand, idx, 6);
+  for (i = 0; i < n; i++) {
+    char k[96];
+    snprintf(k, sizeof k, "%s%s", prefixo, cand[idx[i]].id);
+    linhaFixa(LR_TBASE, 0, k);
+    linhas[nLinhasV - 1].cand = idx[i];
+  }
 }
 
 static void linhaCandidata(int i, int slot, const char *chave) {
@@ -698,7 +715,7 @@ static void montarLinhas(void) {
     if (estadoSync(1)) linhaFixa(LR_SYNC, 1, "sync|s");
     // Secao 3: Mais (Segunda legenda >, Buscar online >, Todas >, Estilo >, Audio >)
     linhaFixa(LR_SEGUNDA, 1, "segunda");
-    if (tradResumo && tradResumo()) linhaFixa(LR_TRAD, 0, "traducao");
+    if (tradResumo && tradResumo()) { linhaFixa(LR_TRAD, 0, "traducao"); linhasBaseTraducao("tb|"); }
     if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "buscar");
     linhaFixa(LR_MAIS, 0, "mais");
     linhaFixa(LR_ESTILO, 0, "estilo");
@@ -709,7 +726,7 @@ static void montarLinhas(void) {
     linhaFixa(LR_ALVO, alvo, "m|alvo");
     if (!alvo || !legenda2_traduzida()) linhaFixa(LR_ATRASO, alvo, "m|atraso");
     linhaFixa(LR_NENHUMA, alvo, "m|-");
-    if (!alvo && tradResumo && tradResumo()) linhaFixa(LR_TRAD, 0, "m|traducao");
+    if (!alvo && tradResumo && tradResumo()) { linhaFixa(LR_TRAD, 0, "m|traducao"); linhasBaseTraducao("m|tb|"); }
     if (!alvo && queimarVisivel()) linhaFixa(LR_QUEIMAR, 0, "m|queimar");
     if (!alvo && faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     if (estadoSync(alvo)) linhaFixa(LR_SYNC, alvo, alvo ? "m|sync|s" : "m|sync|p");
@@ -1090,6 +1107,10 @@ int legendasui_evento(const SDL_Event *e) {
         montarLinhas();
         break;
       case LR_CAND: escolher(l->slot, l->cand >= 0 ? &cand[l->cand] : NULL); break;
+      case LR_TBASE:
+        escolher(0, l->cand >= 0 ? &cand[l->cand] : NULL);
+        if (tradAbrir) tradAbrir();
+        break;
       case LR_ALVO: alvo = !alvo; break;
       case LR_ATRASO: break;
       case LR_SYNC: {
@@ -1161,12 +1182,12 @@ static int luModoP4a(void) { return !mais && !ver && !telefoneui_ativo(); }
 #define LU_P4A_ROW_H  55.0f
 static int luSecaoDe(LuiTipo t) {
   if (t == LR_ATRASO || t == LR_SYNC) return 1;
-  if (t == LR_TRAD || t == LR_SEGUNDA || t == LR_BUSCAR || t == LR_MAIS || t == LR_ESTILO || t == LR_AUDIO) return 2;
+  if (t == LR_TRAD || t == LR_TBASE || t == LR_SEGUNDA || t == LR_BUSCAR || t == LR_MAIS || t == LR_ESTILO || t == LR_AUDIO) return 2;
   return 0;
 }
 static float luAlturaLinhaP4a(const LuiLinha *l) {
   if (!l) return LU_P4A_ROW_H;
-  if (l->tipo == LR_IDIOMA || l->tipo == LR_CAND) return LU_P4A_TRK_H;
+  if (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_TBASE) return LU_P4A_TRK_H;
   return LU_P4A_ROW_H;
 }
 static int luInicioSecao(int i) {
@@ -1457,6 +1478,7 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
       else { snprintf(sub, ts, "%+.2f s", v / 1000.0f); plrui_decimal(sub); }
       *icone = "aj_clock";
       break; }
+    case LR_TBASE:
     case LR_CAND:
       if (!c) break;
       *idioma = c->idioma;

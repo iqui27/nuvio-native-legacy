@@ -728,6 +728,59 @@ int main(void) {
   assert(tecla(SDLK_RETURN) == LEGUI_TRATADO && tradVezes == 2);
   legendasui_abrir_segunda();
   assert(mais && alvo && linhaDe("m|traducao") < 0);
+  // A linha Traduzir lista as bases em ingles (#1538): embutida primeiro,
+  // depois addon, e so com a traducao inativa. OK escolhe e abre a folha.
+  tradBloqueada = 0;
+  nEmb = 2;
+  faixa(0, 1, "en", "English", "S_TEXT/UTF8", 0);
+  faixa(1, 2, "pt", "Português", "S_TEXT/UTF8", 0);
+  nAdd = 3;
+  addon(0, "en", "OpenSubtitles", "Show.S01E01.srt", "https://h.invalid/en1");
+  addon(1, "en", "Subs.ro", "", "https://h.invalid/en2");   // sem formato: fora
+  addon(2, "pt", "OpenSubtitles", "Show.S01E01.pt.srt", "https://h.invalid/pt1");
+  escolhidaEmb = -99; escolhidasExt = 0; sec[0] = 0;
+  legendasui_abrir();
+  { int idx[8], nT = 0, k;
+    for (k = 0; k < nLinhasV; k++) if (linhas[k].tipo == LR_TBASE) idx[nT++] = linhas[k].cand;
+    assert(nT == 2);                                     // embutida en + addon en SRT
+    assert(cand[idx[0]].embutida && !cand[idx[1]].embutida);
+    assert(!strcmp(cand[idx[0]].idioma, "en") && !strcmp(cand[idx[1]].idioma, "en"));
+    int antes = tradVezes, linha = -1;
+    for (k = 0; k < nLinhasV; k++) if (linhas[k].tipo == LR_TBASE) { linha = k; break; }
+    focar(linha);
+    assert(tecla(SDLK_RETURN) == LEGUI_TRATADO);
+    assert(tradVezes == antes + 1);                      // abriu a folha no mesmo toque
+    assert(escolhidaEmb == 0);                           // escolheu a embutida en
+    // A segunda base e a do addon.
+    for (k = 0; k < nLinhasV; k++) if (linhas[k].tipo == LR_TBASE && !cand[linhas[k].cand].embutida) { linha = k; break; }
+    focar(linha);
+    int extAntes = escolhidasExt;
+    assert(tecla(SDLK_RETURN) == LEGUI_TRATADO);
+    assert(escolhidasExt == extAntes + 1 && tradVezes == antes + 2); }
+  // Com a traducao ativa as bases nao aparecem.
+  snprintf(sec, sizeof sec, "traduzida");
+  legendasui_abrir();
+  { int k, nT = 0;
+    for (k = 0; k < nLinhasV; k++) if (linhas[k].tipo == LR_TBASE) nT++;
+    assert(nT == 0); }
+  sec[0] = 0;
+  // Na lista completa (Todas) as bases seguem a linha de traducao.
+  legendasui_abrir_todas();
+  { int k, nT = 0, posTrad = -1, posBase = -1;
+    for (k = 0; k < nLinhasV; k++) {
+      if (linhas[k].tipo == LR_TRAD && posTrad < 0) posTrad = k;
+      if (linhas[k].tipo == LR_TBASE) { nT++; if (posBase < 0) posBase = k; }
+    }
+    assert(nT == 2 && posTrad >= 0 && posBase == posTrad + 1); }
+  // Sem nenhuma base em ingles a linha Traduzir continua, sem filhas.
+  nEmb = 1;
+  faixa(0, 1, "pt", "Português", "S_TEXT/UTF8", 0);
+  nAdd = 1;
+  addon(0, "pt", "OpenSubtitles", "Show.S01E01.pt.srt", "https://h.invalid/pt1");
+  legendasui_abrir();
+  { int k, nT = 0;
+    for (k = 0; k < nLinhasV; k++) if (linhas[k].tipo == LR_TBASE) nT++;
+    assert(nT == 0 && linhaDe("traducao") >= 0); }
   tradBloqueada = 1;
   legendasui_abrir();
   assert(linhaDe("traducao") < 0);
