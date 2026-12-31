@@ -412,6 +412,10 @@ Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:
 
 Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija este arquivo.
 
+## Estado verificado em 2026-12-31 04:26 UTC
+
+- Branch `cursor/cache-seek-proxy-d67b`, segundo merge normal de `origin/integracao/2.1` `1147bf475` (depois de `4b797e536`). A nota da #342 no topo deste arquivo veio da integração e foi preservada. Contrato de seek/fallback e proxy `127.0.0.1` revalidados fora do player: falha-antes sem `dc_seek.c`/`dc_proxy.c`; `tests/dc_proxy.sh` → `dc_proxy: ok`; `tests/dc_prefixo.sh` e `d1_direct_cache_usb` passaram. Portable strict-hex com `--lote-tests tests/dc_proxy.sh tests/dc_prefixo.sh`: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Player e Samsung Tizen 10 continuam pendentes. Sem merge na integração, sem deploy. A #764 permanece aberta.
+
 ## Estado verificado em 2026-12-31 04:24 UTC
 
 - Branch `cursor/cache-seek-proxy-d67b`, merge normal de `origin/integracao/2.1` `4b797e536` sobre o head anterior `5c9b93b07`. Fatia host da #764: contrato de seek/fallback e proxy HTTP em `127.0.0.1`, ainda fora do player. Intervalo inteiro dentro do prefixo sai do cache; qualquer byte fora cai para a origem, sem esperar o produtor. Falha-antes: `tests/dc_proxy.c` sem `dc_seek.c`/`dc_proxy.c` não liga (`_dc_seek_decidir` / `_dc_proxy_*` ausentes). Passa-depois: `tests/dc_proxy.sh` → `dc_proxy: ok` (ASan/UBSan), repetido 6 vezes. `tests/dc_prefixo.sh` e `d1_direct_cache_usb` passaram neste macOS. `d1_764_dirigido` abortou neste host em `partNome[0]` (fontes iguais às da integração; `/dev/full` inexistente). Portable `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --strict-hex --base origin/integracao/2.1 --lote-tests tests/dc_proxy.sh tests/dc_prefixo.sh`: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Player e Samsung Tizen 10 ficaram de fora. Sem merge, sem deploy, sem validação física. A #764 permanece aberta.
@@ -463,3 +467,4 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 - `devin/1798655005-764-cache-prefixo`, código `0e8cbeaa6` sobre `0265724f4`. Módulo POSIX experimental fora do player. Só libera intervalos inteiros dentro do prefixo publicado pelo produtor. Passaram no Linux com ASan/UBSan `dc_prefixo`, `d1_764_dirigido` e `d1_direct_cache_usb`. Pendentes contrato de seek/fallback, proxy HTTP e primeira reprodução com USB em Samsung Tizen 10.
 - Fatia seguinte em `cursor/cache-seek-proxy-d67b`: `dc_seek_decidir` e proxy loopback em `src/experimental/`. Ainda sem player e sem Samsung. Pendente a primeira reprodução com USB em Samsung Tizen 10.
 - 2026-12-31: a mesma branch recebeu merge de `origin/integracao/2.1` `4b797e536`. Contrato e `tests/dc_proxy.sh` seguem válidos no head atualizado. Pendentes ligar o proxy ao player e a primeira reprodução com USB em Samsung Tizen 10.
+- 2026-12-31 04:26 UTC: segundo merge de `origin/integracao/2.1` `1147bf475`. `tests/dc_proxy.sh` passou de novo. Player e Samsung Tizen 10 seguem fora desta fatia.
