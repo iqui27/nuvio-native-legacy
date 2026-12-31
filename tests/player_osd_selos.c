@@ -17,7 +17,7 @@
 #define PLR_BARRA_Y 900.0f
 #define FORMATO_PIL_H 56.0f
 static int pos = PLR_POS_CANTO, estilo = PLR_FMT_MARCAS, codec = 1, largura = 3840;
-static int atmos = 1, estat, esquerda, alternativo, n, divisores, pronto = 1, recortes;
+static int atmos = 1, estat, esquerda, alternativo, n, divisores, pronto = 1, anunciou = 1, recortes;
 static const char *hdr = "DolbyVision";
 static VideoFaixa faixa = { .canais = 6, .codec = "eac3" };
 static double fps;
@@ -28,6 +28,7 @@ int ajustes_plr_formato_pos(void) { return pos; }
 int ajustes_plr_codec(void) { return codec; }
 int ajustes_estat_lado(void) { return esquerda; }
 int video_pronto(void) { return pronto; }
+int video_decoder_anunciou(void) { return anunciou; }
 const char *video_hdr(void) { return hdr; }
 int video_tem_atmos(void) { return atmos; }
 int video_audio_atual(void) { return 0; }
@@ -81,7 +82,10 @@ int main(void) {
   estat = 0; atmos = 0; hdr = "HDR10"; largura = 1920; quadro();
   assert(n == 3 && !strcmp(nomes[0], "1080p") && !strcmp(nomes[1], "HDR10") && !strcmp(nomes[2], "Dolby Digital+"));
   assert(grupo.w == 42 + 70 + 17 + 74 + 17 + 62);
-  codec = 0; hdr = "none"; quadro();
+  // Pronto sem videoInfo: "none" ainda não quer dizer SDR.
+  codec = 0; hdr = "none"; anunciou = 0; quadro();
+  assert(n == 2 && !strcmp(nomes[0], "1080p") && !strcmp(nomes[1], "5.1"));
+  anunciou = 1; quadro();
   assert(n == 3 && !strcmp(nomes[1], "SDR") && !strcmp(nomes[2], "5.1"));
   hdr = "desconhecido"; quadro(); assert(n == 2);
   estat = 1; esquerda = 1; fps = NAN; quadro(); assert(n == 2 && !divisores && grupo.x == 680);
