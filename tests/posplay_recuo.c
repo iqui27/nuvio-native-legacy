@@ -53,6 +53,21 @@ int main(void) {
   assert(tecla(SDLK_AC_BACK) == 1);
   posplay_atualizar(.016f, 14000, 2322, 2574, 1, 0, 1);
   assert(!posplay_visivel() && !pedir());
+  // Outra pergunta recolhe o cartao: a dispensa vale depois, e nada fica desenhado.
+  posplay_recolher();
+  posplay_atualizar(.016f, 15000, 2323, 2574, 1, 0, 1);
+  assert(!posplay_visivel() && !posplay_na_tela() && !pedir());
+  posplay_fechar(); aquecer(2574, 1);
+  posplay_atualizar(.016f, 1000, 2309, 2574, 1, 0, 1);
+  posplay_atualizar(.4f, 1400, 2309, 2574, 1, 0, 1);
+  assert(posplay_visivel() && posplay_na_tela());
+  posplay_recolher();
+  assert(!posplay_visivel() && !posplay_na_tela());
+  // Sem dispensa ele volta, com a contagem inteira.
+  posplay_atualizar(.016f, 20000, 2309, 2574, 1, 0, 1);
+  assert(posplay_visivel());
+  posplay_atualizar(.016f, 31999, 2309, 2574, 1, 0, 1); assert(!pedir());
+  posplay_atualizar(.016f, 32000, 2309, 2574, 1, 0, 1); assert(pedir());
   // Autoplay off keeps the card manual throughout credits and EOF.
   ajustes_shot_valor("proximoAutoLocal", 1);
   posplay_fechar(); aquecer(2574, 1);

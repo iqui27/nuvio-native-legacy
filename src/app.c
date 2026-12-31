@@ -10101,7 +10101,7 @@ static void senseEscalarErroVOD(int motivo) {
     player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
                                               : "A fonte respondeu, mas não entregou dados suficientes."),
         // A causa fica no titulo. So o torrent fora do cache que caiu troca o conselho.
-        caiu && caiu->foraCache && debrid_fora_de_cache() > 0 ? i18n("As fontes torrent desta lista não estão no cache do debrid")
+        caiu && caiu->foraCache && !caiu->cacheNativo && debrid_fora_de_cache() > 0 ? i18n("As fontes torrent desta lista não estão no cache do debrid")
         : i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
   else
     player_erro_fonte();

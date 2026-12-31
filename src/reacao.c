@@ -404,6 +404,15 @@ void reacao_fechar(void) {
   playerT = playerE = 0;
 }
 
+// Outra pergunta tomou a tela do player. Conserva `oferecido`: ela ja fica
+// pendente na pagina do titulo e nao volta sozinha nesta sessao.
+void reacao_recolher(void) {
+  if (!c.aberto || c.modoDetalhe || c.modoPainel) return;
+  fecharTeclado();
+  c.escrevendo = 0;
+  fecharP5c();
+}
+
 int reacao_p5c_abrir(const CatItem *ci, int ehSerie, int temporada, int episodio) {
   char id[24];
   if (!ci || !ci->imdb[0]) return 0;

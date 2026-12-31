@@ -469,10 +469,13 @@ int dvtela_evento(const SDL_Event *e, Uint32 a) { (void)e; (void)a; return 0; }
 void dvtela_sair(int m, Uint32 a) { (void)m; (void)a; }
 int reacao_evento(const SDL_Event *e, int v) { (void)e; (void)v; return 0; }
 void reacao_fechar(void) {}
+void reacao_recolher(void) {}
 int partescartao_evento(const SDL_Event *e) { (void)e; return 0; }
 void partescartao_zerar(void) {}
 int posplay_evento(const SDL_Event *e) { (void)e; return 0; }
 void posplay_fechar(void) {}
+void posplay_recolher(void) {}
+int posplay_na_tela(void) { return 0; }
 int posplay_abrir_relacionados(int i) { (void)i; return 0; }
 int pausao_visivel(void) { return 0; }
 float pausao_anim_alfa(void) { return 0.0f; }
