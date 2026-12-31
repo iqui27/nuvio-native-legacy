@@ -74,6 +74,11 @@ static int semRede;
 int rede_saude_offline(void) { return semRede; }
 static int perguntasRede;
 void redesonda_passo(unsigned t) { (void)t; perguntasRede++; }
+int redesonda_origem(const char *b, char *d, unsigned n) { (void)b; if (n) d[0] = 0; return 0; }
+void redesonda_extra(const char *o) { (void)o; }
+int redesonda_extra_falhou(void) { return 0; }
+int addons_n(void) { return 0; }
+const char *addons_base(int i) { (void)i; return ""; }
 static int pausado, pedidoDuracao, semAlternativa, bit4k;
 int player_pausa_pessoa(void) { return pausado; }
 int player_pediu_proxima_fonte(void) { int p = pedidoDuracao; pedidoDuracao = 0; return p; }
