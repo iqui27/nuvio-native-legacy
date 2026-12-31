@@ -331,20 +331,21 @@ static void mv_slot_arte(G5Item *it,GfxRect r,float a){
 }
 static void mv_slot_vazio(GfxRect r,float f){
   /* M-05: vaga vazia com o cartao claro em foco; nenhum decodificador aberto. */
-  GfxRect card={r.x+(r.w-360.0f)*0.5f,r.y+(r.h-180.0f)*0.5f,360.0f,180.0f};
+  const char *add=i18n("Adicionar canal");
+  char cap_txt[128];int dec=video_mv_max()+1;
+  if(dec>1)snprintf(cap_txt,sizeof cap_txt,i18n("Até %d canais nesta TV"),dec);
+  else mv_txt_decoders(dec,cap_txt,sizeof cap_txt);
+  /* O cartao cresce com a frase (a letra arredonda para cima a 90%), dentro do quadro. */
+  float aw=gd_larg(GD_BODYL,add),sw=gd_larg(GD_APOIO,cap_txt);
+  float w=fmaxf(360.0f,fminf(r.w-24.0f,fmaxf(aw,sw)+34.0f)),util=w-32.0f;
+  GfxRect card={r.x+(r.w-w)*0.5f,r.y+(r.h-180.0f)*0.5f,w,180.0f};
   if(f>0)gd_sombra(card,NV_R_CONTAINER,.65f*f);
   if(f<1)gd_cor(card,NV_R_CONTAINER,NV_C_GLASS_KEY,1);
   gd_cor(card,NV_R_CONTAINER,GD_PAPEL_COR,f);
   unsigned ink=gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,gv_ff_tinta(f));
-  gd_icone("aj_plus",card.x+156.0f,card.y+30.0f,48.0f,ink);
-  const char *add=i18n("Adicionar canal");
-  float aw=fminf(328.0f,gd_larg(GD_BODYL,add));
-  gd_tx(GD_BODYL,add,ink,card.x+(card.w-aw)*0.5f,card.y+90.0f,328.0f);
-  char cap_txt[128];int dec=video_mv_max()+1;
-  if(dec>1)snprintf(cap_txt,sizeof cap_txt,i18n("Até %d canais nesta TV"),dec);
-  else mv_txt_decoders(dec,cap_txt,sizeof cap_txt);
-  float sw=fminf(328.0f,gd_larg(GD_APOIO,cap_txt));
-  gd_tx(GD_APOIO,cap_txt,gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,gv_ff_tinta(f)),card.x+(card.w-sw)*0.5f,card.y+129.0f,328.0f);
+  gd_icone("aj_plus",card.x+(w-48.0f)*0.5f,card.y+30.0f,48.0f,ink);
+  gd_tx(GD_BODYL,add,ink,card.x+(w-fminf(util,aw))*0.5f,card.y+90.0f,util);
+  gd_tx(GD_APOIO,cap_txt,gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,gv_ff_tinta(f)),card.x+(w-fminf(util,sw))*0.5f,card.y+129.0f,util);
 }
 /* Pose parada de um quadro que esta saindo: nao toca em video nem decodificador. */
 static void mv_slot_saindo(int i,GfxRect r){

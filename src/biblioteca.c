@@ -6979,6 +6979,7 @@ static void desenhaCartaoListaTv(const LstLista *l, int indice, GfxRect r, float
   desenhaCartaoListaTvOrigem(l, indice, r, f, a, 0);
 }
 
+static unsigned bibFundo(void);   // definida adiante; a grade de TV (PR 13b) usa antes
 #include "biblioteca_grade_tv.inc"
 
 // PR 13b: Coleções em Pilha (prancha 4b42f095).
