@@ -1079,6 +1079,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
                          0.42f * A, R, raioPx, A);
         gfx_vidro_sem_aro = 1;
       }
+      // A camada de leitura desta folha (adiante) cabe no vidro dela.
+      if (!d21Pilula && layout_tv_ativo() && temUlt && (ult.folha || ult.tituloP5c) && !(ult.folha && ult.baixa) &&
+          !ult.cabecalhoPilula && !ult.modal && corpoA > 0.01f) plrui_folha_tampa(A * corpoA);
       if (!d21Pilula && layout_tv_ativo() && !ajustes_vidro() && !temUlt)
         ilha_material_solido(R, raioPx / R.h, 0.0f, A);
       else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);

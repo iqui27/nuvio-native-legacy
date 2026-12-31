@@ -4238,6 +4238,8 @@ static float ambPendAlfa;
 // ambIntacta = 1: a tela ainda e so o clear + a luz (nada foi pintado por
 // cima), condicao para o shader misturar com a luz em vez de com a tela.
 // Qualquer desenho derruba; gfx_ambiente levanta.
+// ambIntacta = 2: a tela e so o furo de tela cheia do video, (0,0,0,0) em todo
+// pixel. Levantado por gfx_furo; um veu chapado por cima vira outro clear.
 static void ambPintar(float alfa);
 void gfx_ambiente_descarregar(void) {
   int rec;
@@ -4842,6 +4844,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   float focoOrig = foco, parxOrig = parx, paryOrig = pary;
   float crOrig = cr, cgOrig = cg, cbOrig = cb, caOrig = ca;
   int comAmb = 0, veuAmb = 0, opaco = 0, cheia, clearCor, duplo = 0;
+  float clearA = 1.0f;
   int viaLuz = LUZ_ORIGINAL;
   float din[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, dinResto = -1.0f;
   if ((int)modo < 0 || (int)modo >= GFX_NMODOS) return;
@@ -5086,7 +5089,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // fora de snapshot. As condicoes sao as mesmas em que o blend daria alfa
   // final 1 em todo pixel do retangulo.
   if ((modo == GFX_HERO || modo == GFX_HERO_CHEIO || modo == GFX_DETALHE) &&
-      ambIntacta && ambFonte &&
+      ambIntacta == 1 && ambFonte &&
       nv_ambiente_forca > 0.001f && !efeitosMinimos && !snapAtivo &&
       parx <= 0.5f && ca * gfx_opacidade_grupo >= 0.999f && gfx_desliza_atual == 0.0f &&
       progs[modo].ambOn >= 0)
@@ -5222,9 +5225,19 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       if (!comAmb && !opaco && !clearCor && glIsEnabled(GL_BLEND)) gfx_n_cheio_mistura++;
 #endif
     } }
+  // O VEU SOBRE O VIDEO (folhas do player): misturar uma cor de alfa `a` sobre
+  // (0,0,0,0) da (cor * a, a). O clear escreve isso sem passar a tela inteira
+  // pelos fragmentos: era a camada mais cara da folha de Legendas na TCL.
+  if (modo == GFX_COR && ambIntacta == 2 && cheia && raio <= 0.0f && blendLigado && !misturaEspecial &&
+      !recorteAtivo && !cenaModo && !snapAtivo && !miniAtiva && gfx_desliza_atual == 0.0f && !nv_grad_ativo &&
+      subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f) {
+    float av = fminf(ca * gfx_opacidade_grupo, 1.0f);
+    clearCor = 1;
+    clearA = av; cr *= av; cg *= av; cb *= av;
+  }
   if (clearCor) {
     GFX_OUTRO_INI();
-    glClearColor(cr, cg, cb, 1.0f);
+    glClearColor(cr, cg, cb, clearA);
     glClear(GL_COLOR_BUFFER_BIT);
     GFX_OUTRO_FIM();
     ambIntacta = 0;
@@ -6798,7 +6811,7 @@ int gfx_hero_camadas(GfxRect r, GfxModo modo, GLuint texA, float aspA, float alf
   if (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)modo) & 1ull)) return 0;
   // Com a luz imersiva o fundo e a luz assada: ela precisa existir e estar
   // intacta (nada desenhado por cima ainda neste quadro).
-  if (nv_ambiente_forca > 0.001f && !(ambIntacta && ambFonte && progs[cam].ambOn >= 0))
+  if (nv_ambiente_forca > 0.001f && !(ambIntacta == 1 && ambFonte && progs[cam].ambOn >= 0))
     return 0;
   if (!texA) { texA = texB; aspA = aspB; alfaA = alfaB; texB = 0; }
   camTexB = texB ? texB : texA;
@@ -8247,6 +8260,42 @@ static int vidroChapado(GfxRect t, const float tela[4], int forcar) {
   return 0;
 }
 
+// A TAMPA DO VIDRO: uma cor chapada que cobriria este mesmo vidro logo depois
+// (a camada de leitura das folhas). Sobre o video o miolo tambem e chapado, e as
+// duas misturas viram uma: mesmo pixel, uma passada a menos no painel inteiro.
+static float vidroTampa[4];
+static int vidroTampaEst;   // 1 = pedida, 2 = ja entrou no vidro
+void gfx_vidro_tampa(float cr, float cg, float cb, float ca) {
+  vidroTampa[0] = cr; vidroTampa[1] = cg; vidroTampa[2] = cb; vidroTampa[3] = ca;
+  vidroTampaEst = ca > 0.002f;
+}
+int gfx_vidro_tampa_gasta(void) {
+  int gasta = vidroTampaEst == 2;
+  vidroTampaEst = 0;
+  return gasta;
+}
+static void vidroTampar(float a) {
+  float c[4], va = vidPend.scrT[3], alfa, wc, wg, y, k;
+  if (vidroTampaEst != 1) return;
+  vidroTampaEst = 0;
+  if (vidPend.fonte || vidPend.aro > 0.0f || vidPend.scrB[3] != va || a < 0.999f || gfx_opacidade_grupo < 0.999f) return;
+  memcpy(c, vidroTampa, sizeof c);
+  if (gfx_osd_mult < 0.999f) { c[0] *= gfx_osd_mult; c[1] *= gfx_osd_mult; c[2] *= gfx_osd_mult; }
+  esmaecer_cor_hdr(gfx_hdr_ui, &c[0], &c[1], &c[2], &c[3]);   // como gfx_rect faria com a cor
+  alfa = 1.0f - (1.0f - va) * (1.0f - c[3]);
+  if (alfa <= 0.002f) return;
+  wc = c[3] / alfa; wg = va * (1.0f - c[3]) / alfa;
+  y = vidPend.luzBorda[1]; k = 1.0f - wg * y;
+  if (k <= 0.01f) return;
+  for (int i = 0; i < 3; i++) {
+    vidPend.scrT[i] = (wc * c[i] + wg * (1.0f - y) * vidPend.scrT[i]) / k;
+    vidPend.scrB[i] = (wc * c[i] + wg * (1.0f - y) * vidPend.scrB[i]) / k;
+  }
+  vidPend.scrT[3] = vidPend.scrB[3] = alfa;
+  vidPend.luzBorda[0] *= wg; vidPend.luzBorda[1] = wg * y;
+  vidroTampaEst = 2;
+}
+
 static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc, int semOclusao,
                         float tr, float tg, float tb, float ta,
                         float br, float bg, float bb, float ba,
@@ -8306,6 +8355,7 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc, int se
   vidPend.luzDir[2] = nv_luz_viva[2];
   vidPend.espec[0] = video ? 1.0f : 0.0f;
   vidPend.espec[1] = (vetoEmTransicao && !chapadoForc && !video && !efeitosMinimos && !snapAtivo && !miniAtiva && !giroOn && vidPend.fonte) ? vetoCf : 0.0f;
+  if (video) vidroTampar(a);
   gfx_vidro_com_fonte += vidPend.fonte != 0;
   gfx_vidro_chapados += vidPend.fonte == 0;
   gfx_vidro_area += (int)(r.w * r.h);
@@ -9030,6 +9080,7 @@ void gfx_furo(GfxRect r) {
   glClear(GL_COLOR_BUFFER_BIT);
   if (recorteAtivo) glScissor(recorteBox[0], recorteBox[1], recorteBox[2], recorteBox[3]);
   else glDisable(GL_SCISSOR_TEST);
+  if (cheia && !recorteAtivo) ambIntacta = 2;
   GFX_OUTRO_FIM();
 }
 
