@@ -304,7 +304,7 @@ static void fnTela(int t, float x, float y, float a) {
     cor(x + 16, y + 60, 358, 200, 22, NV_C_AJ_PECA_26272E, a);
     cor(x + 70, y + 104, 250, 112, 16, NV_C_AJ_PECA_0C0E14, a);
     tx(TXT_VOD_15B, i18n("Permitir esta conexão?"), x + 88, y + 128, 214, NV_C_GLASS_FG, a, TF_ESQ);
-    tx(TXT_VOD_13M, C.par.celNome, x + 88, y + 151, 214, NV_C_GLASS_FG_66, a, TF_ESQ);
+    tx(TXT_PAPEL_MIN, C.par.celNome, x + 88, y + 151, 214, NV_C_GLASS_FG_66, a, TF_ESQ);
     cor(x + 88, y + 172, 84, 28, 14, NV_C_GLASS_FG, a); cor(x + 180, y + 172, 78, 28, 14, NV_C_GLASS_CHIP, 1.6f * a);
     tx(TXT_VOD_28B, i18n("Agora responda na TV"), x + 16, y + 304, 358, NV_C_GLASS_FG, a, TF_ESQ);
     bloco(TXT_VOD_16M, i18n("Escolha Permitir com o controle da TV. A conexão só começa depois disso."), x + 16, y + 328, 358, 23, 3, 0.66f * a);
