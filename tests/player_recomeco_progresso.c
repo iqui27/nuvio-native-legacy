@@ -319,6 +319,61 @@ int main(void) {
     assert(cpa == 4800.0);
     partes_sessao_parar("fim do teste"); }
 
+  // O mesmo item e file_id nao bastam: o ponto usenet=1 nao pertence a uma
+  // sessao torrent. Mesmo numa parte posterior, 200 s crus ainda nao passaram
+  // do ponto alheio de 4800 s e nao podem substitui-lo.
+  filmeSemPonto("tt90004817", 6000);
+  { static PartesLista upl;
+    static ParteArq upArq[2];
+    memset(&upl, 0, sizeof upl);
+    memset(upArq, 0, sizeof upArq);
+    upl.arq = upArq;
+    upl.usenet = 0; upl.item = 1; upl.n = 2;
+    upl.arq[0].id = 101; upl.arq[0].bytes = 300000000; upl.arq[0].tipo = PARTE_EP;
+    upl.arq[1].id = 102; upl.arq[1].bytes = 300000000; upl.arq[1].tipo = PARTE_EP;
+    partes_sessao_iniciar("tt90004817", &upl, 1);
+    partes_arquivo_definir("tt90004817", 0, 1, 102);
+    PartesPonto upp = { 1, 1, 101, 4800 };
+    partes_ponto_guardar("tt90004817", sessao_usuario(), perfis_ativo(), &upp);
+    player_abrir(0, fonte); quadro(); quadro();
+    player_recomecar();
+    quadro();
+    tocar(200, 1);
+    player_shot_checkpoint();
+    player_encerrar();
+    PartesPonto upa = {0};
+    assert(partes_ponto_pegar("tt90004817", sessao_usuario(), perfis_ativo(), &upa));
+    assert(upa.usenet == 1 && upa.item == 1 && upa.arquivo == 101 && upa.pos == 4800.0);
+    partes_sessao_parar("fim do teste"); }
+
+  // Parte posterior, mesma origem e mesmo item: com o ponto na parte 2 e a
+  // sessao na parte 3, a ordem lexicografica ja passou do salvo mesmo que os
+  // segundos desta parte sejam menores; a saida grava o arquivo atual.
+  filmeSemPonto("tt90004818", 6000);
+  { static PartesLista lpl;
+    static ParteArq lpArq[3];
+    memset(&lpl, 0, sizeof lpl);
+    memset(lpArq, 0, sizeof lpArq);
+    lpl.arq = lpArq;
+    lpl.usenet = 1; lpl.item = 1; lpl.n = 3;
+    lpl.arq[0].id = 101; lpl.arq[0].bytes = 300000000; lpl.arq[0].tipo = PARTE_EP;
+    lpl.arq[1].id = 102; lpl.arq[1].bytes = 300000000; lpl.arq[1].tipo = PARTE_EP;
+    lpl.arq[2].id = 103; lpl.arq[2].bytes = 300000000; lpl.arq[2].tipo = PARTE_EP;
+    partes_sessao_iniciar("tt90004818", &lpl, 2);
+    partes_arquivo_definir("tt90004818", 1, 1, 103);
+    PartesPonto lpp = { 1, 1, 102, 1000 };
+    partes_ponto_guardar("tt90004818", sessao_usuario(), perfis_ativo(), &lpp);
+    player_abrir(0, fonte); quadro(); quadro();
+    player_recomecar();
+    quadro();
+    tocar(200, 1);
+    player_shot_checkpoint();
+    player_encerrar();
+    PartesPonto lpa = {0};
+    assert(partes_ponto_pegar("tt90004818", sessao_usuario(), perfis_ativo(), &lpa));
+    assert(lpa.usenet == 1 && lpa.item == 1 && lpa.arquivo == 103 && fabs(lpa.pos - 200.0) < 2.0);
+    partes_sessao_parar("fim do teste"); }
+
   // Passou do ponto do TITULO mas nao do ponto do arquivo: o guarda do
   // arquivo e so o ultimo recurso de quando nao houve ponto do titulo.
   // Start over com o titulo em 40% e o arquivo em 4800 s: assistir a 3600 s
