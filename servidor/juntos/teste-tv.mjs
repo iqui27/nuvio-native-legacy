@@ -852,6 +852,7 @@ function contextoCompanion(script, serviceWorker, opcoes = {}) {
     matchMedia: (s) => ({ matches: opcoes.coarse === false ? false : s === "(pointer: coarse)" }),
   });
   if (opcoes.pontos !== undefined) ctx.navigator.maxTouchPoints = opcoes.pontos;
+  if (opcoes.userAgent) ctx.navigator.userAgent = opcoes.userAgent;
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
   return ctx;
@@ -885,11 +886,16 @@ test("2.1 • o guia inicia nas três posturas e libera o código só com seis d
 });
 
 test("2.1 • Duo com ponteiro fine usa os pontos de toque para abrir o layout lateral", async () => {
-  const { executar } = await companion21({ w: 466, h: 678, coarse: false, pontos: 5 });
+  const apple = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+  const { executar } = await companion21({ w: 466, h: 678, coarse: false, pontos: 5, userAgent: apple });
   assert.equal(executar("nPose"), "fechado");
   assert.equal(executar("document.documentElement.dataset.duo"), "fechado");
-  const comum = await companion21({ w: 390, h: 844, coarse: false, pontos: 5 });
-  assert.equal(comum.executar("nPose"), "", "iPhone comum nao vira Duo");
+  for (const [w, h] of [[390, 844], [390, 645], [414, 628], [411, 659]]) {
+    const comum = await companion21({ w, h, coarse: true, pontos: 5, userAgent: apple });
+    assert.equal(comum.executar("nPose"), "", w + "x" + h + " e celular comum, nao Duo");
+  }
+  const toque = await companion21({ w: 1366, h: 650, coarse: false, pontos: 10, userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+  assert.equal(toque.executar("nPose"), "", "notebook com toque nao vira Duo");
   const desktop = await companion21({ w: 1440, h: 900, coarse: false, pontos: 0 });
   assert.equal(desktop.executar("nPose"), "");
 });
@@ -2435,6 +2441,9 @@ test("Companion UI: Liquid Glass fica restrito ao menu de abas e ao menu lateral
   assert.match(pagina, /:is\(\[data-duo=fechado\],\[data-duo=aberto\]\) #abas\{[^}]*width:52px/);
   assert.match(pagina, /:is\(\[data-duo=fechado\],\[data-duo=aberto\]\) #abas button\{[^}]*font-size:0/);
   assert.match(pagina, /prefers-reduced-transparency:reduce\)\{\s*#abas\{background:var\(--barra\)/);
+  assert.match(pagina, /\[data-duo=mesa\] #esq:has\(>\.padrao:empty\)\+#palco\{grid-column:1\/-1\}/);
+  assert.doesNotMatch(pagina, /clamp\(40px,13dvh,48px\)/);
+  assert.match(pagina, /aria-label="' \+ esc\(N\[a\[0\]\]\)/);
   assert.doesNotMatch(pagina, /N_VIDRO|nVidroPonto|nToque|folhaVidro/);
   assert.doesNotMatch(pagina, /:is\(#abas,\.folha/);
   assert.doesNotMatch(pagina, /\.folha\{[^}]*backdrop-filter/);
