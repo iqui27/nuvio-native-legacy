@@ -63,7 +63,7 @@ static void trBasePendenteQuadro(void) {
   if (!aberta || !modo) { tradBasePendente = 0; return; }
   if (SDL_GetTicks() - tradBasePendenteDesde > TR_BASE_ESPERA_MS) {
     tradBasePendente = 0;
-    player_toast(i18n("Não deu para baixar a legenda"), 4000);
+    player_toast_ex(i18n("Não deu para baixar a legenda"), 4000, "aj_triangle-alert", PLR_TOM_FALHA);
     return;
   }
   disp = ialegtrad_disponibilidade();
