@@ -73,7 +73,7 @@ static inline float pn_vivo(const void *dono, int item, int focado) {
 #define PN_ACAO_H   56.0f      // botao da pagina, da folha e da pergunta
 #define PN_FINO_H   44.0f      // aba e filtro
 #define PN_CARTAO_R 24.0f      // cartao e linha
-#define PN_CARTAZ_R 16.0f
+#define PN_CARTAZ_R (ajustes_raio_poster_px())
 #define PN_CARTAZ   1.08f      // o cartaz em foco (1 + FOCO_ZOOM); os vizinhos ficam em PN_VIZINHO
 #define PN_VIZINHO  0.70f
 #define PN_VAO      12.0f
@@ -93,7 +93,7 @@ static inline TxtEstilo pn_estilo(int corpo, int peso) {
 #define PN_APOIO pn_estilo(18, 500)
 #define PN_VALOR pn_estilo(22, 500)
 // A arte tem raio 16; miniatura cede na proporcao.
-static inline float pn_cartaz_raio(float w) { float r = w * .12f; return r < 6 ? 6 : r > PN_CARTAZ_R ? PN_CARTAZ_R : r; }
+static inline float pn_cartaz_raio(float w) { float lim = ajustes_raio_poster_px(), r = w * .12f; return r > lim ? lim : lim < 6 ? lim : r < 6 ? 6 : r; }
 #define PN_TXT(papel) pn_estilo(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT)
 
 static inline unsigned pn_mistura(unsigned de, unsigned ate, float k) {
