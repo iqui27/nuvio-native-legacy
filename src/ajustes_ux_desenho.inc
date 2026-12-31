@@ -1298,13 +1298,12 @@ float ajustes_ui_interruptor(float xDir, float yc, float on, float a) {
 static float aj2SegLargura(int op, int n) {
   float w = 10.0f;
   int i;
-  for (i = 0; i < n; i++) w += (float)txt_largura(TXT_V2_SEG, ajRotSeg(op, i)) + 44.0f + (i ? 4.0f : 0.0f);
+  for (i = 0; i < n; i++) w += (float)txt_largura(TXT_CB_20B, ajRotSeg(op, i)) + 36.0f + (i ? 4.0f : 0.0f);
   return w;
 }
-// Segmentado da v2: trilho 6% (solido #1D1E23) com padding 5, itens 24/600 com
-// padding 12 22; o selecionado 14% (#34363E), editando cheio no acento.
+// Segmentado padronizado: trilho 54 (padding 5), itens 44, letra 20 bold.
 static float aj2Seg(int op, int n, int sel, int ed, float xDir, float yc, float a) {
-  float w = aj2SegLargura(op, n), h = 63.0f, ih = h - 10.0f, x = xDir - w;
+  float w = aj2SegLargura(op, n), h = 54.0f, ih = 44.0f, x = xDir - w;
   int i;
   if (ajVid()) gfx_material_tv((GfxRect){ x, yc - h * 0.5f, w, h }, 0.5f, GFX_MAT_CONTROLE, a);
   else ajNeutro((GfxRect){ x, yc - h * 0.5f, w, h }, h * 0.5f, 0.06f, 0.110f, 0.114f, 0.133f, a);
@@ -1314,22 +1313,22 @@ static float aj2Seg(int op, int n, int sel, int ed, float xDir, float yc, float 
     if(lo<0) lo=0;
     if(lo>=n) lo=n-1;
     hi=lo+1<n?lo+1:lo;
-    for(i=0;i<lo;i++) off += txt_largura(TXT_V2_SEG,ajRotSeg(op,i))+48.0f;
-    pw=txt_largura(TXT_V2_SEG,ajRotSeg(op,lo))+44.0f;
+    for(i=0;i<lo;i++) off += txt_largura(TXT_CB_20B,ajRotSeg(op,i))+40.0f;
+    pw=txt_largura(TXT_CB_20B,ajRotSeg(op,lo))+36.0f;
     left += off+(pos-lo)*(pw+4.0f);
-    pw += (pos-lo)*(txt_largura(TXT_V2_SEG,ajRotSeg(op,hi))+44.0f-pw);
+    pw += (pos-lo)*(txt_largura(TXT_CB_20B,ajRotSeg(op,hi))+36.0f-pw);
     if(ed) ajPilulaAcento((GfxRect){left,yc-ih*0.5f,pw,ih},ih*0.5f,a);
     else ajNeutro((GfxRect){left,yc-ih*0.5f,pw,ih},ih*0.5f,0.14f,0.204f,0.212f,0.243f,a);
   }
   for (i = 0; i < n; i++) {
     int ac = i == sel && ed;
-    TxtLinha t = ac ? ajTxtT(TXT_V2_SEG, ajRotSeg(op, i)) : ajTxt(TXT_V2_SEG, ajRotSeg(op, i));
-    float iw = t.w + 44.0f, al = 0.55f;
+    TxtLinha t = ac ? ajTxtT(TXT_CB_20B, ajRotSeg(op, i)) : ajTxt(TXT_CB_20B, ajRotSeg(op, i));
+    float iw = t.w + 36.0f, al = 0.55f;
 #ifdef NV_TOUCH_UI
     ajToqueEscolhaAlvo((GfxRect){x, yc - ih * 0.5f, iw, ih}, i, op, AJ_TOPO, AJ_BASE);
 #endif
     if (i == sel) al = 1;
-    txt_desenhar_alpha(t, x + 22, yc - t.h * 0.5f, al * a);
+    txt_desenhar_alpha(t, x + 18, yc - t.h * 0.5f, al * a);
     x += iw + 4.0f;
   }
   return w;
