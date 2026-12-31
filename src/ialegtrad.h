@@ -24,6 +24,13 @@ enum {
   IALEGTRAD_DESLIGADA      // o Worker declarou a traducao indisponivel
 };
 int ialegtrad_disponibilidade(void);
+
+// TV, fio da UI. Depois de encerrar a selecao anterior, informar tipo e
+// imdb do CatItem (NULL para canal). Aceita o id com ou sem episodio.
+// A escolha persistida e independente de ATIVA e nunca concede permissoes.
+// O quadro tenta retomar uma vez com a base pronta e permissoes vigentes.
+void ialegtrad_serie(const char *tipo, const char *id);
+int ialegtrad_serie_ligada(void);
 // Companion: cobertura da janela no tempo efetivo da principal. Inclui
 // silencios entre falas traduzidas e nunca devolve texto.
 int ialegtrad_cobre(double posOriginal);

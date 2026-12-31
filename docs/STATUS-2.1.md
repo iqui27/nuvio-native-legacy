@@ -13,6 +13,10 @@ Atualizado em **2026-12-31 01:30 UTC**. Este arquivo é o ponto público de reto
 - Branch `cursor/tv-conteudo-961-2328` sobre `origin/integracao/2.1` `a8aebe5e9` (merge da #1661). Fatia da [#961](https://github.com/iqui27/nuvio-native-legacy/issues/961) depois da [#1650](https://github.com/iqui27/nuvio-native-legacy/pull/1650): o texto de downloads por TV entra em `INSTALAR.md` e `INSTALL.md`. `/tv/` continua abrindo o app VIDAA. `tests/tv21_conteudo.sh` falhou antes e passou depois. Portable `--strict-hex` na base anterior: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Sem publicação.
 - Conferência pública em 31/12/2026: `/tv/versao.txt` = `2.0.0`; `/tv/` redireciona para `/tv/2.0.0/mt/`; HTML MT e ST com `NV_APP_VERSAO="2.0.0"`. Pendentes: republicação autorizada, conferência MT/ST depois do rollout e HLS no Hisense M2SE Pro.
 
+## Tradução IA #1538 — preferência por série na TV · 2026-12-31
+
+- Branch `devin/1798738653-trad-serie`, base `fe0768dd9`. O controlador guarda a escolha por conta, perfil e ID base. `tests/ialegenda_player.sh` falhou antes pela API ausente e passou depois. Após #1717, ligar `ialegtrad_serie` em `player_abrir` com o item da nova sessão e validar na TV. A retomada exige a faixa compatível e os dois consentimentos vigentes.
+
 ## Tradução IA #1538 — escolha de fluxo e ajuda da chave · 2026-12-31
 
 - Branch `cursor/traducao-chave-fluxo-d67b`. Fatia depois do progresso da #1649: Ajustes › Legenda automática › **Quanto traduzir** (`traducaoFluxoLocal`, padrão posição atual). Episódio inteiro pede o que ficou para trás no mesmo lote, mesmo com fala futura ainda sem tradução. A linha já existente **Chave do Gemini** continua em `gemini.txt`; a ajuda diz que a tradução de legendas usa a mesma chave; o teclado abre mascarado e esquece o texto ao confirmar ou cancelar. Sem percentual novo.
