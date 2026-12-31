@@ -41,7 +41,7 @@ import { rotaFarolAssistente, FAROL_ASSISTENTE_CORPO_MAX } from "./farol-assiste
 import { rotaIaFontes, rotaIaLegenda, rotaIaTraduzir, IA_FONTES_CORPO_MAX, IA_LEGENDA_CORPO_MAX, IA_TRADUZIR_CORPO_MAX } from "./ia-operacoes.js";
 import { rotaFarolCompor, rotaFarolEscolha, FAROL_COMPOR_CORPO_MAX, FAROL_ESCOLHA_CORPO_MAX } from "./farolgosto.js";
 import { rotaVaiTocar, limparVaiTocar, VAITOCAR_CORPO_MAX } from "./vtreg.js";
-import { rotaCompanionPublica, rotaCompanionTv, limpezaCompanion } from "./companion.js";
+import { rotaCompanionConta, rotaCompanionPublica, rotaCompanionTv, limpezaCompanion } from "./companion.js";
 import { rotaAdminApi } from "./admin-api.js";
 import { limparTelemetriaAntiga } from "./ia-telemetria.js";
 
@@ -332,12 +332,18 @@ async function contaNuvio(token, claims, env, t) {
   return { id: `nuvio:${claims.sub}`, nome: limpar(claims.user_metadata?.name || claims.user_metadata?.full_name || conta?.nome || "", 64), avatar: "" };
 }
 
-async function quemE(req, env) {
+async function quemE(req, env, exigeContaNuvio = false) {
   const aut = req.headers.get("authorization") || "";
   const token = aut.startsWith("Bearer ") ? aut.slice(7).trim() : "";
   const via = (req.headers.get("x-nuvio-auth") || "").toLowerCase();
   if (!token || (via !== "trakt" && via !== "nuvio")) return null;
 
+  // Uma sessao anonima so inicia o QR. A leitura aqui so pode recusar:
+  // aceitar continua exigindo a verificacao normal do token abaixo.
+  if (exigeContaNuvio) {
+    if (via !== "nuvio") return null;
+    try { if (jwtJson(token.split(".")[1]).is_anonymous === true) return null; } catch {}
+  }
   const hash = await sha256(`${via}:${token}`);
   const t = agora();
   const cache = await env.DB.prepare("SELECT id, nome FROM sessao WHERE hash = ? AND expira > ?")
@@ -1156,6 +1162,12 @@ export default {
         "content-type": "application/rss+xml; charset=utf-8", "cache-control": "public, max-age=3600", ...CORS } });
     }
 
+    // Antes de resolverCanonica/registrar: a conta nao e uma pessoa do
+    // social. Um Trakt vinculado tambem nao pode atuar como login Nuvio.
+    if (rota.startsWith("/v1/companion/conta/")) {
+      const conta = await quemE(req, env, true);
+      return rotaCompanionConta(rota, req, env, conta, { json, erro, agora, corpoLimitado }, limitar);
+    }
     const quemToken = await quemE(req, env);
     if (!quemToken) return erro("nao autenticado", 401);
     // IDENTIDADE CANONICA (migracao 008): um Trakt ligado a um perfil Nuvio fala

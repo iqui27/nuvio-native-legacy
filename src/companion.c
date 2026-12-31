@@ -246,6 +246,7 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
     out->acento[0] = '\0';
     out->acentoTinta[0] = '\0';
     out->acentoMarca[0] = '\0';
+    out->acentoImersivo = 0;
     out->salvo = 0;
     out->campoId = 0;
     out->campoTitulo[0] = '\0';
@@ -302,6 +303,7 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->acento, b->acento) == 0 &&
          strcmp(a->acentoTinta, b->acentoTinta) == 0 &&
          strcmp(a->acentoMarca, b->acentoMarca) == 0 &&
+         a->acentoImersivo == b->acentoImersivo &&
          a->salvo == b->salvo &&
          a->campoId == b->campoId &&
          a->campoSenha == b->campoSenha &&
@@ -471,6 +473,7 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
     jsw_cs(&w, "acento", pub.acento);
     jsw_cs(&w, "acentoTinta", pub.acentoTinta);
     jsw_cs(&w, "acentoMarca", pub.acentoMarca);
+    jsw_ci(&w, "acentoImersivo", pub.acentoImersivo ? 1 : 0);
   }
   jsw_ci(&w, "salvo", pub.salvo ? 1 : 0);
   if (m->chave[0]) jsw_cs(&w, "chave", m->chave);

@@ -53,12 +53,14 @@ const G = {
 function nVoltaTopo(at, rot = N.voltar) {
   return '<div class="voltaTopo">' + nTecla("caret-left", rot, at, "pq") + '</div>';
 }
-function nCena() {
+function nCena(rotulo = T.tvPadrao) {
   return '<div class="apresenta" aria-hidden="true"><div class="paisagem"><b>Nuvio</b></div>' +
-    '<div class="miniFone"><div><i></i>' + esc(T.tvPadrao) + '</div><span></span><em></em><strong>' +
+    '<div class="miniFone"><div><i></i>' + esc(rotulo) + '</div><span></span><em></em><strong>' +
     ph("arrow-counter-clockwise") + '<b>' + ph("pause", 1) + '</b>' + ph("arrow-clockwise") + '</strong></div></div>';
 }
 function nPrimeira() {
+  if (nConta && !st.pareando && !st.codigoForm && !st.erroParear && !["onde", "codigo"].includes(nGuia.entrada))
+    return nInicioConta();
   if (st.pareando || st.erroParear || st.codigoForm || nGuia.entrada === "codigo" ||
     (!nGuia.entrada && nGuia.visto.abriu)) return nVerParear();
   if (nGuia.entrada === "onde") {
@@ -72,7 +74,8 @@ function nPrimeira() {
       nFim(nBot(N.lerQr, nFaz("qr"), "pri", "qr-code"), nBot(G.digitar, nFaz("guia", "codigo"), "", "keyboard")) };
   }
   return { k: "boas-vindas", esq: nCena() + nCh(G.oi, G.oiSub), html:
-    nFim(nBot(G.conectar, nFaz("guia", "onde"), "pri", "television-simple"), nBot(G.grupo, nAct("tab-grupo"))) };
+    nFim(nBotaoEntrar(true), nBot(G.conectar, nFaz("guia", "onde"), NUVIO_PUBLICA ? "" : "pri", "television-simple"),
+      nBot(G.grupo, nAct("tab-grupo"))) };
 }
 function nTrocar() {
   const nome = st.cred.nomeTv || T.tvPadrao;

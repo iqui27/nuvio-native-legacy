@@ -109,6 +109,7 @@ typedef struct CompEstadoTela {
   char acento[8];
   char acentoTinta[8];
   char acentoMarca[8];
+  int  acentoImersivo;  /* Cor de reproducao, nunca uma previa do catalogo. */
   int  salvo;
   /* Campo de texto aberto na TV; campoId 0 = nenhum. Nunca o valor digitado. */
   int  campoId;

@@ -5,6 +5,8 @@
 import { CENA_COMPANION, ICONES_PWA } from "./icones-pwa.js";
 import { ICONES_ATALHOS } from "./icones-atalhos.js";
 import { JS_NOVO } from "./companion-novo.js";
+import { JS_CONTA, ORIGEM_NUVIO, chavePublicaNuvio } from "./companion-conta.js";
+import { JS_ACENTO } from "./companion-acento.js";
 import { JS_GUIA } from "./companion-guia.js";
 import { CSS_NOVO } from "./companion-novo-css.js";
 import { FONTES_NOVO } from "./companion-novo-fontes.js";
@@ -987,7 +989,7 @@ self.addEventListener("notificationclick", (event) => {
 `;
 }
 
-export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle", novo = true, base = "/c" } = {}) {
+export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle", novo = true, base = "/c", publicaNuvio = "", nonce = "" } = {}) {
   const codLimpo = String(codigo || "").replace(/\D/g, "").slice(0, 6);
   const apiLimpa = String(apiBase || "").replace(/\/+$/, "");
   const modoInicial = modo === "grupo" ? "grupo" : "controle";
@@ -1150,13 +1152,15 @@ input[type="range"]{width:100%;accent-color:var(--focus);margin:0;min-height:28p
 <body>
 ${novo ? '<div id="fone"><div id="luz" aria-hidden="true"><i></i><i></i></div><div id="app"></div><div id="recado" role="status"></div></div>'
     : '<main><article class="phone" id="app"></article></main>\n<div id="recado" role="status"></div>'}
-<script>
+<script${/^[0-9a-f]{32}$/.test(nonce) ? ' nonce="' + nonce + '"' : ""}>
 "use strict";
 const TEXTOS = ${JSON.stringify(TEXTOS)};
 const ICONES = ${JSON.stringify(ICONES_SVG)};
 const CODIGO_URL = ${JSON.stringify(codLimpo)};
 const MODO_INICIAL = ${JSON.stringify(modoInicial)};
 const API_BASE = ${JSON.stringify(apiLimpa)};
+const NUVIO_PUBLICA = ${JSON.stringify(chavePublicaNuvio(publicaNuvio))};
+const NUVIO_API = ${JSON.stringify(ORIGEM_NUVIO)};
 const ENDERECO = ${JSON.stringify(base)};
 const CHAVE_STORAGE = "nuvio_companion_v1";
 const CHAVE_STORAGE_V2 = "nuvio_companion_v2";
@@ -1370,6 +1374,8 @@ function copiarCredencial(c) {
   };
   if (Number.isInteger(c.perfilDono) && c.perfilDono >= 0 && c.perfilDono <= 32) o.perfilDono = c.perfilDono;
   if (Number.isFinite(c.expira)) o.expira = c.expira;
+  if (Number.isInteger(c.acentoPerfil) && c.acentoPerfil >= 1 && c.acentoPerfil <= 32) o.acentoPerfil = c.acentoPerfil;
+  if (c.acentoImersivo === 1) o.acentoImersivo = 1;
   for (const k of ["acento", "acentoTinta", "acentoMarca"]) {
     if (typeof c[k] === "string" && /^[0-9a-f]{6}$/.test(c[k])) o[k] = c[k];
   }
@@ -1592,7 +1598,7 @@ function removerVinculoLocal(tvId) {
   return credencialAtiva();
 }
 function limparCredencial() {
-  for (const v of ["--acento", "--acento-tinta", "--acento-fraco", "--focus"]) document.documentElement.style?.removeProperty(v);
+  pintarAcento(null);
   const id = tvAtiva || st.cred?.tvId || "";
   if (!id) {
     try { localStorage.removeItem(CHAVE_STORAGE); } catch {}
@@ -1647,10 +1653,17 @@ function ativarTv(tvId, { retomar = true } = {}) {
 }
 // Cor de destaque do perfil da TV. Fica com a credencial para o app ja abrir
 // na cor certa; sem ela (TV antiga), vale a cor padrao do CSS.
-function pintarAcento(c) {
+function corValida(c) {
   const hex = /^[0-9a-f]{6}$/;
-  if (!c || !hex.test(c.acento) || !hex.test(c.acentoTinta) || !hex.test(c.acentoMarca)) return false;
+  return !!c && hex.test(c.acento) && hex.test(c.acentoTinta) && hex.test(c.acentoMarca);
+}
+function pintarAcento(c) {
   const s = document.documentElement.style;
+  if (!corValida(c)) {
+    for (const v of ["--acento", "--acento-tinta", "--acento-fraco", "--focus"]) s?.removeProperty?.(v);
+    return false;
+  }
+  if (!s?.setProperty) return false;
   s.setProperty("--acento", "#" + c.acento);
   s.setProperty("--acento-tinta", "#" + c.acentoTinta);
   s.setProperty("--acento-fraco", "#" + c.acento + "2e");
@@ -2160,8 +2173,9 @@ function aplicarVinculoResgatado(d0, nomeCel) {
 }
 
 async function listarTvsConta() {
-  if (!st.cred) return { ok: false, status: 0, tvs: [] };
-  const res = await postApi("/v1/companion/celular/tvs", credCorpo());
+  const conta = typeof nConta !== "undefined" && nConta;
+  if (!conta && !st.cred) return { ok: false, status: 0, tvs: [] };
+  const res = conta ? await nApiTvsConta(conta, false) : await postApi("/v1/companion/celular/tvs", credCorpo());
   const tvs = (Array.isArray(res.dados?.tvs) ? res.dados.tvs : []).slice(0, 100).map((x) => ({
     tvId: typeof x.tvId === "string" ? x.tvId : "",
     nomeTv: typeof x.nomeTv === "string" ? x.nomeTv.slice(0, 80) : "",
@@ -2175,8 +2189,10 @@ async function listarTvsConta() {
 }
 
 async function vincularTvConta(alvoTvId, codigoRaw) {
-  if (!st.cred || st.pareando) return { ok: false, status: 0 };
+  const conta = typeof nConta !== "undefined" && nConta;
+  if ((!conta && !st.cred) || st.pareando) return { ok: false, status: 0 };
   const origem = st.cred;
+  const nomeCel = origem?.nomeCel || st.nomeForm?.trim() || nomePadraoCel();
   const codigo = String(codigoRaw || "").replace(/\\D/g, "").slice(0, 6);
   if (!/^[0-9a-f]{32}$/.test(alvoTvId) || codigo.length !== 6) return { ok: false, status: 400 };
   tvAnterior = origem;
@@ -2187,11 +2203,12 @@ async function vincularTvConta(alvoTvId, codigoRaw) {
   st.erroParear = "";
   render();
   try {
-    const res = await postApi("/v1/companion/celular/tvs/vincular", {
-      tvId: origem.tvId, celId: origem.celId, celSegredo: origem.celSegredo,
-      alvoTvId, codigo, nomeCel: origem.nomeCel || nomePadraoCel(),
-    });
-    if (pedido !== pedidoPar) {
+    const dados = { alvoTvId, codigo, nomeCel };
+    const res = conta ? await nApiTvsConta(conta, true, dados)
+      : await postApi("/v1/companion/celular/tvs/vincular", {
+        tvId: origem.tvId, celId: origem.celId, celSegredo: origem.celSegredo, ...dados,
+      });
+    if (pedido !== pedidoPar || (conta && nConta?.chave !== conta.chave)) {
       if (res.ok && res.dados?.celSegredo) encerrarVinculo(res.dados).catch(() => {});
       return { ok: false, status: 0 };
     }
@@ -2201,7 +2218,7 @@ async function vincularTvConta(alvoTvId, codigoRaw) {
       render();
       return { ok: false, status: res.status };
     }
-    const ok = aplicarVinculoResgatado(res.dados, origem.nomeCel || nomePadraoCel());
+    const ok = aplicarVinculoResgatado(res.dados, nomeCel);
     return { ok, status: res.status };
   } catch {
     if (pedido !== pedidoPar) return { ok: false, status: 0 };
@@ -2394,9 +2411,14 @@ function tratarMensagemWs(m) {
     }
     if (m.status === "ativo" && m.estado) {
       const e = m.estado;
-      if (st.cred && e.acento !== st.cred.acento && pintarAcento(e)) {
-        Object.assign(st.cred, { acento: e.acento, acentoTinta: e.acentoTinta, acentoMarca: e.acentoMarca });
+      const acentoPerfil = Number(m.perfil) || 1, acentoImersivo = e.acentoImersivo === 1 ? 1 : 0;
+      if (st.cred && corValida(e) && (e.acento !== st.cred.acento || e.acentoTinta !== st.cred.acentoTinta ||
+          e.acentoMarca !== st.cred.acentoMarca || acentoPerfil !== st.cred.acentoPerfil ||
+          acentoImersivo !== (st.cred.acentoImersivo || 0))) {
+        Object.assign(st.cred, { acento: e.acento, acentoTinta: e.acentoTinta, acentoMarca: e.acentoMarca,
+          acentoPerfil, acentoImersivo });
         salvarCredencial(st.cred);
+        if (typeof nPintarAcento !== "function") pintarAcento(e);
       }
       st.posLocal = Number(e.pos) || 0;
       st.posBaseEm = Date.now();
@@ -4351,7 +4373,7 @@ window.addEventListener?.("online", () => {
   if (st.cred && st.wsStatus === "offline") renovarSessao().then((ok) => { if (ok) conectarWs(); });
 });
 
-${novo ? JS_NOVO + JS_FUNCOES + JS_CELULAR + JS_GUIA : ""}
+${novo ? JS_NOVO + JS_FUNCOES + JS_CELULAR + JS_GUIA + JS_CONTA + JS_ACENTO : ""}
 (async function iniciar() {
   // Toque num aviso com o app fechado: abre a TV que originou o chamado.
   try {
@@ -4374,6 +4396,7 @@ ${novo ? JS_NOVO + JS_FUNCOES + JS_CELULAR + JS_GUIA : ""}
   } catch {}
   // A medição pode renderizar de imediato em telas largas. Inicialize o guia
   // e todas as outras partes da página antes de consultar a primeira postura.
+  if (typeof nIniciarConta === "function") nIniciarConta();
   if (typeof nEntrada === "function") nEntrada();
   if (typeof nMede === "function") nMede();
   render();
@@ -4488,18 +4511,24 @@ export function respostaCompanion(req, url, env = {}) {
   const apiBase = apiOverride || apiDefault;
   const connectSrc = ["'self'", "wss:", "ws:", apiDefault];
   if (apiOverride && apiOverride !== apiDefault) connectSrc.push(apiOverride);
+  // A opcao de bancada ?api= nunca recebe o Bearer da conta nem restaura
+  // a sessao do navegador. So a API HTTPS configurada pelo operador.
+  const publicaNuvio = !apiOverride && apiDefault.startsWith("https://")
+    ? chavePublicaNuvio(env.NUVIO_LOGIN_PUBLIC_KEY) : "";
+  if (publicaNuvio) connectSrc.push(ORIGEM_NUVIO);
   const codRaw = comp ? comp[1] : grupo[1];
   const codigo = codRaw ? codRaw.replace("-", "") : "";
   const modo = grupo ? "grupo" : "controle";
   // /c/novo foi o endereco de teste: quem instalou por ele continua com a mesma identidade.
   const base = rota.startsWith("/c/novo") ? "/c/novo" : "/c";
-  return new Response(paginaCompanion({ codigo, apiBase, modo, base }), {
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  return new Response(paginaCompanion({ codigo, apiBase, modo, base, publicaNuvio, nonce }), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       ...SEM_CACHE,
       "referrer-policy": "no-referrer",
       "content-security-policy":
-        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; " +
+        `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline'; font-src 'self'; ` +
         `connect-src ${connectSrc.join(" ")}; img-src 'self' https: data:; manifest-src 'self'; worker-src 'self'; ` +
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
