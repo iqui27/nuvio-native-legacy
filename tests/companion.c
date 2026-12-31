@@ -1970,7 +1970,7 @@ void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, flo
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas_usuario(void) { return uiReduzido; }
 int ajustes_animacoes_reduzidas(void) { return uiReduzido; }
-int ajustes_foco_branco(void) { return 0; }
+int ajustes_foco_branco(void) { return 1; }  /* as asserções de alfa do foco foram escritas para o estilo Claro: no Discreto o foco vira gfx_cor (vidro 17%) e não há degrade para medir */
 /* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
 int gfx_vidro_camada;
 int gfx_efeitos_leves(void) { return 0; }
