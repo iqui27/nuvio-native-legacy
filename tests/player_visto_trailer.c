@@ -122,6 +122,7 @@ int ajustes_manter_video(void) { return manter; }
 int ajustes_pular_abertura(void) { return pularAbertura; }
 static double tkPos, tkDur;   // o que o Trakt recebeu por ultimo
 static int tkAssistiu;
+static int nScrobble;   // todo evento de scrobble (tocando, pausa, saida)
 void trakt_marcar(const char *imdb, double posSeg, double durSeg, double assistidoSeg, int assistiu) {
   (void)imdb; (void)assistidoSeg; tkPos = posSeg; tkDur = durSeg; tkAssistiu = assistiu; nTrakt++;
 }
@@ -130,6 +131,7 @@ void trakt_marcar(const char *imdb, double posSeg, double durSeg, double assisti
 int trakt_scrobble_alvo(int evento, const TraktScrobbleAlvo *alvo,
                         double posSeg, double durSeg, double assistidoSeg, int assistiu) {
   assert(alvo && alvo->id[0]);
+  nScrobble++;
   if (evento == SCR_EV_SAIU)
     trakt_marcar(alvo->id, posSeg, durSeg, assistidoSeg, assistiu);
   return SCR_NADA;

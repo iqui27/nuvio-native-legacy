@@ -215,6 +215,16 @@ int main(void) {
   player_encerrar();
   puts("ok failover preserva inicio valido sem reintroduzir percentual antigo");
 
+  // A fonte que assumiu e mais curta que o instante: o host abre alem do fim e
+  // o app volta uma vez ao comeco.
+  abrir("fixture-filme", "movie", 34, 0, 0);
+  player_definir_retomada_fonte(5000); fonteAbrir();
+  assert(fabs(inicio - 5000) < .0001);
+  n = buscas; pronto = 1; ack = 1; quadro(); quadro(); quadro();
+  assert(buscas == n + 1 && posicao == 0);
+  player_encerrar();
+  puts("ok instante de troca alem do fim volta ao comeco uma vez");
+
   abrir("fixture-filme", "channel", 34, 0, 0);
   player_definir_retomada_fonte(471.625); fonteAbrir();
   assert(inicio == 0 && inicioPct == 0); player_encerrar();
