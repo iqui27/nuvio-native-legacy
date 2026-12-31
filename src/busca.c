@@ -72,6 +72,7 @@ static unsigned seloBuscaVisto;
 #include "fundo.h"
 #include "sistexto.h"
 #include "ponteiro.h"
+#include "leitor_tv.h"
 #include "celbotao.h"
 #include "companion.h"
 #include "companionui.h"
@@ -2911,6 +2912,22 @@ static void desenhaCampo(Uint32 agora) {
   }
 }
 
+#ifdef NV_TV_ATK
+static int leitorGrade(void) {
+  return layout_tv_ativo() && !sair && !celb_aberto() && !spot_aberto() && st_estado() == ST_PARADO &&
+         !buTecladoNativo() && !buSoSistema() && !buPainelCel();
+}
+
+static int leitorEscolher(int f, int c, int ativar) {
+  if (!leitorGrade() || f < 0 || f > kbFil || c < 0 || c >= KB_COLUNAS[f]) return 0;
+  TXT_INI();
+  ponteiroTecla(f, c);
+  if (ativar) aplicarTecla();
+  TXT_FIM();
+  return 1;
+}
+#endif
+
 // Ilha do teclado: teclas de 72 (raio 20), a focada na pilula do acento.
 static void desenhaTeclado(void) {
   if (buTecladoNativo() || buSoSistema()) return;
@@ -2926,6 +2943,10 @@ static void desenhaTeclado(void) {
                 painel == 0 && !campoFoco, ponteiroCelular, 1.0f);
     return;
   }
+#ifdef NV_TV_ATK
+  int expor = leitor_ativo && leitorGrade() && !gfx_transformado();
+  if (expor) leitor_painel(i18n("Buscar"), consulta, leitorEscolher);
+#endif
   // Duas passadas na TV: a tecla em foco cresce por cima das vizinhas.
   for (int passe = 0; passe < (layout_tv_ativo() ? 2 : 1); passe++)
   for (int f = 0; f <= kbFil; f++) {
@@ -2947,6 +2968,12 @@ static void desenhaTeclado(void) {
       } else s = (c == 0) ? i18n("espaço") : (c == 1 ? i18n("apagar")
                : (c == 2 ? i18n("limpar") : c == 3 ? (pagSim ? "abc" : "?!#")
                : (kbb_rotulo(kbb_proximo(layoutKb)))));
+#ifdef NV_TV_ATK
+      // A ordem logica independe das duas passadas e da inversao em arabe.
+      if (expor) leitor_botao(f == kbFil ? kbN + c : f * kbCols + c,
+                              f, c, f < kbFil ? kbTeclas[f * kbCols + c] : s,
+                              focada, t, gfx_escala_txt());
+#endif
       // The tone eases every frame while focus moves: tint the cached white
       // line at draw time instead of rasterizing one line per tone.
       float tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), k) / 255.0f;
