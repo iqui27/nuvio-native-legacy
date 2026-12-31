@@ -2743,7 +2743,7 @@ static int recomecoPedido;
 // `frac` = o ponto antigo como fracao (o que se compara); `pos`/`dur` = os
 // segundos do registro local, quando o ponto vem dele (0 no ponto so do
 // catalogo: o percentual dele nao vira segundos por duracao estimada).
-static struct { int ativo, t, e; double pos, dur, frac; char imdb[64]; } recomeco;
+static struct { int ativo, t, e; double pos, dur, frac, fracFolga; char imdb[64]; } recomeco;
 // O PONTO QUE O RESUME OFERECERIA PELO CATALOGO (o mesmo criterio de
 // player_definir_episodio): o progresso do item, so do episodio dele (ou o
 // do TVDB igual), abaixo do concluido. 0 = nenhum.
@@ -2825,6 +2825,11 @@ static void recomecoArmar(void) {
     // so a duracao real do video.
     printf("[player] Start over: ponto antigo de %s pelo catalogo guardado (%d%%)\n", chave, pct);
     recomeco.frac = pct / 100.0;
+    // O percentual do catalogo e inteiro truncado: o ponto real fica em
+    // [pct, pct+1)%%. Passar dentro da janela NAO prova que o ponto passou —
+    // o guarda so se desfaz depois dela inteira, senao soltava a protecao
+    // ate ~1%% antes (e com ela a do ponto do arquivo, ultimo recurso).
+    recomeco.fracFolga = 0.01;
   } else {
     printf("[player] Start over: %s sem ponto antigo (chave %s)\n", c->imdb, chave);
     fflush(stdout);
@@ -2893,7 +2898,7 @@ static int recomecoSegura(double pos, double dur) {
   }
   // Fracao contra fracao: a duracao do arquivo novo pode diferir da gravada.
   // O ponto so do catalogo (sem segundos) so compara com a duracao REAL.
-  if (dur > 1.0 && (recomeco.dur > 1.0 || duracaoReal) && recomeco.frac > 0.0 && pos / dur > recomeco.frac) {
+  if (dur > 1.0 && (recomeco.dur > 1.0 || duracaoReal) && recomeco.frac > 0.0 && pos / dur > recomeco.frac + recomeco.fracFolga) {
     printf("[player] do inicio: passou do ponto antigo (%.0f%%), a posicao real vale\n", 100.0 * recomeco.frac);
     fflush(stdout);
     recomeco.ativo = 0;

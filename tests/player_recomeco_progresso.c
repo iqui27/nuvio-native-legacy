@@ -34,6 +34,15 @@ static void filmeComPonto(const char *id, double pos, double duracao, int pct) {
   nTrakt = nVisto = 0; dur = duracao; creditos = 0;
 }
 
+// So o percentual do catalogo, sem registro local: arma o guarda pelo
+// percentual inteiro truncado (a janela de incerteza de 1%).
+static void filmeSoCatalogo(const char *id, double duracao, int pct) {
+  CatItem c = {0};
+  strcpy(c.imdb, id); strcpy(c.tipo, "movie"); c.progresso = pct;
+  cat_definir(&c, 1);
+  nTrakt = nVisto = 0; dur = duracao; creditos = 0;
+}
+
 static void filmeSemPonto(const char *id, double duracao) {
   CatItem c = {0};
   strcpy(c.imdb, id); strcpy(c.tipo, "movie"); c.progresso = 0;
@@ -326,6 +335,28 @@ int main(void) {
   assert(fabs(pontoArquivo("tt90004814") - 3600) < 2.0);
   assert(fabs(pontoLocal("tt90004814") - 3600) < 2.0);
   partes_arquivo_limpar();
+
+  // Percentual so de catalogo (66%, inteiro truncado): o ponto real fica em
+  // [66%, 67%). Sair dentro da janela conserva o guarda — nada se grava por
+  // cima do ponto salvo.
+  filmeSoCatalogo("tt90004820", 7200, 66);
+  player_abrir(0, fonte); quadro(); quadro();
+  recomecarConfirmado();
+  tocar(4800, 1);   // 66,67% — dentro da janela [4752, 4824)
+  player_shot_checkpoint();
+  player_encerrar();
+  assert(pontoLocal("tt90004820") < 1.0);
+  assert(nTrakt == 0);
+
+  // Passou da janela inteira (67,08%): o ponto antigo passou de verdade, a
+  // posicao real grava.
+  filmeSoCatalogo("tt90004821", 7200, 66);
+  player_abrir(0, fonte); quadro(); quadro();
+  recomecarConfirmado();
+  tocar(4830, 1);
+  player_shot_checkpoint();
+  player_encerrar();
+  assert(fabs(pontoLocal("tt90004821") - 4830) < 2.0);
 
   SDL_Quit();
   puts("PASS: seek recusado e rewatch preservam o ponto salvo; Start over legitimo continua");
