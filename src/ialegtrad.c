@@ -420,12 +420,16 @@ static int planejarJanela(const LegendaCue *linhas, const unsigned short *ordem,
 // Episodio inteiro: o passado entra no mesmo pedido, mesmo com futuro pendente.
 // A frente continua primeiro, no ritmo da janela; o que sobra do lote cobre
 // o trecho que ficou para tras, para a volta no tempo ja achar traducao.
+// O passado anda do MAIS PERTO para o mais longe: voltando no tempo e sempre
+// para perto — o comeco do episodio so entra quando a vizinhanca ja cobriu,
+// e o lote que estoura o corpo corta o longe, nao o perto.
 static int planejarAtras(const LegendaCue *linhas, const unsigned short *ordem,
                          int total, double pos, IaLegFala *falas, int *indices,
                          int nf) {
+  const int ini0 = nf;
   size_t maxBytes = 1024;
   for (int i = 0; i < nf; i++) maxBytes += strlen(falas[i].texto) * 2 + 96;
-  for (int i = 0; i < total && nf < TRAD_JANELA; i++) {
+  for (int i = total - 1; i >= 0 && nf < TRAD_JANELA; i--) {
     if (ordem[i] || linhas[i].fim >= pos - TRAD_ANTES) continue;
     if (!ialegenda_fala_valida(linhas[i].texto)) continue;
     maxBytes += strlen(linhas[i].texto) * 2 + 96;
@@ -434,6 +438,14 @@ static int planejarAtras(const LegendaCue *linhas, const unsigned short *ordem,
     snprintf(falas[nf].id, sizeof falas[nf].id, "t%d", i);
     snprintf(falas[nf].texto, sizeof falas[nf].texto, "%s", linhas[i].texto);
     nf++;
+  }
+  // A ESCOLHA foi do perto para o longe, mas o envio e cronologico: o worker
+  // passa os blocos ao modelo na ordem recebida, e dialogo de tras para frente
+  // piora o contexto da traducao. Inverte so o trecho acrescentado aqui — a
+  // frente, antes dele, ja esta em ordem.
+  for (int a = ini0, b = nf - 1; a < b; a++, b--) {
+    int ti = indices[a]; indices[a] = indices[b]; indices[b] = ti;
+    IaLegFala tf = falas[a]; falas[a] = falas[b]; falas[b] = tf;
   }
   return nf;
 }

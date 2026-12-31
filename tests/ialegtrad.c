@@ -391,8 +391,38 @@ static void mesclarLotes(void) {
   puts("PASS: mescla cumulativa por fala e rejeicao de captura obsoleta ou de outra base");
 }
 
+// Episodio inteiro: o passado entra no lote do MAIS PERTO para o mais longe —
+// voltar no tempo e sempre para perto; com mais passado que lugares, o corte
+// fica no longe e nao no perto.
+static void passadoPertoPrimeiro(void) {
+  static LegendaCue cues[100];
+  static unsigned short traduzido[100];
+  IaLegTradLote lote = {0};
+  IaLegFala falas[IALEG_MAX_FALAS];
+  int indices[IALEG_MAX_FALAS];
+  memset(cues, 0, sizeof cues);
+  memset(traduzido, 0, sizeof traduzido);
+  for (int i = 0; i < 100; i++) {
+    cues[i].inicio = 30.0 * i;
+    cues[i].fim = 30.0 * i + 20.0;
+    snprintf(cues[i].texto, sizeof cues[i].texto, "fala %d", i);
+    if (cues[i].fim >= 1800.0 - 8.0) traduzido[i] = 1;   // o futuro ja coberto
+  }
+  lote.cues = cues; lote.traduzido = traduzido; lote.n = 100;
+  ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_EPISODIO);
+  int nf = ialegtrad_planejar(&lote, 1800.0, falas, indices);
+  // 60 falas no passado (0..59), 48 lugares: a escolha e 59, 58, ..., 12 —
+  // mas o envio ao worker vai cronologico, 12..59, para o modelo ler o
+  // dialogo na ordem certa.
+  assert(nf == 48);
+  for (int k = 0; k < nf; k++) assert(indices[k] == 12 + k);
+  ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_POSICAO);
+  printf("PASS: episodio inteiro cobre o passado do mais perto para o mais longe\n");
+}
+
 int main(void) {
   planejarLotes();
+  passadoPertoPrimeiro();
   mesclarLotes();
   selecionarBase();
   montarSrt();
