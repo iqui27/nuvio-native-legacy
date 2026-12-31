@@ -191,7 +191,7 @@ void gpc_alertas(float x, float y, float a) {
   }
   snprintf(b, sizeof b, "Past Lives · %s", i18n("Noite de filme"));
   aviso(cx, y + 220, cw, 62, "aj_users", NV_C_PROFILE_1, "Ana quer assistir", 0, b, -1, a);
-  aviso(cx, y + 294, cw, 62, "aj_sparkles", NV_C_AMBER, "Atualização 2.1 pronta", 0,
+  aviso(cx, y + 294, cw, 62, "aj_sparkles", NV_C_PRESSURE_WARN, "Atualização 2.1 pronta", 0,
         i18n("Instala ao fechar o Nuvio"), -1, a);
   chip(NULL, "Dispensar tudo", x + 22, y + 372, 31, TXT_VOD_14S, 0, a);
   tx(TXT_VOD_14M, "Voltar recolhe", 0, x + 357, y + 388, 2, 170, FG66, a);
@@ -472,7 +472,7 @@ static void cenaPerfil(void) {
     tx(f ? TXT_VOD_22S : TXT_VOD_22M, D[i].n, 1, 202, y + 43, 0, 500, f ? NV_C_FOCUS_ROW_INK : FG, 1);
     for (int k = 0; k < 5; k++)
       ico("aj_star", 890 + 28.0f * (float)k, y + 43, 20,
-          k < D[i].est ? (f ? NV_C_FOCUS_ROW_INK : NV_C_AMBER) : (f ? NV_C_FOCUS_ROW_DETAIL : NV_C_GLASS_FG_38), k < D[i].est ? 1.0f : 0.5f);
+          k < D[i].est ? (f ? NV_C_FOCUS_ROW_INK : NV_C_PRESSURE_WARN) : (f ? NV_C_FOCUS_ROW_DETAIL : NV_C_GLASS_FG_38), k < D[i].est ? 1.0f : 0.5f);
   }
 }
 static void cenaJuntos(void) {
@@ -563,7 +563,7 @@ static void cenaMaterial(void) {
 }
 static void cenaDepois(void) {
   static const struct { const char *ic, *t, *s; unsigned c; } L[3] = {
-    { "aj_sparkles", "Atualização 2.1 pronta", "Instala ao fechar o Nuvio", NV_C_AMBER },
+    { "aj_sparkles", "Atualização 2.1 pronta", "Instala ao fechar o Nuvio", NV_C_PRESSURE_WARN },
     { "aj_book-open", "Novidades da 2.0", "Ajustes › Sobre e ajuda", NV_C_SKY },
     { "aj_message-square", "Enviar registro", "Conte o que não funcionou nesta TV", NV_C_PRESSURE_OK }
   };

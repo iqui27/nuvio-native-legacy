@@ -13,6 +13,8 @@
 // REMOTE-FIRST: setas + OK + Voltar fazem tudo. Uma parada de foco por bloco
 // (Pessoas, Modo, PIN, Botoes). Numeros do controle digitam o PIN; sem eles,
 // setas navegam no teclado S-33 e OK confirma. P-23 mantém o seletor original.
+#define NV_ESCALA_TELA_ATIVA   // antes dos headers f07_*: eles tambem medem a tela
+#include "escala.h"
 #include "f07_fita.h"
 #include "f07_social.h"
 #include "travaui.h"
@@ -42,8 +44,6 @@
 #include "player.h"
 #include "juntos_mov.h"
 #include "juntos_regras.h"
-#define NV_ESCALA_TELA_ATIVA
-#include "escala.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1970,7 +1970,7 @@ static void arteTrava(GfxRect r, const char *url, float raio, float a) {
 static float acaoTrava(float x, float y, float limite, const char *rot, const char *icone,
                        int perigo, float f, float a) {
   GfxRect r = { x, y, fminf(limite, pn_botao_w(rot, icone)), TU_BOTAO_H };
-  pn_pilula(r, rot, icone, NULL, perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG, 0, 0, f, a);
+  pn_pilula(r, rot, icone, NULL, perigo ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG, 0, 0, f, a);
   return r.w;
 }
 
@@ -2123,7 +2123,7 @@ static void desenhaPinCaixa(float bx, float ry, float lu, float a, int ptr, Uint
     txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, linhaPin, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, lu - 4.0f * 76.0f - 24.0f - 52.0f),
                        bx + 4.0f * 76.0f + 24.0f, ry + 6.0f, a);
     txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, st,
-                                       GFX_TOK_BYTES(pinEstado == PIN_ERRADO ? NV_C_STATUS_RED : NV_C_GLASS_FG),
+                                       GFX_TOK_BYTES(pinEstado == PIN_ERRADO ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG),
                                        255, lu - 4.0f * 76.0f - 24.0f - 52.0f),
                        bx + 4.0f * 76.0f + 24.0f, ry + 42.0f,
                        (pinEstado == PIN_ERRADO ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66)) * a);
@@ -2256,7 +2256,7 @@ static void desenhaTecladoPin(float a, Uint32 agora) {
     else plrui_anel_solto(x + d * .5f, cy, d, agora, a);
     dx = NV_SP_FLOW00_INSET;
   }
-  linhaTrava(TU_TXT_BODY, msg, x + dx, cy, w - dx, pinEstado == PIN_ERRADO ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, a);
+  linhaTrava(TU_TXT_BODY, msg, x + dx, cy, w - dx, pinEstado == PIN_ERRADO ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_88, a);
   y = r.y + r.h - TU_PAD - 4 * passo + NV_SP_BUTTONS;
   for (int i = 0; i < 12; i++) {
     if (i == 9) continue;

@@ -743,6 +743,8 @@ static int eixoBruto(int i, int eixo) {
 #define BL_GAP       24.0f
 #include "telefoneui.h"
 #include "focovivo.h"
+#define NV_ESCALA_TELA_ATIVA   // desenhado dentro da camada da pagina do titulo
+#include "escala.h"
 static int blocoEmpilhado(void) { return telefoneui_ativo() && NV_TELA_W < 1500; }
 #define BL_ESQ_W    (blocoEmpilhado() ? NV_TELA_W - 192.0f : 884.0f)
 #define BL_RET_H    396.0f

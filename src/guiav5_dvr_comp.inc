@@ -653,8 +653,8 @@ static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne){
       if(ag[ia].estado==DVR_AG_GRAVANDO&&ag[ia].feitoS>0){   /* no lugar do disco, quanto ja chegou */
         char an[96],logo[512]="";float k=fminf(1,(float)ag[ia].feitoS/(float)(ag[ia].durS>0?ag[ia].durS:1));dvr_ag_andamento(&ag[ia],an,sizeof an);
         gv_cartao(q);guia_canal_logo_url(cid,logo,sizeof logo);guia_logo_placa(logo,nome,(GfxRect){q.x+q.w*.5f-190,q.y+60,380,300},40,.8f,2,1);
-        gd_tx(GD_PAPEL(24,700),an,NV_C_TEXT_PRIMARY,128,570,900);
-        gd_cor((GfxRect){128,613,976,10},5,NV_C_GLASS_SEG_ON,1);gd_cor((GfxRect){128,613,fmaxf(10,976*k),10},5,NV_C_TEXT_PRIMARY,1);
+        gd_tx(GD_PAPEL(24,700),an,NV_C_TEXT_PRIMARY,128+GV_VX,570+GV_VY,900);
+        gd_cor((GfxRect){128+GV_VX,613+GV_VY,976,10},5,NV_C_GLASS_SEG_ON,1);gd_cor((GfxRect){128+GV_VX,613+GV_VY,fmaxf(10,976*k),10},5,NV_C_TEXT_PRIMARY,1);
         return;
       }
     }else if(ag[ia].estado==DVR_AG_GRAVANDO)snprintf(exp,ne,i18n("Gravando agora em %s, até %s."),nome,h);
@@ -677,12 +677,12 @@ static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne){
   if(!dvr_espaco_disco(&livre,&total)||!total)return;
   if(conf){char de[32],para[32];dvr_fmt_bytes(livre,de,sizeof de);dvr_fmt_bytes(livre+bytes,para,sizeof para);snprintf(t,sizeof t,i18n("de %s para %s livres"),de,para);}
   else dvr_fmt_espaco_par(livre,total,t,sizeof t);
-  gd_tx(GD_PAPEL(24,700),i18n("Armazenamento interno"),NV_C_TEXT_PRIMARY,128,570,560);
-  gd_tx(GD_PAPEL(20,500),t,NV_C_TEXT_PRIMARY,1104-gd_larg(GD_PAPEL(20,500),t),573,420);
-  gd_cor((GfxRect){128,613,976,10},5,NV_C_GLASS_SEG_ON,1);
+  gd_tx(GD_PAPEL(24,700),i18n("Armazenamento interno"),NV_C_TEXT_PRIMARY,128+GV_VX,570+GV_VY,560);
+  gd_tx(GD_PAPEL(20,500),t,NV_C_TEXT_PRIMARY,1104+GV_VX-gd_larg(GD_PAPEL(20,500),t),573+GV_VY,420);
+  gd_cor((GfxRect){128+GV_VX,613+GV_VY,976,10},5,NV_C_GLASS_SEG_ON,1);
   float us=976*(float)f05_sat(1.0-(double)livre/(double)total),it=fminf(us,fmaxf(bytes?10:0,976*(float)((double)bytes/(double)total)));
   gd_cor((GfxRect){128,613,fmaxf(10,us),10},5,NV_C_GLASS_FG,.55f);
-  if(it>0)gd_cor((GfxRect){128+us-it,613,it,10},5,conf?NV_C_STATUS_RED:NV_C_TEXT_PRIMARY,1);
+  if(it>0)gd_cor((GfxRect){128+us-it,613,it,10},5,conf?NV_C_PRESSURE_CRIT:NV_C_TEXT_PRIMARY,1);
   if(conf)gd_tx(GD_PAPEL(18,500),i18n("Em vermelho, o espaço que será liberado"),NV_C_GLASS_FG_88,128,637,900);
   else if(bytes){dvr_fmt_bytes(bytes,b,sizeof b);snprintf(t,sizeof t,i18n("Esta gravação ocupa %s"),b);gd_tx(GD_PAPEL(18,500),t,NV_C_GLASS_FG_88,128,637,900);}
 }

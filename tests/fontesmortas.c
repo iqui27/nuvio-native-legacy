@@ -125,6 +125,7 @@ void vazao_fmt_gb(char *dst, size_t n, double gb, char sep) {
   (void)sep; if (dst && n) snprintf(dst, n, "%.2f", gb);
 }
 float gfx_escala_ui(void) { return 1; }
+float gfx_escala_txt(void) { return 1.0f; }
 #ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
 const char *i18n(const char *s) { return s; }
 #endif

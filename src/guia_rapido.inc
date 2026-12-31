@@ -3,12 +3,17 @@
 // banda antiga (desenharBanda), que segue no celular e no desktop.
 // A superficie vai de borda a borda e segue para fora da tela embaixo, como a do
 // Guia: programas saem pela direita e o quarto canal aparece cortado.
-#define GR_Y     716.0f
+// O que a tela virtual (escala.h) passa da real, e o que a margem da esquerda
+// anda para ficar no mesmo pixel. Zero em 100%.
+#define GR_DX    (NV_TELA_W - NV_LAYOUT_REAL_W)
+#define GR_DY    (NV_TELA_H - NV_LAYOUT_REAL_H)
+#define GR_ESQ   (ANC(76.0f) - 76.0f)
+#define GR_Y     (716.0f + GR_DY)
 #define GR_H     400.0f            // 36 px depois da borda: os cantos de baixo nao aparecem
-#define GR_SEG  1880.0f            // o texto para aqui
-#define GR_FX    386.0f            // comeco da faixa de tempo
-#define GR_FW   1555.0f            // ate depois da borda direita
-#define GR_MIN   192.0f            // minutos na faixa
+#define GR_SEG  (1880.0f + GR_DX + 40.0f - ANC(40.0f))   // o texto para aqui
+#define GR_FX   (386.0f + GR_ESQ)  // comeco da faixa de tempo
+#define GR_FW   (1555.0f + GR_DX - GR_ESQ)   // ate depois da borda direita
+#define GR_MIN  (192.0f + (GR_DX - GR_ESQ) / GR_PPM)   // minutos na faixa
 #define GR_PPM     8.1f            // 486 px por hora
 #define GR_PASSO  85.0f
 #define GR_CRESCE 29.0f            // o que o cartao em foco tem a mais que os outros
@@ -86,16 +91,16 @@ static void grLinha(GCanal *c, float y, float cresce, int foc, time_t ini, time_
   time_t fim = ini + (time_t)(GR_MIN * 60.0f);
   int i, n, tier = guia_canal_epg_tier(c->id, fn, sizeof fn);
   const char *logo = logoDe(c);
-  GfxRect pl = { 92.0f, yc + 17.0f, 44.0f, 44.0f };
+  GfxRect pl = { 92.0f + GR_ESQ, yc + 17.0f, 44.0f, 44.0f };
   guia_logo_placa(logo, canalNome(c), pl, 12.0f, 0.0f, 0.0f, a);
-  grTx(txt_papel_vod(22, 500), canalNome(c), foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, 150.0f, yc + 15.0f, c->fav ? 184.0f : 214.0f, a);
+  grTx(txt_papel_vod(22, 500), canalNome(c), foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, 150.0f + GR_ESQ, yc + 15.0f, c->fav ? 184.0f : 214.0f, a);
   { const char *t = tier == EPG_TIER_PROVEDOR ? "Provedor" : tier == EPG_TIER_PUBLICO ? "Público (guia)" : tier == EPG_TIER_MANUAL ? "Manual" : "Sem grade";
     char k[32];
     snprintf(k, sizeof k, i18n("Canal %d"), c->numero);
     if (c->numero > 0) snprintf(s, sizeof s, "%s \xc2\xb7 %s", k, i18n(t)); else snprintf(s, sizeof s, "%s", i18n(t));
     { char *ctx = strstr(s, " (guia)"); if (ctx) *ctx = 0; }   // a chave traz o contexto para a traducao
-    grTx(txt_papel_vod(16, 500), s, NV_C_GLASS_FG_66, 150.0f, yc + 44.0f, 214.0f, a); }
-  if (c->fav) gfx_icone((GfxRect){ 340.0f, yc + 28.0f, 22.0f, 22.0f }, "pl_star-f", GFX_TOK_RGB(NV_C_GOLD), a);
+    grTx(txt_papel_vod(16, 500), s, NV_C_GLASS_FG_66, 150.0f + GR_ESQ, yc + 44.0f, 214.0f, a); }
+  if (c->fav) gfx_icone((GfxRect){ 340.0f + GR_ESQ, yc + 28.0f, 22.0f, 22.0f }, "pl_star-f", GFX_TOK_RGB(NV_C_GOLD), a);
   n = gFaixa(c, ini, fim, pr, 16);
   { float alto = 77.0f, xl = GR_FX; int focado = 0;
     for (i = 0; i <= n; i++) {
@@ -147,7 +152,7 @@ static void grDesenhar(float a, Uint32 agora) {
   grLin = focoLin; grCol = focoCol;
   ini = iniAlvo + (time_t)lroundf((bandaMin - tempoDesloc()) * 60.0f);
   pos = grPosicao(); total = grTotal();
-  gfx_veu_css((GfxRect){ 0, 480.0f, NV_TELA_W, NV_TELA_H - 480.0f }, 0, 0.0f, 1.0f, 0.86f * a);
+  gfx_veu_css((GfxRect){ 0, 480.0f + GR_DY, NV_TELA_W, NV_TELA_H - 480.0f - GR_DY }, 0, 0.0f, 1.0f, 0.86f * a);
   { GfxRect p = { 0.0f, GR_Y + dy, NV_TELA_W, GR_H };
     const float gp[2] = { 0.0f, 1.0f };
     const unsigned k0 = (unsigned)((ajustes_vidro() ? 0.88f : 1.0f) * a * 255.0f + 0.5f), k1 = (unsigned)((ajustes_vidro() ? 0.95f : 1.0f) * a * 255.0f + 0.5f);
@@ -160,14 +165,14 @@ static void grDesenhar(float a, Uint32 agora) {
     if (de < 1) de = 1;
     ate = de + GR_N - 1 > total ? total : de + GR_N - 1;
     snprintf(s, sizeof s, i18n("Canais · %d–%d de %d"), de, ate, total);
-    grTx(txt_papel_vod(16, 500), s, NV_C_GLASS_FG_66, 76.0f, y + 18.0f, 300.0f, a); }
+    grTx(txt_papel_vod(16, 500), s, NV_C_GLASS_FG_66, 76.0f + GR_ESQ, y + 18.0f, 300.0f, a); }
   { float xa = agoraT >= ini && agoraT < ini + (time_t)(GR_MIN * 60.0f) ? GR_FX + (float)(agoraT - ini) / 60.0f * GR_PPM : -1.0f, wa = 0.0f;
     if (xa >= 0.0f) {
       fmtHora(agoraT, q, sizeof q);
       snprintf(s, sizeof s, i18n("Agora %s"), q);
       wa = (float)txt_largura(txt_papel_vod(21, 700), s);
       xa = anim_clamp(xa, GR_FX + 5.0f, GR_SEG - wa - 14.0f);
-      gfx_cor((GfxRect){ xa - 4.0f, y + 21.0f, 9.0f, 9.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_RED), a);
+      gfx_cor((GfxRect){ xa - 4.0f, y + 21.0f, 9.0f, 9.0f }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
       grTx(txt_papel_vod(21, 700), s, NV_C_GLASS_FG, xa + 12.0f, y + 12.0f, 400.0f, a);
     }
     for (t = ini - ini % 1800 + (ini % 1800 ? 1800 : 0); t < ini + (time_t)(GR_MIN * 60.0f) - 900; t += 1800) {
@@ -199,6 +204,6 @@ static void grDesenhar(float a, Uint32 agora) {
     }
     { const float p[2] = { 0.0f, 1.0f };
       const unsigned v[2] = { NV_C_GLASS_TINTA & ~255u, (NV_C_GLASS_TINTA & ~255u) | (unsigned)(180.0f * a) };
-      gfx_degrade((GfxRect){ 0.0f, 1020.0f, NV_TELA_W, 60.0f }, 0.0f, 0, 2, p, v); }
+      gfx_degrade((GfxRect){ 0.0f, 1020.0f + GR_DY, NV_TELA_W, 60.0f }, 0.0f, 0, 2, p, v); }
     gfx_recorte_voltar(clip); }
 }

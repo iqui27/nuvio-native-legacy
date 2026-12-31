@@ -140,7 +140,7 @@ _Static_assert((int)REL_W == 155 && (int)REL_H == 56 && (int)REL_TOPO == 35, "f1
 #define F10P_REL_BLOCO (REL_PAD + REL_COLA + REL_VAGA)
 #define F10P_REL_SEP   (F10P_REL_BLOCO + REL_GAP + 1.0f)
 /* O `y` do relogio (20 acima da linha dele) numa superficie que vira folha. */
-static inline float f10p_rel_y(float topo) { return rel_linha(topo) - 20.0f; }
+static inline float f10p_rel_y(float topo) { return rel_linha_de(topo, REL_TOPO) - 20.0f; }
 static void f10p_desenhar_relogio(const F10UiCtx *ctx, float rightEdge, float y, float alpha) {
   if (alpha <= 0.004f) return;
   if (ctx && ctx->host.desenhar_relogio) {
@@ -258,6 +258,16 @@ static const char *f10p_av_nome(const JsMotor *m, const char *nome) {
 static int f10p_prox_espera(const JsMotor *m) {
   int cur = (m && m->temSala && m->sala.espera > 0) ? m->sala.espera : 20;
   return cur == 20 ? 60 : (cur == 60 ? 10 : 20);
+}
+
+/* O que nasce da hora fica no canto dela; o resto, no meio. */
+static F10Rect f10p_canto(const F10UiCtx *ctx, F10Rect r) {
+  r.x += ctx->cantoX;
+  r.y += ctx->cantoY;
+  return r;
+}
+static float f10p_rel_y_canto(const F10UiCtx *ctx, float topo) {
+  return f10p_rel_y(topo - ctx->cantoY) + ctx->cantoY;
 }
 
 static GfxRect f10p_tela_rect(const F10UiCtx *ctx) {
@@ -456,8 +466,8 @@ static void f10p_chat_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
 /* "Sombra de leitura · sem aresta" das pranchas F11-31, P-01 e P-02: mancha
  * preta radial no canto da Ilha (0,88 no centro, 0,70 a 35%, zero na borda).
  * Duas rampas da vinheta dao a curva inteira sem textura e sem ler a tela. */
-static void f10p_chat_sombra(float a) {
-  const GfxRect r = { 1225.0f, -165.0f, 1010.0f, 650.0f };
+static void f10p_chat_sombra(const F10UiCtx *ctx, float a) {
+  const GfxRect r = { 1225.0f + ctx->cantoX, -165.0f + ctx->cantoY, 1010.0f, 650.0f };
   gfx_rect(r, 0, GFX_VINHETA, 0.0f, 1.0f, 0.55f, 0.0f, 0.0f, 0.0f, 0.0f, 0.38f * a);
   gfx_rect(r, 0, GFX_VINHETA, 0.0f, 1.0f, 0.05f, 0.0f, 0.0f, 0.0f, 0.0f, 0.80f * a);
 }
@@ -485,7 +495,7 @@ static float f10p_chat_alfa(const F10UiCtx *ctx, const F10ChatLine *ln, uint64_t
 }
 
 static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
-  const float bordaDir = 1872.0f;
+  const float bordaDir = 1872.0f + ctx->cantoX;
   const float avD = 36.0f;
   float sombra = 0.0f;
   int naIlha = f10p_chat_linha_na_ilha(ctx);
@@ -498,7 +508,7 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
     if (i == naIlha || !ln->ateMs || agoraMs >= ln->ateMs || !f10_kids_allow_display(inf, ln->kind)) continue;
     sombra = fmaxf(sombra, f10p_chat_alfa(ctx, ln, agoraMs, &pose));
   }
-  if (sombra > 0.01f) f10p_chat_sombra(sombra);
+  if (sombra > 0.01f) f10p_chat_sombra(ctx, sombra);
   for (i = 0; i < F10_UI_CHAT_MAX; i++) {
     const F10ChatLine *ln = &ctx->chat[i];
     F10M7LinePose pose;
@@ -534,7 +544,7 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
     w = avD + (temNome ? gap + nomeW : 0.0f) + (temTxt ? gap + txtW : 0.0f) +
         (temIco ? gap + icoW : 0.0f) + (temCel ? gap + celW : 0.0f);
     x0 = bordaDir - w + (float)pose.dx;
-    y = (float)ln->yCur;
+    y = (float)ln->yCur + ctx->cantoY;
 
     x = x0;
     f10p_chat_avatar((GfxRect){ x, y, avD, avD }, ln, i, a);
@@ -789,7 +799,7 @@ static void f10p_ilha_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
 static void f10p_ilha_conteudo(const F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const char *icone,
                                const char *rostoUrl, const char *rostoNome, const char *texto,
                                float esq, float sepX, uint64_t agoraMs, float a) {
-  const float y = REL_TOPO, h = REL_H, textoX = esq + 22.0f + 24.0f + 14.0f;
+  const float y = REL_TOPO + ctx->cantoY, h = REL_H, textoX = esq + 22.0f + 24.0f + 14.0f;
   /* No N05 a pilula tem largura fixa (453): a folga ate o fio cobre os digitos mais largos. */
   float maxTxtW = sepX - (tipo == F10_AVISO_N05_ESPERA ? 6.0f : 15.0f) - textoX;
   GfxRect marca = { esq + 22.0f, y + (h - 24.0f) * 0.5f, 24.0f, 24.0f };
@@ -812,7 +822,7 @@ static void f10p_ilha_conteudo(const F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const
               tipo == F10_AVISO_TRAVA_SAIU || tipo == F10_AVISO_COMPANION)) {
     f10p_desenhar_avatar_circulo(marca, rostoUrl, rostoNome, rostoNome, 1, a);
   } else {
-    uint32_t icTok = tipo == F10_AVISO_CAIU ? NV_C_V3_ERRO
+    uint32_t icTok = tipo == F10_AVISO_CAIU ? NV_C_PRESSURE_CRIT
                    : tipo == F10_AVISO_RECONECTADO ? NV_C_PRESSURE_OK
                    : NV_C_GLASS_FG;
     f10p_icone_tok(marca, icone[0] ? icone : "aj_users", icTok, a);
@@ -870,7 +880,7 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
   alpha = trocando ? 1.0f : f10p_caixa_alfa(ctx, fr, !f10p_osd_visivel(ctx));
 
   vid = f10p_vidro(ctx);
-  r = (GfxRect){ (float)(1872.0 - wCur), REL_TOPO, (float)wCur, REL_H };
+  r = (GfxRect){ (float)(1872.0 - wCur) + ctx->cantoX, REL_TOPO + ctx->cantoY, (float)wCur, REL_H };
   gfx_sombra_caixa(r, REL_H * 0.5f, 0.0f, 6.0f, 18.0f,
                    f10p_pack_rgba(0, 0, 0, (int)((vid ? 150.0f : 190.0f) * alpha)));
   if (vid) {
@@ -889,11 +899,11 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
     /* O aviso velho sai antes de o novo entrar; os dois nunca dividem a linha. */
     if (trocando) {
       f10p_ilha_conteudo(ctx, ctx->ilhaTipoAnt, ctx->ilhaIconeAnt, ctx->ilhaRostoUrlAnt, ctx->ilhaRostoNomeAnt,
-                         ctx->ilhaTextoAnt, (float)(1872.0 - ctx->ilhaLarguraAtual), sepX, agoraMs,
+                         ctx->ilhaTextoAnt, (float)(1872.0 - ctx->ilhaLarguraAtual) + ctx->cantoX, sepX, agoraMs,
                          (float)f10_unit(1.0 - fr.g / 0.6));
     }
     f10p_ilha_conteudo(ctx, ctx->ilhaAvisoAtual, ctx->ilhaIcone, ctx->ilhaRostoUrl, ctx->ilhaRostoNome,
-                       ctx->ilhaTexto, (float)(1872.0 - ctx->ilhaLarguraAlvo), sepX, agoraMs,
+                       ctx->ilhaTexto, (float)(1872.0 - ctx->ilhaLarguraAlvo) + ctx->cantoX, sepX, agoraMs,
                        trocando && ctx->reduzido ? (float)f10_unit(fr.g / 0.4 - 1.5) : (float)fr.body);
     f10p_cor_tok((GfxRect){ sepX, r.y + (r.h - REL_FIO) * 0.5f, 1.0f, REL_FIO }, 0.0f, NV_C_GLASS_DIVIDER,
                  trocando ? 1.0f : (float)fr.body);
@@ -901,7 +911,7 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
   }
 
   /* Relogio + avatar unicos a direita, sempre 100% visiveis. */
-  f10p_desenhar_relogio(ctx, r.x + r.w - REL_PAD, f10p_rel_y(r.y), alpha);
+  f10p_desenhar_relogio(ctx, r.x + r.w - REL_PAD, f10p_rel_y_canto(ctx, r.y), alpha);
 }
 
 /* ---- Painel da sala (P-03 / P-11 / P-19 / P-20): construcao por ID estavel ---- */
@@ -1370,9 +1380,9 @@ static void f10p_desenhar_regua(F10UiCtx *ctx, const JsMotor *m) {
 
   if (!ctx || !ctx->surfRegua.active) return;
   fr = ctx->surfRegua.last;
-  rr = f10_m8_tray_rect(inf, fr.g, ctx->reduzido);
+  rr = f10p_canto(ctx, f10_m8_tray_rect(inf, fr.g, ctx->reduzido));
   cx = f10_ui_rect(rr);
-  r = f10_ui_rect(f10_rect_regua(inf));
+  r = f10_ui_rect(f10p_canto(ctx, f10_rect_regua(inf)));
   a = f10p_caixa_alfa(ctx, fr, !ctx->surfRegua.open && !f10p_osd_visivel(ctx));   /* na abertura o OK segurado ja trouxe a capsula */
   vid = f10p_vidro(ctx);
   regPtr = (ctx->camada == F10_CAM_REACOES && f10p_pont_pronto(ctx, &ctx->surfRegua));
@@ -1533,8 +1543,8 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   inf = f10p_eh_infantil(m);
   regPtr = (ctx->camada == F10_CAM_PAINEL && f10p_pont_pronto(ctx, &ctx->surfPainel));
 
-  orig = modoQueda ? f10_rect_aviso_erro() : f10_rect_island_rest();
-  dest = (modoQueda || recon) ? f10_rect_painel_erro() : f10_rect_painel();
+  orig = f10p_canto(ctx, modoQueda ? f10_rect_aviso_erro() : f10_rect_island_rest());
+  dest = f10p_canto(ctx, (modoQueda || recon) ? f10_rect_painel_erro() : f10_rect_painel());
   cur = f10_m1_rect(orig, dest, fr.g, ctx->reduzido);
   veu = f10_m1_veil(fr.g, vid, 1);
   cx = f10_ui_rect(cur);
@@ -1547,7 +1557,7 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   }
 
   f10p_desenhar_casca(ctx, cx, (float)NV_R_ISLAND, ctx->reduzido ? 1.0f : (float)fr.g, (float)veu, caixaA);
-  f10p_desenhar_relogio(ctx, cx.x + cx.w - REL_PAD, f10p_rel_y(cx.y), caixaA);
+  f10p_desenhar_relogio(ctx, cx.x + cx.w - REL_PAD, f10p_rel_y_canto(ctx, cx.y), caixaA);
 
   /* Cabecalho com titulo "Sala" e relogio unico */
   f10p_texto_tok(TXT_PAPEL_TITLE, i18n("Sala"), r.x + 32.0f,
@@ -1753,7 +1763,7 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
     y += msgHdrStep;
     if (inf) {
       f10p_texto_tok(TXT_PAPEL_CAPTION, i18n("Chat desligado · perfil infantil"),
-                     bx + 16.0f, y, NV_C_AMBER, bodyA, bw - 32.0f);
+                     bx + 16.0f, y, NV_C_PRESSURE_WARN, bodyA, bw - 32.0f);
       y += infStep;
     }
     {
@@ -1969,7 +1979,7 @@ static void f10p_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m) {
       dest.y = (1080.0 - dest.h) * 0.5;
     }
   }
-  pose = f10_m2_pose(f10_rect_island_rest(), dest, fr, vid, 1, ctx->reduzido);
+  pose = f10_m2_pose(f10p_canto(ctx, f10_rect_island_rest()), dest, fr, vid, 1, ctx->reduzido);
   r = f10_ui_rect(pose.rect);
 
   if (regPtr) {
@@ -2053,7 +2063,7 @@ static void f10p_desenhar_trava(F10UiCtx *ctx) {
   fr = ctx->surfTrava.last;
   vid = f10p_vidro(ctx);
   regPtr = (ctx->camada == F10_CAM_TRAVA && f10p_pont_pronto(ctx, &ctx->surfTrava));
-  pose = f10_m2_pose(f10_rect_island_rest(), f10_rect_trava(), fr, vid, 1, ctx->reduzido);
+  pose = f10_m2_pose(f10p_canto(ctx, f10_rect_island_rest()), f10_rect_trava(), fr, vid, 1, ctx->reduzido);
   r = f10_ui_rect(pose.rect);
 
   if (regPtr) {
@@ -2804,7 +2814,7 @@ void f10_player_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   /* 2. P-17: anel de carga em volta do avatar na Ilha (sem barra legada em y=1010!). */
   ringFill = f10_player_anel_carga(ctx, agoraMs, &ringAlpha);
   if (ringFill > 0.001 && ringAlpha > 0.001) {
-    GfxRect anel = { 1810.0f, 41.0f, 44.0f, 44.0f };
+    GfxRect anel = { 1810.0f + ctx->cantoX, 41.0f + ctx->cantoY, 44.0f, 44.0f };
     f10p_anel_tok(anel, 0.5f, 3.0f, NV_C_GLASS_DIVIDER, (float)ringAlpha);
     gfx_arco(anel, 3.0f, 0.0f, (float)ringFill,
              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (float)ringAlpha);

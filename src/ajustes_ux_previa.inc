@@ -693,24 +693,25 @@ static void ajRotuloValor(int op, int v, float x, float y, float s, float a) {
   ajCenaVidro((GfxRect){ x, y, l.w + 24 * s, l.h + 12 * s }, (l.h + 12 * s) * 0.5f, a);
   txt_desenhar_alpha(l, x + 12 * s, y + 6 * s, a);
 }
-// Tamanho da interface: tres vezes o mesmo cartaz com o mesmo nome. So a letra
-// pequena muda de um para o outro, que e o que o ajuste faz.
+// Tamanho da interface: o mesmo cartaz com o mesmo nome em cada opcao. A 90% o cartaz
+// encolhe junto; de 100% para cima so a letra pequena muda, que e o que o ajuste faz.
 static float ajPreviaTamanhoUi(int op, float x, float y, float w) {
-  float s = w / 640.0f, h = w * 9.0f / 16.0f, tw = 170 * s, th = 212 * s, g = 24 * s;
-  float x0 = x + (w - 3 * tw - 2 * g) * 0.5f, y0 = y + 26 * s, ar, ag, ab;
-  int k;
+  float s = w / 640.0f, h = w * 9.0f / 16.0f, tw = 132 * s, th = 198 * s, g = 20 * s;
+  int k, n = nOpcoesLista(op);
+  float x0 = x + (w - n * tw - (n - 1) * g) * 0.5f, y0 = y + 26 * s, ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   ajCenaArte(ajArte(AJA_FUNDO, ajCenaArteOp(op)), (GfxRect){ x, y, w, h }, 22, 0.72f);
-  for (k = 0; k < nOpcoesLista(op); k++) {
+  for (k = 0; k < n; k++) {
     int v = ajOpcoesListaVal(op, k), sel = v == tamanhoUiModo();
     float F = ui_size_choice(v, tamanhoUiAutomatico()) / ajustes_degrau_texto();   // a letra daqui ja segue o ajuste
     float a = sel ? 1.0f : 0.6f;
-    GfxRect r = { x0 + k * (tw + g), y0, tw, th };
+    float m = v == TAMANHO_UI_90 ? 0.9f : 1.0f;
+    GfxRect r = { x0 + k * (tw + g), y0 + th * (1.0f - m), tw * m, th * m };
     ajImg(ajArte(AJA_FUNDO, 7), r, 14 * s, a);
     ajRotuloValor(op, v, r.x + 10 * s, r.y + 10 * s, s, a);
     if (sel) gfx_anel_fora(r, 14 * s / r.h, 3 * s, 3 * s, ar, ag, ab, 1);
-    ajTextoMini(ajTituloN(7), 17 * s * F, 1, r.x, r.y + th + 14 * s, 243, 242, 239, a);
-    ajTextoMini("2024 · 2 h 11 min", 14 * s * F, 0, r.x, r.y + th + 14 * s + 24 * s * F, 243, 242, 239, a * 0.7f);
+    ajTextoMini(ajTituloN(7), 17 * s * F, 1, r.x, y0 + th + 14 * s, 243, 242, 239, a);
+    ajTextoMini("2024 · 2 h 11 min", 14 * s * F, 0, r.x, y0 + th + 14 * s + 24 * s * F, 243, 242, 239, a * 0.7f);
   }
   return h;
 }

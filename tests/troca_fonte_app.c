@@ -45,7 +45,7 @@ void player_definir_fonte(const char *u) {
   entregas++;
 }
 void vtregenvio_falha(int motivo, int abriu, int dec, int trocou) {
-  (void)trocou; assert(motivo == 2 && !abriu && !dec);
+  (void)trocou; assert(motivo == (falhaReal ? 1 : 2) && !abriu && !dec);
 }
 int tbabrir_servico(const Stream *s) { (void)s; return -1; }
 #pragma GCC diagnostic push
@@ -175,6 +175,9 @@ int main(int argc, char **argv) {
   int confirmar = !strcmp(argv[2], "confirmacao");
   int cancelar = !strcmp(argv[2], "cancelar");
   int segunda = !strcmp(argv[2], "segunda");
+  // A origem curta FALHA de verdade enquanto a reserva chega.
+  int falha = !strcmp(argv[2], "falha");
+  if (falha) resposta = 1;
   assert((politica || !strcmp(argv[1], "vod")) &&
          esgotada + durante + resposta + confirmar + cancelar + segunda == 1);
   // Mesmos metadados e respostas em cancelar e segunda. Só muda a imagem.
@@ -205,6 +208,7 @@ int main(int argc, char **argv) {
   conferirOrigem(inicio);
   if (confirmar || resposta || segunda) assert(fonteEscolhida == 2 + segunda && aguardandoFonte == 2);
   if (confirmar) imagem = 1; // sucesso da origem entre recolher o job e consumir
+  falhaReal = falha;
   consumir();
   if (esgotada) {
     conferirOrigem(inicio);
@@ -229,6 +233,10 @@ int main(int argc, char **argv) {
     assert(!fioFonteVivo && consultas == 1);
     if (cancelar) assert(stream_item(3)->conferencia == FA_NADA);
   }
+  // Uma vez cada: troca preventiva e troca_prazo, falha real e troca_falha.
+  if (esgotada || resposta || segunda)
+    assert(nMotivos == 1 && motivos[0] == (falha ? PM_FALHA : PM_PRAZO));
+  else assert(!nMotivos);
   printf("APP %s %s %d %d %d %d %d\n", argv[1], argv[2], consultas, entregue, entregas, esperas, falhas);
   limparFonteVOD();
   stream_definir_lista(NULL, 0);

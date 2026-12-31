@@ -370,7 +370,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
       TxtLinha l = txt_linha_corta_bruta(AJ_TEXTO(TXT_AJ_TIT28), marca ? it->a : i18n(it->a), AJ_TX, r.w - 110.0f); txt_desenhar_alpha(l, r.x + 94.0f, r.y + 52.0f - l.h * 0.5f, a); }
     psTexto(TXT_AJ_SUB, i18n(it->b), r.x + 26.0f, r.y + 98.0f, r.w - 52.0f, 27.0f, 0.78f * a, 3);
     if (strcmp(it->bt, "Adicionar") && strcmp(it->bt, "Abrir")) {
-    gfx_cor((GfxRect){ r.x + 26.0f, r.y + r.h - 101.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(lig ? NV_C_V3_OK : NV_C_GLASS_FG), (lig ? 1.0f : 0.3f) * a);
+    gfx_cor((GfxRect){ r.x + 26.0f, r.y + r.h - 101.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(lig ? NV_C_PRESSURE_OK : NV_C_GLASS_FG), (lig ? 1.0f : 0.3f) * a);
     { TxtLinha l = txt_linha_corta_bruta(AJ_TEXTO(TXT_AJ_18), est[0] ? est : i18n(it->bt), AJ_TX, r.w - 72.0f); txt_desenhar_alpha(l, r.x + 46.0f, r.y + r.h - 96.0f - l.h * 0.5f, (lig ? 0.95f : 0.62f) * a); }
     }
     { GfxRect q = { r.x + 26.0f, r.y + r.h - 72.0f, r.w - 52.0f, 50.0f };

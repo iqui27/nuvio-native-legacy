@@ -30,7 +30,7 @@ void ui_settings_test(const char *dir, int baseline) {
   assert(fabsf(ui_size_diagonal(3840, 2160, 51.83f, 51.83f) - 85) < .1f);
   assert(ui_size_diagonal(1920, 1080, 0, 160) == 0);
   assert(ui_size_diagonal(1920, 1080, 160, 160) == 0);
-  assert(ui_size_text(15, .8f) * .8f >= 18);
+  assert(fabsf(ui_size_text(15, .8f) * .8f - 15) < .001f);   // ja nasce menor: fica igual, nunca cresce
   assert(ui_size_text(21, .85f) * .85f >= 18);
   assert(ui_size_text(15, 1) == 15);
   fixture(dir, "idioma 1\n");

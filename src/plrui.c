@@ -249,12 +249,12 @@ void plrui_decimal(char *s) {
   idioma_decimal_texto(s, ajustes_idioma());
 }
 
-#define BT_H     60.0f
-#define BT_PAD   28.0f
+#define BT_H     56.0f
+#define BT_PAD   26.0f
 #define BT_ICONE 22.0f
-#define BT_VAO   12.0f
+#define BT_VAO   10.0f
 float plrui_botao_largura(const char *rotulo, const char *icone) {
-  float w = (float)txt_largura(TXT_G21B, i18n(rotulo)) + BT_PAD * 2.0f;
+  float w = (float)txt_largura(TXT_CB_22B, i18n(rotulo)) + BT_PAD * 2.0f;
   if (icone) w += BT_ICONE + BT_VAO;
   return w;
 }
@@ -279,7 +279,7 @@ static float botao(float x, float y, const char *rotulo, const char *icone, floa
     gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, k, k, k, a);
     tx += BT_ICONE + BT_VAO;
   }
-  { TxtLinha l = txt_linha(TXT_G21B, rotulo, 255, 255, 255, 255);
+  { TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 255, 255, 255, 255);
     txt_desenhar_tom(l, tx, y + (BT_H - (float)l.h) * 0.5f, k, k, k, a); }
   return w;
 }
@@ -417,14 +417,15 @@ float plrui_seg_txt(const char *const *rotulos, const char *const *contagem, int
 static float segTexto(const char *const *rotulos, const char *const *contagem, int n, int escolhido,
                       float sel, float ed, float x, float y, float a, int leve, float alvo) {
   float w[8], cw[8], tot = SEG_PAD * 2.0f, xx;
-  float pad = leve ? 22.0f : 20.0f, gap = leve ? 10.0f : 9.0f;
-  float ih = leve ? 48.0f : SEG_IH;
+  float pad = 18.0f, gap = 8.0f;
+  float ih = SEG_IH;
   TxtLinha t[8], c[8];
   int i, vid = ajustes_vidro(), tinta = plrui_tinta();
+  (void)leve;
   if (n > 8) n = 8;
   for (i = 0; i < n; i++) {
     // A linha e branca e a cor entra no desenho: nenhum passo do foco cria textura.
-    t[i] = txt_linha(leve ? TXT_AJ_SEG : TXT_ILHA_SEG, rotulos[i], 255, 255, 255, 255);
+    t[i] = txt_linha(TXT_CB_20B, rotulos[i], 255, 255, 255, 255);
     memset(&c[i], 0, sizeof c[i]);
     w[i] = (float)t[i].w + pad * 2.0f;
     if (contagem && contagem[i] && contagem[i][0]) {

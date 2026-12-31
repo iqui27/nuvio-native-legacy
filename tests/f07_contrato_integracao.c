@@ -609,6 +609,7 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_txt(void) { return 1.0f; }
+float gfx_escala_tela_txt(void) { return 1.0f; }
 float gfx_escala_txt_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }
 int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 9 : 0; }
@@ -1188,6 +1189,8 @@ void gfx_recorte(float x, float y, float w, float h) { (void)x;(void)y;(void)w;(
 void gfx_sem_recorte(void) {}
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
+float gfx_escala_tela_txt(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
 int ajustes_animacoes_reduzidas(void) { return 0; }

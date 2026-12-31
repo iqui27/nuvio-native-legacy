@@ -303,6 +303,24 @@ int main(void) {
   spainel_fechar(); rodarMs(800);
   agenda_definir_hoje(NULL);
 
+  // Tamanho da interface trocado com a folha guardada (100% -> 90%): a copia de
+  // 100% nao serve, e a 90% o painel sai sempre do desenho vivo.
+  spainel_abrir(); rodarMs(2500);
+  if (!esperarFolha()) { printf("FALHA tamanho: a folha a 100%% nao ficou pronta\n"); falhas++; }
+  spainel_fechar(); rodarMs(800);
+  if (!spainel_folha_valida()) { printf("FALHA tamanho: a folha guardada deixou de valer antes da troca\n"); falhas++; }
+  gfx_escala_txt_definir(0.9f);
+  if (spainel_folha_valida()) { printf("FALHA tamanho: a folha de 100%% vale a 90%%\n"); falhas++; }
+  n = spainel_n_folhas();
+  spainel_abrir_de(1717, 36, 155, 56);
+  { int qq, uso = 0;
+    for (qq = 0; qq < 30; qq++) { quadro(); if (spainel_na_folha()) uso = 1; }
+    if (uso) { printf("FALHA tamanho: a abertura a 90%% usou a folha de 100%%\n"); falhas++; } }
+  rodarMs(2500);
+  if (spainel_n_folhas() != n) { printf("FALHA tamanho: preparou folha a 90%%\n"); falhas++; }
+  spainel_fechar(); rodarMs(800);
+  gfx_escala_txt_definir(1.0f);
+
   printf(falhas ? "piso do painel: %d FALHA(S)\n" : "piso do painel: ok\n", falhas);
   SDL_GL_DeleteContext(gl);
   return falhas ? 1 : 0;

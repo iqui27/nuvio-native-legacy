@@ -29,6 +29,7 @@ static void texGravar(int w, int h, const unsigned char *px) {
 #include "../src/homevazio.c"
 
 float gfx_tex_aspect_atual;
+float gfx_escala(void) { return 1.0f; }
 static GfxRect branca, qr;
 static int nQr;
 int addons_n(void) { return 0; }

@@ -26,11 +26,11 @@ cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -ffunction-sections -fdata-sections \
 # O app completo precisa do SDL instalado; o teste de integracao e normal,
 # como os testes existentes do player. JNI e exercitado separadamente.
 renomes=()
-for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual; do
+for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual erro_texto; do
   renomes+=("-Dvideo_$nome=nv_base_video_$nome")
 done
 cc "${flags[@]}" "${renomes[@]}" -c src/video.c -o "$dir/video.o"
-cc "${flags[@]}" -DNV_ANDROID -c src/player.c -o "$dir/player.o"
+cc "${flags[@]}" -DNV_ANDROID -DNV_PLAYHISTORICO_TESTE -c tests/player_android_medicao.c -o "$dir/player.o"
 sources=()
 for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/player.c|src/video.c) continue;; esac

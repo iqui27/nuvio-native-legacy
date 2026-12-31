@@ -66,6 +66,9 @@ parts = [
     "// Gerado por tests/farol_resolver.sh a partir de src/player.c e src/app.c.",
     "#define FAROL_BRIDGE_TEM_TENTATIVA 1" if ult_tent else "",
     "void ajustes_abrir_no_trakt(void);",
+    # Medicao do Play: so escreve no registro, nao entra nestes ensaios.
+    "#define player_inicio_saida(s) ((void)0)\n#define player_inicio_motivo(m) ((void)0)\n"
+    "#define player_inicio_folha() ((void)0)\n#define player_inicio_pedido(...) ((void)0)",
     "static int farolPendExec;\nstatic void farolPendCancelar(void) {}" if "farolPendCancelar" in app_abrir_titulo else "",
     sair.group(0),
     tent_ini,
