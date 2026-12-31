@@ -2682,15 +2682,19 @@ static float deslocamentoSlot(int r, int c) {
     x += M6_DIV_PAINEL_W * m6EscalaFil(r) + M6_DIV_VAO;
   return x;
 }
-// #260: pôsteres e a forma automática da Home clássica de TV.
+// #260: fileiras da Home clássica de TV.
 // Índices, molas e pedidos de textura continuam em coordenadas lógicas.
 static int homeRtlExperimental;
 static int fileiraRtl(int r) {
   if (!homeRtlExperimental || r < 0 || r >= nFileiras ||
       !layout_tv_ativo() || m6_ativo()) return 0;
   if (fileiras[r].tipo == FILEIRA_POSTER) return 1;
-  return fileiras[r].tipo == FILEIRA_NORMAL &&
-         layoutHome() != HOME_LAYOUT_DINAMICA;
+  return fileiras[r].tipo != FILEIRA_SOCIAL && ajustes_home_layout() != HOME_LAYOUT_DINAMICA;
+}
+
+// Para elementos com desenho próprio, espelhe o retângulo já dimensionado.
+static float fileiraTelaX(int r, float x, float w) {
+  return fileiraRtl(r) ? homeConteudoX() + homeConteudoDireita() - x - w : x;
 }
 
 static float homeFileiraX(int r, int c) {
@@ -8429,7 +8433,7 @@ static void desenhaAtalhos(int r, float y) {
     gif_parar();
   }
   for (int c = 0; c < fileiras[r].n; c++) {
-    float x0 = homeFileiraX(r, c);
+    float x0 = fileiraTelaX(r, homeFileiraX(r, c), w);
     if (x0 + w < 0 || x0 > NV_TELA_W) continue;
     // O MESMO CRESCIMENTO DO FOCO das outras fileiras (escalaDe), a partir do
     // centro do cartao. Sem ele, com o anel desligado, a colecao em foco nao
@@ -9234,7 +9238,7 @@ static void palcoPasso(int r, Uint32 agora) {
 }
 // Stage B: panel and light share one continuous, poster-top anchor.
 static GfxRect holoPoster;
-static int holoTem;
+static int holoTem, holoRtl;
 static GfxRect palcoInfoRect(int r, float cardY, float lw, float artH) {
   float cx = homeFileiraX(r, 0) + palcoPos[r] * passoFil(r) + lw * .5f;
   return (GfxRect){cx + lw * .5f + NV_PALCO_INFO_VAO, cardY, NV_PALCO_INFO_W, artH};
@@ -9275,8 +9279,11 @@ static void palcoFicha(int r, float cardY, float lw, float artH) {
   GfxRect p = palcoInfoRect(r, cardY, lw, artH);
   if (r == foco.fileira && !focoHero) {
     holoPoster = (GfxRect){p.x - NV_PALCO_INFO_VAO - lw, cardY, lw, artH};
+    holoRtl = fileiraRtl(r);
+    holoPoster.x = fileiraTelaX(r, holoPoster.x, lw);
     holoTem = 1;
   }
+  p.x = fileiraTelaX(r, p.x, p.w);
   int c = colunaDaFileira(r);
   float t = palcoUlt[r] ? palcoMov[r].texto : 1;
   if (palcoMov[r].anterior != c && t < 1)
@@ -9295,6 +9302,7 @@ static void palcoUniao(int r, float cardY, float lw, float artH) {
   // cobre a metade do poster — e a emenda some.
   GfxRect uniao = { p.x - NV_PALCO_INFO_VAO - lw, p.y,
                     p.w + NV_PALCO_INFO_VAO + lw, p.h };
+  uniao.x = fileiraTelaX(r, uniao.x, uniao.w);
   if (gfx_home_estilo >= 2) {
     const char *pa = arte_por_identidade(fileiraItemIndice(&fileiras[r], colunaDaFileira(r)), 1);
     GLuint t = pa ? tex_obter_larg(pa, uniao.w) : 0;
@@ -9327,11 +9335,12 @@ static void holofote(Uint32 agora) {
   { GfxRect p = holoPoster;
     float abre = 1.6f;
     float bw = p.w + NV_PALCO_INFO_VAO + NV_PALCO_INFO_W;
+    float bx = holoRtl ? p.x + p.w - bw : p.x;
     // Clean modes draw only the floor pool, keeping the legacy shader intact.
     int clean = palcoFundoDestino() != PALCO_ATUAL;
     if (clean) gfx_recorte(0, p.y + p.h - H * 0.017f, W, H * 0.07f);
     gfx_rect((GfxRect){ 0, 0, W, H }, 0, clean ? GFX_PALCO_CHAO : GFX_HOLOFOTE,
-             p.h * 0.5f * abre / H, (p.x + bw * 0.5f) / W, (p.y + p.h * 0.5f) / H,
+             p.h * 0.5f * abre / H, (bx + bw * 0.5f) / W, (p.y + p.h * 0.5f) / H,
              bw * 0.5f * abre / H,
              (p.y + p.h) / H, (p.x + p.w * 0.5f) / W, p.w * 0.55f / H,
              NV_HOLOFOTE_VEU * holoA);
@@ -9378,13 +9387,14 @@ static void desenhaFicha(const CatItem *it, const char *path, GLuint tex, float 
   GLuint txC = paC && b.w > pw + 2.0f ? tex_obter_larg(paC, 640.0f) : 0;
   if (txC) gfx_cristal(b, txC, tex_aspecto(paC), radius, f, 0.0f, 2.0f, 0.3f, 0.0f, 1.0f);
   else gfx_cor(b, radius, GFX_TOK_RGB(NV_C_HOME21_C_121316), 1);
-  GfxRect poster = {b.x, b.y, pw, b.h};
+  const int rtl = fileiraRtl(r);
+  GfxRect poster = {rtl ? b.x + b.w - pw : b.x, b.y, pw, b.h};
   gfx_tex_aspect_atual = path ? tex_aspecto(path) : 0;
   if (tex && gfx_home_estilo >= 2) gfx_cristal(poster, tex, gfx_tex_aspect_atual, radius, f, 0, 0, 0.3f, 0, artAlpha);
   else if (tex) gfx_rect(poster, tex, GFX_CARD, 0, 0, 0, radius, 1, 1, 1, artAlpha);
   else if (it) {
     txt_desenhar(txt_linha_corta_bruta(TXT_ILHA_NOME, it->titulo,
-                 243, 242, 239, 255, pw - 32), b.x + 16, b.y + b.h - 60);
+                 243, 242, 239, 255, pw - 32), poster.x + 16, b.y + b.h - 60);
   }
   gfx_tex_aspect_atual = 0;
   if (!it || focoHero || !focus_indice(&foco, r, c)) return;
@@ -9416,12 +9426,13 @@ static void desenhaFicha(const CatItem *it, const char *path, GLuint tex, float 
       gfx_opacidade_grupo = group;
     }
   }
-  GfxRecorteAnt clip = gfx_recorte_dentro(b.x + pw, b.y, b.w - pw, b.h);
+  float tx = rtl ? poster.x - width : b.x + pw;
+  GfxRecorteAnt clip = gfx_recorte_dentro(rtl ? b.x : tx, b.y, b.w - pw, b.h);
   if (fichaCopy.tex)
-    gfx_mini_desenhar(&fichaCopy, (GfxRect){b.x + pw, b.y, width, b.h}, 0, alpha);
+    gfx_mini_desenhar(&fichaCopy, (GfxRect){tx, b.y, width, b.h}, 0, alpha);
   else {
     float group = gfx_opacidade_grupo; gfx_opacidade_grupo *= alpha;
-    fichaTexto(it, b.x + pw, b.y, width, b.h, rating);
+    fichaTexto(it, tx, b.y, width, b.h, rating);
     gfx_opacidade_grupo = group;
   }
   gfx_recorte_voltar(clip);
@@ -9558,15 +9569,17 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
   x0 = XCOL(0.0f); xN = XCOL((float)(fl->n - 1));
   if (fl->n == 1) xN = x0 + lw;
   { float xf = x0 + (xN - x0) * prog;
-    gfx_cor((GfxRect){ x0, yl - 1.0f, xf - x0, 2.0f }, 0.5f, 1, 1, 1, 0.22f);
+    gfx_cor((GfxRect){ fileiraTelaX(r, x0, xf - x0), yl - 1.0f, xf - x0, 2.0f }, 0.5f, 1, 1, 1, 0.22f);
     xCab = XCOL(tempoCol[r]);
     if (xCab > xf) xCab = xf;
-    gfx_cor((GfxRect){ x0, yl - 2.0f, xCab - x0, 4.0f }, 0.5f, ar, ag, ab, focada ? 0.95f : 0.55f);
+    gfx_cor((GfxRect){ fileiraTelaX(r, x0, xCab - x0), yl - 2.0f, xCab - x0, 4.0f }, 0.5f, ar, ag, ab, focada ? 0.95f : 0.55f);
     for (c = 0; c < fl->n; c++) {
       const CatItem *it = cat_item_exato(fileiraItemIndice(fl, c));
       float x = XCOL((float)c), d;
       int ano = it ? nv_ano_meta(it->meta) : 0, esta = c == alvo && focada;
-      if (x > xf + 1.0f || x < -60.0f || x > NV_TELA_W + 60.0f) { anoAnt = ano; continue; }
+      if (x > xf + 1.0f) { anoAnt = ano; continue; }
+      x = fileiraTelaX(r, x, 0);
+      if (x < -60.0f || x > NV_TELA_W + 60.0f) { anoAnt = ano; continue; }
       // Sem o traco de decada (prancha j5dc5; dono, 14/12/2026).
       d = esta ? 18.0f : 10.0f;
       if ((float)c <= tempoCol[r] + 0.01f) gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, ar, ag, ab, 1.0f);
@@ -9598,7 +9611,7 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
       tempoAno[r] = anim_mola(tempoAno[r], (float)ano, dt, NV_MOLA_FOCO * 0.6f);
       snprintf(s, sizeof s, "%d", (int)(tempoAno[r] + 0.5f));
       t = txt_linha(TXT_ROW_TITULO, s, 255, 255, 255, 255);
-      if (focada) txt_desenhar_tom(t, NV_TELA_W - ANC(NV_HOME_SAFE_RIGHT) - 150.0f - t.w, topoFil, ar, ag, ab, 1);
+      if (focada) txt_desenhar_tom(t, fileiraTelaX(r, NV_TELA_W - ANC(NV_HOME_SAFE_RIGHT) - 150.0f - t.w, t.w), topoFil, ar, ag, ab, 1);
     } }
 }
 
@@ -10220,7 +10233,7 @@ static int divididoCartazVisivel(int r, float cx, float w) {
          cx - w * 0.5f < divididoDireita() - 0.5f;
 }
 static GfxRect divididoPainel(int r, float cardY) {
-  return (GfxRect){ homeConteudoX() + bordaX(r), cardY, divPainelW(), divArteH() };
+  return (GfxRect){ fileiraTelaX(r, homeConteudoX() + bordaX(r), divPainelW()), cardY, divPainelW(), divArteH() };
 }
 // O titulo e o contador ficam com o foco (prancha sa7Fh, 14/12/2026).
 static float divididoRotuloAlfa(float k) { (void)k; return 1.0f; }
@@ -11440,7 +11453,7 @@ static void home_desenhar_(Uint32 agora) {
       }
       TxtLinha tl;
       // Cabeçalhos compostos (selos, chips e estilos) mantêm o layout próprio.
-      const int tituloRtl = rtl && ajustes_titulo_fil() == 0 &&
+      const int tituloRtl = rtl && tipo != FILEIRA_CATALOGOS && ajustes_titulo_fil() == 0 &&
           !farol_fileira(fileiras[r].chave) && !sensefileira_eh(fileiras[r].chave) &&
           strncmp(fileiras[r].catId, "ai_", 3) && !fileiras[r].vistosOcultos &&
           strncmp(fileiras[r].chave, CF_PREFIXO, strlen(CF_PREFIXO));
@@ -11588,14 +11601,14 @@ static void home_desenhar_(Uint32 agora) {
         if (tot < 0) tot = 0;
         if (temD && colunaDaFileira(r) == 0) {
           TxtLinha l = txt_linha(TXT_CW_META, i18n("Dica"), 137, 140, 147, 255);
-          txt_desenhar_alpha(l, homeConteudoDireita() - l.w, y + (tl.h - l.h) * .5f, kFil);
+          txt_desenhar_alpha(l, tituloRtl ? homeConteudoX() : homeConteudoDireita() - l.w, y + (tl.h - l.h) * .5f, kFil);
         } else {
           char current[32], total[32];
           snprintf(current, sizeof current, "%d", col);
           snprintf(total, sizeof total, " / %d", tot);
           TxtLinha n = txt_linha(TXT_ROW_TITULO, current, 243, 242, 239, 255);
           TxtLinha t = txt_linha(TXT_CW_META, total, 137, 140, 147, 255);
-          float x = homeConteudoDireita() - n.w - t.w;
+          float x = tituloRtl ? homeConteudoX() : homeConteudoDireita() - n.w - t.w;
           txt_desenhar_alpha(n, x, y + (tl.h - n.h) * .5f, kFil);
           txt_desenhar_alpha(t, x + n.w, y + (tl.h - t.h) * .5f, kFil);
         }
@@ -11750,7 +11763,8 @@ static void home_desenhar_(Uint32 agora) {
       // Keep partial posters moving inside the strip, with the row's vertical clip.
       if (tipo == FILEIRA_HEROI_DIVIDIDO) {
         float left = homeConteudoX() + bordaX(r) + divPainelW() + NV_DIV_VAO;
-        gfx_recorte(left, corte, divididoDireita() - left, NV_TELA_H - corte);
+        float width = divididoDireita() - left;
+        gfx_recorte(fileiraTelaX(r, left, width), corte, width, NV_TELA_H - corte);
       }
       int retomada = r == 0 && retomadaInicialTV();
       for (int passe = 1; passe < 2; passe++) {
@@ -11811,14 +11825,14 @@ static void home_desenhar_(Uint32 agora) {
             cy += artH * HOME_CW_FOCO * f * 0.5f;
             extraRetomada += extra;
           }
+          // HERÓI DIVIDIDO: o que já passou fica atrás do painel (pintado depois).
+          if (tipo == FILEIRA_HEROI_DIVIDIDO && !divididoCartazVisivel(r, cx, w)) continue;
           // Espelha o centro final, já com escala, expansão e deslocamento dos
           // vizinhos. O mesmo px abaixo alimenta desenho, foco e ponteiro.
           if (rtl) cx = somaBordas - cx;
           if (tipo == FILEIRA_FICHA
               ? cx + w * .5f < -lw || cx - w * .5f > NV_TELA_W + lw
               : cx < -lw * 1.5f || cx > NV_TELA_W + lw) continue;
-          // HERÓI DIVIDIDO: o que já passou fica atrás do painel (pintado depois).
-          if (tipo == FILEIRA_HEROI_DIVIDIDO && !divididoCartazVisivel(r, cx, w)) continue;
           // Cartao TOTALMENTE fora da tela (mas dentro da faixa de cull que
           // ainda e desenhada): NIVEL 2, recusa sempre — EXCETO no lado em
           // que a rolagem entra (NIVEL 3): aquele card vira visivel nos

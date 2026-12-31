@@ -138,11 +138,17 @@ static void checkDirection(const char *prefix) {
   puts("PASS Home RTL: bounds, menu return, scroll and later poster rows");
 }
 
-// #260: forma automática (FILEIRA_NORMAL) da Home clássica de TV.
+// #260: formas com larguras diferentes na mesma cena.
+static const int styles[] = { FIL_TIPO_LARGA, FIL_TIPO_LINHA_TEMPO, FIL_TIPO_FICHA };
+
+static TipoFileira expectedStyle(int r) {
+  return getenv("NUVIO_TEST_HOME_RTL_STYLES") ? tipoDaEscolha(styles[r]) : FILEIRA_NORMAL;
+}
+
 static void checkDirectionAuto(const char *prefix, int landscape) {
   assert(menu_iniciar());
   assert(!homeRtlExperimental && !ajustes_menu_topo());
-  assert(fileiras[0].tipo == FILEIRA_NORMAL && ajustes_posteres_deitados() == landscape);
+  assert(fileiras[0].tipo == expectedStyle(0) && ajustes_posteres_deitados() == landscape);
   GfxRect first = target(0, 0), next = target(0, 1);
   assert(first.x + first.w < next.x);
   shot(prefix, 0, "AUTO-LTR");
@@ -188,7 +194,7 @@ static void checkDirectionAuto(const char *prefix, int landscape) {
   assert(target(0, 9).x < target(0, 8).x);
   key(SDLK_DOWN);
   frames(20);
-  assert(foco.fileira == 1 && fileiras[1].tipo == FILEIRA_NORMAL);
+  assert(foco.fileira == 1 && fileiras[1].tipo == expectedStyle(1));
   GfxRect row1First = target(1, 0), row1Next = target(1, 1);
   assert(row1Next.x + row1Next.w < row1First.x);
   for (int i = 0; i < 30 && foco.coluna > 0; i++) key(SDLK_RIGHT);
@@ -201,12 +207,12 @@ static void checkDirectionAuto(const char *prefix, int landscape) {
   assert(foco.coluna == 0);
   key(SDLK_DOWN);
   frames(20);
-  assert(foco.fileira == 2 && fileiras[2].tipo == FILEIRA_NORMAL);
+  assert(foco.fileira == 2 && fileiras[2].tipo == expectedStyle(2));
   GfxRect row2First = target(2, 0), row2Next = target(2, 1);
   assert(row2Next.x + row2Next.w < row2First.x);
   key(SDLK_LEFT);
   assert(foco.coluna == 1 && !home_pediu_menu());
-  puts("PASS Home RTL: automatic rows");
+  puts("PASS Home RTL: catalogue rows");
 }
 
 int main(int argc, char **argv) {
@@ -231,14 +237,16 @@ int main(int argc, char **argv) {
   static CatItem items[ROWS * ITEMS];
   static CatFileira rows[ROWS];
   const int landscape = getenv("NUVIO_TEST_HOME_RTL_LANDSCAPE") != NULL;
-  const int testRtlAuto = landscape || getenv("NUVIO_TEST_HOME_RTL_AUTO") != NULL;
+  const int testStyles = getenv("NUVIO_TEST_HOME_RTL_STYLES") != NULL;
+  const int testRtlAuto = testStyles || landscape || getenv("NUVIO_TEST_HOME_RTL_AUTO") != NULL;
   for (int r = 0; r < ROWS; r++) {
     snprintf(rows[r].chave, sizeof rows[r].chave, "scroll_%d_movie", r);
     snprintf(rows[r].titulo, sizeof rows[r].titulo, "Catalogue %d", r + 1);
     snprintf(rows[r].tipo, sizeof rows[r].tipo, "movie");
     rows[r].ini = r * ITEMS; rows[r].n = ITEMS;
     fil_registrar(rows[r].chave, rows[r].titulo, "Offline", "Filmes", ITEMS);
-    if (!testRtlAuto)
+    if (testStyles) assert(fil_definir_tipo(rows[r].chave, styles[r]));
+    else if (!testRtlAuto)
       assert(fil_definir_tipo(rows[r].chave, FIL_TIPO_CARTAZ));
   }
   for (int i = 0; i < ROWS * ITEMS; i++) {
