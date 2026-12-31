@@ -6057,7 +6057,9 @@ void player_encerrar(void) {
 
 void player_encerrar_fonte(void) {
 #ifdef NV_ANDROID
-  player_fonte_largada();
+  // Sem video, nenhuma fonte foi largada: a escolhida agora pode ser a mesma,
+  // com o destino que a conferencia acabou de guardar. O retido tem comVideo.
+  if (comVideo) player_fonte_largada();
 #endif
   if (retido) player_descartar_retido(); else fecharSessao(0, 1);
 }

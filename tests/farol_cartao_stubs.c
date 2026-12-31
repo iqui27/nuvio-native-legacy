@@ -33,6 +33,8 @@
 #include "visto.h"
 
 int ajustes_intro_envio(void) { return 0; }
+void ialegtrad_serie(const char *tipo, const char *id) { }
+void video_android_destino_esquecer(void) {}
 void atividade_player_saiu(double pos, double dur, int concluiu) {}
 const char *audioext_cabecalhos(void) { return ""; }
 int audioext_faixa(void) { return 0; }

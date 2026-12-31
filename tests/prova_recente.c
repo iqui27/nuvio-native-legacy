@@ -6,7 +6,7 @@
 typedef unsigned Uint32;
 typedef int PlayMotivo;
 static Uint32 agora = 10000;
-static int esqueceu, destino, renovou_, indiceRenovado, tocou, provou = 1, tocando = 1, falhou, saindo, retido, fechou;
+static int esqueceu, destino, renovou_, indiceRenovado, tocou, provou = 1, tocando = 1, falhou, saindo, retido, fechou, comVideo = 1;
 static unsigned bufferando;
 static double dur = 5400;
 static int provaLimpa;
@@ -54,6 +54,9 @@ int main(void) {
   // Trocar de fonte tambem, com o player aberto ou retido.
   player_encerrar_fonte(); retido = 1; player_encerrar_fonte();
   assert(esqueceu == 6 && destino == 6 && fechou == 2);
+  // Escolher a fonte antes de qualquer video abrir nao larga nada.
+  retido = comVideo = 0; player_encerrar_fonte();
+  assert(esqueceu == 6 && destino == 6 && fechou == 3);
   puts("prova_recente: PASS");
   return 0;
 }

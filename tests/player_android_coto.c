@@ -2,6 +2,11 @@
 // atras de NV_ANDROID no faixas.c (o resto do src/ compila sem NV_ANDROID).
 #include "video.h"
 
+// Fonte largada: a prova (streams.c) e o destino do CDN (video_android.c).
+void stream_prova_esquecer(void);
+void stream_prova_esquecer(void) {}
+void video_android_destino_esquecer(void);
+void video_android_destino_esquecer(void) {}
 void faixas_reiniciar_preparada(void) {}
 int video_precarregar(const char *url, const char *cab, double seg, double pct, int buffer,
                       int cacheMb, unsigned token, const char *idiomaAudio, int kbps) {
