@@ -62,6 +62,7 @@
 //   2. A rolagem move o MINIMO para a linha focada caber. Alinhar a linha focada
 //      ao topo empurra o cabecalho para fora da tela na primeira descida.
 #include "menu.h"
+#include "padrao_nuvio.h"
 #include "biblioteca.h"
 #include "buscanorm.h"
 #include "ordemtitulo.h"
@@ -4929,9 +4930,7 @@ static float bibModoLarg(int a) {
     if (v >= 0) ultima[a] = v;
     if (ultima[a] >= 0) snprintf(num, sizeof num, "%d", ultima[a]);
     else snprintf(num, sizeof num, "00");
-    return (float)txt_linha(a == modo ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, ROT_MODO[a], BIB_FG, 255).w
-         + BIB_MODO_PADX * 2.0f + BIB_MODO_N_GAP
-         + (float)txt_linha(TXT_PAPEL_CAPTION, num, BIB_FG, 255).w;
+    return pn_aba_w(i18n(ROT_MODO[a]), num);
   }
   float reserva = (float)txt_linha(TXT_PAPEL_CAPTION, "00", BIB_FG, 255).w;
   int n = contagemModo(a);
@@ -5036,26 +5035,17 @@ static void desenhaPilulaTv(void) {
   if (!bibCamadaSobre()) ponteiro_alvo(p.x, p.y, p.w, p.h, NULL, ponteiroPilulaTv, 0, 0);
 }
 static void desenhaModosTv(void) {
-  float xs[BIB_N_MODOS], ws[BIB_N_MODOS], y = BIB_FAIXA_Y, h = BIB_SEG_H, ih = 48.0f;
-  float x = modosX() + BIB_PL_PAD, iy = y + (h - ih) * 0.5f;
+  float xs[BIB_N_MODOS], ws[BIB_N_MODOS], y = BIB_FAIXA_Y, h = BIB_SEG_H, ih = PN_FINO_H;
+  float x = modosX(), iy = y + (h - ih) * 0.5f;
   int aberta_ = listaAbertaTv();
-  bibTrilhoFundo((GfxRect){ modosX(), y, larguraSeletor(), h }, 1.0f);
-  for (int a = 0; a < BIB_N_MODOS; a++) { ws[a] = bibModoLarg(a); xs[a] = x; x += ws[a] + BIB_SEG_ITEM_GAP; }
-  // Cada modo acende e apaga no lugar; nada corre pelo trilho.
+  for (int a = 0; a < BIB_N_MODOS; a++) { ws[a] = bibModoLarg(a); xs[a] = x; x += ws[a] + 8.0f; }
+  // Aba solta na pagina (pn_aba 44, TXT_CB_20B, sem trilho).
   for (int a = 0; a < BIB_N_MODOS; a++) {
     float f = animModo[a], sel = animModoSel[a];
     int n = contagemModo(a);
-    bibFocoControle((GfxRect){ xs[a], iy, ws[a], ih }, f, 1.0f);
-    BibTom ti = bibTomFoco(f, NV_C_GLASS_FG);
-    TxtLinha l = bibLinha(a == modo ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, ROT_MODO[a]);
-    bibLinhaTom(l, xs[a] + BIB_MODO_PADX, iy + (ih - (float)l.h) * 0.5f, ti, anim_mistura(BIB_FG66, 1.0f, fmaxf(f, sel)));
-    if (n >= 0) {
-      char num[16];
-      snprintf(num, sizeof num, "%d", n);
-      TxtLinha ln = bibLinha(TXT_PAPEL_CAPTION, num);
-      bibLinhaTom(ln, xs[a] + BIB_MODO_PADX + (float)l.w + BIB_MODO_N_GAP, iy + (ih - (float)ln.h) * 0.5f,
-                  ti, anim_mistura(BIB_FG66, 1.0f, f));
-    }
+    char num[16];
+    if (n >= 0) snprintf(num, sizeof num, "%d", n); else num[0] = 0;
+    pn_aba((GfxRect){ xs[a], iy, ws[a], ih }, i18n(ROT_MODO[a]), num[0] ? num : NULL, sel, f, 1.0f);
     if (!aberta_) ponteiro_alvo(xs[a], iy, ws[a], ih, ponteiroModo, NULL, a, 0);
   }
 }
@@ -8615,12 +8605,14 @@ static void biblioteca_desenhar_(Uint32 agora) {
       else {
         desenhaModos();
         if (modo == MODO_LISTAS && !listasTv()) {
-          int counts[5];
           int nt = BIB_N_LISTA_TAB;
-          for (int i = 0; i < nt; i++) counts[i] = -1;
-          plrui_seg_ex(ROT_LISTA_TAB, counts, nt, listaTab, animListaTab,
-            anim_clamp(animPick[0] + animPick[1] + animPick[2] + animPick[3] + (nt > 4 ? animPick[4] : 0), 0, 1),
-            pickerX(0) - 5, pickerY() - 1, 1, 1);
+          float ax = pickerX(0), ay = pickerY() + (BIB_CHIP_H - PN_FINO_H) * 0.5f;
+          for (int i = 0; i < nt; i++) {
+            const char *rt = i18n(ROT_LISTA_TAB[i]);
+            float aw = pn_aba_w(rt, NULL);
+            pn_aba((GfxRect){ ax, ay, aw, PN_FINO_H }, rt, NULL, i == listaTab ? 1.0f : 0.0f, animPick[i], 1.0f);
+            ax += aw + 8.0f;
+          }
         }
         // Colecoes sem Trakt (BLanG) e vazios sem chips: omite seletores.
         if (bibWatchlistFalhou() && totalModo) desenhaWatchlistAviso();

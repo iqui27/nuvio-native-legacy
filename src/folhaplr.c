@@ -131,12 +131,14 @@ void ftv_foto(GfxRect r, float raio, const char *url, float a) {
   if (t) { gfx_tex_aspect_atual = tex_aspecto(url); gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, raio / r.h, 1, 1, 1, a); gfx_tex_aspect_atual = 0.0f; }
 }
 void ftv_abas(GfxRect r, const char *const *rot, int n, int sel, FtvMola *foco, int on, float dt, float a) {
-  float w = n > 0 ? (r.w - 4.0f - 2.0f * (n - 1)) / n : 0.0f, F;
+  float trH = 54.0f, trY = r.y + (r.h - trH) * 0.5f;
+  GfxRect tr = { r.x, trY, r.w, trH };
+  float w = n > 0 ? (tr.w - 10.0f - 4.0f * (n - 1)) / n : 0.0f, F;
   float mola = reduzido() ? 0 : NV_MOTION_FOCUS_K;
   ftv_foco(foco, on, dt); F = anim_clamp(foco->x, 0, 1);
-  if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.09f * a); else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), a);
+  if (ajustes_vidro()) gfx_cor(tr, 0.5f, 1, 1, 1, 0.09f * a); else gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), a);
   for (int i = 0; i < n; i++) {
-    GfxRect p = { r.x + 2.0f + i * (w + 2.0f), r.y + 2.0f, w, r.h - 4.0f };
+    GfxRect p = { tr.x + 5.0f + i * (w + 4.0f), tr.y + 5.0f, w, 44.0f };
     // A escolha continua visivel ao descer para a lista. Cada aba acende no lugar.
     float escolha = foco_vivo_k(foco, i, i == sel, mola), f = escolha * F;
     if (escolha > 0) {
@@ -146,7 +148,7 @@ void ftv_abas(GfxRect r, const char *const *rot, int n, int sel, FtvMola *foco, 
       if (!discreto()) ftv_linha(p, p.h * 0.5f, f, a);
       else plrui_cresce(p, f);
     }
-    ftv_texto(i == sel ? TXT_G23B : TXT_G22M, rot[i], p.x + p.w * 0.5f, p.y + p.h * 0.5f, p.w - 24.0f, 2, f, .70f + .30f * escolha, a);
+    ftv_texto(TXT_CB_20B, rot[i], p.x + p.w * 0.5f, p.y + p.h * 0.5f, p.w - 24.0f, 2, f, .70f + .30f * escolha, a);
     if (escolha > 0 && discreto()) gfx_sem_transformar();
   }
 }
