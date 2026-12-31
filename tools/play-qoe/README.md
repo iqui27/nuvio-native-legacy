@@ -48,7 +48,7 @@ A soma dos três contadores de quadro corresponde ao tamanho da série `pedido_q
 
 Os percentis p50, p90 e p95 usam a posição inteira imediatamente superior ou igual a `n × p / 100` na amostra ordenada. Cada série informa seu próprio tamanho. Um tempo ausente fica fora do cálculo. Uma base vazia aparece como `—` ou `null`. Observe as frações junto dos percentis. Uma versão que falha em mais aberturas pode apresentar tempos menores entre as que chegaram à imagem.
 
-O player exige duração real de pelo menos 120 s para confirmar 30 s de avanço. Pausas e saltos ficam fora da contagem. A medição de estabilidade inicial termina após a confirmação. Uma carga extra pode representar troca de fonte ou recarga da mesma origem. `com_erro` inclui recuperações bem-sucedidas. `erro_sem_quadro` e `erro_apos_quadro` contam encerramentos por erro. `saida_sem_quadro` registra encerramento sem imagem e sem erro final. `fim_curto` registra encerramento após imagem sem confirmação de estabilidade.
+O player exige duração real de pelo menos 120 s para confirmar 30 s de avanço. Pausas e saltos ficam fora da contagem. A medição de estabilidade inicial termina após a confirmação; o primeiro minuto segue à parte (ver abaixo). Uma carga extra pode representar troca de fonte ou recarga da mesma origem. `com_erro` inclui recuperações bem-sucedidas. `erro_sem_quadro` e `erro_apos_quadro` contam encerramentos por erro. `saida_sem_quadro` registra encerramento sem imagem e sem erro final. `fim_curto` registra encerramento após imagem sem confirmação de estabilidade.
 
 ## Causa, fim e comparação
 
@@ -67,6 +67,19 @@ O pedido traz o alvo (`alvo_android`, `alvo_tpk`, `alvo_webos`, `alvo_outro`) e 
 | `com_parada_apos_fundo` | Parada depois de um `fundo` na mesma carga, fora de `com_parada`. |
 
 `--variante` é recusada (saída diferente de zero) quando os grupos têm alvos diferentes ou misturados, sinal de imagem diferente, ou quando falta `alvo_*`, `dialogos_ativos` ou `esperas_ativas`. Cada captura continua podendo ser resumida sozinha.
+
+### Primeiro minuto
+
+`estavel` aos 30 s não mudou. Um acumulador separado soma o avanço real desde o primeiro quadro, sem zerar em parada nem em nova carga, e emite `minuto` aos 60 s. O player exige a mesma duração real de 120 s. Antes de `estavel`, uma carga nova só volta a somar com o próprio quadro. A espera de carga, de erro ou do buffer depois de uma busca não conta como trava até a imagem andar.
+
+| Campo | Definição |
+|---|---|
+| `minuto_sem_trava` | Pedidos que chegaram ao minuto sem trava, entre os que chegaram ao minuto ou travaram. Uma troca de fonte ou um erro recuperado sem trava não tira o pedido do numerador; veja `cargas_extras`, `com_erro` e os tardios. |
+| `minuto_desconhecido` | Houve quadro, mas a sessão acabou (ou a duração não permitiu medir) antes do minuto e sem trava, ou só travou depois de um `fundo`. Não é falha. Capturas antigas caem aqui. |
+| `com_trava`, `travas` | Cada parada da imagem (buffering de 250 ms ou posição parada há 8 s), de `trava` até `destrava` no próximo avanço real. A detecção de 8 s começa a contar tarde, então a duração fica menor que a real. |
+| `trava_ms` | Duração das travas fechadas. Pausa, busca, diálogo, fundo, erro ou nova carga cortam a trava: conta, sem duração. |
+| `travas_apos_fundo` | Travas depois de um `fundo` na mesma carga, fora de `travas` e sem duração em `trava_ms`. |
+| `erros_tardios`, `cargas_tardias` | Erro ou carga depois de `estavel` e antes do minuto. A troca preventiva por rede lenta não soma como erro tardio, só como carga. Não mudam `com_erro`, `cargas_extras` nem o resultado dado ao histórico. |
 
 O registro do app traz ainda `[fonte] resumo` (contagens da busca; `vazios` respondeu sem fonte e `recusas` já está dentro de `sem_resposta`), `[fonte] cartao etapa=...`, `[fonte] causa cod=...` e, numa troca automática para outra fonte com retomada, `[fonte] retomada ponto=... dur_antes=... dur_nova=... dif=...%`.
 

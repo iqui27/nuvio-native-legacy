@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Onay bekleniyor · kalan %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Onay bekleniyor · %d dk daha geçerli"),
   T("Aguardando aprovação · vale por mais %d s", "Onay bekleniyor · %d sn daha geçerli"),
+  T("Aguardando as falas…", "Diyaloğu bekliyorum…"),
   T("Aguardando atividade em comum", "Ortak etkinlik bekleniyor"),
   T("Aguardando celular", "Telefon bekleniyor"),
   T("Aguardando confirmação…", "Onay bekleniyor…"),

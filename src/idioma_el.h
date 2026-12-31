@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Αναμένεται έγκριση · απομένουν %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Αναμονή έγκρισης · ισχύει για άλλα %d λεπτά"),
   T("Aguardando aprovação · vale por mais %d s", "Αναμονή έγκρισης · ισχύει για άλλα %d δ"),
+  T("Aguardando as falas…", "Εν αναμονή του διαλόγου…"),
   T("Aguardando atividade em comum", "Αναμονή κοινής δραστηριότητας"),
   T("Aguardando celular", "Αναμονή τηλεφώνου"),
   T("Aguardando confirmação…", "Αναμονή επιβεβαίωσης…"),

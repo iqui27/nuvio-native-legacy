@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Đang chờ phê duyệt · còn %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Đang chờ duyệt · còn hiệu lực %d phút"),
   T("Aguardando aprovação · vale por mais %d s", "Đang chờ duyệt · còn hiệu lực %d giây"),
+  T("Aguardando as falas…", "Chờ đợi cuộc đối thoại…"),
   T("Aguardando atividade em comum", "Đang chờ hoạt động chung"),
   T("Aguardando celular", "Đang chờ điện thoại"),
   T("Aguardando confirmação…", "Đang chờ xác nhận…"),

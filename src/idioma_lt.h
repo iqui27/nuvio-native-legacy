@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Laukiama patvirtinimo · liko %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Laukiama patvirtinimo · galioja dar %d min"),
   T("Aguardando aprovação · vale por mais %d s", "Laukiama patvirtinimo · galioja dar %d s"),
+  T("Aguardando as falas…", "Laukiam dialogo…"),
   T("Aguardando atividade em comum", "Laukiama bendros veiklos"),
   T("Aguardando celular", "Laukiama telefono"),
   T("Aguardando confirmação…", "Laukiama patvirtinimo…"),

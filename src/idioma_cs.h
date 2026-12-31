@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Čeká na schválení · zbývá %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Čeká na schválení · platí ještě %d min"),
   T("Aguardando aprovação · vale por mais %d s", "Čeká na schválení · platí ještě %d s"),
+  T("Aguardando as falas…", "Čekání na dialog…"),
   T("Aguardando atividade em comum", "Čekání na společnou aktivitu"),
   T("Aguardando celular", "Čekání na telefon"),
   T("Aguardando confirmação…", "Čekání na potvrzení…"),

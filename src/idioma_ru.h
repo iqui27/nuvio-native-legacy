@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "Ожидается подтверждение · осталось %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "Ожидает подтверждения · действует ещё %d мин"),
   T("Aguardando aprovação · vale por mais %d s", "Ожидает подтверждения · действует ещё %d с"),
+  T("Aguardando as falas…", "Ждем диалога…"),
   T("Aguardando atividade em comum", "Ожидание общей активности"),
   T("Aguardando celular", "Ожидание телефона"),
   T("Aguardando confirmação…", "Ожидание подтверждения…"),

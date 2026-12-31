@@ -125,7 +125,7 @@ static int pedir(int politica) {
   return pedidos;
 }
 static int registrar(int aplicada) {
-  inicioPlay=(PlayInicio){.ativo=1,.quadro=1,.inicio=relogioTeste};
+  inicioPlay=(PlayInicio){.ativo=1,.quadro=1,.primeiro=1,.inicio=relogioTeste};
   retomadaAplicada=aplicada;
   marcarEspera();
   return inicioPlay.interrompido;

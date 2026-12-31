@@ -319,6 +319,9 @@ static int   nativo, nativoPend;   // NSAlert sheet pending / on screen
 static char  tituloAtual[96], dicaAtual[160];
 static int   celRecebido;
 static const TecladoCel *folhaCel;   // tecladocel.c, quando ligado
+static Folha teCelFolha;             // modal flutuante do celular quando o teclado abre fora de Folha (Biblioteca / F06)
+static GfxRect f06Ancora;            // botão que abriu o teclado/balão (w > 0 = ancora em balão hover)
+void teclado_ancora(GfxRect r) { f06Ancora = r; }
 static int   celFocoPend;            // campo novo: o foco comeca no celular, se ele puder
 void teclado_ligar_celular(const TecladoCel *c) { folhaCel = c; }
 static int   aberturas;    // numero da abertura atual (teclado_campo_id)
@@ -854,6 +857,12 @@ void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
     f06TravaAtiva = 1;
     anim = 0.0f;
   }
+  tfSumir(&teCelFolha);
+  if (layout_tv_ativo() && folhaCel && folhaCel->conectado && folhaCel->conectado() &&
+      ajustes_busca_celular() != 2) {
+    if (folhaCel->abrir(i18n("Biblioteca"), tituloAtual[0] ? i18n(tituloAtual) : "", ehSenha || mascarar))
+      f06TravaAtiva = 0;
+  }
 }
 
 void teclado_limite_caracteres(int maxChars) {
@@ -969,6 +978,9 @@ void teclado_fechar_imediato(void) {
   modoF06 = 0;
   maxCharsN = 0;
   f06TravaAtiva = 0;
+  f06Ancora = (GfxRect){ 0, 0, 0, 0 };
+  if (folhaCel) folhaCel->fechou();
+  tfSumir(&teCelFolha);
   f06RelogioF = 0.0f;
   f06Relogio = 0u;
   f06TravaAte = 0u;
@@ -1216,11 +1228,31 @@ static int teF06Cols(int f) {
   return 0;
 }
 
+static float teF06BaseX(void) {
+  if (f06Ancora.w > 0.0f) {
+    float x = f06Ancora.x;
+    if (x + 1200.0f > NV_TELA_W - 120.0f) x = f06Ancora.x + f06Ancora.w - 1200.0f;
+    if (x < 120.0f) x = 120.0f;
+    if (x + 1200.0f > NV_TELA_W - 96.0f) x = NV_TELA_W - 96.0f - 1200.0f;
+    return x;
+  }
+  return (NV_TELA_W - 1200.0f) * 0.5f;
+}
+static float teF06TopoY(void) {
+  if (f06Ancora.w > 0.0f) {
+    float y = f06Ancora.y + f06Ancora.h + 14.0f;
+    float hTot = 148.0f + 605.0f + 24.0f;
+    if (y + hTot > NV_TELA_H - 24.0f) y = NV_TELA_H - 24.0f - hTot;
+    return y;
+  }
+  return 54.0f;
+}
 static float teF06PainelY(void) {
+  if (f06Ancora.w > 0.0f) return teF06TopoY() + 148.0f;
   return dicaAtual[0] ? 309.0f : 260.0f;
 }
 
-#define TE_F06_X ((NV_TELA_W - 1200.0f) * 0.5f)   // 360 a 100%
+#define TE_F06_X (teF06BaseX())
 #define TE_F06_PAINEL_R 44.0f   // canto do painel largo nas pranchas B5
 static GfxRect teF06TeclaRect(int f, int c) {
   const float painelX = TE_F06_X, painelY = teF06PainelY();
@@ -1316,6 +1348,9 @@ static void fecharF06(int r) {
   }
   aberto = 0;
   f06TravaAtiva = 0;
+  f06Ancora = (GfxRect){ 0, 0, 0, 0 };
+  if (folhaCel) folhaCel->fechou();
+  tfSumir(&teCelFolha);
   pendIme = imeCredencial = 0;
   celb_fechar_dono(CELB_TECLADO);
   resultado = r;
@@ -1535,7 +1570,10 @@ int teclado_campo_receber(int id, const char *t, int pronto) {
   celb_fechar_dono(CELB_TECLADO);
   definirDoSistema(t);
   celRecebido = 1;
-  if (folhaTv && folhaCel && folhaCel->recebeu()) { fileira = nFileiras - 1; coluna = colunaPronto(); return 1; }   // a pessoa confere na TV
+  if ((folhaTv || modoF06) && folhaCel && folhaCel->recebeu()) {
+    if (!modoF06) { fileira = nFileiras - 1; coluna = colunaPronto(); }
+    return 1;
+  }   // a pessoa confere na TV
   if (!modoF06) { fileira = nFileiras - 1; coluna = colunaPronto(); }
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme()) tePhoneFoco = TE_P_PRONTO;
@@ -2425,12 +2463,13 @@ static void tePhoneDesenhar(Uint32 agora) {
 void teclado_evento(const SDL_Event *e) {
   if (teNativo()) return;
   if (e->type == SDL_KEYDOWN) celFocoPend = 0;
-  if (folhaTv && aberto && folhaCel && folhaCel->evento(e)) return;
+  if ((folhaTv || modoF06) && aberto && folhaCel && folhaCel->evento(e)) return;
   TXT_INI(); teclado_evento_(e); TXT_FIM();
 }
 void teclado_atualizar(float dt, Uint32 agora) {
   if (teNativo()) return;
   if (folhaCel) folhaCel->atualizar(dt);
+  if (modoF06 && tfVisivel(&teCelFolha)) tfAtualizar(&teCelFolha, dt);
   if (celFocoPend) {   // o tipo do campo (senha, e-mail) chega logo depois da abertura
     celFocoPend = 0;
     if (aberto && folhaTv && !tePin() && !n && fileira == 0 && !coluna && folhaCel && celOk() && folhaCel->pode()) { fileira = -1; coluna = TE_B_CEL; }
@@ -2905,47 +2944,96 @@ static void teSpecDesenhar(void) {
   gfx_escala_sair(anterior);
 }
 
+static void teF06PontaBalao(float pontaX, float topoY, float a) {
+  int segs = 6;
+  float half = 9.0f;
+  for (int i = 0; i < segs; i++) {
+    float frac = (float)(i + 1) / (float)segs;
+    float w = 18.0f * frac;
+    float h = half / (float)segs + 0.75f;
+    float y = topoY - half + (float)i * (half / (float)segs);
+    gfx_cor((GfxRect){ pontaX - w * 0.5f, y, w, h }, i == 0 ? 0.45f : 0.0f,
+            GFX_TOK_RGB(NV_C_GLASS_SOLID), (ajustes_vidro() ? 0.92f : 1.0f) * a);
+  }
+}
+
 static void teF06Desenhar(Uint32 agora) {
   if (!aberto && !fechandoF06) return;
+  if (aberto && folhaCel && folhaCel->montar(&teCelFolha, 9600)) {
+    if (f06Ancora.w > 0.0f) {
+      float by = f06Ancora.y + f06Ancora.h + 14.0f;
+      if (by + teCelFolha.cx.h > NV_TELA_H - 20.0f) by = NV_TELA_H - 20.0f - teCelFolha.cx.h;
+      float bx = f06Ancora.x - 32.0f;
+      if (bx + teCelFolha.cx.w > NV_TELA_W - 64.0f) bx = NV_TELA_W - 64.0f - teCelFolha.cx.w;
+      if (bx < 64.0f) bx = 64.0f;
+      teCelFolha.cx.x = bx;
+      teCelFolha.cx.y = by;
+      teCelFolha.p5.destino = teCelFolha.cx;
+      teCelFolha.p5.origem = f06Ancora;
+    }
+    tfDesenhar(&teCelFolha);
+    if (f06Ancora.w > 0.0f && tfVisivel(&teCelFolha)) {
+      float px = anim_clamp(f06Ancora.x + f06Ancora.w * 0.5f, teCelFolha.cx.x + 40.0f, teCelFolha.cx.x + teCelFolha.cx.w - 40.0f);
+      teF06PontaBalao(px, teCelFolha.cx.y, 1.0f);
+    }
+    return;
+  }
+  if (tfVisivel(&teCelFolha)) tfSumir(&teCelFolha);
   int red = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
+  int ancorado = f06Ancora.w > 0.0f;
   float p = valor06(f06Faixa, f06Relogio);
   float baseA = aberto ? 1.0f : p;
-  float dy = red ? 0.0f : (1.0f - p) * (float)NV_MOTION_ENTER_DY;
+  float dy = red ? 0.0f : ancorado ? (1.0f - p) * -8.0f : (1.0f - p) * (float)NV_MOTION_ENTER_DY;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (teclado_aberto() && ponteiro_ativo()) {
     ponteiro_camada();
     ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   }
-  // Modal flutuante (popup de vidro sobre véu 52%, sem cobrir a tela inteira de preto opaco).
-  teSpecCor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_GLASS_BG, 0.52f * baseA);
+  // Balão hover ancorado (véu 35% leve) ou modal popup central (véu 52%).
+  teSpecCor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_GLASS_BG, (ancorado ? 0.35f : 0.52f) * baseA);
   if (p < 0.005f) return;
 
-  // Cartão modal central envolvendo título, campo de texto, dica e teclado.
-  { float modTopo = 54.0f + dy;
-    float modFim = teF06PainelY() + 605.0f + 28.0f + dy;
-    GfxRect modal = { TE_F06_X - 40.0f, modTopo, 1280.0f, modFim - modTopo };
-    if (!gfx_efeitos_minimos())
-      gfx_sombra_caixa_sob(modal, 36.0f, 0.0f, 24.0f, 60.0f, NV_C_BIBLIO_DEPTH, p);
+  float bx = teF06BaseX(), topoY = teF06TopoY();
+  float modTopo = topoY + dy;
+  float modFim = teF06PainelY() + 605.0f + 24.0f + dy;
+  GfxRect modal = { bx - 32.0f, modTopo, 1264.0f, modFim - modTopo };
+  float pontaX = ancorado ? anim_clamp(f06Ancora.x + f06Ancora.w * 0.5f, modal.x + 40.0f, modal.x + modal.w - 40.0f)
+                          : modal.x + modal.w * 0.5f;
+  if (ancorado && !red) {
+    float esc = anim_mistura(0.86f, 1.0f, p);
+    gfx_transformar(pontaX, modTopo - 10.0f, esc, 0.0f, 0.0f);
+  }
+
+  // Cartão de vidro do balão/modal envolvendo título, campo de texto, dica e teclado.
+  { if (!gfx_efeitos_minimos())
+      gfx_sombra_caixa_sob(modal, 32.0f, 0.0f, 24.0f, 60.0f, NV_C_BIBLIO_DEPTH, p);
+    if (ancorado) teF06PontaBalao(pontaX, modal.y, p);
     if (ajustes_vidro() && !gfx_efeitos_minimos()) {
       int semAroAnt = gfx_vidro_sem_aro;
       gfx_vidro_sem_aro = 1;
-      gfx_vidro_material(modal, 36.0f / modal.h, GFX_VIDRO_DENS_MODAL, p);
+      gfx_vidro_material(modal, 32.0f / modal.h, GFX_VIDRO_DENS, p);
       gfx_vidro_sem_aro = semAroAnt;
     } else {
-      teSpecCor(modal, 36.0f, NV_C_GLASS_SOLID, p);
+      teSpecCor(modal, 32.0f, NV_C_GLASS_SOLID, p);
     } }
 
-  // Titulo centrado no topo
+  // Título e dica no topo do balão
   if (tituloAtual[0]) {
-    TxtLinha tit = txt_linha_corta(TXT_VOD_40B, tituloAtual,
-                                   GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
-    txt_desenhar_alpha(tit, (NV_TELA_W - tit.w) * 0.5f, 80.0f + (48.0f - (float)tit.h) * 0.5f + dy, p);
+    TxtEstilo te = ancorado ? TXT_VOD_28B : TXT_VOD_40B;
+    TxtLinha tit = txt_linha_corta(te, tituloAtual, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
+    float tx = ancorado ? bx : (NV_TELA_W - tit.w) * 0.5f;
+    float ty = ancorado ? (topoY + 18.0f + dy) : (80.0f + (48.0f - (float)tit.h) * 0.5f + dy);
+    txt_desenhar_alpha(tit, tx, ty, p);
+    if (ancorado && dicaAtual[0]) {
+      TxtLinha sub = txt_linha_corta(TXT_VOD_18R, dicaAtual, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, 1200.0f - (float)tit.w - 24.0f);
+      txt_desenhar_alpha(sub, bx + (float)tit.w + 18.0f, ty + ((float)tit.h - (float)sub.h) * 0.5f + 1.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * p);
+    }
   }
 
-  // Campo de entrada: (360, 152) 1200x84, margens horizontais 32
+  // Campo de entrada
   {
-    GfxRect campo = { TE_F06_X, 152.0f + dy, 1200.0f, 84.0f };
+    GfxRect campo = { bx, (ancorado ? topoY + 62.0f : 152.0f) + dy, 1200.0f, ancorado ? 70.0f : 84.0f };
     // B5-01..04: o limite vai no contexto, sem contador dentro do campo.
     const float padX = 32.0f;
     const float tx = campo.x + padX;
@@ -2998,8 +3086,8 @@ static void teF06Desenhar(Uint32 agora) {
     gfx_sem_recorte();
   }
 
-  // Contexto opcional abaixo do campo (B5-01..04); vazio em Renomear (B5-05)
-  if (dicaAtual[0]) {
+  // Contexto opcional abaixo do campo (B5-01..04); no modo balão já vai ao lado do título
+  if (!ancorado && dicaAtual[0]) {
     TxtLinha sub = txt_linha_corta(TXT_VOD_21M, dicaAtual,
                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
     txt_desenhar_alpha(sub, (NV_TELA_W - sub.w) * 0.5f, 260.0f + (25.0f - (float)sub.h) * 0.5f + dy,
@@ -3074,6 +3162,7 @@ static void teF06Desenhar(Uint32 agora) {
       }
     }
   }
+  if (ancorado && !red) gfx_sem_transformar();
 }
 
 static void teDesenhar(Uint32 agora) {

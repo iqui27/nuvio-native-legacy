@@ -337,7 +337,7 @@ void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
 // 1 enquanto o player da TV desenha: botao em foco e branco com texto escuro, e nao a cor de destaque.
 extern int ajustes_player_foco;   // 0 = fora do player da TV, 1 = Claro, 2 = Discreto
 int  ajustes_fundo_acento(void);   // 1 = o fundo e os detalhes dos Ajustes seguem a cor de destaque
-int  ajustes_bib_fundo(void);      // 0 = Preto, 1 = Arte do foco (fabrica), 2 = Cor de destaque
+int  ajustes_bib_fundo(void);      // 0 = Preto (fabrica), 1 = Cor de destaque (malha dos Ajustes)
 int  ajustes_foco_branco(void);    // 1 = a placa do foco e a branca (nem escura, nem na cor)
 // Calibracao da interface (calibra.h). `_k` = o fator do nivel; provar(-1,-1) desfaz.
 int   ajustes_luz_fundo(void);

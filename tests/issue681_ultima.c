@@ -87,6 +87,11 @@ static void tecla(SDL_Keycode k) {
   e.type = SDL_KEYUP; legendasui_evento(&e);
 }
 
+
+// Sem servico de traducao nesta bancada: as linhas de base nunca aparecem.
+int ialegtrad_disponibilidade(void) { return IALEGTRAD_INDISPONIVEL; }
+int ialegtrad_base_listar(const LegUiCand *f, int n, int *sai, int max) { (void)f; (void)n; (void)sai; (void)max; return 0; }
+
 int main(void) {
   nEmb = 2;
   faixa(0, 1, "pt", "Português");
