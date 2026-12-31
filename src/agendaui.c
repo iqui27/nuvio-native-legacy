@@ -1790,7 +1790,7 @@ static void pilulaFoco(GfxRect lr, float ar, float ag, float ab, float a) {
 }
 // Tinta do texto sobre a linha em foco: clara, a superficie nao e realce.
 static GfxRect agModalR(float w, float h, float a) {
-  float margem = agColunaUnica() ? P(48) : NV_MARGEM_Y;
+  float margem = agColunaUnica() ? P(48) : 60.0f;
   if (agColunaUnica()) w = fminf(w, NV_TELA_W - 2 * margem);
   h = fminf(h, NV_TELA_H - 2 * margem);
   return (GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f + (1 - a) * 24, w, h};
@@ -2149,7 +2149,7 @@ static void desenhaManchetes(const AgItem *it, float a) {
   int n = noticias_n(it->imdb), i, resp = noticias_respondeu(it->imdb);
   int tf = tintaF(), tf2 = tintaF2();
   float h = 160.0f + (float)(n > 0 ? (n - 1) * AGN_LINHA + AGN_FOCO : AGN_LINHA) + 40.0f;
-  float maxH = NV_TELA_H - 2.0f * NV_MARGEM_Y, y, yFim;
+  float maxH = NV_TELA_H - 2.0f * 60.0f, y, yFim;
   long long agora = (long long)time(NULL);
   GfxRect r;
   ajustes_acento(&ar, &ag, &ab);

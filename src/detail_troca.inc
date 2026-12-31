@@ -217,10 +217,10 @@ static inline float bt_larg(const char *ico, const char *rot, const char *cont, 
   if (cont && cont[0]) w += (g ? 9.0f : 7.0f) + (float)txt_largura(TXT_CB_19M, cont);
   return w;
 }
-// Sobe 2,5 px e chega 9 px do lado da seta, na horizontal ou na vertical.
+// Gesto parado: sem subida nem passo de 9 px; so a escala (cartaz 1,08 / rosto 1,16).
 static inline void bt_pose(GfxRect r, const BtMola *m, float s, float k) {
-  float l = m->alvo && !anim_politica_reduzida ? bt_lado * k : 0.0f;
-  gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, bt_setaV ? 0.0f : l, anim_politica_reduzida ? 0.0f : (bt_setaV ? l : 0.0f) - MOVF_SOBE_PX * m->x);
+  (void)m; (void)k;
+  gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, 0.0f);
 }
 // O FOCO DE UMA IMAGEM (cartaz, cena, rosto, marca): a mesma pose e a mesma sombra do botao.
 // Desenhe a imagem entre bt_ergue e bt_fio, e feche com bt_fim. `escala`: MOVF_CARTAZ para
@@ -250,20 +250,26 @@ static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int mo
   if (movfoco_calmo) { if (fabsf(s - 1.0f) > 0.0005f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, 0.0f); }
   else if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
   if (a <= 0.002f) return ant;
-  if (k < 0.996f) {
+  if (k < 0.996f || !ajustes_foco_branco()) {
     static const float FUMO[3] = { 0.02f, 0.024f, 0.03f };   // escurece a arte sob o vidro
-    float q = 1.0f - k * k;
+    float q = ajustes_foco_branco() ? 1.0f - k * k : 1.0f;
     if (modo & BT_ABA) { if (sel > 0.004f) { gfx_cor(r, raio / r.h, 1, 1, 1, 0.15f * a * sel * q); } }
     else if (modo & BT_ILHA) gfx_cor(r, raio / r.h, 1, 1, 1, (0.08f + 0.12f * sel) * a * q);
     else { gfx_cor(r, raio / r.h, FUMO[0], FUMO[1], FUMO[2], 0.30f * a * q); gfx_cor(r, raio / r.h, 1, 1, 1, (0.10f + 0.10f * sel) * a * q); }
   }
-  if (modo & BT_ILHA) {
+  if (!ajustes_foco_branco()) {
+    if (k > 0.004f) {
+      GfxRect dr = { r.x - 4.0f * k, r.y - 4.0f * k, r.w + 8.0f * k, r.h + 8.0f * k };
+      gfx_cor(dr, fminf((raio + 4.0f * k) / dr.h, 0.5f), 1, 1, 1, 0.17f * k * a);
+    }
+  } else if (modo & BT_ILHA) {
     if (k > 0.004f) { gfx_sombra_caixa(r, raio, 0, 8, 22, movfoco_cor(0, 0, 0, 0.30f * k * a)); movfoco_volume_raio(r, raio, 0.975f, 0.98f, 0.985f, m->idade, k * a); }
   } else if (!(modo & BT_ABA) || k > 0.004f) movfoco_acetinado(r, m->idade, k, (modo & BT_ABA) ? k * a : a);
   return ant;
 }
 static inline void bt_fim(BtAntes ant) { gfx_transforma_por(ant.tr); gfx_cascata_grupo(ant.casc); }
 static inline unsigned bt_tinta(float f, int modo, float repouso) {
+  if (!ajustes_foco_branco()) return movfoco_cor(0.953f, 0.949f, 0.937f, repouso + (1.0f - repouso) * anim_clamp(f, 0, 1));
   if (modo & BT_ILHA) {
     float q = anim_suave(anim_clamp(f * 1.4f - 0.2f, 0, 1));
     return movfoco_cor(anim_mistura(0.953f, 0.07f, q), anim_mistura(0.949f, 0.075f, q), anim_mistura(0.937f, 0.086f, q), repouso + (1.0f - repouso) * q);

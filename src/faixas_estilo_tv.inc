@@ -140,7 +140,7 @@ static void etvIlustra(int i, float xr, float cy, float f, float a) {
                           : txt_linha_corta_familia(TXT_ILHA_TITULO, "Ag", 255, 255, 255, 255, 110, (TxtFamilia)e->familia);
     txt_desenhar_tom(l, xr - (float)l.w, cy - (float)l.h * .5f, t, t, t, a);
   } else if (i == 8) {
-    ftv_chave(xr - 58, cy, chaveNegrito, f, a);
+    ftv_chave(xr - 64, cy, chaveNegrito, f, a);
   } else if (i == EST_ESPACO) {
     float g = 5.0f + video_leg_espaco(e) * 0.55f;
     etvBarra(xr - 88, cy - g * .5f - 9, 88, 9, t, a); etvBarra(xr - 74, cy + g * .5f, 60, 9, t, a);

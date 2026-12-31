@@ -15,11 +15,36 @@ int extplayer_tentar(const char *url, const char *title, int anime, void (*inter
 }
 #include <math.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <string.h>
 
 static int cargas, buscas, ativo, pronto, tocando, ack, pausaAck;
 static double posicao, duracao = 1800, inicio, inicioPct;
 static char fonte[4096];
+static const char *textoErro = "";
+const char *video_erro_texto(void) { return textoErro; }
+static FILE *saida;
+static int saidaAntes;
+static char registro[65536];
+static void capturar(void) {
+  fflush(stdout);
+  saida = tmpfile(); saidaAntes = dup(1);
+  assert(saida && saidaAntes >= 0 && dup2(fileno(saida), 1) == 1);
+}
+static void recolher(void) {
+  fflush(stdout);
+  assert(dup2(saidaAntes, 1) == 1); close(saidaAntes);
+  rewind(saida);
+  registro[fread(registro, 1, sizeof registro - 1, saida)] = 0;
+  fclose(saida);
+}
+extern int historicoQuadros, historicoResultados;
+void medicao_avancar(double segundos);
+static int contar(const char *trecho) {
+  int n = 0;
+  for (const char *p = registro; (p = strstr(p, trecho)); p += strlen(trecho)) n++;
+  return n;
+}
 // 2.0.3 (TCL, Grand Tour): retomada vinda da conta (Trakt) so tem percentual.
 // O pipeline recebe o percentual NA ABERTURA e aplica com a duracao do
 // container, antes do primeiro quadro — nunca um seek depois do "pronto".
@@ -236,6 +261,127 @@ int main(void) {
 
   perfis_definir_ativo(2);
   abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir(); assert(inicio == 0);
-  player_encerrar(); SDL_Quit();
+  player_encerrar();
+  perfis_definir_ativo(1);
+
+  // MEDICAO DO PLAY. Erro com endereco no texto: so a categoria, uma vez.
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+  abrir("fixture-medida", "movie", 0, 0, 0); fonteAbrir();
+  textoErro = "falhou https://host.invalid/segredo?token=abc";
+  player_inicio_falha(); player_inicio_falha();
+  player_erro_fonte(); player_limpar_erro_fonte(); player_limpar_erro_fonte();
+  player_ciclo_evento(SDL_APP_LOWMEMORY);
+  player_ciclo_evento(SDL_APP_WILLENTERBACKGROUND);
+  player_ciclo_evento(SDL_APP_DIDENTERBACKGROUND);
+  player_inicio_folha(); player_inicio_motivo(PM_PESSOA);
+  player_encerrar(); textoErro = "";
+  recolher();
+  assert(contar("evento=alvo_android ") == 1 && contar("evento=esperas_ativas ") == 1);
+  assert(contar("evento=erro ") == 1 && contar("evento=erro_") == 2);   // a classe e o desfeito
+  assert(contar("evento=erro_desfeito ") == 1 && contar("evento=fundo ") == 1);
+  assert(contar("evento=folha ") == 1 && contar("evento=troca_pessoa ") == 1);
+  assert(contar("evento=saida_outra ") == 1 && contar("evento=fim_sem_quadro ") == 1);
+  for (char *p = strtok(registro, "\n"); p; p = strtok(NULL, "\n"))
+    if (strstr(p, "[play-qoe]")) assert(!strstr(p, "host.invalid") && !strstr(p, "segredo"));
+
+  // Cada saida uma vez, antes do fim, sem vazar para o pedido seguinte.
+  capturar();
+  abrir("fixture-medida", "movie", 0, 0, 0); player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+  abrir("fixture-medida", "movie", 0, 0, 0);
+  player_inicio_saida(PS_VOLTAR); player_inicio_saida(PS_FIM); player_encerrar();
+  recolher();
+  assert(contar("evento=saida_voltar ") == 1 && !contar("evento=saida_fim "));
+  assert(strstr(registro, "evento=saida_voltar") < strstr(strstr(registro, "evento=saida_voltar"), "evento=fim_"));
+
+  // Uma conclusao por intencao: cancelado, sala, biblioteca e reabertura falha.
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_EPISODIO, 0, 0);
+  player_inicio_cancelar(); player_inicio_cancelar();
+  recolher();
+  assert(contar("evento=pedido ") == 1 && contar("evento=episodio ") == 1);
+  assert(contar("evento=cancelado ") == 1 && contar("evento=fim_") == 1);
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_SALA, 0, 0);
+  abrir("fixture-medida", "movie", 0, 0, 0);
+  player_inicio_manter(); player_encerrar();
+  abrir("fixture-medida", "movie", 0, 0, 0); fonteAbrir(); player_encerrar();
+  recolher();
+  assert(contar("evento=pedido ") == 1 && contar("evento=pela_sala ") == 1);
+  assert(contar("evento=carga ") <= 2 && contar("evento=fim_") == 1);
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_BIBLIOTECA, 0, 0);
+  abrir("fixture-medida", "movie", 0, 0, 0);
+  player_inicio_manter();
+  abrir("fixture-medida", "movie", 0, 0, 0);
+  player_inicio_manter(); player_encerrar(); player_inicio_soltar();
+  recolher();
+  assert(contar("evento=pedido ") == 1 && contar("evento=fim_") == 1);
+  puts("ok medicao: classe sem texto, desfeito, fundo, saida e uma conclusao por pedido");
+
+  // O historico do Play segue como antes: a carga que errou e voltou aparece no
+  // registro, mas nao vira amostra. A carga limpa vira.
+  for (int errou = 1; errou >= 0; errou--) {
+    historicoQuadros = historicoResultados = 0;
+    capturar();
+    player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+    abrir(errou ? "fixture-errou" : "fixture-limpa", "movie", 0, 0, 0); fonteAbrir();
+    if (errou) { player_erro_fonte(); player_limpar_erro_fonte(); }
+    pronto = 1; ack = 1; quadro(); quadro(); medicao_avancar(31);
+    player_encerrar();
+    recolher();
+    assert(contar("evento=erro_desfeito ") == errou);
+    assert(contar("evento=quadro ") == 1 && contar("evento=estavel ") == 1);
+    assert(historicoQuadros == !errou && historicoResultados == !errou);
+  }
+  // A sala que troca depois de estavel abre outro pedido, como antes, e ele
+  // tambem diz o alvo.
+  capturar();
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_SALA, 0, 0);
+  abrir("fixture-sala", "movie", 0, 0, 0); fonteAbrir();
+  pronto = 1; ack = 1; quadro(); quadro(); medicao_avancar(31);
+  player_inicio_manter(); player_encerrar();
+  abrir("fixture-sala", "movie", 0, 0, 0); fonteAbrir(); player_encerrar();
+  recolher();
+  assert(contar("evento=pedido ") == 2 && contar("evento=alvo_android ") == 2);
+  assert(contar("evento=fim ") == 1 && contar("evento=fim_sem_quadro ") == 1);
+  puts("ok medicao: historico igual, sala estavel e alvo em todo pedido");
+
+  // Diferenca de duracao: A, B que nao abre, C. Uma linha, de A para C.
+  capturar();
+  abrir("fixture-duracao", "movie", 0, 0, 0); duracao = 7000; fonteAbrir();
+  pronto = 1; ack = 1; quadro(); quadro();
+  player_definir_retomada_fonte(600); player_voltar_a_esperar();
+  player_definir_fonte("https://example.invalid/b.mp4");          // nunca fica pronta
+  quadro();
+  player_definir_retomada_fonte(600); player_voltar_a_esperar();
+  duracao = 7280; player_definir_fonte("https://example.invalid/c.mp4");
+  pronto = 1; ack = 1; quadro(); quadro(); quadro();
+  recolher();
+  assert(contar("[fonte] retomada ") == 1);
+  assert(strstr(registro, "[fonte] retomada ponto=600 dur_antes=7000 dur_nova=7280 dif="));
+  // A mesma fonte reaberta e o quadro antes de outra fonte nao sao diferenca.
+  capturar();
+  player_definir_retomada_fonte(700); quadro(); quadro();
+  player_inicio_motivo(PM_INTERNET); player_voltar_a_esperar();
+  player_definir_fonte("https://example.invalid/c.mp4");
+  pronto = 1; ack = 1; quadro(); quadro();
+  recolher();
+  assert(!contar("[fonte] retomada "));
+  // Episodio novo nao herda a duracao.
+  player_encerrar();
+  capturar();
+  abrir("fixture-serie-dur", "series", 0, 1, 1); duracao = 3000; fonteAbrir();
+  pronto = 1; ack = 1; quadro(); quadro();
+  player_definir_retomada_fonte(600); player_voltar_a_esperar();
+  player_definir_fonte("https://example.invalid/b.mp4");          // nunca fica pronta
+  player_definir_episodio(1, 2); duracao = 3200;
+  player_definir_retomada_fonte(10); player_definir_fonte("https://example.invalid/d.mp4");
+  pronto = 1; ack = 1; quadro(); quadro();
+  recolher();
+  assert(!contar("[fonte] retomada "));
+  player_encerrar(); duracao = 1800;
+  puts("ok uma linha de diferenca de duracao por troca, sem herdar de outro episodio");
+  SDL_Quit();
   puts("player Android retomada: PASS (prepare, fallback, retido, live, episodio e perfil)");
 }

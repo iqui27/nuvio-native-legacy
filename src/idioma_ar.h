@@ -8590,6 +8590,7 @@
   T("Mais coisas para descobrir", "المزيد لاكتشافه"),
   T("Mais como este", "المزيد مثل هذا"),
   T("Mais controles", "مزيد من عناصر التحكم"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", "المزيد من الموسيقى التصويرية"),
   T("Mais de %s", "المزيد من أعمال %s"),
   T("Mais de 2 h", "أكثر من ساعتين"),

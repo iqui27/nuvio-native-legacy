@@ -1287,7 +1287,7 @@ static void desenhar_lista(Camada c, int comFoco) {
     linha(g > .5f ? TXT_VOD_40B : TXT_VOD_26B, d->nome[0] ? d->nome : i18n("Celular"), tx, ty, tw, NV_C_GLASS_FG, c.a);
     metadados(d, meta, sizeof meta);
     float mx = tx;
-    if (d->online) { tok_cor((GfxRect){ tx, ty + 42, 12, 12 }, NV_RAIO_PILL, NV_C_STATUS_GREEN, c.a); mx += 24; }
+    if (d->online) { tok_cor((GfxRect){ tx, ty + 42, 12, 12 }, NV_RAIO_PILL, NV_C_PRESSURE_OK, c.a); mx += 24; }
     linha(TXT_VOD_22M, meta, mx, ty + 48, tw - (mx - tx), NV_C_GLASS_FG_66, c.a);
     int linhaFoco = comFoco && U.gerRow == i;
     static const char *const ICO[GER_N] = { "aj_bell-ring", "aj_users", "aj_unlink" };
@@ -1582,7 +1582,7 @@ static void desenhar_folha(Camada c, float a, const char *nome, int casa, int li
   desenhar_fone(fone, 1, a);
   if (ligado) {
     GfxRect ck = { fone.x + fone.w - 48, fone.y + fone.h - 70, 72, 72 };
-    tok_cor(ck, .5f, NV_C_STATUS_GREEN, c.a);
+    tok_cor(ck, .5f, NV_C_PRESSURE_OK, c.a);
     icone("aj_check", ck.x + 36, ck.y + 36, 34, NV_C_BG, c.a);
   }
   TxtEstilo est = txt_largura(TXT_VOD_60B, tit) <= w ? TXT_VOD_60B : TXT_VOD_40B;

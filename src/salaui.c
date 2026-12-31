@@ -720,9 +720,9 @@ static void suEntradaSemParticipantes(float a) {
     ponteiro_alvo(margem, topo, lado, lado, NULL, suMostrarControles, 0, 0);
   suLinha(TXT_VOD_28B, i18n("Aponte a câmera para o código"), x, topo + NV_SP_ITEMS,
           largura, NV_C_GLASS_FG, a);
-  suLinha(TXT_VOD_21R, i18n("Celular e TV na mesma rede Wi-Fi."), x, topo + NV_MARGEM_Y,
+  suLinha(TXT_VOD_21R, i18n("Celular e TV na mesma rede Wi-Fi."), x, topo + 60.0f,
           largura, NV_C_GLASS_FG_66, a);
-  const float centro = topo + NV_MARGEM_Y + MODAL21_BOTAO_H;
+  const float centro = topo + 60.0f + MODAL21_BOTAO_H;
   const float avanco = NV_SP_BLOCKS + MODAL21_BOTAO_ICONE_GAP;
   gfx_icone((GfxRect){x, centro - NV_SP_BLOCKS * .5f, NV_SP_BLOCKS, NV_SP_BLOCKS},
             "aj_users", GFX_TOK_RGB(NV_C_GLASS_FG_66), a * GFX_TOK_A(NV_C_GLASS_FG_66));

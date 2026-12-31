@@ -432,7 +432,7 @@ float marca_rotulo(TxtEstilo est, const char *rotulo, FormatoMarca f, float x, f
 
 // --- SELOS DE TEXTO ----------------------------------------------------------
 float badge_largura(const char *texto) {
-  TxtLinha l = txt_linha(TXT_CAPTION2, texto, 0, 0, 0, 255);
+  TxtLinha l = txt_linha(TXT_VOD_16S, texto, 0, 0, 0, 255);
   return (float)l.w + BADGE_PADX * 2.0f;
 }
 float badge_desenhar(float x, float y, const char *texto, BadgeEstilo estilo, float a) {
@@ -453,7 +453,7 @@ float badge_desenhar(float x, float y, const char *texto, BadgeEstilo estilo, fl
       fr = fg = fb = t; fa = 0.12f; c = ajustes_tinta_foco2(); break; }
     default: break;
   }
-  l = txt_linha(TXT_CAPTION2, texto, c, c, c, 255);
+  l = txt_linha(TXT_VOD_16S, texto, c, c, c, 255);
   p.x = x; p.y = y; p.w = (float)l.w + BADGE_PADX * 2.0f; p.h = BADGE_H;
   gfx_cor(p, 0.5f, fr, fg, fb, fa * a);
   txt_desenhar_alpha(l, x + BADGE_PADX, y + (BADGE_H - (float)l.h) * 0.5f, a);

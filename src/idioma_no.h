@@ -8590,6 +8590,7 @@
   T("Mais coisas para descobrir", "Flere ting å oppdage"),
   T("Mais como este", "Mer som denne"),
   T("Mais controles", "Flere kontroller"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Mer fra %s"),
   T("Mais de 2 h", "Over 2 t"),

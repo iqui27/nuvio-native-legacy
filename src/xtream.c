@@ -103,7 +103,9 @@ static void carregarTravado(void) {
   int p = perfis_ativo();
   char *b, *linha, *fim;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
-  if (lido && p == perfilLido && sessao == sessaoLida) return;
+  // Token renovado: o cadastro e do perfil, nao da sessao. Reler zeraria a
+  // conta que um pedido em voo acabou de ler.
+  if (lido && p == perfilLido && nv_perfil_fonte_mesma(sessaoLida, sessao)) return;
   perfilLido = p; sessaoLida = sessao; lido = 1;
   servidor[0] = usuario[0] = senha[0] = 0;
   memset(&conta, 0, sizeof conta); formatoOk = -1; conexoesModo = autoLimitada = 0;
@@ -164,7 +166,7 @@ int xtream_conta_definir(const char *s,const char *u,const char *p) {
   char antigoS[sizeof servidor],antigoU[sizeof usuario],antigoP[sizeof senha];
   memcpy(antigoS,servidor,sizeof antigoS);memcpy(antigoU,usuario,sizeof antigoU);memcpy(antigoP,senha,sizeof antigoP);
   snprintf(servidor,sizeof servidor,"%s",normal);snprintf(usuario,sizeof usuario,"%s",u);snprintf(senha,sizeof senha,"%s",p);
-  int atual=nv_perfil_sessao_travar(sessaoLida),ok=atual && gravar();
+  int atual=nv_perfil_fonte_travar(sessaoLida),ok=atual && gravar();
   if(atual)nv_perfil_sessao_destravar();
   if(!ok) { memcpy(servidor,antigoS,sizeof antigoS);memcpy(usuario,antigoU,sizeof antigoU);memcpy(senha,antigoP,sizeof antigoP); }
   else { autoLimitada=0; memset(&conta,0,sizeof conta);formatoOk=-1; }
@@ -327,7 +329,7 @@ static char *consultar(const char *srv, const char *user, const char *password,
   if (!background && acao && (!strncmp(acao,"get_vod_",8) || !strncmp(acao,"get_series",10) ||
                !strncmp(acao,"get_live_",9)) && prazo < 120) prazo = 120;
   pthread_mutex_lock(network_lock);
-  if (!nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(network_lock); return NULL; }
+  if (!nv_perfil_fonte_atual(sessao)) { pthread_mutex_unlock(network_lock); return NULL; }
 #if XT_PROXY
   // SAMSUNG (#112): o Chromium do Tizen barra TODO `http://` que sai do app
   // (log D1 1647, 1.4.1: a lista morria aqui com o painel respondendo CORS),
@@ -347,7 +349,7 @@ static char *consultar(const char *srv, const char *user, const char *password,
     snprintf(via, sizeof via, "%s/v1/xtream", NV_REC_URL);
     r = rede_postar_st(via, prazo, cab, url, &st);
     pthread_mutex_unlock(network_lock);
-    if (!nv_perfil_sessao_atual(sessao)) { free(r); return NULL; }
+    if (!nv_perfil_fonte_atual(sessao)) { free(r); return NULL; }
     if (status) *status = st;
     return r;
   }
@@ -363,7 +365,7 @@ static char *consultar(const char *srv, const char *user, const char *password,
   static const char *const uaPainel[] = { "User-Agent: VLC/3.0.20 LibVLC/3.0.20", NULL };
   r = rede_baixar_st_retry(url, prazo, uaPainel, &st, background?&metadata_retry:&retryAfterUltimo);
   pthread_mutex_unlock(network_lock);
-  if (!nv_perfil_sessao_atual(sessao)) { free(r); return NULL; }
+  if (!nv_perfil_fonte_atual(sessao)) { free(r); return NULL; }
   if (status) *status = st;
   return r;
 }
@@ -381,7 +383,7 @@ static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao s
   char *r;
   if (status) *status = 0;
   pthread_mutex_lock(&trava);
-  if (!nv_perfil_sessao_travar(sessao)) { pthread_mutex_unlock(&trava); return NULL; }
+  if (!nv_perfil_fonte_travar(sessao)) { pthread_mutex_unlock(&trava); return NULL; }
   carregarTravado();
   snprintf(srv, sizeof srv, "%s", servidor);
   snprintf(user, sizeof user, "%s", usuario);
@@ -529,7 +531,11 @@ int xtream_canais_cb_sessao(void (*cat)(const char *nome, int ordem, int n, void
   // uso, formatos) e o que a tela precisa quando a lista falha. Sem resposta
   // aqui a lista ainda e tentada — o login pode ter caido por prazo.
   { XtreamConta c; contaLerSessao(&c, sessao); }
+  // A LISTA E DO GUIA e segue a sessao exata: a renovacao zera o guia, e a carga
+  // nova espera esta sair. Entre dois pedidos, parar em vez de baixar o resto.
+  if (!nv_perfil_sessao_atual(sessao)) return 0;
   cats = lerCategorias(&nCat, sessao);
+  if (!nv_perfil_sessao_atual(sessao)) { free(cats); return 0; }
   // PRAZO MAIOR SO PARA A LISTA. get_live_streams de um provedor europeu passa
   // de 7 MB (pesquisa do #158); 20 s num painel lento estoura antes do fim.
   corpo = chamarSt("get_live_streams", XT_PRAZO_LISTA_S, &st, sessao);
@@ -765,7 +771,7 @@ static int contaLerSessao(XtreamConta *out, NvPerfilSessao sessao) {
   XtreamConta c;
   int st = 0, classe;
   char *corpo = chamarSt("", XT_PRAZO_S, &st, sessao);
-  if (!nv_perfil_sessao_atual(sessao)) {
+  if (!nv_perfil_fonte_atual(sessao)) {
     free(corpo); if (out) memset(out, 0, sizeof *out); return 0;
   }
   classe = classificar(corpo);
@@ -787,7 +793,7 @@ static int contaLerSessao(XtreamConta *out, NvPerfilSessao sessao) {
   fflush(stdout);
   free(corpo);
   pthread_mutex_lock(&trava);
-  int atual = nv_perfil_sessao_travar(sessao);
+  int atual = nv_perfil_fonte_travar(sessao);
   if (atual) {
     conta = c;
     if (c.valido && c.maxConexoes > 0 && (c.maxConexoes <= 1 || c.conexoes >= c.maxConexoes)) autoLimitada = 1;

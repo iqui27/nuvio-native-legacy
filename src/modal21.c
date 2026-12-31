@@ -20,7 +20,7 @@ static int teclaVoltarM21(const SDL_Event *e) {
 float modal21_botao_largura(const char *rotulo, const char *icone) {
   float txtW = 0.0f;
   if (rotulo && rotulo[0]) {
-    TxtLinha l = txt_linha(TXT_PAPEL_BODY_L_STRONG, rotulo, 255, 255, 255, 255);
+    TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 255, 255, 255, 255);
     txtW = (float)l.w;
   }
   float w = txtW + MODAL21_BOTAO_PAD_X * 2.0f;
@@ -175,16 +175,13 @@ GfxTransforma modal21_botao_mover(GfxRect r, const char *rotulo, float f, int li
 static void botaoPintar(GfxRect r, const char *rotulo, const char *icone, float f, int estilo, float a) {
   unsigned rep = estilo == MODAL21_BTN_PERIGO ? NV_C_PRESSURE_CRIT
                : estilo == MODAL21_BTN_DESABILITADO ? NV_C_GLASS_FG_38 : NV_C_GLASS_FG;
-  unsigned foc = estilo == MODAL21_BTN_FOCO_BRANCO ? NV_C_GLASS_BG : gfx_mat_foco_tinta();
-  if (f > 0.002f) {
-    if (estilo == MODAL21_BTN_FOCO_BRANCO) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a * f);
-    else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a * f);
-  }
+  unsigned foc = ajustes_foco_branco() ? NV_C_GLASS_BG : NV_C_GLASS_FG;
+  if (f > 0.002f) pn_foco(r, r.h * 0.5f, a * f);
   float c[3], cr[3] = { GFX_TOK_RGB(rep) }, cf[3] = { GFX_TOK_RGB(foc) };
   for (int i = 0; i < 3; i++) c[i] = anim_mistura(cr[i], cf[i], modal21_tinta(f));
   float alfaTxt = a * anim_mistura(GFX_TOK_A(rep), 1.0f, modal21_tinta(f));
 
-  TxtEstilo est = f > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+  TxtEstilo est = TXT_CB_22B;
   int temIc = icone && icone[0];
   float padIc = temIc ? MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP : 0.0f;
   float maxTxtW = r.w - 24.0f - padIc;

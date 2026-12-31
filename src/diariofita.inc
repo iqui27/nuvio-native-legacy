@@ -432,11 +432,11 @@ static void dfTexto(float a) {
   float cx = x;
   if (dur[0]) cx += escreverTokBruta(papelBodyL(), dur, NV_C_GLASS_FG_88, cx, y, 400.0f, a) + 20.0f;
   if (t->nota) {
-    gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_star", GFX_TOK_RGB(NV_C_STATUS_YELLOW), a);
+    gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_star", GFX_TOK_RGB(NV_C_PRESSURE_WARN), a);
     snprintf(s, sizeof s, "%s: %d", i18n("Sua nota"), t->nota);
-    cx += 34.0f + escreverTokBruta(papelBodyL(), s, NV_C_STATUS_YELLOW, cx + 34.0f, y, 400.0f, a) + 20.0f;
+    cx += 34.0f + escreverTokBruta(papelBodyL(), s, NV_C_PRESSURE_WARN, cx + 34.0f, y, 400.0f, a) + 20.0f;
   }
-  if (t->flags & DIARIO_F_CORACAO) gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_heart", GFX_TOK_RGB(NV_C_STATUS_RED), a);
+  if (t->flags & DIARIO_F_CORACAO) gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_heart", GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
 
   const NotaFicha *c = nota_filme_ficha(t->e.id);
   s[0] = 0;
@@ -556,7 +556,7 @@ static void dfNota(float v, float a, int ptr) {
     GfxRect r = { x + 84.0f * (float)n, 472.0f - h, 72.0f, h };
     float raio = 12.0f / r.h;
     if (raio > .5f) raio = .5f;
-    if (n < topo || (n && n == topo && S.notaLinha)) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_STATUS_YELLOW), (.42f + .05f * (float)n) * k * (1 - f));
+    if (n < topo || (n && n == topo && S.notaLinha)) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_PRESSURE_WARN), (.42f + .05f * (float)n) * k * (1 - f));
     else corTok(r, raio, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, k * (1 - f));
     pn_foco(r, PN_CARTAZ_R, k * pn_luz(f));
     if (n == topo || em || !n || n == 10) {
@@ -652,7 +652,7 @@ static void dfAcoes(float v, float a, int ptr) {
     if (f > .005f) {
       pn_foco(r, PN_CARTAO_R, ks * pn_luz(f));
     }
-    uint32_t tc = apagar ? NV_C_STATUS_RED : NV_C_GLASS_FG;
+    uint32_t tc = apagar ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG;
     float ir, ig, ib, ia, t2 = (float)pn_tinta255() / 255.0f, tx = r.x + 76.0f, ty = desc[0] && !curta ? r.y + 11.0f : r.y + (r.h - 33.0f) * .5f;
     tokRgba(tc, &ir, &ig, &ib, &ia);
     gfx_icone((GfxRect){ r.x + 24.0f, r.y + (r.h - 28.0f) * .5f, 28.0f, 28.0f }, ico,
@@ -701,7 +701,7 @@ static void dfSync(float v, float a, int ptr) {
   for (int i = 0; i < 3; i++, y += 140.0f) {
     GfxRect r = { x, y, 1130.0f, 124.0f };
     float ks = dfK(v, 1 + i) * a, f = !i ? pn_vivo(&S.syncFoco, 0, !semConta && !off && st.disponivel && (semConn || S.syncFoco == 1)) : 0;
-    unsigned cor = err[i] ? NV_C_STATUS_YELLOW : ligado[i] ? NV_C_STATUS_GREEN : NV_C_GLASS_FG_45;
+    unsigned cor = err[i] ? NV_C_PRESSURE_WARN : ligado[i] ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_45;
     const char *est = i18n(err[i] ? "Esperando" : ligado[i] ? "Ligado" : "Desligado");
     pn_placa(r, PN_CARTAO_R, 0, f, ks);
     float ti = anim_mistura(243.0f, (float)pn_tinta255(), f) / 255.0f;

@@ -8590,6 +8590,7 @@
   T("Mais coisas para descobrir", "Keşfedilecek daha fazla şey"),
   T("Mais como este", "Buna benzer olanlar"),
   T("Mais controles", "Diğer kontroller"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "%s imzalı diğerleri"),
   T("Mais de 2 h", "2 saatten uzun"),

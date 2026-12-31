@@ -289,7 +289,7 @@ static void atFonte(TfCena *c) {
     if (resta > 60) snprintf(v, sizeof v, i18n("Vale por mais %d min"), (resta + 59) / 60); else snprintf(v, sizeof v, i18n("Vale por mais %d s"), resta > 0 ? resta : 0);
     agora = i18n(venceu ? "Expirado" : "Aguardando o link do AIOManager");
     if (celular_url()[0] && !venceu) snprintf(atUrl, sizeof atUrl, "%s", celular_url());
-    y = atQrBloco(c, y, atUrl, venceu, venceu ? NV_C_STATUS_RED : NV_C_STATUS_YELLOW, cap, venceu ? i18n("O endereço expirou.") : agora, venceu ? NULL : v, NULL);
+    y = atQrBloco(c, y, atUrl, venceu, venceu ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN, cap, venceu ? i18n("O endereço expirou.") : agora, venceu ? NULL : v, NULL);
     b1 = venceu ? "Gerar outro" : "Fechar QR"; ic1 = venceu ? "aj_refresh-cw" : "aj_x";
   } else if (e == IMPF_ESPERA && cod[0]) {
     if (strlen(cod) == 6) snprintf(q, sizeof q, "%.3s %.3s", cod, cod + 3); else snprintf(q, sizeof q, "%s", cod);
@@ -298,14 +298,14 @@ static void atFonte(TfCena *c) {
     tfQr(c, importarfluxo_link(), SP_X, y, 176, 1);
     tfTexto(c, TXT_VOD_16M, i18n("Aponte a câmera do celular e entre na sua conta lá."), 234, y + 34, c->w - 270, NV_C_GLASS_FG_66, TF_ESQ);
     tfTexto(c, TXT_VOD_40B, q, 234, y + 78, c->w - 270, NV_C_GLASS_FG, TF_ESQ);
-    tfPonto(c, 239, y + 122, NV_C_STATUS_YELLOW);
+    tfPonto(c, 239, y + 122, NV_C_PRESSURE_WARN);
     tfTexto(c, TXT_VOD_16M, i18n("Esperando o celular · código vale 10 min"), 252, y + 122, c->w - 288, NV_C_GLASS_FG_88, TF_ESQ);
     tfTexto(c, TXT_VOD_16M, cap, 234, y + 149, c->w - 270, NV_C_GLASS_FG_66, TF_ESQ);
     y += 200;
     b1 = "Cancelar";
   } else {
     const char *kick = i18n(st ? "Conta Stremio" : "Página do Nuvio no celular"), *tit;
-    unsigned ponto = e == IMPF_ERRO ? NV_C_STATUS_RED : e == IMPF_OK ? NV_C_STATUS_GREEN : NV_C_STATUS_YELLOW;
+    unsigned ponto = e == IMPF_ERRO ? NV_C_PRESSURE_CRIT : e == IMPF_OK ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN;
     if (e == IMPF_OK) {
       int ad = importarfluxo_addons(), sv = importarfluxo_titulos();
       if (st) snprintf(t, sizeof t, i18n(ad == 1 ? (sv == 1 ? "Entrou %d add-on e %d salvo." : "Entrou %d add-on e %d salvos.") : (sv == 1 ? "Entraram %d add-ons e %d salvo." : "Entraram %d add-ons e %d salvos.")), ad, sv);
@@ -316,7 +316,7 @@ static void atFonte(TfCena *c) {
       snprintf(v, sizeof v, "%s", i18n(semRede ? "Sem rede local. Conecte a TV ao Wi-Fi e aperte OK." : "Nada mudou nos seus add-ons")); b1 = "Tentar de novo"; ic1 = "aj_refresh-cw";
     } else if (st && !cod[0]) { tit = i18n("Pedindo o código…"); agora = tit; snprintf(v, sizeof v, "stremio.com"); b1 = "Cancelar"; }
     else {
-      tit = i18n(st ? "Importando os add-ons e a biblioteca" : "Importando os add-ons do AIOManager"); agora = i18n("Importando…"); ponto = NV_C_STATUS_GREEN;
+      tit = i18n(st ? "Importando os add-ons e a biblioteca" : "Importando os add-ons do AIOManager"); agora = i18n("Importando…"); ponto = NV_C_PRESSURE_OK;
       snprintf(v, sizeof v, "%s", i18n(st ? "Conta aprovada · ao concluir, volta a Gerenciar add-ons" : "Link recebido · ao concluir, volta a Gerenciar add-ons")); b1 = "Cancelar";
     }
     tfTexto(c, TXT_VOD_16M, kick, SP_X, y + 10, c->w - 72, NV_C_GLASS_FG_66, TF_ESQ);

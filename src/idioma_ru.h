@@ -8590,6 +8590,7 @@
   T("Mais coisas para descobrir", "Еще больше интересного"),
   T("Mais como este", "Больше похожего"),
   T("Mais controles", "Ещё элементы"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Ещё от %s"),
   T("Mais de 2 h", "Больше 2 ч"),

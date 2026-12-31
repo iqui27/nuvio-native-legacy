@@ -73,7 +73,7 @@ static void psDebConectar(TfCena *c, int m, const char *nome) {
     if (qr && !av && u && u[0]) tfQr(c, u, 70, AC_Y + 86, q, 1);
     else { tfLivre(c, acFundoDes, (GfxRect){ 70, AC_Y + 86, q, q }, 80); tfIcone(c, "aj_qr-code", 70 + q * 0.5f, AC_Y + 86 + q * 0.5f, 72, AC_38); }
     tfBloco(c, TXT_AJ_SUB, i18n("A página do Nuvio abre no celular. Cole a chave lá e ela aparece aqui sozinha."), tx, AC_Y + 100, tw, 28, AC_88, 6);
-    acEstado(c, 70, AC_Y + 86 + q + 34, av ? NV_C_V3_ERRO : NV_C_STATUS_YELLOW, i18n(av ? av : "Esperando a chave do celular"), cw - 60);
+    acEstado(c, 70, AC_Y + 86 + q + 34, av ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN, i18n(av ? av : "Esperando a chave do celular"), cw - 60);
   } else tfBloco(c, TXT_AJ_TEXTO, i18n("O teclado da TV aceita a chave inteira. Ela aparece mascarada enquanto você digita."), 70, AC_Y + 100, cw - 60, 31, AC_88, 4);
   y = AC_Y + h - 86;
   { float x = 70;
@@ -106,7 +106,7 @@ static void psDebGerir(TfCena *c, int m, const char *nome) {
             i18n(a == 2 ? "Confere a chave e a validade" : a == 3 ? arm ? "OK de novo remove. Qualquer seta cancela." : "A sua assinatura continua igual" : celb_disponivel() ? "Pelo celular ou digitando aqui" : "Digitando aqui"),
             debFolhaFoco == a, psDebAcao, NULL, a);
   }
-  acEstado(c, x2 + 30, AC_Y + 43, testando ? NV_C_STATUS_YELLOW : ruim ? NV_C_V3_ERRO : tem ? NV_C_V3_OK : NV_C_GLASS_FG_38,
+  acEstado(c, x2 + 30, AC_Y + 43, testando ? NV_C_PRESSURE_WARN : ruim ? NV_C_PRESSURE_CRIT : tem ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_38,
            i18n(testando ? "Testando…" : st.expirado ? "Assinatura vencida" : st.estado == DEBRID_CONTA_RECUSADA ? "Chave recusada" : st.estado == DEBRID_CONTA_SEM_PLANO ? "Conta sem plano premium" : tem ? "Conta premium" : "Ainda não testada"), w2 - 60);
   yy = AC_Y + 77;
   if (tem && st.estado == DEBRID_CONTA_PREMIUM && !st.expirado && st.data[0]) {
@@ -116,7 +116,7 @@ static void psDebGerir(TfCena *c, int m, const char *nome) {
     snprintf(s, sizeof s, i18n("Vale até %s"), st.data);
     tfTexto(c, TXT_AJ_TEXTO, s, x2 + 30, yy + 90, w2 - 60, AC_88, TF_ESQ);
     tfRet(c, (GfxRect){ x2 + 30, yy + 117, w2 - 60, 8 }, 4, NV_C_GLASS_CHIP);
-    tfRet(c, (GfxRect){ x2 + 30, yy + 117, (w2 - 60) * f, 8 }, 4, st.expirandoEmBreve ? NV_C_STATUS_YELLOW : AC_MARCAS[m].cor);
+    tfRet(c, (GfxRect){ x2 + 30, yy + 117, (w2 - 60) * f, 8 }, 4, st.expirandoEmBreve ? NV_C_PRESSURE_WARN : AC_MARCAS[m].cor);
     yy += 152;
   } else {
     tfTexto(c, TXT_G30B, i18n(ruim ? "As fontes desta conta não tocam" : "Teste para ver a validade"), x2 + 30, yy + 24, w2 - 60, AC_FG, TF_ESQ);
@@ -151,7 +151,7 @@ static void psVinculado(TfCena *c) {
   for (i = 0; i < 4; i++, y += AC_LP) acLinha(c, (GfxRect){ AC_PAD, y, wl, AC_LN }, IC[i], i18n(rot[i]), d[i], pgVincFoco == i, psVincFoco, NULL, i);
   y = AC_Y + 46;
   tfTexto(c, TXT_G23B, i18n("Sai desta TV"), x2 + 30, y, w2 - 60, AC_FG, TF_ESQ);
-  for (i = 0, y += 34; i < 3; i++) y = acDica(c, x2 + 30, y, w2 - 60, "aj_check", NV_C_V3_OK, i18n(SAI[i]));
+  for (i = 0, y += 34; i < 3; i++) y = acDica(c, x2 + 30, y, w2 - 60, "aj_check", NV_C_PRESSURE_OK, i18n(SAI[i]));
   snprintf(s, sizeof s, i18n("Chega do %s"), nome);
   tfTexto(c, TXT_G23B, s, x2 + 30, y + 22, w2 - 60, AC_FG, TF_ESQ);
   for (i = 0, y += 56; i < 1 + t; i++) y = acDica(c, x2 + 30, y, w2 - 60, "aj_arrow-down-to-line", NV_C_AJ_PECA_8FB8FF, i18n(VEM[i]));
@@ -183,7 +183,7 @@ static void psCodigo(TfCena *c) {
   else if (!afV.cod[0]) snprintf(s, sizeof s, "%s", i18n("Preparando o código…"));
   else if (rest >= 0) snprintf(s, sizeof s, i18n("Esperando você confirmar · expira em %02d:%02d"), rest / 60, rest % 60);
   else snprintf(s, sizeof s, "%s", i18n("Esperando você confirmar"));
-  acEstado(c, 70, AC_Y + 268, erro ? NV_C_V3_ERRO : afV.cod[0] ? NV_C_V3_OK : NV_C_STATUS_YELLOW, s, cw - 60);
+  acEstado(c, 70, AC_Y + 268, erro ? NV_C_PRESSURE_CRIT : afV.cod[0] ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN, s, cw - 60);
   if (erro) x += acBotao(c, x, y, 0, "aj_refresh-cw", i18n("Pedir outro código"), afVFoco == 0, 1, psCodFoco, NULL, 0) + 12;
   acBotao(c, x, y, 0, NULL, i18n("Cancelar"), !erro || afVFoco == 1, 1, psCodFoco, NULL, 1);
   tfTexto(c, TXT_G26B, i18n(venc ? "A câmera também espera" : "Ou aponte a câmera"), x2 + 30, AC_Y + 47, cw - 60, AC_FG, TF_ESQ);

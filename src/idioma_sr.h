@@ -8590,6 +8590,7 @@
   T("Mais coisas para descobrir", "Još stvari koje treba otkriti"),
   T("Mais como este", "Slično ovome"),
   T("Mais controles", "Više kontrola"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Više od: %s"),
   T("Mais de 2 h", "Više od 2 h"),

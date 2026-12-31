@@ -220,7 +220,7 @@ static void clCenaConectar(TfCena *c) {
   }
   if (ok && CL.par.restanteS > 0) snprintf(s, sizeof s, i18n("Esperando o celular · vale por %d:%02d"), CL.par.restanteS / 60, CL.par.restanteS % 60);
   else snprintf(s, sizeof s, "%s", i18n(CL.par.estado == COMP_PAR_RECUSADO ? "Você não permitiu este celular." : CL.par.estado == COMP_PAR_EXPIRADO ? "O código venceu." : falha ? "Não foi possível agora. Tente novamente." : "Preparando o código…"));
-  acEstado(c, 70, AC_Y + 86 + q + (ok ? 96 : 32), falha ? NV_C_V3_ERRO : NV_C_STATUS_YELLOW, s, cw - 60);
+  acEstado(c, 70, AC_Y + 86 + q + (ok ? 96 : 32), falha ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN, s, cw - 60);
   if (falha) x += acBotao(c, x, y, 0, "aj_refresh-cw", i18n("Pedir outro código"), CL.foco == CL_F_OUTRO, 1, clPont, clAgir, CL_F_OUTRO) + 12;
   acBotao(c, x, y, 0, NULL, i18n("Cancelar"), CL.foco == CL_F_CANCELAR, 1, clPont, clAgir, CL_F_CANCELAR);
   tfTexto(c, TXT_G26B, i18n("Com quem ele funciona"), x2 + 30, AC_Y + 47, cw - 60, AC_FG, TF_ESQ);
@@ -244,7 +244,7 @@ static void clCenaGerir(TfCena *c) {
   acLinha(c, (GfxRect){ AC_PAD, AC_Y + AC_LP, wl, AC_LN }, "aj_unplug", i18n(CL.armado ? "Desconectar mesmo?" : "Desconectar"),
           i18n(CL.armado ? "OK de novo desconecta. Qualquer seta cancela." : "Ele perde o acesso a esta TV na hora"), CL.foco == CL_F_SAIR, clPont, clAgir, CL_F_SAIR);
   tfLivre(c, clIconeDes, (GfxRect){ x2 + 30, AC_Y + 30, 84, 84 }, 0);
-  acEstado(c, x2 + 138, AC_Y + 72, d->online ? NV_C_V3_OK : NV_C_GLASS_FG_38, clVisto(d, v, sizeof v), w2 - 168);
+  acEstado(c, x2 + 138, AC_Y + 72, d->online ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_38, clVisto(d, v, sizeof v), w2 - 168);
   y = AC_Y + 146;
   y = acDado(c, x2 + 30, y, w2 - 60, i18n("Usar com"), i18n(clEscopo(d->escopoCasa)));
   y = acDado(c, x2 + 30, y, w2 - 60, i18n("Notificações"), i18n(d->pushAtivo ? "Ligado" : "Desligado"));

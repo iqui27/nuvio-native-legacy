@@ -681,10 +681,10 @@ static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne){
   gd_tx(GD_PAPEL(20,500),t,NV_C_TEXT_PRIMARY,1104+GV_VX-gd_larg(GD_PAPEL(20,500),t),573+GV_VY,420);
   gd_cor((GfxRect){128+GV_VX,613+GV_VY,976,10},5,NV_C_GLASS_SEG_ON,1);
   float us=976*(float)f05_sat(1.0-(double)livre/(double)total),it=fminf(us,fmaxf(bytes?10:0,976*(float)((double)bytes/(double)total)));
-  gd_cor((GfxRect){128+GV_VX,613+GV_VY,fmaxf(10,us),10},5,NV_C_GLASS_FG,.55f);
-  if(it>0)gd_cor((GfxRect){128+GV_VX+us-it,613+GV_VY,it,10},5,conf?NV_C_STATUS_RED:NV_C_TEXT_PRIMARY,1);
-  if(conf)gd_tx(GD_PAPEL(18,500),i18n("Em vermelho, o espaço que será liberado"),NV_C_GLASS_FG_88,128+GV_VX,637+GV_VY,900);
-  else if(bytes){dvr_fmt_bytes(bytes,b,sizeof b);snprintf(t,sizeof t,i18n("Esta gravação ocupa %s"),b);gd_tx(GD_PAPEL(18,500),t,NV_C_GLASS_FG_88,128+GV_VX,637+GV_VY,900);}
+  gd_cor((GfxRect){128,613,fmaxf(10,us),10},5,NV_C_GLASS_FG,.55f);
+  if(it>0)gd_cor((GfxRect){128+us-it,613,it,10},5,conf?NV_C_PRESSURE_CRIT:NV_C_TEXT_PRIMARY,1);
+  if(conf)gd_tx(GD_PAPEL(18,500),i18n("Em vermelho, o espaço que será liberado"),NV_C_GLASS_FG_88,128,637,900);
+  else if(bytes){dvr_fmt_bytes(bytes,b,sizeof b);snprintf(t,sizeof t,i18n("Esta gravação ocupa %s"),b);gd_tx(GD_PAPEL(18,500),t,NV_C_GLASS_FG_88,128,637,900);}
 }
 
 /* D-04a..d e D-08@DEMJa · Editar canais pelo celular (VM12). Folha 640 em (1232,31):

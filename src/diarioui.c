@@ -729,8 +729,11 @@ static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, 
   if (f > 0.005f) escreverTokBruta(e, s, repouso == NV_C_GLASS_FG_66 ? pn_tinta2_foco() : pn_tinta_foco(), x, y, w, a * f);
 }
 static void desenharChip(GfxRect r, const char *rot, const char *ico, float f, float ajuste, float af) {
+  int ant = pn_ilha;
   (void)ajuste;
+  pn_ilha = 1;
   pn_botao(r, rot, ico && ico[0] ? ico : NULL, f, af);
+  pn_ilha = ant;
 }
 
 static float largChip(const char *rot, const char *ico) { return pn_botao_w(rot, ico && ico[0] ? ico : NULL); }
@@ -1022,8 +1025,10 @@ static void desenharConfirmarEnvio(float x, float y, float w, float a, int ptr) 
   float wc = pn_botao_w(cancelar, NULL), we = pn_botao_w(enviar, NULL);
   GfxRect bc = { x, y + 144.0f, wc, MODAL21_BOTAO_H };
   GfxRect be = { x + wc + MODAL21_BOTAO_GAP, bc.y, we, bc.h };
+  { int ant = pn_ilha; pn_ilha = 1;
   pn_botao(bc, cancelar, NULL, pn_vivo(&donoEnvio, 0, S.envioFoco == 0 || !pronto), a);
   pn_botao(be, enviar, NULL, pn_vivo(&donoEnvio, 1, S.envioFoco == 1 && pronto), pronto ? a : a * .38f);
+  pn_ilha = ant; }
   S.envioVisto = pronto && ptr;
   if (ptr) {
     ponteiro_alvo(bc.x, bc.y, bc.w, bc.h, NULL, clickEnvio, 0, 0);

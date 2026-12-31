@@ -389,7 +389,7 @@ static void desenharSugestoes(float a) {
     } else if (i == ns) { rot = i18n("+ Caçar novo"); ico = "aj_search"; }
     else { rot = i18n("+ Nova trilha"); ico = "aj_list-video"; }
     { float w = plrui_botao(x, CU_SUG_Y, rot, ico, fSug[i], a);
-      ponteiro_alvo(x, CU_SUG_Y, w, 60.0f, focarSug, ativarSug, i, 0);
+      ponteiro_alvo(x, CU_SUG_Y, w, 56.0f, focarSug, ativarSug, i, 0);
       x += w + 14.0f; }
   }
 }

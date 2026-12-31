@@ -187,6 +187,9 @@ static int central_consumir_retorno_opcoes(void) { return 0; }
 static void tbburn_sessao_nova(void) {}
 static void queda_conferir(const char *motivo) { (void)motivo; }
 #endif
+static int manterPlay;
+static double durTrocaSeg;
+static int durTrocaNova;
 #include "player_close.h"
 static void platformBack(void) {
 #include "player_back.h"

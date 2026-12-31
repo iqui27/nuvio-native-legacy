@@ -8590,6 +8590,7 @@
   T("Mais coisas para descobrir", "Daugiau dalykų, kuriuos reikia atrasti"),
   T("Mais como este", "Panašu į šį"),
   T("Mais controles", "Daugiau valdiklių"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Daugiau iš %s"),
   T("Mais de 2 h", "Daugiau nei 2 val."),

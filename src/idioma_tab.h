@@ -8590,6 +8590,7 @@
   { "Mais coisas para descobrir", "More to discover" },
   { "Mais como este", "More like this" },
   { "Mais controles", "More controls" },
+  { "Mais da sua lista", "More from your list" },
   { "Mais da trilha", "More from the soundtrack" },
   { "Mais de %s", "More from %s" },
   { "Mais de 2 h", "Over 2 h" },
