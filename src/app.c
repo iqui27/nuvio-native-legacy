@@ -6241,7 +6241,8 @@ static void tentarProximaFonteVOD(void) {
 // tambem com "Escolher a fonte ao reproduzir" ou com a troca desligada em Ajustes.
 static void vigiarTravadaGuardada(void) {
   static Uint32 olhou, buscou;
-  if (!guardadaTocando || fonteVODAutomatica || aguardandoFonte || player_id_canal()[0] ||
+  // Com a folha de Fontes aberta quem escolhe e a pessoa.
+  if (!guardadaTocando || fonteVODAutomatica || aguardandoFonte || player_id_canal()[0] || stream_folha_aberta() ||
       !player_aberto() || player_quer_sair() || parteFase != PF_NADA || tbRec.fase ||
       video_reconectando() || video_falhou() || player_fonte_falhou() || ajustes_fonte_manual() ||
       (!fontefalha_ativa() && !ajustes_fonte_repor()) || travadaPedeTroca() <= 0) return;
@@ -6250,9 +6251,11 @@ static void vigiarTravadaGuardada(void) {
   olhou = agora ? agora : 1;
   char alvo[64];
   alvoPlayer(alvo, sizeof alvo);
+  // Lista pela metade: a que travou pareceria sumida e poderia ser reescolhida.
+  if (addons_estado() == ADD_BUSCANDO) return;
   if (!stream_lista_do_alvo(alvo)) {
     // A busca de fundo falhou: outra vez, sem parar o filme.
-    if (addons_estado() != ADD_BUSCANDO && (!buscou || agora - buscou > 60000u)) {
+    if (!buscou || agora - buscou > 60000u) {
       buscou = agora ? agora : 1;
       renovarListaDoPlayer();
     }

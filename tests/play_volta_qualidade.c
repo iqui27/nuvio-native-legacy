@@ -43,18 +43,27 @@ void lab_saida_filme(void) {
 #define video_bufferando_ms lab_parado
 #define video_fonte_tocou lab_tocou
 #define video_pos lab_pos
+#define addons_estado lab_addons
+#define stream_folha_aberta lab_folha
 #include "../src/app.c"
+#undef addons_estado
+#undef stream_folha_aberta
+AddEstado addons_estado(void);
+int stream_folha_aberta(void);
 
 static const char *filme = "tt7000001";
 static int pedir, tocando, pronto, falhou, chamadas;
 static double retomada = -1;
 static unsigned parado;
 static int comChave;
+static int buscando, folha;
 static int politica, semSaida, desligada, escolhida;
 static char entregue[3][256];
 static Stream fontes[2], anterior;
 void lab_saida_filme(void);
 
+AddEstado lab_addons(void) { return buscando ? ADD_BUSCANDO : addons_estado(); }
+int lab_folha(void) { return folha || stream_folha_aberta(); }
 int lab_logada(void) { return 1; }
 int lab_detalhe(void) { return pedir; }
 int lab_indice(void) { return 0; }
@@ -154,8 +163,8 @@ static void terminar_escolha(int esperado) { terminar_escolha_em(esperado, fonte
 // Aberta e andando pelo link guardado; o servidor do video para de responder.
 // A internet responde: o corte dela e de tests/redesonda.c.
 static void travada(const char *caso) {
-  int fora = !strcmp(caso, "travada_fora"), so = !strcmp(caso, "travada_so") || desligada || escolhida || semSaida || !strcmp(caso, "travada_pacote");
-  int lista = !strcmp(caso, "travada_lista");
+  int fora = !strcmp(caso, "travada_fora"), so = !strcmp(caso, "travada_so") || desligada || escolhida || semSaida || !strcmp(caso, "travada_pacote") || !strcmp(caso, "travada_rotulo");
+  int lista = !strcmp(caso, "travada_lista"), espera = !strcmp(caso, "travada_parcial") || !strcmp(caso, "travada_folha");
   pronto = 1;
   vigiarFonteGuardada();
   assert(guardadaTocando && !fonteVODAutomatica && stream_atual() == -1);
@@ -163,13 +172,16 @@ static void travada(const char *caso) {
   parado = VOD_FONTE_BUFFER_MS; app_atualizar(0, SDL_GetTicks());
   assert(guardadaTocando && !aguardandoFonte && chamadas == 1);
   if (lista) stream_definir_alvo("tt7000002"), stream_definir_lista(fontes, 2);
+  buscando = !strcmp(caso, "travada_parcial"); folha = !strcmp(caso, "travada_folha");
+  if (buscando) stream_definir_lista(fontes, 1); // o addon da que travou ainda nao respondeu
   parado = VOD_FONTE_BUFFER_MS + 1; app_atualizar(0, SDL_GetTicks());
-  if (so || lista) {
+  if (so || lista || espera) {
     // Sem outra fonte, ou com a lista de outro titulo, o filme nao para.
     assert(guardadaTocando && !aguardandoFonte && !fonteVODAutomatica && !fonteFalha && chamadas == 1);
     assert(voltaAtiva == (politica ? 2 : 0) && stream_atual() == -1);
     assert(fontevolta_pegar(filme, lab_conta(), lab_perfil(), SDL_GetTicks(), NULL));
     if (so) return;
+    buscando = folha = 0;
     stream_definir_alvo(filme); stream_definir_lista(fontes, 2);
     SDL_Delay(1100);
     app_atualizar(0, SDL_GetTicks());
@@ -242,6 +254,13 @@ int main(int argc, char **argv) {
       memset(anterior.infoHash, 'a', 40); anterior.fileIdx = 1;
       stream_definir_lista(fontes, 2);
       assert(stream_n() == 2);
+    }
+    // So rotulo, sem arquivo, tamanho ou grupo, e o token muda a cada busca.
+    if (!strcmp(caso, "travada_rotulo") || !strcmp(caso, "travada_rotulo_duas")) {
+      for (int i = 0; i < 2; i++) { fontes[i].arquivo[0] = 0; strcpy(fontes[i].descricao, fontes[i].rotulo); }
+      anterior.arquivo[0] = 0; strcpy(anterior.descricao, anterior.rotulo);
+      if (caso[14]) stream_definir_lista(fontes, 2);
+      else stream_definir_lista(&fontes[1], 1);
     }
     // Outro rotulo e outro debrid para o mesmo arquivo: e alternativa.
     if (!strcmp(caso, "travada_servico")) {

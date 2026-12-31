@@ -5421,7 +5421,8 @@ int stream_incompativel(int i) {
 }
 static int proximaVODSemTrava(int atualIdx) { return proximaVODComFiltro(atualIdx, NULL, 0); }
 // Um link com token muda de URL a cada consulta: vale a identidade do arquivo,
-// a mesma regra de stream_vod_renovar.
+// a mesma regra de stream_vod_renovar. Aqui a duvida pesa ao contrario: linha
+// que em nada se distingue da que travou nao conta como outra fonte.
 static int mesmoArquivoGuardado(const Stream *g, const Stream *s) {
   if (g->url[0] && !strcmp(g->url, s->url)) return 1;
   if (!g->addonChave[0] || strcmp(g->addonChave, s->addonChave)) return 0;
@@ -5430,7 +5431,9 @@ static int mesmoArquivoGuardado(const Stream *g, const Stream *s) {
   if (g->arquivo[0]) return !strcmp(g->arquivo, s->arquivo);
   return g->rotulo[0] && !strcmp(g->rotulo, s->rotulo) &&
          ((g->tamanhoBytes && g->tamanhoBytes == s->tamanhoBytes) ||
-          (g->bingeGroup[0] && !strcmp(g->bingeGroup, s->bingeGroup)));
+          (g->bingeGroup[0] && !strcmp(g->bingeGroup, s->bingeGroup)) ||
+          (!s->infoHash[0] && !s->arquivo[0] && !strcmp(g->bingeGroup, s->bingeGroup) &&
+           !strcmp(g->descricao, s->descricao)));
 }
 int stream_outra_vod(const Stream *tocando, int *gemea) {
   int outra = 0, forca = 0, g = -1;
