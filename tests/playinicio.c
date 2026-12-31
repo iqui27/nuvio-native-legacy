@@ -157,5 +157,19 @@ int main(void) {
   for (int i = 1; i <= 7; ++i) playinicio_avanco(&p, 618000 + i*1000, 1);
   assert(p.minutoFeito);
   playinicio_fechar(&p, 626000, 0);
+
+  // Quadro retido pela conferencia do provedor: 'fundo' e 'sala' o descartam,
+  // como o dialogo, e o quadro sai com a data de depois.
+  for (int sala = 0; sala < 2; ++sala) {
+    playinicio_abrir(&p, 700000, 1, 1);
+    playinicio_carga(&p, 700100);
+    p.conferindo = 1;
+    assert(!playinicio_imagem(&p, 700200, 2) && p.sinal == 2);
+    if (sala) playinicio_sala(&p, 700300); else playinicio_fundo(&p, 700300);
+    assert(!p.sinal && !p.sinalEm);
+    p.conferindo = 0;
+    assert(playinicio_imagem(&p, 705000, 2) && p.sinalEm == 705000);
+    playinicio_fechar(&p, 706000, 0);
+  }
   return 0;
 }

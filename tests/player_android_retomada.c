@@ -419,6 +419,14 @@ int main(void) {
   pronto = 1; ack = 1; quadro(); quadro();
   recolher();
   assert(!contar("[fonte] retomada "));
+  // O reparo do som reabre o mesmo indice: tambem nao e diferenca.
+  capturar();
+  player_definir_retomada_fonte(700); quadro();
+  player_inicio_motivo(PM_REPARO); player_voltar_a_esperar();
+  player_definir_fonte("https://example.invalid/c.mp4");
+  pronto = 1; ack = 1; quadro(); quadro();
+  recolher();
+  assert(!contar("[fonte] retomada "));
   // Episodio novo nao herda a duracao.
   player_encerrar();
   capturar();
