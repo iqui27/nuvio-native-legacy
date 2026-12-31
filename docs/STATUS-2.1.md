@@ -1,4 +1,5 @@
 # Status do lançamento Nuvio 2.1
+> **USB #1286 · 2026-12-31** — Fatia de casamento título↔arquivo em `cursor/usb-casamento-titulo-312c` sobre `93d1270fb`. `usbmedia_casar` exige chave igual e filtra ano quando os dois lados o conhecem; `usbmedia_buscar` exige tokens inteiros. Sem UI, busca nem player. `tests/usbmedia.sh` falhou antes (`usbmedia_casar`/`usbmedia_buscar` ausentes) e passou depois. Portable strict-hex com lote usbmedia: `PASS=35 WARN=0 SKIP=0 FAIL=0`. Pendentes: descoberta da #1673, integração na busca/fontes, reprodução e USB físico em TV.
 > **RTL Home · 2026-12-30** — Fatia seguinte da #260 após a #1651: com `NUVIO_HOME_RTL=1`, todas as fileiras `FILEIRA_POSTER` da Home clássica de TV espelham geometria, D-pad e menu. `NUVIO_TEST_HOME_RTL=1` em `tests/home_scroll_shot.c` falhou antes (`row1Next` ainda LTR) e passou depois. Pendentes: `FILEIRA_NORMAL` padrão, outras formas, Dinâmica, M6, chave em Ajustes, revisão visual e TV física.
 > **Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
 
@@ -454,7 +455,7 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 ### Vídeos USB #1286 — 2026-12-30
 
 - `devin/1798655000-usb-list`, código `fb985f738` sobre `0265724f4`. Experimento desligado de fábrica. Definir `NUVIO_USB_MEDIA` com a pasta absoluta do volume e pressionar OK em Ajustes › Esta TV › Armazenamento › Lugares › Pendrive. Prévia de até seis títulos, leitura em segundo plano com prazo cooperativo de 500 ms. Voltar restaura o cartão de espaço.
-- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. Descoberta automática, busca e reprodução seguem na #1286.
+- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. A descoberta automática do volume ficou na #1673. O casamento título↔arquivo ficou na branch `cursor/usb-casamento-titulo-312c`. Busca na UI e reprodução seguem na #1286.
 
 ### Cache direto USB (#764) — 30/12/2026
 
