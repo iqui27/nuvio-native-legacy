@@ -21,6 +21,7 @@ int video_precarregar_estado(unsigned token) { (void)token; return 0; }
 void video_precarregar_cancelar(unsigned token) { (void)token; }
 void video_precarregar_adotar(unsigned token) { (void)token; }
 int video_erro_identificado(void) { return 0; }
+__attribute__((weak)) int video_erro_decoder_codigo(void) { return 0; }
 int video_mudo(void) { return 0; }
 void extplayer_atualizar_apps(void) {}
 int extplayer_n_apps(void) { return 0; }
