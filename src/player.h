@@ -447,6 +447,10 @@ void player_ciclo_evento(Uint32 tipo);
 int  player_minimizavel(void);
 void player_minimizar(void);
 int  player_mini_ativo(void);
+// O endereco entregue ao player nesta sessao, antes de proxy ou conversao ("" = nenhum).
+const char *player_fonte_url(void);
+// A espera e pela internet, nao pela fonte: muda so o texto da ilha.
+void player_espera_internet(int sim);
 void player_manter_mini(void);
 void player_restaurar(void);
 void player_fechar_mini(void);
