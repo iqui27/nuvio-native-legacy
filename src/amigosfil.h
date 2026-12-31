@@ -50,8 +50,12 @@ void amigosfil_atualizar(float dt, int focada, int *coluna);
 // Desenha a partir de (x0, y): x0 e a margem do conteudo, y o topo dos
 // cartoes, `alt` a altura da fileira. `corte` e o topo do recorte da home
 // (as fileiras rolam por baixo dele); o desenho volta a ele ao terminar.
-void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
-                        int coluna, Uint32 agora);
+void amigosfil_desenhar_tv(float x0, float y, float alt, float corte, int focada,
+                        int coluna, Uint32 agora, float somaBordas);
+static inline void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
+                        int coluna, Uint32 agora) {
+  amigosfil_desenhar_tv(x0, y, alt, corte, focada, coluna, agora, 0);
+}
 
 // Pedidos para app.c (cada um e entregue uma vez).
 int  amigosfil_pediu_titulo(char *imdb, size_t tam);
