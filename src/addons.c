@@ -3019,6 +3019,18 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, const char *id, in
   struct ArmFontes *arm = c->arm;
   int n = 0, k;
   if (!arm || a->nStreamPref <= 0) return 0;
+
+  // Avoid ARM when the addon accepts only the original namespace.
+  { int precisa = 0;
+    // Quem ja foi perguntado pelo id do TMDB/TVDB nao recebe tambem o "tt".
+    if ((!cobreOriginal || (!idbase_e_imdb(id) && !idtt_externo(id))) && streamAceita(a, "tt1") == 1) precisa = 1;
+    for (k = 0; k < ARM_COLS && !precisa; k++) {
+      char amostra[32];
+      if (cobreOriginal && !strncmp(id, arm_prefixo(k), strlen(arm_prefixo(k)))) continue;
+      snprintf(amostra, sizeof amostra, "%s1", arm_prefixo(k));
+      if (streamAceita(a, amostra) == 1) precisa = 1;
+    }
+    if (!precisa) return 0; }
   // O ARM e perguntado UMA vez por busca, e nao traduz "tmdb:"/"tvdb:". Um addon
   // que aceita o id do catalogo chega aqui com ele: sem isto a resposta vazia
   // ficava guardada, e os outros perdiam o "kitsu:"/"mal:" do mesmo episodio.
@@ -3027,17 +3039,6 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, const char *id, in
     id = ttDaConsulta(c, &falhou);
     if (!id[0]) return 0;
   }
-
-  // Avoid ARM when the addon accepts only the original namespace.
-  { int precisa = 0;
-    if ((!cobreOriginal || !idbase_e_imdb(id)) && streamAceita(a, "tt1") == 1) precisa = 1;
-    for (k = 0; k < ARM_COLS && !precisa; k++) {
-      char amostra[32];
-      if (cobreOriginal && !strncmp(id, arm_prefixo(k), strlen(arm_prefixo(k)))) continue;
-      snprintf(amostra, sizeof amostra, "%s1", arm_prefixo(k));
-      if (streamAceita(a, amostra) == 1) precisa = 1;
-    }
-    if (!precisa) return 0; }
   pthread_mutex_lock(&arm->trava);
   if (!arm->feito) {
     arm->feito = 1;
@@ -3568,6 +3569,7 @@ static void *fioFontes(void *u) {
       }
     }
     // Addon que nao diz os ids que aceita: o "tt" veio vazio, vale o do catalogo.
+    int voltaFalhou = 0, voltaRecusou = 0;
     if (vod && !n && corpo && ac == -1 && primario != c->id && !consultaCancelada(c)) {
       IdsExtras volta = { .c = c, .a = origem, .inicio = inicioAddon, .prazoS = prazoS, .id = c->id, .nExtra = 1 };
       snprintf(volta.extra[0], sizeof volta.extra[0], "%s", c->id);
@@ -3575,15 +3577,19 @@ static void *fioFontes(void *u) {
       if (consultaCancelada(c)) { free(volta.l); free(corpo); free(achados); return NULL; }
       idsExtrasJuntar(&volta, &achados, &n);
       for (int a = 0; a < n; a++) achados[a].addonIdentidade = identidade;
+      // 400/404 e so quem nao conhece esse id: vale o vazio do "tt". Recusa,
+      // limite, erro do servico ou silencio nao provam que o titulo falta.
+      voltaFalhou = !n && volta.falhas && !(volta.falhaVod >= 400 && volta.falhaVod < 500 && !volta.recusaVod);
+      voltaRecusou = !n && volta.recusaVod;
     }
     if (vod && !n) {
       int causa = corpo ? 0 : falhaDaConsulta(medida.status, semRecurso);
-      c->baldes[meu].recusaVod = semRepetirVod(causa) || (exUsar && ex.recusaVod);
+      c->baldes[meu].recusaVod = semRepetirVod(causa) || (exUsar && ex.recusaVod) || voltaRecusou;
       if (exUsar && ex.falhas)
         causa = corpo ? ex.falhaVod : combinarFalhas(causa, ex.falhaVod);
       if (exUsar && (ex.respondeu || corpo) && (!corpo || ex.falhas))
         causa = VOD_INCONCLUSIVO;
-      if (corpo && avisoDeErroVod(corpo)) causa = VOD_INCONCLUSIVO;
+      if (voltaFalhou || (corpo && avisoDeErroVod(corpo))) causa = VOD_INCONCLUSIVO;
       c->baldes[meu].falhaVod = causa;
     }
     if (exUsar && !corpo && ex.respondeu) corpo = strdup("{\"streams\":[]}");

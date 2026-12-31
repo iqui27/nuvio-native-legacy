@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "aionotice.h"
 #include "idbase.h"
 #include "js.h"
 #include "rede.h"
@@ -47,10 +48,10 @@ static inline int idttValido(const char *tt) {
   return idbase_e_imdb(tt) && tt[2] && strspn(tt + 2, "0123456789") == strlen(tt + 2);
 }
 
-// Portal de hotel ou pagina de erro responde 200 com HTML: nao prova nada.
+// Portal de hotel ou pagina de erro responde 200 com HTML, e a rede pode cortar o
+// corpo no meio: nenhum dos dois prova nada.
 static inline int idttJson(const char *c, const char *campo) {
-  while (*c == ' ' || *c == '\n' || *c == '\r' || *c == '\t') c++;
-  return *c == '{' && js_fim(c) && strstr(c, campo);
+  return aio_json_valid(c) && strstr(c, campo);
 }
 
 // 1 = `tt` preenchido; 0 = o TMDB nao tem o IMDb deste titulo; -1 = nao deu para
