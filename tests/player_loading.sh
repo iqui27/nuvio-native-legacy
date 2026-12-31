@@ -15,7 +15,7 @@ s = Path('src/player.c').read_text()
 def renderer(name):
     start = s.index('static ' + name + '(')
     return s[start:s.index('\n}\n', start) + 3]
-Path(sys.argv[1]).write_text(''.join(map(renderer, ('int linhaAnel', 'void veuBaseAbertura', 'void fundoAbertura', 'void desenharCinema'))))
+Path(sys.argv[1]).write_text(''.join(map(renderer, ('float telaMenorK', 'int linhaAnel', 'void veuBaseAbertura', 'void fundoAbertura', 'void desenharCinema'))))
 PY
 cc tests/player_loading.c src/abrecine.c -I"$work" -Isrc \
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \

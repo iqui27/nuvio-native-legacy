@@ -2269,6 +2269,7 @@ int txt_iniciar(const char *dirRecursos, float escala) {
 void txt_degrau_definir(float k) {
   static int fixo = -1;   // NUVIO_DEGRAU_TEXTO (capturas): Ajustes nao sobrescreve
   if (fixo < 0) { const char *t = getenv("NUVIO_DEGRAU_TEXTO"); fixo = t && *t; }
+  if (k > 0.0f && k < 1.0f) k = 1.0f;   // abaixo de 100% a camada da tela ja diminui a letra
   if (fixo || !(k >= 1.0f && k <= 1.3f) || k == degrauTxt) return;
   degrauTxt = k;
   addonLayoutFechar();

@@ -10,6 +10,8 @@
 #include "text.h"
 #include "anim.h"
 #include "layout.h"
+#define NV_TXT_TELA   // o cartao mede pela tela virtual da interface a 90% (escala.h)
+#include "escala.h"
 #include "fluxo00_ui.h"
 #include "teclado.h"
 #include "teclavoltar.h"
@@ -449,7 +451,12 @@ void login_logo_desenhar_em(GfxRect r, float alfa) {
 static void desenharLogo(float alfa, int entrada) {
   GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
   if (entrada) r = boot_logo(r, &alfa);
+  // No meio da entrada (lado dobrado) fica o tamanho do boot; no canto, o da interface.
+  float k = 1.0f - (1.0f - gfx_escala_txt()) * anim_clamp(2.0f - r.w / LG_LOGO, 0.0f, 1.0f);
+  r.w *= k; r.h *= k;
+  ESCALA_REAL_INI();
   login_logo_desenhar_em(r, alfa);
+  ESCALA_REAL_FIM();
 }
 void login_logo_desenhar(float alfa) { desenharLogo(alfa, 0); }
 
@@ -548,7 +555,7 @@ static int a1Ligada(void) {
   return 1;
 }
 
-static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
+static void desenharArteCorpo(float alfa, int a1, float tom) {
   veusFeitos = 0;
   if (!fundoVeus.tentou) carregarArte(&fundoVeus);
   int opacoTela = a1 && alfa >= 0.999f && gfx_opacidade_grupo >= 0.999f && !gfx_transformado();
@@ -573,7 +580,12 @@ static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
              GFX_SNAP, 0, 0, 0, 0.0f, 1, 1, 1, alfa);
   }
 }
-static void desenharVeusAlfa(float alfa) {
+static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
+  ESCALA_REAL_INI();
+  desenharArteCorpo(alfa, a1, tom);
+  ESCALA_REAL_FIM();
+}
+static void desenharVeusCorpo(float alfa) {
   if (veusFeitos) return;
   veusFeitos = 1;
   // Na TV o fundo é só o véu: ele já traz a própria luz e as bordas.
@@ -584,6 +596,11 @@ static void desenharVeusAlfa(float alfa) {
            GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * LG_HALO_OPAC * alfa);
   gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_VINHETA, 0, LG_VINHETA_ABRE, 1.0f, 0.0f,
            GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE), GFX_TOK_A(NV_C_FLOW00_VIGNETTE_EDGE) * alfa);
+}
+static void desenharVeusAlfa(float alfa) {
+  ESCALA_REAL_INI();
+  desenharVeusCorpo(alfa);
+  ESCALA_REAL_FIM();
 }
 static void desenharVeus(void) { desenharVeusAlfa(1.0f); }
 
@@ -887,7 +904,7 @@ static void eventoQr(SDL_Keycode k, int ok, int voltar) {
   }
 }
 
-void login_evento(const SDL_Event *e) {
+static void login_evento_(const SDL_Event *e) {
   SDL_Keycode k;
   int ok, voltar;
   if (teclado_aberto() || campoAberto >= 0) { teclado_evento(e); return; }
@@ -926,7 +943,7 @@ static float recuoTitulo(int v) {
          LG_CAIXA(LABEL_S, LG_LEAD_AUTO) + (float)NV_SP_BUTTONS : 0.0f;
 }
 
-void login_atualizar(float dt, Uint32 agora) {
+static void login_atualizar_(float dt, Uint32 agora) {
   int i, r;
   LgVista v;
 #ifdef AJUSTES_TESTE
@@ -2020,6 +2037,7 @@ void login_desenhar(Uint32 agora) {
                 teclado_painel_furo(&furoTeclado.x, &furoTeclado.y,
                                     &furoTeclado.w, &furoTeclado.h);
   if (comFuro) gfx_furo_definir(&furoTeclado);
+  TXT_INI();
   int a1 = a1Ligada();
   if (!a1) fundoSnap.valido = 0;
   ponteiro_camada();
@@ -2119,7 +2137,12 @@ void login_desenhar(Uint32 agora) {
   if (comFuro) gfx_furo_limpar();
   if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
+  TXT_FIM();
 }
+
+// Entradas publicas na camada da interface (escala.h).
+void login_evento(const SDL_Event *e) { TXT_INI(); login_evento_(e); TXT_FIM(); }
+void login_atualizar(float dt, Uint32 agora) { TXT_INI(); login_atualizar_(dt, agora); TXT_FIM(); }
 
 int login_concluido(void) { return lgLogada() && saida >= 1.0f; }
 void login_permitir_voltar(int sim) { permitirVoltar = sim ? 1 : 0; if (!sim) pediuVoltar = 0; }

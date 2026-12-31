@@ -6248,11 +6248,20 @@ int player_retomar_retido(const char *imdb, int t, int e) {
 // O CANAL NO CANTO (Glass UI): um cartaz-ilha de 500 a 40 das bordas — o
 // video 480x270 com raio 22 dentro do miolo, e embaixo a faixa com AO VIVO,
 // o canal e o programa, e as dicas. PLR_PIP_* e o retangulo do VIDEO.
+// Tudo em px da tela REAL, que e o que vai ao plano de video; abaixo de 100% o
+// cartaz encolhe no canto (margens no lugar) e o video fica em pixel inteiro.
+static float telaMenorK(void) { float t = gfx_escala_txt(); return t < 1.0f ? t : 1.0f; }
+static float telaMenorLigar(void) {   // devolve o fator anterior, para gfx_escala_sair
+  float ant = gfx_escala_txt_entrar();
+  if (gfx_escala_txt() >= 1.0f) gfx_escala_sair(ant);
+  return ant;
+}
+static float pipPx(float v) { return telaMenorK() < 1.0f ? floorf(v + 0.5f) : v; }
 #define PLR_PIP_ILHA_H 368.0f
-#define PLR_PIP_W  480.0f
-#define PLR_PIP_H  270.0f
-#define PLR_PIP_X  (NV_TELA_W - 40.0f - 500.0f + 10.0f)
-#define PLR_PIP_Y  (NV_TELA_H - 40.0f - PLR_PIP_ILHA_H + 10.0f)
+#define PLR_PIP_W  pipPx(480.0f * telaMenorK())
+#define PLR_PIP_H  pipPx(270.0f * telaMenorK())
+#define PLR_PIP_X  pipPx(NV_TELA_W - 40.0f - 500.0f * telaMenorK() + 10.0f * telaMenorK())
+#define PLR_PIP_Y  pipPx(NV_TELA_H - 40.0f - PLR_PIP_ILHA_H * telaMenorK() + 10.0f * telaMenorK())
 
 // O destino em miniatura: a caixa e 16:9 e a proporcao do quadro e respeitada
 // DENTRO dela — um canal 4:3 letterboxa na caixa em vez de esticar.
@@ -6488,14 +6497,20 @@ void player_mini_desenhar(Uint32 agora) {
   float ia = janAtiva ? anim_clamp((janT - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f;
   GfxRect fv = janAtiva ? (GfxRect){ janAgora.x, janAgora.y, janAgora.w, janAgora.h } : f;
   // A ILHA em volta (sem o anel de acento de 4 px), o furo com raio 22.
-  { GfxRect il = { telefoneui_ativo() ? PLR_PIP_X - 10 : f.x - 10.0f,
-                   telefoneui_ativo() ? PLR_PIP_Y - 10 : f.y - 10.0f, 500.0f, PLR_PIP_ILHA_H };
+  // O furo sai em px reais, os do plano; o resto, no Tamanho da interface.
+  { float k = telaMenorK(), escAnt = telaMenorLigar();
+    f = (GfxRect){ f.x / k, f.y / k, f.w / k, f.h / k };
+    GfxRect il = { telefoneui_ativo() ? PLR_PIP_X / k - 10 : f.x - 10.0f,
+                   telefoneui_ativo() ? PLR_PIP_Y / k - 10 : f.y - 10.0f, 500.0f, PLR_PIP_ILHA_H };
     char rot[160];
     EpgProg ag;
     float x = il.x + 20.0f, yc = f.y + f.h + 14.0f + 14.0f;
     plrui_material(il, 30.0f, 0, ia);
-    gfx_furo_raio(fv, 22.0f / fv.h);
-    if (ia <= 0.0f) return;
+    { float esc = gfx_escala();
+      if (k < 1.0f) gfx_escala_sair(1.0f);
+      gfx_furo_raio(fv, 22.0f * k / fv.h);
+      gfx_escala_sair(esc); }
+    if (ia <= 0.0f) { gfx_escala_sair(escAnt); return; }
     // AO VIVO em vermelho (estado da transmissao) e "Canal · programa".
     { const char *av = i18n("AO VIVO");
       TxtLinha l = txt_linha(TXT_MINI, av, 255, 255, 255, 255);
@@ -6533,7 +6548,8 @@ void player_mini_desenhar(Uint32 agora) {
         "Azul",
 #endif
         "Voltar" }, *rt[2] = { "Tela cheia", "Fechar" };
-      plrui_dicas_video(k, rt, 2, il.x + 20.0f, yc + 14.0f + 8.0f + 15.0f, 0, ia); } }
+      plrui_dicas_video(k, rt, 2, il.x + 20.0f, yc + 14.0f + 8.0f + 15.0f, 0, ia); }
+    gfx_escala_sair(escAnt); }
 }
 
 // O ultimo botao da fileira: "Episodios" numa serie, "Relacionados" num filme
@@ -12500,12 +12516,17 @@ void player_fundo_fora_do_furo(GfxRect furo, int recuado, const CatItem *c) {
 static GfxRect morphLogo, morphPlay, morphTrilho;
 static float morphPct, morphCor[3];
 static Uint32 morphEm;
+// O detalhe entrega nas unidades da camada dele; aqui fica em px da tela real.
+static GfxRect morphReal(GfxRect r) {
+  float e = gfx_escala();
+  return (GfxRect){ r.x * e, r.y * e, r.w * e, r.h * e };
+}
 void player_morph_de(GfxRect logo, GfxRect play) {
-  morphLogo = logo; morphPlay = play; morphEm = SDL_GetTicks();
+  morphLogo = morphReal(logo); morphPlay = morphReal(play); morphEm = SDL_GetTicks();
   morphTrilho.w = 0.0f;
 }
 void player_morph_linha(GfxRect trilho, float pct, const float cor[3]) {
-  morphTrilho = trilho;
+  morphTrilho = morphReal(trilho);
   morphPct = anim_clamp(pct, 0.0f, 1.0f);
   memcpy(morphCor, cor, sizeof morphCor);
 }
@@ -12621,7 +12642,10 @@ static float pretoDoCruzamento(const CatItem *c) {
 static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   float v = cine.veu, f = cine.foco, t = (float)(agora - cine.desde) / 1000.0f;
-  float entra, cx = NV_TELA_W * 0.5f, tm, k, base, y, tx, topo;
+  // Logo, anel e textos no Tamanho da interface; arte e veus seguem na tela real.
+  const float esc = telaMenorK(), telaW = NV_TELA_W / esc;
+  float escAnt, dx, dy;
+  float entra, cx = telaW * 0.5f, tm, k, base, y, tx, topo;
   int reduz = ajustes_animacoes_reduzidas();
   const char *marca = c ? artehero_logo_sessao(c) : NULL;
   GLuint lg;
@@ -12638,7 +12662,12 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   int canto = ajustes_abertura_estilo();
   AbreCineGeom geom;
   int dv = dvtela_visivel() && dvtela_variante() == DVT_VAR_CINEMA;
-  abrecine_geometria(canto, dv, NV_TELA_W, &geom);
+  abrecine_geometria(canto, dv, telaW, &geom);
+  // No Canto a margem e a base do anel ficam no mesmo pixel; no Centro, o meio da tela.
+  dx = canto ? geom.logoX / esc - geom.logoX : 0.0f;
+  dy = canto ? (geom.anelY + geom.anelD) / esc - (geom.anelY + geom.anelD) : 540.0f / esc - 540.0f;
+  geom.logoX += dx; geom.anelX += dx; geom.epX += dx;
+  geom.logoBase += dy; geom.anelY += dy; geom.epY += dy;
   float lx = geom.logoX;
   GfxRect anel = canto
     ? (GfxRect){ geom.anelX, geom.anelY, geom.anelD, geom.anelD }
@@ -12646,7 +12675,11 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   if (v <= 0.0f) return;
   if (morphDe != cine.desde) {
     morphDe = cine.desde; l0 = morphLogo; p0 = morphPlay;
-    t0 = morphTrilho; pct0 = morphPct; memcpy(cor0, morphCor, sizeof cor0);
+    t0 = morphTrilho;
+    l0 = (GfxRect){ l0.x / esc, l0.y / esc, l0.w / esc, l0.h / esc };
+    p0 = (GfxRect){ p0.x / esc, p0.y / esc, p0.w / esc, p0.h / esc };
+    t0 = (GfxRect){ t0.x / esc, t0.y / esc, t0.w / esc, t0.h / esc };
+    pct0 = morphPct; memcpy(cor0, morphCor, sizeof cor0);
     morph = !reduz && morphEm && p0.w > 0.0f && (Sint32)(cine.desde - morphEm) < 1000;
   }
   tm = !morph || t >= 0.9f ? 1.0f : t > 0.0f ? t / 0.9f : 0.0f;
@@ -12655,6 +12688,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   entra = morph || reduz ? 1.0f : (t < 0.4f ? t / 0.4f : 1.0f);
   if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
   fundoAbertura(c, v, f, morph ? k : entra, !canto && !dv);
+  escAnt = telaMenorLigar();
 
   // O LOGO: a mesma textura do detalhe, so o quad anda e escala ate o centro.
   lg = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
@@ -12716,7 +12750,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // seguinte ao episodio para o passo DV, mesmo com o provedor ligado.
   // No Canto, revele o texto lateral quando a curva ja liberou a coluna.
   if (canto && linha) entra = anim_clamp((tm - 0.7f) / 0.3f, 0.0f, 1.0f);
-  base = canto ? geom.epY : 808.0f;
+  base = canto ? geom.epY : 808.0f + dy;
   y = base;
   tx = canto ? geom.epX : cx;
   if (linhaEp[0]) {
@@ -12730,7 +12764,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   if (dv) {
     if (!linhaEp[0]) y = geom.epY;
 #ifdef NV_SHOT_HOOKS
-    dvtela_abertura_zona_linha(y, NV_TELA_W);
+    dvtela_abertura_zona_linha(y, telaW);
 #endif
     dvtela_abertura_linha(canto, tx, y, v * entra);
     y += 34.0f;
@@ -12759,6 +12793,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
       txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y - 1.0f, plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)) * v * da);
       y += 34.0f;
     } }
+  gfx_escala_sair(escAnt);
 }
 
 // HOLD THE LANDING PICTURE (seguraTile): until the video plays 0.3 s past
@@ -13156,12 +13191,13 @@ void player_desenhar(Uint32 agora) {
       // F11-22 (P9b): titulo/logo acima do cartao de 720 px (que comeca em y344).
       float da = entrada * dvtela_alfa();
       if (da > 0.004f) {
-        float yLogo = 170.0f;
-        arteCarregando((NV_TELA_W - (float)DVT_CARTAO_W) * 0.5f, yLogo, (float)DVT_CARTAO_W, da, 1);
+        float yLogo = 170.0f, telaW = NV_TELA_W / telaMenorK(), escAnt = telaMenorLigar();   // o cartao (dvtelaui.c) ja encolhe
+        arteCarregando((telaW - (float)DVT_CARTAO_W) * 0.5f, yLogo, (float)DVT_CARTAO_W, da, 1);
         if (linhaEp[0]) {
           TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, linhaEp, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, (float)DVT_CARTAO_W);
-          txt_desenhar_alpha(l, (NV_TELA_W - (float)l.w) * 0.5f, 292.5f - (float)l.h * 0.5f, da * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)));
+          txt_desenhar_alpha(l, (telaW - (float)l.w) * 0.5f, 292.5f - (float)l.h * 0.5f, da * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)));
         }
+        gfx_escala_sair(escAnt);
       }
     } }
   // Uma abertura NOVA (a anterior acabou, ou o player reabriu): volta ao compacto
@@ -13355,7 +13391,7 @@ void player_desenhar(Uint32 agora) {
     pd.modal = 1;
     pd.w = w;
     pd.h = h;
-    pd.destino = (GfxRect){ (NV_VTELA_W - w) * 0.5f, 398.0f, w, h };
+    pd.destino = (GfxRect){ (NV_VTELA_W - w) * 0.5f, 398.0f + (NV_VTELA_H - NV_LAYOUT_REAL_H) * 0.5f, w, h };
     pd.corpo = corpoContrib;
     plrilha_pedir(&pd);
   }
@@ -13707,7 +13743,8 @@ void player_desenhar(Uint32 agora) {
       double ringFill = juntosui_anel_carga_player(0u, &ringA);
       if (ringFill > 0.001 && ringA > 0.001) {
         ESCALA_INI();
-        GfxRect anel = { 1810.0f, 41.0f, 44.0f, 44.0f };
+        GfxRect anel = { 1810.0f + NV_VTELA_W - NV_LAYOUT_REAL_W + REL_MARGEM_D - REL_MARGEM_D / gfx_escala_txt(),
+                         REL_TOPO / gfx_escala_txt() + 6.0f, 44.0f, 44.0f };
         gfx_anel(anel, 0.5f, 3.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
                  GFX_TOK_A(NV_C_GLASS_DIVIDER) * (float)ringA * entrada);
         gfx_arco(anel, 3.0f, 0.0f, (float)ringFill,
@@ -13741,7 +13778,8 @@ void player_desenhar(Uint32 agora) {
     double ringFill = juntosui_anel_carga_player(0u, &ringA);
     if (ringFill > 0.001 && ringA > 0.001) {
       ESCALA_INI();
-      GfxRect anel = { 1810.0f, 41.0f, 44.0f, 44.0f };
+      GfxRect anel = { 1810.0f + NV_VTELA_W - NV_LAYOUT_REAL_W + REL_MARGEM_D - REL_MARGEM_D / gfx_escala_txt(),
+                         REL_TOPO / gfx_escala_txt() + 6.0f, 44.0f, 44.0f };
       gfx_anel(anel, 0.5f, 3.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
                GFX_TOK_A(NV_C_GLASS_DIVIDER) * (float)ringA * entrada);
       gfx_arco(anel, 3.0f, 0.0f, (float)ringFill,
@@ -14314,7 +14352,7 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   GfxRect orig;
   juntosui_cancelar_pressao_foco();
   if (!plrilha_rect(&orig) || orig.w <= 0.0f)
-    orig = (GfxRect){ NV_VTELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };
+    orig = (GfxRect){ NV_VTELA_W - REL_MARGEM_D / gfx_escala_txt() - REL_W, REL_TOPO / gfx_escala_txt(), REL_W, REL_H };
   opcoes.voltarAtivo = 0;
   opcoes.voltarT = 0.0f;
   opcoes.scroll = opcoes.scrollV = 0.0f;
@@ -14533,8 +14571,10 @@ static void opcoesDesenhar(Uint32 agora) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, opnAspectoClique, 1, 0);
     // Até a cápsula assentar e registrar o OK por cima, um clique nela
     // não deve alcançar o alvo de cancelamento do fundo.
-    if (!opcoesAberta() && plrilha_rect(&ilha))
-      ponteiro_alvo(ilha.x, ilha.y, ilha.w, ilha.h, NULL, NULL, 0, 0);
+    if (!opcoesAberta() && plrilha_rect(&ilha)) {
+      const float e = gfx_escala_ui();   // o rect vem na camada da ilha
+      ponteiro_alvo(ilha.x * e, ilha.y * e, ilha.w * e, ilha.h * e, NULL, NULL, 0, 0);
+    }
   }
   if (!opcoesAberta() || ehCanal()) return;
   ESCALA_INI();

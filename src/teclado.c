@@ -1,8 +1,8 @@
 // Ver teclado.h para por que esta modal existe e o que ela NAO tenta ser.
 #include "teclado.h"
-#include "perfis_ui.h"
-#define NV_TXT_TELA
+#define NV_TXT_TELA   // antes de perfis_ui.h: ele tambem mede a tela
 #include "escala.h"
+#include "perfis_ui.h"
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
@@ -1220,9 +1220,10 @@ static float teF06PainelY(void) {
   return dicaAtual[0] ? 309.0f : 260.0f;
 }
 
+#define TE_F06_X ((NV_TELA_W - 1200.0f) * 0.5f)   // 360 a 100%
 #define TE_F06_PAINEL_R 44.0f   // canto do painel largo nas pranchas B5
 static GfxRect teF06TeclaRect(int f, int c) {
-  const float painelX = 360.0f, painelY = teF06PainelY();
+  const float painelX = TE_F06_X, painelY = teF06PainelY();
   const float pad = 32.0f, gap = 10.0f;
   const float innerX = painelX + pad;
   const float innerW = 1200.0f - 2.0f * pad; // 1136 px
@@ -2929,7 +2930,7 @@ static void teF06Desenhar(Uint32 agora) {
 
   // Campo de entrada: (360, 152) 1200x84, margens horizontais 32
   {
-    GfxRect campo = { 360.0f, 152.0f + dy, 1200.0f, 84.0f };
+    GfxRect campo = { TE_F06_X, 152.0f + dy, 1200.0f, 84.0f };
     // B5-01..04: o limite vai no contexto, sem contador dentro do campo.
     const float padX = 32.0f;
     const float tx = campo.x + padX;
@@ -2992,7 +2993,7 @@ static void teF06Desenhar(Uint32 agora) {
 
   // Painel largo solido 1200x605 em (360, 309) ou (360, 260)
   {
-    GfxRect painel = { 360.0f, teF06PainelY() + dy, 1200.0f, 605.0f };
+    GfxRect painel = { TE_F06_X, teF06PainelY() + dy, 1200.0f, 605.0f };
     gfx_sombra_caixa_sob(painel, TE_F06_PAINEL_R, 0.0f, 20.0f, 36.0f,
                          NV_C_BIBLIO_DEPTH, p);
     teSpecCor(painel, TE_F06_PAINEL_R, NV_C_GLASS_SOLID, p);
