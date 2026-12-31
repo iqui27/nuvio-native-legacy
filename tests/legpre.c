@@ -28,6 +28,7 @@ static int durDivDialogo, durDivBotao, durDivAvaliada;
 static Uint32 durFonteSkipEm;
 static struct { int ativo, t, e; } retomarTroca;
 static void farolTentativaIniciar(void) {}
+static void erroTextoZerar(void) {}
 static int travaFonte(const char *url) { return url && *url; }
 static int retomarMesmaObra(void) { return 1; }
 static void perdiResetarSessao(void) {}
