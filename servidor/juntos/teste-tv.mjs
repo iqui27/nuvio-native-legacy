@@ -2287,6 +2287,23 @@ test("Companion UI multi-TV: TV de destino na escolha de perfil ou com perfil em
   }
 });
 
+test("Companion UI multi-TV: diario aberto antes do primeiro estado nao passa para outro perfil nem para a tela restrita", async () => {
+  for (const [perfil, status, fica] of [[1, "ativo", "tt7"], [2, "ativo", ""], [1, "restrito", ""], [1, "pausado_perfil", ""]]) {
+    const { rodar, b } = uiComSessao();
+    rodar(`nUsarTv("${b.tvId}")`);
+    await new Promise(setImmediate);
+    rodar('st.wsStatus = "online"; st.resenha.imdbAtivo = "tt7"');
+    rodar(primeiroEstado(perfil, status));
+    assert.equal(rodar("st.resenha.imdbAtivo"), fica, perfil + " " + status);
+  }
+});
+
+test("Companion UI multi-TV: chamado escondido pela tela restrita nao prende a folha aberta", async () => {
+  const { rodar } = uiComSessao();
+  rodar('st.chamado = { motivo: "chamar_resenha" }; st.snap = { status: "restrito" }; nFolha = "sair"; nFecha()');
+  assert.equal(rodar("nFolha"), "");
+});
+
 test("Companion UI multi-TV: primeiro estado apos cancelar ou falhar o vinculo mantem a central", async () => {
   for (const cancelar of [true, false]) {
     const { rodar, alvo } = uiComSessao();

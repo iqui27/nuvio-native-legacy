@@ -2365,6 +2365,9 @@ function tratarMensagemWs(m) {
       prevGer !== m.geracao || prev.perfil !== m.perfil ||
       prevStatus !== m.status || (prevStatus === "restrito" && prevTela !== nextTela) || (prev.estado?.chave && prev.estado.chave !== m.estado?.chave));
     if (mudouSessao) limparDadosPerfil();
+    // O diario pedido antes do primeiro estado foi pedido como perfil 1. Se a TV
+    // estiver em outro perfil ou fora do uso normal, ele nao pode ficar na tela.
+    else if (prev?.provisorio && (m.status !== "ativo" || (m.perfil || 1) !== 1)) Object.assign(st, diarioVazio());
     if ((mudouSessao || prev?.provisorio) && m.status === "restrito" && (st.tab === "resenha" || st.tab === "letterboxd")) st.tab = "controle";
     else if (typeof nF !== "undefined" && nF.campo.id && nF.campo.id !== m.estado?.campoId) {
       nF.campo = { id: 0, texto: "", ver: "" };

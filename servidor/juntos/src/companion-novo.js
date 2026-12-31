@@ -414,7 +414,7 @@ function nCamada(e) {
   return "";
 }
 function nFecha() {
-  if (st.chamado) return;
+  if (st.chamado && nAtivo()) return;
   if (nTvsUi.ocupado === "vincular") return;
   if (st.instalar) { recusarInstalar(); return; }
   st.ajAvisos = false; nFolha = ""; nFilme = null; nParaCam();
