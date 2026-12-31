@@ -95,5 +95,10 @@ typedef char *(*IaLegPoster)(const char *url, int segundos, const char *const *c
 void ialegenda_definir_poster(IaLegPoster poster);
 // Auth injetavel: 1 = sem autenticacao (bancada), 0 = padrao do worker.
 void ialegenda_definir_sem_auth(int semAuth);
+// Leitor injetavel da chave pessoal Gemini. O padrao le gemini.txt; passar
+// NULL restaura. O texto lido, terminado em NUL, e validado pelo cliente;
+// invalido/ausente deixa a traducao no worker do servidor.
+typedef int (*IaLegChaveGemini)(char *dst, size_t cap);
+void ialegenda_definir_chavegemini(IaLegChaveGemini fn);
 
 #endif

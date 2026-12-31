@@ -31,8 +31,13 @@ int stream_atual(void) { return prepared ? selectedStream : -1; }
 static double position, now = 10000;
 double video_pos(void) { return position; }
 static char sent[1024];
-static int socketSends;
-int dws_enviar(DiscordWs *w, const char *j) { (void)w; (void)j; socketSends++; return 0; }
+static int socketSends, envioFalhou;
+static char ultimoCmd[2048];
+int dws_enviar(DiscordWs *w, const char *j) { (void)w;
+  snprintf(ultimoCmd, sizeof ultimoCmd, "%s", j);
+  socketSends++;
+  return envioFalhou ? -1 : 0;
+}
 const char *i18n(const char *s) { return s; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int c) { (void)s; (void)ms; (void)ic; (void)c; }
 int video_velocidade_suportada(void) { return 1; }
@@ -63,7 +68,12 @@ static char lastRoomError[32];
 void juntosui_erro(const char *k) { snprintf(lastRoomError, sizeof lastRoomError, "%s", k); roomErrors++; }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }
 static int convitesLimpos, nConvitesConfirmados;
-static char conviteConfirmado[96];
+static char conviteConfirmado[96], conviteFalhou[96];
+static int nFalhasConvite;
+void juntosui_convite_falhou(const char *id) {
+  nFalhasConvite++;
+  snprintf(conviteFalhou, sizeof conviteFalhou, "%s", id);
+}
 void juntosui_convites_limpar(void) { convitesLimpos++; nConvitesConfirmados = 0; conviteConfirmado[0] = 0; }
 void juntosui_convite_confirmado(const char *id) { nConvitesConfirmados++; snprintf(conviteConfirmado, sizeof conviteConfirmado, "%s", id ? id : ""); }
 void atividade_junto(const char *a, const char *b, const char *c, const char *d, int t, int e, int s) { (void)a; (void)b; (void)c; (void)d; (void)t; (void)e; (void)s; }
@@ -94,7 +104,7 @@ char *rede_postar_st(const char *u, int s, const char *const *c, const char *b, 
   return NULL; }
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) { (void)u; (void)s; (void)c; (void)st; return NULL; }
 #endif
-static int send(void *u, const char *json) { (void)u; snprintf(sent, sizeof sent, "%s", json); return 0; }
+static int send(void *u, const char *json) { (void)u; snprintf(sent, sizeof sent, "%s", json); return envioFalhou ? -1 : 0; }
 
 static void snapshot(JsMotor *m, int n, int seq, const char *state, double t0) {
   char json[4096], members[2048] = "";
@@ -105,6 +115,189 @@ static void snapshot(JsMotor *m, int n, int seq, const char *state, double t0) {
   }
   snprintf(json, sizeof json, "{\"t\":\"sala\",\"seq\":%d,\"s\":%.0f,\"rel\":{\"estado\":\"%s\",\"pos0\":0,\"t0\":%.0f},\"membros\":[%s]}", seq, now, state, t0, members);
   jsm_receber(m, json, now);
+}
+
+static Resp respostaConvite(int status, char *txt) {
+  assert(nFila && fila[0].tipo == OP_CONVIDAR);
+  Resp r = { .tipo = OP_CONVIDAR, .gen = fila[0].gen, .pedido = fila[0].pedido,
+             .status = status, .txt = txt };
+  free(fila[0].corpo);
+  memmove(fila, fila + 1, sizeof fila[0] * (size_t)--nFila);
+  return r;
+}
+
+static void testarQuedaAntesDeCancelar(int manual, int seek) {
+  // O socket caiu antes de Voltar. O novo retrato ja perdeu o pedido efemero.
+  juntos_trocar_titulo();
+  int antes = lobby;
+  char msg[512];
+  int seq = motor.sala.seq + 1;
+  char alvo[32];
+  snprintf(alvo, sizeof alvo, "tt%d", seq);
+  int pedido = juntos_confirmar_titulo(alvo, 0, 0, "", "");
+  assert(pedido);
+  socketState = DWS_CAIU;
+  websocket(agoraPasso);
+  assert(!troca.pedido && fase == JF_RECONECTANDO && !motor.conectado);
+  juntos_desistir_titulo();
+  if (manual) {
+    lobbyCaiu = 1;
+    unsigned geracaoAntes = gen;
+    juntos_tentar_reconectar();
+    assert(gen != geracaoAntes);
+  }
+  socketState = DWS_ABERTO;
+  ws = dws_abrir("ws://fixture.invalid");
+  websocket(agoraPasso + 1);
+  assert(motor.conectado && fase == JF_DENTRO);
+  if (seek) {
+    // So o retrato mais recente chega. O convidado moveu a reproducao.
+    snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
+      "\"rel\":{\"ep\":\"%s\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"seek\",\"pos0\":5,"
+      "\"seqTroca\":%d,\"autorTroca\":\"host\",\"idTroca\":%d},"
+      "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq + 1, alvo, seq, pedido);
+    seq++;
+  } else {
+    snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
+      "\"rel\":{\"ep\":\"%s\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
+      "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq, alvo);
+  }
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(motor.sala.seq == seq && !strcmp(motor.sala.ep, alvo));
+  if (seek) {
+    assert(!strcmp(motor.sala.autor, "guest") && motor.sala.rel.pos0 == 5);
+    assert(!strcmp(motor.sala.autorTroca, "host") && motor.sala.idTroca == pedido);
+  }
+  assert(!juntos_titulo_confirmado() && !abrirPedido && lobby == antes);
+  assert(!juntos_trocando_titulo());
+}
+
+static void testarTroca(void) {
+  int antes = lobby, erros = roomErrors;
+  char msg[512];
+  abrirPedido = 0;
+  snprintf(motor.sala.ep, sizeof motor.sala.ep, "tt1");
+  juntos_trocar_titulo();
+  int envios = socketSends;
+  assert(!juntos_confirmar_titulo("tt2", 0, 0, "", "")); // sem capacidade
+  motor.sala.trocaManual = 1;
+  assert(!juntos_confirmar_titulo("tt", 0, 0, "", ""));
+  assert(!juntos_confirmar_titulo("tt1", 0, 0, "", ""));
+  motor.sala.controleAnf = 1;
+  motor.sala.m[0].anf = 0;
+  assert(!juntos_confirmar_titulo("tt2", 0, 0, "", ""));
+  motor.sala.m[0].anf = 1;
+  assert(socketSends == envios);
+  envioFalhou = 1;
+  assert(!juntos_confirmar_titulo("tt2", 0, 0, "", "") && !troca.pedido);
+  envioFalhou = 0;
+  int id = juntos_confirmar_titulo("tt2", 0, 0, "", "");
+  assert(id && strstr(ultimoCmd, "\"trocarTitulo\"") && !strstr(ultimoCmd, "proximo"));
+  assert(!juntos_confirmar_titulo("tt3", 0, 0, "", ""));
+  jsm_receber(&motor, "{\"t\":\"recusado\",\"k\":\"rapido\"}", now);
+  eventos();
+  assert(troca.pedido == id && !abrirPedido);
+  snprintf(msg, sizeof msg, "{\"t\":\"recusado\",\"pedidoTitulo\":%d}", id);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!troca.pedido && juntos_trocando_titulo());
+  assert(juntos_confirmar_titulo("tt2", 0, 0, "", ""));
+  websocket(agoraPasso + 10000u);
+  assert(!troca.pedido && !abrirPedido && lobby == antes);
+  const char *formato = "{\"t\":\"sala\",\"trocaManual\":1,\"pedidoTitulo\":%d,\"seq\":%d,"
+    "\"rel\":{\"ep\":\"tt%d\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}";
+  id = juntos_confirmar_titulo("tt2", 0, 0, "", "");
+  assert(id);
+  juntos_desistir_titulo();
+  snprintf(msg, sizeof msg, formato, id, 2, 2);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!abrirPedido && lobby == antes && !juntos_titulo_confirmado());
+  juntos_trocar_titulo();
+  id = juntos_confirmar_titulo("tt3", 0, 0, "", "");
+  assert(id);
+  snprintf(msg, sizeof msg, formato, id, 3, 4);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!troca.pedido && !abrirPedido && lobby == antes);
+  id = juntos_confirmar_titulo("tt3", 0, 0, "", "");
+  assert(id);
+  snprintf(msg, sizeof msg, formato, id, 4, 3);
+  int errosAntes = roomErrors;
+  jsm_receber(&motor, msg, now);
+  jsm_receber(&motor, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":5,"
+    "\"rel\":{\"ep\":\"tt3\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"seek\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
+  eventos();
+  assert(juntos_titulo_confirmado() == id && !juntos_trocando_titulo());
+  assert(abrirPedido && !strcmp(abrirImdb, "tt3") && lobby == antes + 1);
+  assert(roomErrors == errosAntes && motor.sala.seq == 5);
+  abrirPedido = 0;
+  id = juntos_escolher_titulo("tt6", 0, 0, "", "");
+  assert(id);
+  snprintf(msg, sizeof msg, formato, id, 6, 6);
+  jsm_receber(&motor, msg, now);
+  jsm_receber(&motor, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":7,"
+    "\"rel\":{\"ep\":\"tt7\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && !troca.pedido && lobby == antes + 2);
+  assert(abrirPedido && !strcmp(abrirImdb, "tt7"));
+  abrirPedido = 0;
+  juntos_trocar_titulo();
+  assert(juntos_confirmar_titulo("tt8", 0, 0, "", ""));
+  juntos_desistir_titulo();
+  fecharWs();
+  ws = dws_abrir("ws://fixture.invalid");
+  jsm_conectou(&motor, now);
+  jsm_receber(&motor, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":8,"
+    "\"rel\":{\"ep\":\"tt8\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && !abrirPedido && lobby == antes + 2);
+  testarQuedaAntesDeCancelar(0, 0);
+  testarQuedaAntesDeCancelar(1, 0);
+
+  // Dois clientes podem escolher o mesmo filme e gerar o mesmo numero local.
+  juntos_trocar_titulo();
+  id = juntos_confirmar_titulo("tt11", 0, 0, "", "");
+  assert(id);
+  juntos_desistir_titulo();
+  snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"pedidoTitulo\":%d,\"seq\":11,"
+    "\"rel\":{\"ep\":\"tt11\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true},{\"id\":\"guest\",\"on\":true}]}", id);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && abrirPedido && !strcmp(abrirImdb, "tt11"));
+  assert(lobby == antes + 3);
+  assert(roomErrors > erros);
+  abrirPedido = 0;
+  testarQuedaAntesDeCancelar(0, 1);
+  testarQuedaAntesDeCancelar(1, 1);
+
+  // O convidado escolhe o mesmo titulo depois de uma troca intermediaria.
+  // So a ultima navegacao vale, mesmo com o mesmo numero de pedido.
+  id = juntos_escolher_titulo("tt2", 0, 0, "", "");
+  assert(id);
+  int seq = motor.sala.seq;
+  snprintf(msg, sizeof msg, formato, id, seq + 1, 2);
+  jsm_receber(&motor, msg, now);
+  snprintf(msg, sizeof msg, formato, id, seq + 2, 3);
+  jsm_receber(&motor, msg, now);
+  snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
+    "\"rel\":{\"ep\":\"tt2\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"seek\","
+    "\"autorTroca\":\"guest\",\"seqTroca\":%d,\"idTroca\":%d},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq + 4, seq + 3, id);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && abrirPedido && !strcmp(abrirImdb, "tt2"));
+  assert(lobby == antes + 4);
+  abrirPedido = 0;
+  assert(juntos_escolher_titulo("tt5", 0, 0, "", ""));
+  fecharWs();
+  assert(!troca.pedido && !motor.sala.trocaManual);
 }
 
 int main(void) {
@@ -195,21 +388,54 @@ int main(void) {
   websocket((Uint32)now);
   assert(motor.temSala && !convitesAguardamRetrato);
   assert(nFila == 1 && fila[0].tipo == OP_CONVIDAR && strstr(fila[0].corpo, "\"friend1\""));
-  free(fila[0].corpo); nFila = 0;
-  socketState = DWS_CONECTANDO;
-  nSocketMsgs = socketMsgPos = 0;
-  char inviteReply[] = "{\"convidados\":[\"friend1\"]}";
-  Resp invited = { .tipo = OP_CONVIDAR, .status = 200, .txt = inviteReply };
+  char inviteReply[] = "{\"convidados\":[\"friend1\",\"intruso\"]}";
+  Resp invited = respostaConvite(200, inviteReply);
   resposta(&invited);
   assert(nConvitesConfirmados == 1 && !strcmp(conviteConfirmado, "friend1"));
-  Resp inviteDenied = { .tipo = OP_CONVIDAR, .status = 404, .txt = inviteReply };
+  const char *amigos[] = { "friend2", "friend3" };
+  assert(juntos_convidar(amigos, 2));
+  Resp parcial = respostaConvite(200, "{\"convidados\":[\"friend3\"]}");
+  assert(juntos_convidar(&friend1, 1));
+  Resp antigo = respostaConvite(404, NULL);
+  assert(juntos_convidar(&friend1, 1));
+  Resp novo = respostaConvite(200, inviteReply);
+  resposta(&parcial);
+  assert(nConvitesConfirmados == 2 && !strcmp(conviteConfirmado, "friend3"));
+  assert(nFalhasConvite == 1 && !strcmp(conviteFalhou, "friend2"));
+  resposta(&novo);
+  resposta(&antigo);
+  assert(nConvitesConfirmados == 3 && nFalhasConvite == 1);
+  assert(juntos_convidar(amigos, 1));
+  Resp outra = respostaConvite(200, "{\"convidados\":[\"friend2\"]}");
+  salaId[0] = 'a';
+  resposta(&outra);
+  salaId[0] = '0';
+  outra.gen++;
+  resposta(&outra);
+  assert(nConvitesConfirmados == 3 && nFalhasConvite == 1);
+  motor.sala.espera = 20;
+  envioFalhou = 1;
+  assert(juntos_definir_espera(60) == -1 && motor.sala.espera == 20);
+  envioFalhou = 0;
+  motor.conectado = 0;
+  assert(!juntos_definir_espera(60) && motor.sala.espera == 20);
+  motor.conectado = 1;
+  assert(juntos_definir_espera(60) == 1 && motor.sala.espera == 20);
+  testarTroca();
+  socketState = DWS_CONECTANDO;
+  nSocketMsgs = socketMsgPos = 0;
   int confirmadosAntes = nConvitesConfirmados;
   int antesErroConvite = roomErrors;
+  assert(juntos_convidar(amigos, 1));
+  Resp inviteDenied = respostaConvite(404, inviteReply);
+  assert(juntos_convidar(amigos + 1, 1));
+  Resp emptyInvite = respostaConvite(200, "{\"convidados\":[]}");
   resposta(&inviteDenied);
   assert(nConvitesConfirmados == confirmadosAntes);
+  assert(nFalhasConvite == 2 && !strcmp(conviteFalhou, "friend2"));
   assert(roomErrors == antesErroConvite + 1 && !strcmp(lastRoomError, "convite"));
-  Resp emptyInvite = { .tipo = OP_CONVIDAR, .status = 200, .txt = "{\"convidados\":[]}" };
   resposta(&emptyInvite);
+  assert(nFalhasConvite == 3 && !strcmp(conviteFalhou, "friend3"));
   assert(nConvitesConfirmados == confirmadosAntes && roomErrors == antesErroConvite + 2);
   nFila = FILA;
   assert(!juntos_convidar(&friend1, 1));

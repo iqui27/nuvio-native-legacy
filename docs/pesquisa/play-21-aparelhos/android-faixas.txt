@@ -1,0 +1,178 @@
+Android TV ARMv7 — seleção de áudio e legenda, reserva HLS e rede
+30 de dezembro de 2026, UTC
+
+Aplicativo e testes iniciais na revisão 2480383638907a524b4bc88e212a4e1c0ae16f39
+Referência de pacote 109b50a74123491bd91ed7ccf4dde1e9703acdff
+Correção exclusiva de tests/video_audio_mkv.c no commit f41fe275b2fdae9b46ab424a1b565e6e2c9e51ec
+
+Resultado do pacote
+
+A variante release sem assinatura de space.nuvio.nativelegacy 2.1.0, código 20100, foi gerada em 1 min 55 s com 5 tarefas executadas e 42 já atualizadas, total de 47. Foi uma compilação incremental sobre a referência, na mesma pasta privada e com as mesmas dependências. ABI única armeabi-v7a, API mínima 24 e destino 35. O modo nativo foi RelWithDebInfo, com NV_APK_LITE e NV_PLAYER_DEBUG desativados e NV_ANDROID_AUDIO_DELAY_EXPERIMENT ativado.
+
+Revisão | bytes do APK | SHA-256
+109b50a74 | 111.690.206 | 89863f2a7ee19f84b613f6ab2bd018bab6f97ddce1c3e9decaf4ddbab0e91f67
+248038363 | 111.692.530 | cefd17bf5508d69e33928d5e5cf85f5dc87440adbd12c34c30f0152b49431d44
+
+O APK aumentou 2.324 bytes. Os dois pacotes foram verificados pelos respectivos SHA-256 e comparados item a item. O conjunto de nomes permaneceu idêntico. Dos 2.268 conteúdos descompactados, 2.267 permaneceram idênticos e apenas lib/armeabi-v7a/libmain.so mudou. A diferença de tamanho do APK inclui empacotamento e alinhamento.
+
+A cópia de validação e a saída do Gradle têm o mesmo SHA-256. O ZIP passou na checagem de CRC, nomes únicos e alinhamento com zipalign -c -P 16 4. Conferi manifesto, ausência de assinatura, sete ELF ARM de 32 bits e 72 referências de arte. Os 2.131 arquivos preparados em assets/ conferiram por SHA-256. Os dois perfis dexopt do Gradle completam as 2.133 entradas de assets/. Há 95 entradas em res/ e dois DEX.
+
+Entrada | bytes | comparação com 109b50a74 | SHA-256 atual
+classes.dex | 9.418.948 | igual | 5c284185cdc6d4eae360220fa805ef95ca0ace4a1f969d3743e77aa553fdf719
+classes2.dex | 2.089.028 | igual | fe27ffaf9252ee394d73d8655678879228f63cfbe3b4f6884c7bed3d205c16dc
+lib/armeabi-v7a/libSDL2.so | 1.027.032 | igual | e7d17c924a94941ef3d0866cb79674c37f066149e61809553bb9683bac272a20
+lib/armeabi-v7a/libcurl.so | 846.816 | igual | 258d5b1a6e81f4ceca3add30fe5c0825988371a5b5019a891193b0beeb564550
+lib/armeabi-v7a/libffmpegJNI.so | 1.370.136 | igual | 03609e862bd6f71ddddb462d6a92eabaa5cce31b35269571bd05872c3a754ede
+lib/armeabi-v7a/libjpeg.so | 428.156 | igual | 2c4652ee37de6bdcaec279950612c26dbb2a611e58f3711134e5574d4598e836
+lib/armeabi-v7a/libmain.so | 60.165.324 | mudou | 1ee943a265c3704e124ab2f5a63d5c9f9ff8748c2ffc43c764f799ac56fdb546
+lib/armeabi-v7a/libnuviotail.so | 21.407.620 | igual | d21f123b4d1cfccb5581fad5b50f1119edee527cbf500c86a1a0ff6e6a7c915d
+lib/armeabi-v7a/libwebp.so | 367.680 | igual | 9dd7ea435d431f4d7253aaa8a215a7d6deecc3133850440a1e6c36bab6cb1423
+
+Seção | bytes | comparação com 109b50a74 | SHA-256 atual
+libmain.so .text | 23311640 | mudou | 0f3167f0f365aecc21f11f2dd3e296727ee8aca27dc41c304bd088fb490e74f1
+libmain.so .rodata | 23156088 | mudou | 3d0a3fa534ec121b46620fef58bb5d7412c5ed3c6613ad5c1b7a5ffdca7afcf5
+libmain.so .note.gnu.build-id | 36 | mudou | 05034cbfda5c1eb14c6d78ce5d6be5164a06f9b2e55bf8ecc53503d52c1b4460
+libSDL2.so .text | 722124 | igual | 189f387e124ba902df2558f0d72482ee9670a957d88c2e6f502ee36492b4afb9
+libSDL2.so .rodata | 123852 | igual | 5109427fa16f44dca5938012c96ea1e1213c1bd1360b1bb5dfe6d8438cbe20bf
+libSDL2.so .note.gnu.build-id | 36 | igual | aaafa89ef322656000cb3b1de5d3b5bbd202fc2a5df1282d3e30d4892be48658
+
+Mudanças e recompilação nativa
+
+Seis arquivos de produção mudaram. No áudio, comentários identificados no nome perdem o desempate automático dentro da mesma prioridade de idioma, região e conversão. Uma preferência manual continua prioritária. No mesmo grupo de episódios, se o número perdeu o nome anterior, o seletor pode acompanhar a única faixa com o rótulo completo e a mesma assinatura de idioma, codec e canais. A leitura de perfis preserva os nomes abreviados da versão anterior.
+
+As legendas lembradas distinguem as completas das forçadas e dos letreiros. Identificação inequívoca permite separar completa e SDH. O seletor mantém o critério de região. A espera por metadados usa o prazo já existente.
+
+Fonte ou cabeçalho alterado | bytes | SHA-256
+src/audioescolha.c | 16278 | 7e290fe762a3e3b566ce8dfab77d60d21d9b3570c1b8bbb76245751de3b502d2
+src/audioescolha.h | 6598 | 7afb7c67e8ee80fbfaf2452910f337ba7b877c8493e02ebded70251fff7ea0cb
+src/audiomemoria.c | 5091 | c8f278303d301e2a8f475c0013831750558043c6728150f39e60cd6858806d1d
+src/audiomemoria.h | 2030 | 90811acff420b69aa6a483db5ab363725e79aa246f2cf41172a4cd4d68f5939a
+src/legmemoria.h | 4601 | c7eef034ae5d67bc57bbdade2a39e05f472aa54ed3fccc1e9bb26bff335d2ff2
+src/faixas.c | 261468 | a1f2c4da9bfcab1a7e43d3c92c698f126af2b6e48826d4f8afb0bc1dff2170c8
+
+Fontes de controle e cabeçalhos de compilação preservados | bytes | SHA-256
+src/detail.c | 634980 | ed56af93660d659a5bf42fcf126fe49908d48d8af1effd5a4d92aa2cd9180c95
+src/streams.c | 581594 | fdc59845a7e6aa71221528ce968fff2fd9fd742275947a6831b1d7aa0ad169ca
+src/tpkteclas.h | 2194 | 40371af6bca5f83bccdfd3bb89c87e62d7f4dc1fffd28f581dbdb7a988a98185
+android/app/src/main/cpp/CMakeLists.txt | 13134 | 4ffc89d44ebe67b621433e041782c7cd6a69f93e1cb3e5a72fd95e17a8d6e8fc
+android/app/src/main/cpp/hdr_native.inc | 5292 | 88b7917297b1ec18a2913a6c037ea7f38d13676d8de51a788479573edd94dd14
+android/app/src/main/cpp/hdr_recover.inc | 1113 | 13926318f4b2ff3699273d226eadbe726b6c038ec6a9b2998bfadbfe505089e1
+android/app/src/main/cpp/hdr_surface.inc | 5255 | 37c2c9d59a7cf9df77b73293351371042e37066ab4389d1a17e02a0b6184a7f3
+
+Comparei dependências do Ninja, horários de modificação em nanossegundos e hashes dos objetos antes e depois da transferência. Os 11 objetos distintos que dependiam dos três cabeçalhos foram recompilados. Todos têm marcas posteriores às dos objetos anteriores e iguais ou posteriores às dos respectivos cabeçalhos. Dos 11 objetos, 5 tiveram o conteúdo alterado. As listas a seguir têm consumidores em comum.
+
+Cabeçalho | número de consumidores | objetos
+audioescolha.h | 10 | ajustes.c.o, app.c.o, audioescolha.c.o, audiomemoria.c.o, faixas.c.o, modonoite.c.o, player.c.o, sync.c.o, video.c.o, video_android.c.o
+audiomemoria.h | 4 | ajustes.c.o, app.c.o, audiomemoria.c.o, sync.c.o
+legmemoria.h | 5 | ajustes.c.o, faixas.c.o, legmemoria.c.o, player.c.o, sync.c.o
+
+Objeto | SHA-256 após recompilação
+ajustes.c.o | ab9bc37467f4943c8925faf32e6a903b8d5e49bab10cea1360c2c01f1963ab68
+app.c.o | 334749bf248a50bc7785f22a2b2bd0c125baee4238f423cefaecbcf789f0cfa3
+audioescolha.c.o | 632a0ff73acea66390246986f9548eddcb6bc2911c384906be6a74ea0daf93e0
+audiomemoria.c.o | 715ee3b4111dbabf63e1e3ebed25be74c95c3e118a3b76015ed3b46c15d3e4df
+faixas.c.o | 6c86ed7372db25c541cb36e8c08a648439767dcfcb9992dea8e87a486811115f
+legmemoria.c.o | 7375a30ab25326aec90894623209bc03ea4fe86e130a6352d2cb5ea280c9c3d4
+modonoite.c.o | 20c61e3abbf2c9789e15ce4d57eb274c6f931a7257ba001564e87e881302acd9
+player.c.o | a9d00eb24abf0543c9fec23b8049f7b451b08eb95c5862a9c4e5e895194f69aa
+sync.c.o | 82eda27640a8f485d6084b51990ed2ed423aa2b10e755ed86cc4328266715714
+video.c.o | d5d742ee650c01f0813bf8b5ae45959e1a6c2f126d059fe30a72ee19ee4a955a
+video_android.c.o | 70d728919ecc904021ba69bfff0de9cdce92fca7e7274a51f9adbeebf2d46b9e
+
+Conferi o layout com asserções estáticas no Clang do NDK para armv7a-linux-androideabi24. AudioLembrada ocupa 288 bytes. O campo rotulo passou de 48 para 112 bytes. Os deslocamentos de canais, numero e binge são 152, 156 e 160 bytes. Os ponteiros têm quatro bytes.
+
+Testes
+
+Dos 33 comandos principais, 32 passaram diretamente na revisão 248038363. O roteiro adicional de áudio MKV passou ao incluir a correção de teste f41fe275b. O aplicativo compilado permaneceu na 248038363. As variantes extras da ordem das legendas foram executadas em separado. Os seis casos de AccessibleImeFieldTest também foram contados à parte.
+
+Áudio e legenda
+
+audioescolha passou em 62 verificações e audiomemoria em 21. video_audio_mkv confirmou a recuperação de uma faixa DTS omitida e a prioridade da escolha manual sobre a preferência automática. legmemoria confirmou o retorno da faixa embutida 2 e da seleção sem legendas. legpre exercitou a adoção antes da imagem, a reutilização de download em andamento e as mudanças de título, fonte e escolha.
+
+Na primeira execução de video_audio_mkv.sh no Darwin, o vínculo exigiu ajustes_bitstream_codec em funções auxiliares que o teste não usa. A mesma execução com -Wl,-dead_strip passou. A correção f41fe275b fornece o retorno padrão 1 somente no teste Apple. Na cópia isolada com o arquivo corrigido, o comando original passou sem a opção adicional de vínculo. A compilação com as mesmas opções e os verificadores ASan e UBSan, preservando os ponteiros de quadro e interrompendo a execução em caso de erro, também passou sem avisos. Os três registros com sucesso foram idênticos. Essa cobertura não avalia a configuração de bitstream de um perfil real.
+
+SHA-256 de tests/video_audio_mkv.c corrigido | c119eb07008ceda8c15a22cfaee704a325f5ef01ab8133cef7267d0696a7be83
+SHA-256 do diagnóstico inicial de vínculo | f05c3cc0c8563947314f796bffb85af490b4695e246cbd3059e50ab6d3734a40
+SHA-256 da saída comum das três verificações | 445be8486eaf6f22197b36d16ebd8b383fa434cee762b79607554b6c666aa39b
+
+legmem_ordem verificou a faixa esperada em cada cenário. Foram 35 casos no modo normal e mais dois de queima em cada variante com macro de TV. A matriz inclui alternativas regionais, metadados tardios, perfil, prazo, seleção à mão e desligamento durante a espera. O teste com as macros executa a lógica C no computador e simula o backend. Não envolve hardware, SDK ou decodificador de TV.
+
+Modo | casos | SHA-256 do registro
+host | 35 | 2ff60e2a6a48865339db313b766f155a2d4b3043f11d240fc42d0cfa4b061195
+tpk | 37 | 7f73147599f5dcea4cf328b28b79338d95ccb32b92b59b850abb52c79b9fb438
+webos | 37 | 7f73147599f5dcea4cf328b28b79338d95ccb32b92b59b850abb52c79b9fb438
+
+Comandos adicionais
+env LEGMEM_ALVO=tpk bash tests/legmem_ordem.sh
+env LEGMEM_ALVO=webos bash tests/legmem_ordem.sh
+
+Reserva de fonte e controles de rede
+
+tests/troca_fonte_app.sh passou pelos 16 cenários de integração das políticas VOD e ordem dos complementos, com sinais de reprodução, relógio e rede simulados. A consulta da alternativa já tinha começado quando a imagem da fonte original chegou. O aplicativo evitou a requisição subsequente da playlist nessa condição e manteve a leitura quando a reserva era necessária. A contagem de entregas inclui a fonte original.
+
+Política | cenário | consultas da alternativa | leituras da playlist | entregas ao player
+vod | hls_valida | 1 | 1 | 2
+vod | hls_imagem | 1 | 0 | 1
+addons | hls_valida | 1 | 1 | 2
+addons | hls_imagem | 1 | 0 | 1
+
+tests/troca_fonte.sh verificou 96 casos e 32 filas. O comparador de metadados não detectou perda de qualidade da origem. O teste registrou oito recuperações após falha com metadados incertos, 14 pedidos curtos sem destino e duas reservas disponíveis depois de erro real. Isso não mede qualidade visual ou fidelidade do som.
+
+tests/okgesto.sh passou em 61 verificações com eventos do SDL. O roteiro tests/farol_produtores_rede.sh inclui a unidade de compilação da ação de fonte desde a correção 56682f71b. Passou diretamente no Darwin, inclusive nas verificações de tamanho com ASan e UBSan e de concorrência com TSan.
+
+Teclado e leitor MKV
+
+As seis execuções do AccessibleImeFieldTest nas APIs 24 e 34 passaram sem falhas ou testes ignorados. O Robolectric 4.14.1 usou dependências em cache local. O Gradle executou a etapa de testes em 10 s com 1 tarefa executada e 26 já atualizadas, total de 27. Verifiquei os descritores de abrirTeclado no DEX e no código JNI do ELF, a cadeia de herança de CampoIme até EditText por meio de AccessibleImeField e a ausência da classe de testes no pacote.
+SHA-256 do XML | 0c0b699c1da50c932c9c2b35858bca5df2e98499eddf8e358ac842d428c7da97
+
+O DEX do APK conserva os campos fichaDoInicio e primeiraLeituraFicha e os métodos lerInicioMkv, pedidoMkv, fimMkv e confirmarPreparo. Os dois DEX são idênticos aos da referência.
+
+Preparação e limites
+
+A operação foi isolada, sem histórico Git, segredos, arquivos de ambiente, relatórios da integração ou material de assinatura. Antes de enviar o incremento, verifiquei os identificadores dos arquivos da revisão. No destino, conferi os 4.043 arquivos da referência, atualizei ou acrescentei 19 arquivos na cópia privada, incluindo 13 de teste, e verifiquei os 4.055 arquivos selecionados antes e depois da compilação. O teste Apple corrigido foi executado em uma pasta separada. Os arquivos somam 163.816.216 bytes, incluindo 868 arquivos .h e 203 arquivos .inc de src, além dos três .inc do CMake Android.
+SHA-256 do manifesto de arquivos, tamanhos e identificadores | 48b013a709407d79937141c4e5177eab2aba1f195092437e6ba715fd99248f06
+
+Gradle 8.9 offline, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, NDK 27.2.12479018 e CMake 3.22.1. Dois trabalhadores do Gradle e 1 GiB para sua JVM. Cargo offline, Media3 1.8.0, OkHttp 4.12.0, FFmpeg, mini-FFmpeg e motor P2P. Os quatro itens do AAR HLS externos ao classes.jar e os 95 itens preservados no JAR conferiram com o original. A substituição Java do projeto exclui da biblioteca HlsChunkSource e cinco classes internas. Os hashes dos artefatos abaixo permaneceram iguais aos da referência.
+
+Dependência | bytes | SHA-256
+media3-exoplayer-hls-1.8.0.aar | 201704 | 60a263c3e270be0f613b3219e900e8cd9ce1dd6f71d5e9b32c55e73cca3a736d
+media3-ffmpeg-16kb.aar | 2925802 | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4419466 | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+Lista normalizada do HLS | 3322acb9f101f25fea2f8078b0c070eacfeccadf57fe7c4619b22b1ddaab3358
+
+Não houve assinatura, instalação, distribuição ou uso de aparelhos. Essa validação de compilação e de lógica não mede o tempo de clique até a imagem, fidelidade visual, sincronismo de áudio ou comportamento em uma TV física. O diretório temporário da compilação, os dois APKs de validação e as cópias de teste foram removidos do computador de compilação após a conferência. A ausência do diretório foi verificada.
+
+SHA-256 dos registros dos 33 comandos aprovados | comando
+f4d63f7e7061897bd258e28ffa250ec6614c9c28b6eccb4eee08a01be151751d | bash tests/video_android_partida.sh
+967b91ab5670b43a87ab87ea70cceb93317384b6c928b4a3f49c466cb2857776 | bash tests/video_android_gref195.sh
+bc6bf774a0deee8a0a65b502659a7693a969fa49ddd9a883559704abd91ab46c | bash tests/video_android_cacheboost.sh
+e59dfcd0064e29ffa9066953cda4423afb491ad7bbb53d77487e9678caa25b1f | bash tests/video_android_doador.sh
+60fc64d9739c3c0e2db92e7dfe29a0333620db4cbf783b8cad01b717a055d63b | bash tests/video_android_janela.sh
+faaf9346e536b715a2c18e9eef9f1317e7ce8f338940136ee311f5b9222bc9f7 | bash tests/android_speed_room.sh
+258b230a339f834e58150fa3fcebf0b8d92297c05ae7f0c3be92f8a6ba996289 | bash tests/android_seek_desistiu_gate.sh
+30e88b3d8e56408392eeb1c77943bbfb5920deffcb8f12a2ed0d947a874e32d3 | bash tests/audio_foco_android.sh
+ab49eb3205736570ea9a76e32ea06e47690ed698690cc41f2353c3ed42f54de6 | bash tests/velocidade_android_gate.sh
+2d0e33c7421d29556394a95febaab177fc7af503f8b21d43e8fff0d9531e1d50 | python3 tests/android_warm_snapshot.py
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | bash tests/video_android_live_window.sh
+f70d09aa6685412292c37217c53b606658d11352f0e87c28370ca68cbe228b83 | bash tests/android_superficie_solta.sh
+bbc822a6de2ba85232d67a935c49d4b5177754e551bff1f38ea171986c3404d5 | bash tests/rede_android_latch.sh
+ed910be4f3acf947b9512c1752d924c864366ad3fa0f74e7753022aacc6ee71a | bash tests/rede_android_seguro.sh
+11f72191a61a5aee2af314a9e62eaf20d218643f0286fbd5acfa42dcc85ae274 | bash tests/rede_android_teto.sh
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | env JNI_ONLY=1 bash tests/video_android_retomada.sh
+fe2f7c7d23a06b28a8cf932e6eed47d7bd216cab89d436ebd97f803af757caed | bash tests/video_android_retomada.sh
+a8bcb0cc969632d653852a40bafa04d807fc274de84a502db811f167457fb36e | bash tests/rebuffer_review.sh diagnostics
+b47eae64096983cf3ae2536083d37eec2e56aacc7ecd3fc8568196cfa5efa2d0 | bash tests/rebuffer_review.sh policy
+04b8b72a83ed83bccd4b5a9ae7091ae1f45ebdc987c501a45b949e5c2349f950 | bash tests/fontefalha_worker.sh
+2d7139e3cb435806e9d8ee01a17f0d7aea11b3d95d265bd7958fbf73f9f70c32 | bash tests/troca_fonte.sh
+90a9e68bf2645229646fcb7a4fcbe703252902934e266ad325266f54bc2703f3 | bash tests/fontesmortas_orcamento.sh
+fdfeb6e6f3c2c421b30014e4ad3f7590124e40d0354b1fab16f1d0aabe912603 | bash tests/fontefalha_playback.sh
+114ed83269de1b20b2bbc9592f291f61bdfc16a83994635eeed84efc7fb25537 | bash tests/farol_acao_fonte.sh
+eebc3fe1081919b431556cee4a37e8c0d652f37cd0edd922845fd00532c8f72e | bash tests/troca_fonte_app.sh
+e0361aec83bfd03a09fd5140c226ed33a34b48bf608e200f85fb6734cb1a6139 | bash tests/okgesto.sh
+c14d9793b7ccd2fc81b049537ae2c1a695a91fcd3101c8ede1d82ca404492e90 | bash tests/farol_produtores_rede.sh
+7cd832bcb6212a3168602285c8200c78972a4643924d559497609b0c0e4c3765 | bash tests/audioescolha.sh
+c98bd4be89db3ced23444debb6d1e2037b64d29cd4721a2bb1fa7026021ed6d8 | bash tests/legmemoria.sh
+1fe4eddc52e9358af055cf4f4bb38b6dc4e0950cd5ddd3325fe2bfe4ca97b585 | bash tests/audiomemoria.sh
+445be8486eaf6f22197b36d16ebd8b383fa434cee762b79607554b6c666aa39b | bash tests/video_audio_mkv.sh  (teste f41fe275b, mesmas fontes de produção)
+f4148c9d2af4b9d3af25286d9dcb2f03dbde04cd3add67e878fc73581663ccc7 | bash tests/legpre.sh
+2ff60e2a6a48865339db313b766f155a2d4b3043f11d240fc42d0cfa4b061195 | bash tests/legmem_ordem.sh

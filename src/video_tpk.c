@@ -20,6 +20,7 @@
 // "[video] tpk: first subtitle cue ..." ou "... no subtitle cue in 60 s ...".
 #ifdef NV_TPK
 #include "video.h"
+#include "player.h"   // PLAYER_RETOMAR_MIN_SEG
 #include "tbqueima.h"
 #include "nv_ticks.h"
 #include "mediaurl.h"
@@ -71,6 +72,8 @@ static unsigned hostGer, hostErroGer;
 static atomic_uint hostProx;
 static int hostErroCod, hostErroPreparo;
 static Uint32 hostAberturaEm;
+// Medicao passiva, independente da janela de audio/legenda de cada firmware.
+static NvFirstFrame hostAvanco;
 // Sessao que o host ja assumiu. EV_FIM nao carrega geracao e o host so troca
 // de sessao dentro do hAbrir/hParar (sessao++ no Trocar, sob trocaTrava —
 // tizen-tpk/Video.cs): um EOF da sessao velha pode chegar na janela entre o
@@ -79,20 +82,27 @@ static Uint32 hostAberturaEm;
 // na reabertura nova apagava a capa e a busca dela antes do primeiro
 // bombeamento.
 static atomic_uint hostSessao;
+// Somente a abertura com X-Nuvio-Start. O alvo já aparece na barra em
+// Ready, antes mesmo do seek. O primeiro EV_TOCANDO libera a regra visual
+// de sempre, mesmo se a pausa chegar antes do próximo desenho.
+static atomic_uint inicioAguardaStart;
 // EOF da sessao encerrada segurado ate a confirmacao do hAbrir (0/1).
 static atomic_int fimSessaoVelha;
 static void hostInvalidar(void) {
   pthread_mutex_lock(&hostTrava); hostGer = hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
+  atomic_store(&inicioAguardaStart, 0);
   hostAberturaEm = 0;
 }
 // A abertura com geracao; hostAbrir (abaixo) poe o ponto da volta (#781).
-static void hostAbrirGer(const char *url, const char *cab) {
+static void hostAbrirGer(const char *url, const char *cab, int inicioNoPonto) {
   unsigned ger = atomic_fetch_add(&hostProx, 1) + 1;
   if (!ger) ger = atomic_fetch_add(&hostProx, 1) + 1;
   hostAberturaEm = SDL_GetTicks();
   if (!hostAberturaEm) hostAberturaEm = 1;
+  nv_firstframe_reset(&hostAvanco);
   pthread_mutex_lock(&hostTrava); hostGer = ger; hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
   atomic_store(&hostSessao, 0);
+  atomic_store(&inicioAguardaStart, inicioNoPonto ? ger : 0);
   if (hAbrirGer) hAbrirGer(url, cab, ger); else hAbrir(url, cab);
   atomic_store(&hostSessao, ger);
 }
@@ -338,10 +348,19 @@ static struct { unsigned seq; int valido, ms; double carimbo, incerteza; } am;
 static struct { int n, fora, maxMs; long somaMs; } amMed;
 static double amBusca;                 // monoAgora do ultimo EV_BUSCOU (sob amTrava)
 static atomic_int posIncerta;          // 1 = seek feito, ainda sem leitura real
-static atomic_uint incertaTick;        // SDL_GetTicks do seek (1,5 s no maximo)
+static Uint32 incertaTick;             // SDL_GetTicks do seek (1,5 s no maximo), sob amTrava
 static double monoAgora(void) {
   struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
   return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+static void marcarPosicaoIncerta(void) {
+  // O instante e o aviso pertencem ao mesmo salto. A flag posIncerta
+  // permite guardar o tick exato, inclusive zero, sem adiantar o prazo.
+  pthread_mutex_lock(&amTrava);
+  amBusca = monoAgora();
+  incertaTick = SDL_GetTicks();
+  atomic_store(&posIncerta, 1);
+  pthread_mutex_unlock(&amTrava);
 }
 static int reconAlvoMs = -1;
 // #710: enquanto a sessao reabre ou o host ainda devolve 0, o relogio da legenda
@@ -365,6 +384,7 @@ void tpk_teste_prazo_ponto(void);    // fio do app: o prazo vai gravar o -2
 // como o da geracao corrente (EV_BUSCOU). Todo pedido novo o apaga.
 static atomic_int retExatoMs = -1;
 static unsigned buscaArmar(int ms) {
+  if (!hostAvanco.arrived) nv_firstframe_reset(&hostAvanco);
   atomic_store(&retExatoMs, -1);
   pthread_mutex_lock(&buscaGerTrava);
   unsigned g = buscaGer + 1;
@@ -601,8 +621,8 @@ void nv_tpk_video_posicao(int ms, int motivo, int consultaMs, long long carimboN
    * posIncerta com a posicao velha e a legenda da outra cena aparecia. */
   if (c - inc < amBusca) { amMed.fora++; pthread_mutex_unlock(&amTrava); return; }
   am.ms = ms; am.carimbo = c; am.incerteza = inc; am.seq++; am.valido = 1;
-  pthread_mutex_unlock(&amTrava);
   if (motivo <= 1) atomic_store(&posIncerta, 0);   // a TV ja disse onde caiu depois do seek
+  pthread_mutex_unlock(&amTrava);
 }
 
 /* Position readings since the last call (video.h): how many arrived, how many
@@ -784,7 +804,7 @@ static struct {
   int sondou;            // a sonda deste arquivo ja saiu
   int ativo;             // o player le pelo servidor local
   int pend; double pendAlvo; Uint32 pendEm;
-  double buscaAlvo; Uint32 buscaEm;
+  int temBusca; double buscaAlvo; Uint32 buscaEm;   // o tick zero também é válido
   unsigned pendGer;   // seek pedido com a sonda em curso
   int avisou;            // "nao da para buscar" ja foi dito nesta fonte
   // Legendas de texto escondidas da TV (mkvfix.h): a abertura espera a sonda
@@ -808,12 +828,19 @@ static atomic_uint buscaFalhas;  // EV_BUSCA_FALHOU, so cresce (player.c: seek e
 // Ready). player.c gives the point with the open (video_tocar_retomada). The
 // session's first open to the host carries "X-Nuvio-Start: ms": the host seeks
 // before Start and answers EV_INICIO, so a resume no longer plays the start
-// first (TorBox's burned stream: segment 0, then the target segment). Not for
-// the DTS/TrueHD converter, nor a percent with the file's length unknown: the
-// app seeks after ready as before. estado: 0 waiting, 1 the host started at the
+// first (TorBox's burned stream: segment 0, then the target segment). For a
+// percentage the host uses the real duration in Ready, before Start. Converted
+// streams keep their own timeline. estado: 0 waiting, 1 the host started at the
 // point, -1 the app seeks after ready (video_retomada_inicial_estado).
 static struct { double seg, pct; int estado, enviado, ms, armado; } ini = { 0, 0, -1, 0, 0, 0 }, iniProx;
 static atomic_int iniHostFim, iniHostMs;
+// Centesimos de ponto percentual, como no Android. O host antigo so reconhece
+// um numero em ms e ignora "pct=...". Sem EV_INICIO o seek fica com o app.
+static int iniFracao(void) {
+  if (ini.seg > 0.0 || !(ini.pct > 0.0 && ini.pct < 100.0)) return 0;
+  int f = (int)(ini.pct * 100.0 + 0.5);
+  return f < 10000 ? f : 0;
+}
 static int iniPontoMs(void) {
   double p;
   if (ini.estado != 0 || ini.enviado || retCab || cv.ativo) return 0;
@@ -837,14 +864,20 @@ static void hostAbrir(const char *url, const char *cab) {
   if (!retCab) {
     if (ini.estado == 0 && !ini.enviado) {
       ms = iniPontoMs();
-      if (ms > 0) {
+      int fracao = hAbrirGer && reconPermitida && !cv.ativo ? iniFracao() : 0;
+      if (ms > 0 || fracao) {
         ini.enviado = 1; ini.ms = ms;
         atomic_store(&iniHostFim, 0); atomic_store(&iniHostMs, -1);
-        printf("[video] saved point %.1f s goes with the open (%s): the host seeks before Start\n", ms / 1000.0,
-               queimado() ? "TorBox's burned stream" : mf.ativo ? "through the local fix" : "the source");
-        fflush(stdout);
-        snprintf(c, sizeof c, "%s%sX-Nuvio-Start: %d", cab ? cab : "", cab && *cab ? "\n" : "", ms);
-        hostAbrirGer(url, c);
+        if (fracao) {
+          snprintf(c, sizeof c, "%s%sX-Nuvio-Start: pct=%d,%d", cab ? cab : "", cab && *cab ? "\n" : "",
+                   fracao, (int)(PLAYER_RETOMAR_MIN_SEG * 1000.0));
+        } else {
+          printf("[video] saved point %.1f s goes with the open (%s): the host seeks before Start\n", ms / 1000.0,
+                 queimado() ? "TorBox's burned stream" : mf.ativo ? "through the local fix" : "the source");
+          fflush(stdout);
+          snprintf(c, sizeof c, "%s%sX-Nuvio-Start: %d", cab ? cab : "", cab && *cab ? "\n" : "", ms);
+        }
+        hostAbrirGer(url, c, 1);
         return;
       }
       ini.estado = -1;
@@ -852,14 +885,14 @@ static void hostAbrir(const char *url, const char *cab) {
              cv.ativo ? "converted DTS/TrueHD stream" : ini.seg <= 1.0 && ini.pct > 0 ? "a percent, the file's length not known yet" : "no point");
       fflush(stdout);
     }
-    hostAbrirGer(url, cab);
+    hostAbrirGer(url, cab, 0);
     return;
   }
   ms = hostPontoMs();
   retHost = 1;
   atomic_store(&retHostFim, 0); atomic_store(&retHostMs, -1);
   snprintf(c, sizeof c, "%s%sX-Nuvio-Resume: %d,%d", cab ? cab : "", cab && *cab ? "\n" : "", ms, !retQuerTocar);
-  hostAbrirGer(url, c);
+  hostAbrirGer(url, c, 0);
 }
 
 static void abrirHost(const char *url, const char *cab) {
@@ -894,6 +927,7 @@ static void abrirHost(const char *url, const char *cab) {
 
 __attribute__((visibility("default")))
 void nv_tpk_video_evento(int tipo, int a, int b) {
+  unsigned gerStart = tipo == EV_TOCANDO ? atomic_load(&inicioAguardaStart) : 0;
   if (!ativo) return; // evento tardio depois de sair
   // Suspensa: o player desta sessao foi parado pelo host; o que chegar (ate o
   // erro -3 de um Dispose recusado) e dele. A reabertura tenta o Dispose de novo.
@@ -901,6 +935,14 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
     printf("[fundo] host event %d (%d, %d) ignored: session %s\n", tipo, a, b, suspenso ? "suspended" : "given up");
     fflush(stdout);
     return;
+  }
+  if (gerStart) {
+    // Antes do Ready é da abertura anterior. Aceitá-lo também faria
+    // iniBombear pedir o seek de reserva enquanto o host ainda prepara.
+    if (!pronto) return;
+    // Dentro de hAbrirGer, aceitar a sequência completa Ready, resposta
+    // ao ponto e Start. O host legado pode responder só Ready e Start.
+    if (hAbrirGer && atomic_load(&hostSessao) != gerStart && !atomic_load(&iniHostFim)) return;
   }
   if ((tipo == EV_TOCANDO && !tocando) || tipo == EV_PAUSADO ||
       (tipo == EV_BUFFER && bufferando != (a < 100)))
@@ -967,20 +1009,20 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
             posReconLeg = -1.0;
         } }
       // O host so sabe o ALVO aqui; onde a TV caiu chega pela proxima leitura.
-      pthread_mutex_lock(&amTrava); amBusca = monoAgora(); pthread_mutex_unlock(&amTrava);
-      atomic_store(&incertaTick, SDL_GetTicks() | 1u);
-      atomic_store(&posIncerta, 1);
+      marcarPosicaoIncerta();
       break;
     case EV_CONSULTA_LENTA: atomic_store(&consultaLentaEm, SDL_GetTicks() | 1u); break;
     case EV_PRONTO:  durMs = a; pronto = 1; break;
-    case EV_TOCANDO: tocando = 1; bufferando = 0; atomic_store(&pausaAck, 0); break;
+    case EV_TOCANDO:
+      tocando = 1; bufferando = 0; atomic_store(&pausaAck, 0);
+      // Um callback atravessando outra abertura não libera a geração nova.
+      if (gerStart) atomic_compare_exchange_strong(&inicioAguardaStart, &gerStart, 0);
+      break;
     case EV_PAUSADO: tocando = 0; atomic_store(&pausaAck, a == 1); break;
     case EV_INICIO:   // the open at the saved point: where the host seeked before Start (-1 none)
       atomic_store(&iniHostMs, a); atomic_store(&iniHostFim, 1);
       if (a >= 0) {   // like a seek: where the TV landed comes with the next reading
-        pthread_mutex_lock(&amTrava); amBusca = monoAgora(); pthread_mutex_unlock(&amTrava);
-        atomic_store(&incertaTick, SDL_GetTicks() | 1u);
-        atomic_store(&posIncerta, 1);
+        marcarPosicaoIncerta();
       }
       break;
     case EV_RETOMADA:
@@ -1476,7 +1518,7 @@ static void mfBombear(void) {
       return;
     }
     double alvo = video_tpk_mf_alvo(cv.reabrindo, cv.posMantida, reconBuscarMs,
-        mf.buscaEm ? SDL_GetTicks() - mf.buscaEm : UINT32_MAX, mf.buscaAlvo, posReal(), NULL);
+        mf.temBusca ? SDL_GetTicks() - mf.buscaEm : UINT32_MAX, mf.buscaAlvo, posReal(), NULL);
     mfLigar(alvo, "subtitle tracks hidden from the TV player (it hangs on some ASS drawings)");
     return;
   }
@@ -1512,8 +1554,9 @@ static void abrirSessao(void) {
   buscaGerHost = 0;
   atomic_store(&buscaFalhouGer, 0);
   pthread_mutex_unlock(&buscaGerTrava);
-  pthread_mutex_lock(&amTrava); am.valido = 0; amBusca = 0; pthread_mutex_unlock(&amTrava);   // seq continua: o player compara
+  pthread_mutex_lock(&amTrava); am.valido = 0; amBusca = 0;   // seq continua: o player compara
   atomic_store(&posIncerta, 0);
+  pthread_mutex_unlock(&amTrava);
   atomic_store(&vigiaReiniciar, 1);
   // Daqui ate o host assumir a sessao nova (hostAbrir devolve a geracao) um
   // EV_FIM publicado e sempre da sessao que esta saindo — a nova nem tem
@@ -1609,16 +1652,25 @@ int video_tocar_retomada(const char *u, double segundos, double pct) {
   return video_tocar(u);
 }
 int video_retomada_inicial_estado(void) { return ini.estado; }
+int video_tpk_retomada_aguarda_start(void) { return atomic_load(&inicioAguardaStart) != 0; }
 // Every frame: the host's answer to the open at the point.
 static void iniBombear(void) {
   if (!ini.enviado || ini.estado != 0) return;
+  // O host confirma o seek antes de sinalizar Start. Ler nesta ordem evita
+  // decidir pelo fallback se os dois avisos chegarem no meio deste bombeio.
+  int iniciou = pronto && tocando;
+  // Mantem a barra no alvo enquanto o host busca. Isso nao e uma leitura da TV.
+  if (!ini.ms && pronto && durMs > 0) {
+    int alvo = (int)((long long)durMs * iniFracao() / 10000);
+    if (alvo > (int)(PLAYER_RETOMAR_MIN_SEG * 1000.0)) ini.ms = alvo;
+  }
   if (atomic_load(&iniHostFim)) {
     int ms = atomic_load(&iniHostMs);
     ini.estado = ms >= 0 ? 1 : -1;
     if (ms >= 0) printf("[video] saved point: the host started at %d ms (asked %d ms)\n", ms, ini.ms);
     else printf("[video] saved point: the host did not seek before Start; the app seeks after ready\n");
     fflush(stdout);
-  } else if (pronto && tocando) {
+  } else if (iniciou) {
     ini.estado = -1;
     printf("[video] saved point: playing with no answer from the host; the app seeks after ready\n");
     fflush(stdout);
@@ -2701,10 +2753,8 @@ static void sondaMkv(double pos) {
 // when it fell after the first frame (see the commit message for the table); the
 // one session where it worked was the one whose buffer was slow.
 #define LEG_ACOMODAR_MS 2500u
-// The frame is proven by the position passing 0.25 s - the same signal the hole
-// of #188 uses (player.c). It is the only "there is a picture" evidence Tizen
-// exposes through .NET. Deliberately no ceiling: the one slow-buffer session that
-// worked took 4519 ms, so a timeout would fire mid-buffer and restore the bug.
+// Legacy subtitle gate. A position above 0.25 s can be a resume target on
+// newer TVs. Keep the firmware-specific timing separate from startup metrics.
 #define LEG_QUADRO_S   0.25
 // Progressivo: o relogio cru do player (video_pos ainda soma o deslocamento).
 static int temQuadro(void) {
@@ -2715,6 +2765,31 @@ static int temQuadro(void) {
     return nv_firstframe_step(&firstFrame, pronto, p);
   }
   return pronto && p >= LEG_QUADRO_S;
+}
+// O host .NET nao confirma a apresentacao de um quadro. Medimos apenas o
+// primeiro avanco de leituras reais, sem consultar o firmware no fio do app.
+// Prepare, Start, o alvo de um seek e a posicao mantida na troca nao contam.
+static void medirAvancoHost(void) {
+  if (hostAvanco.arrived || !hostAberturaEm || !hPosLida) return;
+  if (!pronto || !tocando || bufferando || falhou || atomic_load(&buscaAlvoMs) >= 0) {
+    nv_firstframe_reset(&hostAvanco);
+    return;
+  }
+  int ms = hPosLida();
+  if (ms < 0) { nv_firstframe_reset(&hostAvanco); return; }
+  if (nv_firstframe_step(&hostAvanco, 1, ms / 1000.0)) {
+    Uint32 agora = SDL_GetTicks();
+    printf("[video] tpk ger=%u clock_advance_ms=%u frame=unconfirmed\n",
+           atomic_load(&hostSessao), (unsigned)(agora ? agora - hostAberturaEm : 0));
+    fflush(stdout);
+  }
+}
+// Lido no fio do app, depois de video_bombear. Uma abertura anterior nao
+// conta durante a troca. O host legado nao separa o alvo da leitura real.
+int video_tpk_avancou(void) {
+  if (!hostAberturaEm || !ativo || !pronto || !tocando || bufferando || terminou ||
+      falhou || suspenso || retDesistiu || cv.reabrindo || atomic_load(&buscaAlvoMs) >= 0) return 0;
+  return hPosLida ? hostAvanco.arrived : video_pos_amostra(NULL) > 0.0;
 }
 static void escolhasPendentes(void) {
   Uint32 agora = SDL_GetTicks();
@@ -2747,10 +2822,7 @@ static void escolhasPendentes(void) {
   // The subtitle window counts from this, the first frame.
   if (!comecou && temQuadro()) {
     comecou = 1; comecouEm = agora;
-    // The position is the frame evidence and this logs it: on a RESUMED episode
-    // the seek target can read >= LEG_QUADRO_S before any frame is decoded, and
-    // the log would show "first frame" at 2730.12s one tick into the session.
-    printf("[video] tpk: first frame at %.2fs\n", video_pos());
+    printf("[video] tpk: subtitle window opened at %.2fs\n", video_pos());
     if (cv.ativo && !cv.tocou)
       printf("[dts-tpk] primeiro quadro do convertido %u ms depois de abrir (modo %s, %s)\n",
              (unsigned)(agora - cv.abriuEm), nomeModo(cv.modo),
@@ -3495,6 +3567,7 @@ void video_bombear(void) {
   }
   if (TPK_CONVERSOR) tpk45Vigiar();
   reabrindoVigiar();
+  medirAvancoHost();
   escolhasPendentes();
   legendaVigiarSilencio(SDL_GetTicks());
   // O SetPlaybackRate exige Ready/Playing/Paused: so com o prepare feito.
@@ -3759,7 +3832,7 @@ int video_pausa_confirmada(void) {
 void video_volume(int pct) { if (hVolume) hVolume(pct); }
 void video_buscar(double s) {
   if (queima) queima->buscar(s);
-  mf.buscaAlvo = s; mf.buscaEm = SDL_GetTicks() | 1u;
+  mf.buscaAlvo = s; mf.buscaEm = SDL_GetTicks(); mf.temBusca = 1;
   // Seek entre o EV_FIM e o bombeamento que o consumiria: o `terminou = 0`
   // dos caminhos abaixo pularia a limpeza do fim e a reabertura velha (capa e
   // posicao seguradas) sobreviveria ao seek novo, confirmado e tudo.
@@ -4184,8 +4257,12 @@ int video_tpk_cor(int *matriz, int *faixa, int *hdr) {
 int video_pos_incerta(void) {
   if (!atomic_load(&posIncerta)) return 0;
   // Sem leitura em 1,5 s (consulta presa): volta ao de antes em vez de esconder.
-  if (SDL_GetTicks() - atomic_load(&incertaTick) > 1500u) { atomic_store(&posIncerta, 0); return 0; }
-  return 1;
+  // Não expirar uma nova busca que chegou enquanto se lia o relógio da anterior.
+  pthread_mutex_lock(&amTrava);
+  if (SDL_GetTicks() - incertaTick > 1500u) atomic_store(&posIncerta, 0);
+  int incerta = atomic_load(&posIncerta);
+  pthread_mutex_unlock(&amTrava);
+  return incerta;
 }
 double video_pos(void) {
   double p;

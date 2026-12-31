@@ -16,7 +16,8 @@ MdbEstado mdbprevia_iniciar_retomadas(void);
 // Consultar de novo antes de usar em outro quadro.
 MdbResultado mdbprevia_ler(const MdbPrevia **saida);
 
-// Liberar tambem ao sair da tela. Nao espera a rede. Enquanto o pedido
+// Liberar tambem ao sair da tela. Interrompe a paginacao entre leituras.
+// Nao espera a rede. Enquanto o pedido
 // descartado termina, uma nova tentativa recebe MDB_OCUPADO.
 void mdbprevia_descartar(void);
 

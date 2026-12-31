@@ -33,6 +33,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "idioma.h"
 #include "gfx.h"
 #include "text.h"
+#include "focoprof.h"
 #include "tex_cache.h"
 #include "focus.h"
 #include "teclado.h"
@@ -1373,6 +1374,12 @@ static int buCelDisponivel(void) {
 #endif
 }
 
+// O rotulo e o nome que o TalkBack le no campo nativo. No celular ele apareceria
+// desenhado como dica, entao la nao vai.
+static void abrirIme(void) {
+  if (!buTelefone()) st_ime_rotulo(i18n("Buscar filmes e séries"));
+  st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+}
 static void campoOk(void) {
   if (campoFoco == 3) {
     st_fechar(ST_BUSCA);
@@ -1381,13 +1388,13 @@ static void campoOk(void) {
   else if (campoFoco == 2) { st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_BUSCA); }
   else if (celLivre) busca_teclado_da_tv();
   else if (buCursorApp()) campoFoco = 0;   // OK no campo volta as letras
-  else st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+  else abrirIme();
 }
 static void voltarCampo(void) {
   painel = 0;
   if (buTecladoNativo()) {
     campoFoco = 1;
-    st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+    abrirIme();
   }
 }
 static void buscarNovamente(int a, int b) {
@@ -1546,7 +1553,7 @@ int busca_iniciar(void) {
   if (st_ime_disponivel() && st_teclado_modo() != 1 &&
       (st_abre_sozinho() || buTelefone() || st_teclado_modo() == 2)) {
     campoFoco = 1;
-    st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+    abrirIme();
   }
   if (layout_desktop_ativo()) SDL_StartTextInput();
   refiltrar();
@@ -2240,7 +2247,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
       }
     }
     r = st_ler(ST_BUSCA, t, sizeof t);
-    if (r == ST_PEDE_TECLADO) { campoFoco = 1; st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1); }
+    if (r == ST_PEDE_TECLADO) { campoFoco = 1; abrirIme(); }
     else if (r == ST_TEXTO || r == ST_FIM) {
       campoDefinir(t, voz || r == ST_FIM);
       // Concluir / voz entregam o texto FINAL: sem esperar o debounce.
@@ -2692,6 +2699,57 @@ static void desenhaBuscaRetrato(Uint32 agora) {
 }
 #endif
 
+typedef struct {
+  GfxRect voz, celular;
+  float fimTexto;
+} BuBarra;
+
+// O bidi muda a ordem do texto, nao a posicao dos discos na barra.
+static BuBarra buBarra(GfxRect c, int temVoz, int temComp) {
+  const float vao = layout_tv_ativo() ? 12.0f : 10.0f;
+  float d = c.h - 2.0f * vao, y = c.y + vao;
+  float cx = c.x + c.w - vao - d;
+  float mx = temComp ? cx - vao - d : cx;
+  float fim = temVoz ? mx - 10.0f : temComp ? cx - 10.0f : c.x + c.w;
+  return (BuBarra){ { mx, y, d, d }, { cx, y, d, d }, fim };
+}
+
+int busca_botoes_acessiveis(BuscaBotao out[3]) {
+  if (!out || !layout_tv_ativo() || celLivre || !buTecladoNativo() || !buCampoVisivel()) return 0;
+  TXT_INI();
+  GfxRect campo = buCampoRect();
+  int voz = st_voz_disponivel(), celular = buCelDisponivel();
+  BuBarra barra = buBarra(campo, voz, celular);
+  campo.w = barra.fimTexto - campo.x;
+  int foco = busca_foco_campo();
+  int n = 0;
+  out[n++] = (BuscaBotao){ BUSCA_CAMPO, i18n("Buscar"), consulta, campo, foco == BUSCA_CAMPO };
+  if (voz)
+    out[n++] = (BuscaBotao){ BUSCA_FALAR, i18n("Falar"), NULL, barra.voz, foco == BUSCA_FALAR };
+  if (celular)
+    out[n++] = (BuscaBotao){ BUSCA_CELULAR, i18n("Digitar pelo celular"), NULL, barra.celular, foco == BUSCA_CELULAR };
+  float s = gfx_escala_txt();
+  for (int i = 0; i < n; i++) {
+    GfxRect r = out[i].limites;
+    out[i].limites = (GfxRect){ r.x * s, r.y * s, r.w * s, r.h * s };
+  }
+  TXT_FIM();
+  return n;
+}
+
+int busca_acao_acessivel(BuscaAlvo alvo, int ativar) {
+  BuscaBotao botoes[3];
+  if (st_estado() != ST_PARADO) return 0;
+  int n = busca_botoes_acessiveis(botoes);
+  for (int i = 0; i < n; i++) {
+    if (botoes[i].alvo != alvo) continue;
+    focarCampoPonteiro(alvo, 0);
+    if (ativar) campoOk();
+    return 1;
+  }
+  return 0;
+}
+
 // Ilha do campo: lupa, texto 28/500, cursor no acento; com teclado/voz do
 // sistema (Android) o campo e alvo de foco e o microfone/celular entram no fim.
 #ifdef NV_DESKTOP_UI
@@ -2725,11 +2783,9 @@ static void desenhaCampo(Uint32 agora) {
   if (layout_tv_ativo()) mot_ilha_luz(c, raioCampo, 1.0f);
   { int temIme = st_ime_disponivel(), temVoz = st_voz_disponivel(),
         temCel = celb_digitar_disponivel(), temComp = buCelDisponivel();
-    const float vaoB = layout_tv_ativo() ? 12.0f : 10.0f;   // disco de 64 na TV
-    float d = c.h - 2.0f * vaoB, my = c.y + vaoB;
-    float cx = c.x + c.w - vaoB - d;
-    float mx = temComp ? cx - vaoB - d : cx;
-    float fim = temVoz ? mx - 10.0f : temComp ? cx - 10.0f : c.x + c.w;
+    BuBarra barra = buBarra(c, temVoz, temComp);
+    float d = barra.celular.w, my = barra.celular.y;
+    float cx = barra.celular.x, mx = barra.voz.x, fim = barra.fimTexto;
     if ((temIme || buCursorApp()) && animFocoCampo > 0.01f) {
       const float g = gfx_opacidade_grupo;
       gfx_opacidade_grupo = g * animFocoCampo;
@@ -2740,11 +2796,11 @@ static void desenhaCampo(Uint32 agora) {
       ponteiro_alvo(c.x, c.y, (buUmaColuna() ? fminf(fim + 4.0f, c.x + c.w) : fim + 4.0f) - c.x,
                     c.h, focarCampoPonteiro, NULL, 1, 0);
     if (temCel)
-      celb_botao(CELB_BUSCA, (GfxRect){ cx, my, d, d }, painel == 0 && campoFoco == 3,
+      celb_botao(CELB_BUSCA, barra.celular, painel == 0 && campoFoco == 3,
                  focarCampoPonteiro, 3, 0, 1.0f);
     else if (temComp) {
       float k = animCel;
-      GfxRect bc = { cx, my, d, d };
+      GfxRect bc = barra.celular;
       if (ponteiro_ativo()) ponteiro_alvo(cx - 4, c.y, d + 14, c.h, focarCampoPonteiro, NULL, 3, 0);
       buNeutro(bc, d * 0.5f, 0.08f, 1.0f - k);
       if (k > 0.01f) buPilulaAcento(bc, d * 0.5f, k);
@@ -2759,7 +2815,7 @@ static void desenhaCampo(Uint32 agora) {
     if (temVoz) {
       int ouve = vozBusca();
       float k = ouve ? 1.0f : animMic;
-      GfxRect m = { mx, my, d, d };
+      GfxRect m = barra.voz;
       if (ponteiro_ativo()) ponteiro_alvo(mx - 4, c.y, d + 14, c.h, focarCampoPonteiro, NULL, 2, 0);
       buNeutro(m, d * 0.5f, 0.08f, 1.0f - k);
       if (k > 0.01f) {
@@ -3334,7 +3390,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           }
           float entra = buEntra(r, c - c0, agora);
           const int tvM = layout_tv_ativo() && !cenaVelha, focado = tvM && painel == 1 && focus_indice(&focoRes, r, c);
-          float esc = tvM ? 1.0f + (NV_MV_FOCO_BOTAO - 1.0f) * (anim_politica_reduzida ? 0.0f : movRes[r][c].x) : 1.0f + 0.05f * f;
+          float esc = tvM ? 1.0f + FOCO_ZOOM * (anim_politica_reduzida ? 0.0f : movRes[r][c].x) : 1.0f + 0.05f * f;
           if (tvM) {
             esc *= NV_MV_ENTRA_ESC + (1.0f - NV_MV_ENTRA_ESC) * entra;
             if (!anim_politica_reduzida) px += mot_vizinho(movRes[r], fil[r].n < BU_MAX_POR_FIL ? fil[r].n : BU_MAX_POR_FIL, c);

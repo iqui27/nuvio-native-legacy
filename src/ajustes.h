@@ -344,7 +344,8 @@ int   ajustes_texto_brilho(void);
 float ajustes_luz_fundo_k(int nivel);
 float ajustes_texto_brilho_k(int nivel);
 void  ajustes_calibra_provar(int luz, int texto);
-void  ajustes_calibra_gravar(int luz, int texto);
+// Confirma os dois niveis e a marca local juntos. Em erro desfaz a previa e retorna 0.
+int   ajustes_calibra_gravar(int luz, int texto);
 int   ajustes_pediu_calibrar(void);
 int  ajustes_fil_forma(void);       // forma dos cartoes nas fileiras em Automatico, 0..7 (home.c, formaGeral; local)
 int  ajustes_cartao_acab(void);     // acabamento dos cartoes da Home: 0 Padrao, 1 Cristal, 2 Projecao (local)
@@ -725,6 +726,7 @@ int ajustes_sinopse_tamanho(void);
 // Main UI thread: validated VtLayout ID (vertudo.h); 0 keeps automatic behavior.
 int ajustes_colecao_exibicao(void);
 float ajustes_tamanho_ui(void);
+float ajustes_degrau_texto(void);   // 1 ou 1,15: corpo da letra pequena (txt_degrau_definir)
 int   ajustes_det_espaco(void);     // title page row spacing: 0 Compacto, 1 Normal (default), 2 Confortavel
 float ajustes_escala_texto(void);   // 0,85..1,3 (Escala de texto e componentes); 1 = de sempre
 // Settings only: 0.8/0.9/1.0, default 0.9; independent of global UI zoom.
@@ -982,6 +984,7 @@ const char *ajustes_tmdb_idioma(void);          // "pt-BR", "en-US"… (TMDB)
 const char *ajustes_epg_pais(void);
 int ajustes_guia_ordem(void); // 0 category first, 1 account first
 int ajustes_guia_fonte(void); // 0 all, 1 Xtream, 2 M3U, 3 Stalker, 4 add-ons
+int         ajustes_tmdb_poster(void);          // opt-in por perfil nesta TV
 int         ajustes_tmdb_arte(void);            // tmdb_use_artwork
 int         ajustes_tmdb_basico(void);          // tmdb_use_basic_info
 int         ajustes_tmdb_ficha(void);           // tmdb_use_details

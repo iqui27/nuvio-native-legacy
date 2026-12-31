@@ -97,7 +97,14 @@ static float tvAumento(void) {
 }
 static float menuEscala(void) {
   if (layout_desktop_ativo()) return 1.0f;
-  return NV_MENU_ESCALA_BASE * (ajustes_home_layout() == HOME_LAYOUT_MODERNA ? NV_MENU_MODERNA_AUMENTO : 1.0f) * tvAumento() * fminf(gfx_escala_ui_base(), 1.0f) * gfx_escala_txt();
+#ifdef NV_TPK
+  // #1340: 115% leva o menu padrao de 0,90 para 1,035; o teto evita que
+  // capturas com NUVIO_TAMANHO_UI maior virem um menu fora da tela.
+  const float tetoUi = 1.15f;
+#else
+  const float tetoUi = 1.0f;
+#endif
+  return NV_MENU_ESCALA_BASE * (ajustes_home_layout() == HOME_LAYOUT_MODERNA ? NV_MENU_MODERNA_AUMENTO : 1.0f) * tvAumento() * fminf(gfx_escala_ui_base(), tetoUi) * gfx_escala_txt();
 }
 #define NV_MENU_ESCALA (menuEscala())
 #define MK(v) ((v) / NV_MENU_ESCALA_BASE)
@@ -225,7 +232,8 @@ static int visiveis(void) {
 #define MENU_RODAPE         MENU_N
 // Layout Dinamica: as pastas de Streaming entram como focos depois do rodape
 // (MENU_ST0 + k). So a barra da Apple TV usa; a rail classica nao as conhece.
-#define NV_MENU_ST_MAX      24
+// Mesma capacidade de streamBarra (MAX_CARDS em home.c).
+#define NV_MENU_ST_MAX      41
 #define MENU_ST0            NV_MENU_FOCOS
 #define NV_MENU_FOCOS_TV   (NV_MENU_FOCOS + NV_MENU_ST_MAX)
 
@@ -262,7 +270,15 @@ static int railFixa(void);
 // e fundo ficavam do mesmo tom por dois quadros e o rotulo sumia no passo.
 static float tintaVira(float f) { return anim_clamp((f - 0.38f) / 0.24f, 0.0f, 1.0f); }
 static float animFoco[NV_MENU_FOCOS_TV];
-static int   pediuColecao = -1;   // col_folder da pasta escolhida na barra
+// O sync pode remontar tanto a ordem da fileira quanto os indices de col_folder.
+typedef struct {
+  char id[sizeof(((ColFolder *)0)->id)];
+  char grupo[sizeof(((ColFolder *)0)->groupId)];
+  int perfil, local, extra;
+} FocoPasta;
+static FocoPasta focoPasta, pedidoPasta;
+static void focarLinha(int i);
+static int restaurarPasta(int confirmar);
 // SEGURAR OK EM "BUSCAR" abre o Spotlight (spotlight.h). E o caminho da LG,
 // onde o microfone do Magic Remote e do sistema e nem todo controle tem a
 // amarela. Por isso o OK em Buscar decide na SOLTURA: toque curto = a tela de
@@ -385,7 +401,7 @@ static void ponteiroLinha(int i, int b) {
 #endif
   if (!aberto) menu_abrir();
   if (linha != i) menuEntradaEm = SDL_GetTicks();
-  linha = i;
+  focarLinha(i);
 }
 static void ponteiroFora(int a, int b) { (void)a; (void)b; menu_fechar(); }
 static void alvosDasLinhas(const MenuGeo *g, float x, float w) {
@@ -517,6 +533,7 @@ int menu_iniciar(void) {
 #ifdef NV_TOUCH_UI
   tvToqueLimpar();
 #endif
+  pedidoPasta = focoPasta = (FocoPasta){0};
   menuEntradaEm = 0;
   aberto = 0; destino = MENU_INICIO; linha = MENU_INICIO; mudou = 0;
 #ifdef NV_DESKTOP_UI
@@ -527,8 +544,10 @@ int menu_iniciar(void) {
   return 1;
 }
 
+static int voltaRtl;
 void menu_abrir(void) {
   if (aberto) return;
+  voltaRtl = 0;
   menuEntradaEm = SDL_GetTicks();
 #ifdef NV_TOUCH_UI
   tvToqueLimpar();
@@ -544,6 +563,11 @@ void menu_abrir(void) {
   conta = 0;
 }
 void menu_fechar(void) { menuEntradaEm = SDL_GetTicks(); aberto = 0; conta = 0; linha = destino; }
+void menu_abrir_rtl(void) {
+  if (aberto) return;
+  menu_abrir();
+  voltaRtl = 1;
+}
 void menu_abrir_sobre(int semRailFixa) {
   if (aberto) return;
   menu_abrir();
@@ -573,17 +597,17 @@ const char *menu_rotulo(int d) {
 // Confirma o destaque e recolhe. Na TV, DIREITA nao passa por aqui (#750):
 // e o caminho de volta ao conteudo, inclusive quando o controle magico deixou
 // outra linha em destaque por acidente.
-static int tvPastaDoFoco(int foco);
 static int tvPastasTotal(const int **v);
 static int desktopStreaming;
 static void escolher(void) {
 #ifdef NV_DESKTOP_UI
   if (linha == MENU_STREAMING) { desktopStreaming = !desktopStreaming; return; }
 #endif
+  if (linha >= MENU_ST0 && !restaurarPasta(1)) return;
   escolheu = 1;
   if (linha >= MENU_ST0) {
     // Pasta de Streaming (layout Dinamica): abre a colecao, sem trocar de aba.
-    pediuColecao = tvPastaDoFoco(linha);
+    pedidoPasta = focoPasta;
     aberto = 0;
     linha = destino;
     return;
@@ -625,7 +649,6 @@ void menu_ir(int d) {
 
 int menu_pediu_trocar(void) { int p = pediuTrocar; pediuTrocar = 0; return p; }
 int menu_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
-int menu_pediu_colecao(void) { int c = pediuColecao; pediuColecao = -1; return c; }
 int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
 
 static int contaMostra(int i) { return i != CONTA_PERFIL || mostra(MENU_PERFIL); }
@@ -702,6 +725,11 @@ void menu_evento(const SDL_Event *e) {
     return;
   }
 
+  // Só na entrada pela fileira RTL: esquerda volta, direita repetida não fecha.
+  if (voltaRtl && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    if (k == SDLK_LEFT) menu_fechar();
+    return;
+  }
   // DIREITA devolve o foco ao conteudo sem escolher (#750). Por cima da
   // pagina do titulo ja era assim; agora vale na barra comum da TV tambem.
   // Apenas OK confirma a linha destacada. No desktop a seta mantem o atalho
@@ -714,12 +742,13 @@ void menu_evento(const SDL_Event *e) {
     return;
   }
   if (tvAtivo() || layout_desktop_ativo()) {
+    if (linha >= MENU_ST0 && !restaurarPasta(0)) return;
     // Ordem da barra da Apple TV: cabecalho (perfil), Buscar, Inicio, ...
     int lista[NV_MENU_FOCOS_TV], n = tvOrdem(lista), p = 0, i;
     for (i = 0; i < n; i++) if (lista[i] == linha) p = i;
-    if (k == SDLK_DOWN && p + 1 < n) linha = lista[p + 1];
-    else if (k == SDLK_DOWN && linha < MENU_ST0 && tvPastasTotal(NULL)) linha = MENU_ST0;   // opens Streaming
-    else if (k == SDLK_UP && p > 0) linha = lista[p - 1];
+    if (k == SDLK_DOWN && p + 1 < n) focarLinha(lista[p + 1]);
+    else if (k == SDLK_DOWN && linha < MENU_ST0 && tvPastasTotal(NULL)) focarLinha(MENU_ST0);   // opens Streaming
+    else if (k == SDLK_UP && p > 0) focarLinha(lista[p - 1]);
     return;
   }
   // Sem rotacao nas pontas: a barra e curta e o usuario ve as quatro linhas de
@@ -737,6 +766,7 @@ void menu_evento(const SDL_Event *e) {
 }
 
 void menu_atualizar(float dt, Uint32 agora) {
+  if (aberto && linha >= MENU_ST0) restaurarPasta(0);
   if (!aberto) conta = 0;
   contaAbre = fusao_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_CONTA_ABRE : NV_MOLA_CONTA_FECHA);
   if (contaEscolheu && (aberto || (contaAbre < 0.01f && expande < 0.01f))) contaEscolheu = 0;
@@ -777,18 +807,12 @@ void menu_atualizar(float dt, Uint32 agora) {
     desliza = aberto ? fminf(1.0f, desliza + passo) : fmaxf(0.0f, desliza - passo);
     expande = aberto || (desliza > 0.0f && !railFixa()) ? 1.0f : 0.0f; expandeV = 0.0f;
   } else {
-    // A MOLA DA ILHA (ilha.c, molaIlhaWZ): quatro subpassos, dt no maximo 50 ms.
+    // A MOLA DA ILHA (anim.h): a mesma curva em qualquer taxa, dt no maximo 50 ms.
     desliza = anim_rampa(desliza, alvo, dt, ms);
-    float z = padrao() || !aberto ? 1.0f : NV_MENU_MOLA_Z, h;
+    float z = padrao() || !aberto ? 1.0f : NV_MENU_MOLA_Z;
     float w = aberto ? NV_MENU_MOLA_W : NV_MENU_MOLA_SAI;
-    int k;
     if (dt > 0.05f) dt = 0.05f;
-    h = dt * 0.25f;
-    for (k = 0; k < 4; k++) {
-      float ac = w * w * (alvo - expande) - 2.0f * z * w * expandeV;
-      expandeV += ac * h;
-      expande += expandeV * h;
-    }
+    expande = anim_mola_ilha(&expandeV, expande, alvo, dt, w, z);
     // Fechando, a forma nao passa da rail para menos (encolher abaixo de 88
     // seria um defeito, nao um repique).
     if (!aberto && expande < 0.0f) { expande = 0.0f; if (expandeV < 0.0f) expandeV = 0.0f; }
@@ -1247,7 +1271,7 @@ static int tvToqueRolar(const PonteiroRolagem *e) {
     int expandir = proxima > tvToqueMaximo && linha < MENU_ST0 && tvPastasTotal(NULL);
     if (expandir) {
       float ys[NV_MENU_FOCOS_TV];
-      linha = MENU_ST0;  // Swiping past Settings opens Streaming, like Down.
+      focarLinha(MENU_ST0);  // Swiping past Settings opens Streaming, like Down.
       tvToqueMaximo = fmaxf(0.0f, tvLayout(ys, NULL) - TV_ALTURA_MAX);
     }
     tvRolar = anim_clamp(proxima, 0.0f, tvToqueMaximo);
@@ -1284,11 +1308,69 @@ static int tvPastas(const int **v) {
   if (layout_desktop_ativo()) return desktopStreaming ? n : 0;
   return linha >= MENU_ST0 ? n : 0;
 }
-static int tvPastaDoFoco(int foco) {
-  const int *v;
-  int n = tvPastasTotal(&v), k = foco - MENU_ST0;
-  return (k >= 0 && k < n) ? v[k] : -1;
+static const char *grupoPasta(const ColFolder *p) {
+  return p->groupId[0] ? p->groupId : p->group;
 }
+
+static void focarLinha(int i) {
+  linha = i;
+  if (i < MENU_ST0) return;
+  const int *v;
+  int n = tvPastasTotal(&v);
+  const ColFolder *p = i - MENU_ST0 < n ? col_folder(v[i - MENU_ST0]) : NULL;
+  focoPasta = (FocoPasta){0};
+  if (!p) return;
+  snprintf(focoPasta.id, sizeof focoPasta.id, "%s", p->id);
+  snprintf(focoPasta.grupo, sizeof focoPasta.grupo, "%s", grupoPasta(p));
+  focoPasta.perfil = perfis_ativo();
+  focoPasta.local = p->local;
+  focoPasta.extra = p->extra;
+}
+
+static int mesmaPasta(const FocoPasta *f, const ColFolder *p) {
+  return p && p->local == f->local && p->extra == f->extra &&
+         !strcmp(p->id, f->id) && !strcmp(grupoPasta(p), f->grupo);
+}
+
+// No quadro comum basta conferir a posicao atual. Ao restaurar ou confirmar,
+// so uma identidade unica serve, inclusive entre o OK e o consumo pelo app.
+static int posicaoPasta(const FocoPasta *f, const int *v, int n) {
+  int pos = -1;
+  if (!f->id[0] || f->perfil != perfis_ativo()) return -1;
+  for (int i = 0; i < n; i++) {
+    if (!mesmaPasta(f, col_folder(v[i]))) continue;
+    if (pos >= 0) return -1;
+    pos = i;
+  }
+  return pos;
+}
+
+static int restaurarPasta(int confirmar) {
+  const int *v;
+  int n = tvPastasTotal(&v), pos = linha - MENU_ST0;
+  if (!confirmar && pos < n && focoPasta.perfil == perfis_ativo() &&
+      mesmaPasta(&focoPasta, col_folder(v[pos]))) return 1;
+  pos = posicaoPasta(&focoPasta, v, n);
+  if (pos >= 0) {
+    linha = MENU_ST0 + pos;
+    return 1;
+  }
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) { linha = MENU_STREAMING; return 0; }
+#endif
+  linha = MENU_AJUSTES;
+  return 0;
+}
+
+int menu_pediu_colecao(void) {
+  if (!pedidoPasta.id[0]) return -1;
+  const int *v;
+  int n = tvPastasTotal(&v);
+  int pos = posicaoPasta(&pedidoPasta, v, n);
+  pedidoPasta = (FocoPasta){0};
+  return pos >= 0 ? v[pos] : -1;
+}
+
 static int tvOrdem(int *lista) {
   const int *v;
   int n = 0, i, np = tvPastas(&v);

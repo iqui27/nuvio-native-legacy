@@ -35,6 +35,42 @@ static void buscar(int ms) { busca=ms; }
 static int pos(void) { return posicao; }
 static void passo(unsigned ms) { agora+=ms;video_bombear(); }
 static void prontoHost(void) { nv_tpk_video_evento(1,3600000,0);nv_tpk_video_evento(2,0,0); }
+// A legenda aguarda a posição lida no novo trecho, inclusive no mesmo
+// milissegundo do salto. O alvo confirmado pelo host ainda não é a leitura.
+static void conferirPosicaoDaLegenda(void) {
+  const Uint32 inicios[] = {0u, 100u, 101u, UINT32_MAX - 1u, UINT32_MAX};
+  int falhas = 0, conferencias = 0;
+  for (unsigned i = 0; i < sizeof inicios / sizeof inicios[0]; ++i) {
+    for (int qual = 0; qual < 2; ++qual) {
+      agora = inicios[i];
+      int evento = qual ? EV_INICIO : EV_BUSCOU;
+      nv_tpk_video_evento(evento, 300000, 0);
+      falhas += !video_pos_incerta(); conferencias++;
+      agora += 1500u;
+      falhas += !video_pos_incerta(); conferencias++;
+      agora++;
+      falhas += video_pos_incerta(); conferencias++;
+    }
+  }
+  printf("tpk: espera de posição após seek e retomada %d/%d\n", conferencias - falhas, conferencias);
+  fflush(stdout);
+  assert(!falhas);
+  agora = 800u;
+  nv_tpk_video_evento(EV_INICIO, -1, 0); // sem busca inicial
+  assert(!video_pos_incerta());
+  nv_tpk_video_evento(EV_INICIO, 50000, 0);
+  assert(video_pos_incerta());
+  nv_tpk_video_posicao(300000, 0, 2000, (long long)((amBusca - 0.5) * 1e9));
+  assert(video_pos_incerta()); // consulta antiga concluída depois do salto
+  nv_tpk_video_posicao(49000, 2, 0, (long long)(monoAgora() * 1e9));
+  assert(video_pos_incerta()); // pausa não substitui leitura do salto
+  nv_tpk_video_posicao(50000, 1, 0, (long long)(monoAgora() * 1e9));
+  assert(!video_pos_incerta());
+  nv_tpk_video_evento(EV_BUSCOU, 125000, 0);
+  assert(video_pos_incerta());
+  nv_tpk_video_posicao(125000, 0, 0, (long long)(monoAgora() * 1e9));
+  assert(!video_pos_incerta());
+}
 int main(void) {
   nv_tpk_video_registrar(abrir,parar,pausar,buscar,NULL,NULL,pos);
   video_definir_mp4(1); // nao ha sonda lateral nesta fixture
@@ -185,6 +221,12 @@ int main(void) {
   nv_tpk_video_evento(9,3599000,0); // aviso que podia vazar do quadro do EOS
   video_buscar(3500);passo(1);passo(30000);
   assert(!video_terminou() && busca==3500000 && !video_reconectando());
+  conferirPosicaoDaLegenda();
+  nv_tpk_video_evento(EV_INICIO, 50000, 0);
+  assert(video_pos_incerta());
+  video_parar();
+  video_definir_reconexao(1);video_tocar("http://test/movie");prontoHost();
+  assert(!video_pos_incerta()); // nova carga não herda a espera
   video_parar();
   puts("ok: pause/buffer/seek, bounded recovery, EOS cancels reconnect, home resume");
 }

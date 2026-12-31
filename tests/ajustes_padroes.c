@@ -475,7 +475,7 @@ int main(void) {
     if (!strcmp(linhaCw, "cwRetomarAutoLocal 1\n")) viuRetomarAuto++;
   fclose(f);
   assert(viuRetomarAuto == 1);
-  assert(ajustes_cw_retomar_auto());
+  assert(ajustes_cw_retomar_auto() && valor[AJ_CW_RETOMAR_AUTO] == 0);
   for (int load = 0; load < 2; load++) {
     ajustes_dir(dir);
     for (unsigned i = 0; i < sizeof automatic / sizeof *automatic; i++) {
@@ -576,9 +576,33 @@ int main(void) {
     fputs(arquivos[i], f);
     fclose(f);
     ajustes_dir(dir);
-    assert(!ajustes_cw_retomar_auto());
+    assert(!ajustes_cw_retomar_auto() && valor[AJ_CW_RETOMAR_AUTO] == 1);
   }
   assert(!ajustes_cw_retomar_auto_definir(2));
+  // A linha exposta em Ajustes e so o espelho da preferencia real. V_LIGA:
+  // 0 = Ligado; ela nasce Desligada porque o padrao continua perguntando.
+  // Append-only: depois do ultimo ajuste ja publicado, sem exigir ser o ultimo
+  // para sempre — outra PR independente pode acrescentar a proxima opcao.
+  assert(AJ_CW_RETOMAR_AUTO > AJ_LIVETV_TURBO && AJ_N > AJ_CW_RETOMAR_AUTO);
+  assert(!strcmp(CHAVE[AJ_CW_RETOMAR_AUTO], "-cwRetomarAuto"));
+  assert(somenteDesteAparelho(AJ_CW_RETOMAR_AUTO));
+  assert(!dePerfil(AJ_CW_RETOMAR_AUTO));   // opt-in deste aparelho, atravessando perfis
+  { int cwAntes = valor[AJ_CW_LIGADO];
+    valor[AJ_CW_LIGADO] = 1;                // fileira desligada
+    assert(inativa(AJ_CW_RETOMAR_AUTO));    // regra da fileira: some com Continuar assistindo desligado
+    valor[AJ_CW_LIGADO] = cwAntes; }
+  assert(valor[AJ_CW_RETOMAR_AUTO] == 1 && valorPadrao[AJ_CW_RETOMAR_AUTO] == 1);
+  assert(uxTemPadrao(AJ_CW_RETOMAR_AUTO) && !uxDiferente(AJ_CW_RETOMAR_AUTO));
+  { int linhas = 0;
+    for (int i = 0; i < AJ_N_TELA; i++)
+      if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_CW_RETOMAR_AUTO) linhas++;
+    assert(linhas == 1); }
+  assert(definirValorDireto(AJ_CW_RETOMAR_AUTO, 0));
+  assert(ajustes_cw_retomar_auto() && valor[AJ_CW_RETOMAR_AUTO] == 0);
+  assert(uxDiferente(AJ_CW_RETOMAR_AUTO));
+  assert(definirValorDireto(AJ_CW_RETOMAR_AUTO, 1));
+  assert(!ajustes_cw_retomar_auto() && valor[AJ_CW_RETOMAR_AUTO] == 1);
+  assert(!uxDiferente(AJ_CW_RETOMAR_AUTO));
   assert(ajustes_cw_retomar_auto_definir(1));
   ajustes_dir(dir);
   assert(ajustes_cw_retomar_auto() && !ajustes_cw_ok_toca());
@@ -590,7 +614,9 @@ int main(void) {
   snprintf(temporario, sizeof temporario, "%s/ajustes.tmp", dir);
   assert(mkdir(temporario, 0700) == 0);
   assert(!ajustes_cw_retomar_auto_definir(1));
-  assert(!ajustes_cw_retomar_auto());
+  assert(!ajustes_cw_retomar_auto() && valor[AJ_CW_RETOMAR_AUTO] == 1);
+  assert(!definirValorDireto(AJ_CW_RETOMAR_AUTO, 0));
+  assert(!ajustes_cw_retomar_auto() && valor[AJ_CW_RETOMAR_AUTO] == 1);
   assert(rmdir(temporario) == 0);
   ajustes_dir(dir);
   assert(!ajustes_cw_retomar_auto());

@@ -26,6 +26,7 @@ typedef struct {
 // --- de juntos.c -----------------------------------------------------------------------
 void juntosui_convite(const JuntosConvite *c);
 void juntosui_convites_limpar(void);
+void juntosui_convite_falhou(const char *id);
 void juntosui_convite_confirmado(const char *id);
 void juntosui_evento(const JsEvento *e);
 void juntosui_erro(const char *k);

@@ -121,6 +121,7 @@ void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
 // A camada de leitura das folhas do player no Vidro (DxJ6l): $glass-island a 58 %
 // e a luz do canto, por cima do desfoque. No Solido e nos efeitos leves, nada.
 void plrui_folha_leitura(GfxRect r, float raioPx, float a);
+void plrui_folha_tampa(float a);   // antes do vidro da folha; o par de plrui_folha_leitura
 
 // TRILHO FINO (4 px, .trilho): carregando, Seekr carregando, lembrete.
 // `cr/cg/cb` < 0 = acento.
@@ -139,6 +140,14 @@ void plrui_respira_cor(float cx, float cy, float d, Uint32 agora, float a, unsig
 
 // Separador vertical da pilula (1 x 22, branco 18%).
 void plrui_sep(float x, float yc, float a);
+
+// Alfa do texto de APOIO (o que nao e branco cheio) sobre o vidro. Em HDR a interface toda baixa
+// por gfx_hdr_ui e o apoio de 66% caia de 5,0:1 para 3,6:1. Aqui ele sobe o que o HDR desceu, e le
+// perto do SDR; acima de uns 76% satura em 100%. O texto principal nao muda e em SDR nada muda. NUVIO_OPT_OFF=apoiohdr desliga.
+float plrui_apoio(float al);
+// Mancha escura e macia atras de uma linha de texto que cai direto no video, sem vidro. Some em
+// cena escura. DESLIGADA ate o dono escolher: so desenha com NUVIO_OPT_ON=sombratexto.
+void plrui_sombra_texto(float x, float y, float w, float h, float a);
 
 // Tempo "1:12:40" / "32:28" (sem hora quando menor que uma hora).
 void plrui_tempo(char *b, size_t n, double seg);

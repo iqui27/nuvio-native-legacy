@@ -10,6 +10,9 @@
 #undef main
 void ajustes_edicao_encerrar(void) {}
 int ajustes_migrar_escopo(void) { return 0; }
+void introcontrib_definir_introdb_conta(const char *s) { (void)s; }
+void mdbponte_iniciar(void) {}
+int contalib_mantidos_contar(const char *j) { (void)j; return 0; }
 void diario_dono(const char *s) { (void)s; }
 void diario_esquecer(void) {}
 void g5ui_forget(void) {}
@@ -26,6 +29,9 @@ void trava_esquecer(void) {}
 
 static int perfilTeste = 1, trocaResposta, paginaStatus, paginaN;
 static int vistosTeste, repeatPage;
+#include "../src/contalib.h"
+// Conta grande de verdade: `paginasCheias` paginas inteiras e uma de `restoPagina`.
+static int paginasCheias, restoPagina;
 static char *paginaTeste;
 static int leiturasBibTeste, bibAtivaTeste = 900, podasTeste;
 // Espelho vivo da biblioteca em memoria (#639): itens da conta que uma copia
@@ -51,6 +57,19 @@ char *sessao_tabela(const char *t, const char *q, int *st) {
   return r;
 }
 char *sessao_rpc(const char *funcao, const char *corpo, int *st) {
+  if (paginasCheias && !strcmp(funcao, "sync_pull_library")) {
+    int i, k = paginaN < paginasCheias ? CONTALIB_PAGINA : restoPagina;
+    char *r = malloc((size_t)k * 1100 + 3), *z = r;
+    paginaN++;
+    *z++ = '[';
+    // ~1 KB por linha, como uma linha real com poster, fundo e generos.
+    for (i = 0; i < k; i++)
+      z += sprintf(z, "%s{\"content_id\":\"tt%07d\",\"added_at\":%d,\"description\":\"%0950d\"}",
+                   i ? "," : "", (paginaN - 1) * CONTALIB_PAGINA + i + 1, i + 1, 0);
+    strcpy(z, "]");
+    *st = 200;
+    return r;
+  }
   if (paginaTeste && !strcmp(funcao, vistosTeste ? "sync_pull_watched_items" : "sync_pull_library")) {
     if (paginaN++ && !repeatPage) { *st = paginaStatus; return strdup("falha de pagina"); }
     *st = 200;
@@ -68,6 +87,7 @@ uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t geracao) { return geracao == perfis_sessao_geracao(); }
 int perfis_sessao_travar(uint64_t geracao) { return perfis_sessao_atual(geracao); }
 void perfis_sessao_destravar(void) {}
+int perfis_sessao_tentar(uint64_t geracao) { return perfis_sessao_travar(geracao); }
 int sessao_identidade_local_copiar(char *usuarioOut, size_t nUsuario, char *jwt, size_t nJwt) {
   (void)nUsuario; (void)nJwt;
   usuarioOut[0] = jwt[0] = 0;
@@ -116,6 +136,7 @@ void xtream_fontes_invalidar(void) {}
 
 // Os pontos de cache sao estaticos; incluir a implementacao permite controlar
 // a resposta no instante preciso, sem sleeps nem corrida entre fios do teste.
+#include <time.h>
 #include "../src/sync.c"
 #include "nvtmp.h"
 
@@ -195,6 +216,25 @@ static void paginaIncompleta(int vistos, int st, int temCopia) {
   paginaIncompletaEspelho(vistos, st, temCopia, 0);
 }
 
+// Conta com mais de 2000 salvos, nenhuma pagina falhando: a biblioteca chega.
+static void contaGrande(int cheias, int resto) {
+  char *b = NULL;
+  clock_t t0;
+  int n;
+  cicloTeste();
+  paginaN = 0;
+  paginasCheias = cheias;
+  restoPagina = resto;
+  t0 = clock();
+  n = puxarBiblioteca(1, &b);
+  printf("conta grande: %d linhas, %zu bytes, %ld ms\n", n, b ? strlen(b) : 0,
+         (long)((clock() - t0) * 1000 / CLOCKS_PER_SEC));
+  confere("conta acima de 2000 salvos recebe a biblioteca inteira",
+          n == cheias * CONTALIB_PAGINA + resto && b != NULL);
+  paginasCheias = 0;
+  free(b);
+}
+
 int main(void) {
   int t;
   unsigned anterior;
@@ -233,6 +273,9 @@ int main(void) {
   paginaIncompleta(0, 400, 1);
   repeatPage = 1;
   paginaIncompleta(0, 200, 1);
+  repeatPage = 0;
+  contaGrande(4, 300);
+  contaGrande(19, 499);
   printf("%s\n", falhas ? "FALHOU" : "PASSOU");
   return falhas ? 1 : 0;
 }

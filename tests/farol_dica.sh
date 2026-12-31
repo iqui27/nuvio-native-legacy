@@ -7,7 +7,8 @@
 #          arranque sem queimar cota, virada diaria na mesma cena, serie fora
 #          do catalogo, coluna 0, foco, acao: nada, OK, Voltar longo, reduzido.
 # Parte 3: despacho real de src/app.c (abrirTitulo + home_pediu_abrir +
-#          home_pediu_tocar) para serie/filme fora do catalogo sem arte.
+#          home_pediu_tocar), Continuar imediato e espera de metadados.
+# Parte 4: troca de catalogo entre leituras durante a abertura da ficha.
 #
 #   TMPDIR=... bash tests/farol_dica.sh                          (normal)
 #   TMPDIR=... SANITIZE=1 bash tests/farol_dica.sh               (ASan+UBSan)
@@ -23,7 +24,25 @@ cd "$(dirname "$0")/.."
 CC_BIN="${CC:-cc}"
 SAN="${SANITIZE:-0}"
 flags=()
-politica_srcs=(src/sensepolitica.c src/senseregras.c)
+politica_srcs=(src/sensepolitica.c src/senseregras.c tests/farol_dica_ambiente.c)
+if [ "$(uname -s)" = Darwin ]; then
+  gc_flags=(-Wl,-dead_strip)
+  # ld64 exige permissao para deixar ausentes os simbolos fracos da Home.
+  # Sem o cartao opcional do Sense, o OK usa o despacho direto do Farol.
+  opcionais=(
+      desc_localizar_destaque farol_motivos farol_registrar_aberta farol_trocar_titulos
+      farolfio_de farolsinal_uso_limpar_alvo sensecard_abrir sensecard_largura
+      sensecard_pediu sensefio_aceso sensefio_apagar sensefio_mostrar sensefio_passo
+      sensepag_abrir sensepag_pediu usofil_abriu usofil_na_home usofil_parou usofil_passo
+  )
+  for simbolo in "${opcionais[@]}"; do
+    gc_flags+=("-Wl,-U,_$simbolo")
+  done
+  sdl_inc=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+else
+  gc_flags=(-Wl,--gc-sections)
+  sdl_inc=(-I/usr/include/SDL2)
+fi
 if [ "$SAN" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 elif [ "$SAN" = thread ]; then
@@ -45,29 +64,23 @@ trap 'rm -rf "$work"' EXIT
   src/farolrec.c src/farolgosto.c src/farolficha.c src/farolinfo.c \
   src/farolacha.c src/avisodisp.c src/catalogo.c src/progresso.c \
   src/salvos.c src/diario.c src/diarionomes.c src/jsw.c src/dados.c src/js.c src/mapa.c \
-  -Isrc -O1 -g -pthread -lm \
+  -Isrc "${sdl_inc[@]}" -O1 -g -pthread -lm \
   -Wall -Wno-deprecated-declarations -Wno-unused-function \
   -o "$bin1"
 NUVIO_DADOS="$work/d1" "$bin1"
 
-# Partes 2 e 3: integracao real com src/home.c + src/homeassistiu.c + despacho
+# Partes 2 a 4: integracao real com src/home.c + src/homeassistiu.c + despacho
 # real de src/app.c (normal e ASan+UBSan; TSan pula porque home.c usa SDL/estado
 # de fio unico — a concorrencia foi coberta na Parte 1).
 if [ "$SAN" != thread ]; then
-  if [ "$(uname -s)" = Darwin ]; then
-    gc_flags=(-Wl,-dead_strip)
-    sdl_inc=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
-  else
-    gc_flags=(-Wl,--gc-sections)
-    sdl_inc=(-I/usr/include/SDL2)
-  fi
   home_srcs=(
+    "${politica_srcs[@]}"
     tests/amigosfil_stub.c
     src/faroldica.c src/farolcena.c src/farolpeca.c src/faroltexto.c
     src/farolrec.c src/farolgosto.c src/farolficha.c src/farolinfo.c
     src/farolacha.c src/avisodisp.c src/catalogo.c src/progresso.c
     src/salvos.c src/diario.c src/diarionomes.c src/jsw.c src/dados.c src/js.c src/mapa.c
-    src/homeassistiu.c
+    src/homeassistiu.c src/proximo.c
     src/focus.c src/posterprov.c src/redeurl.c
     src/colecoes.c src/catordem.c src/fileiras.c src/homefil.c
     src/artehero.c src/cwordem.c src/cwretido.c src/curadoria.c
@@ -76,7 +89,7 @@ if [ "$SAN" != thread ]; then
 
   "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_MAPA_PURO -DCURADORIA_TESTE \
     -ffunction-sections -fdata-sections "${gc_flags[@]}" \
-    tests/farol_dica_home.c "${home_srcs[@]}" "${politica_srcs[@]}" \
+    tests/farol_dica_home.c "${home_srcs[@]}" \
     -Isrc "${sdl_inc[@]}" -O1 -g -pthread -lm \
     -Wall -Wno-deprecated-declarations -Wno-unused-function \
     -o "$bin2"
@@ -88,9 +101,18 @@ from pathlib import Path
 import sys
 
 app = Path('src/app.c').read_text()
-p_ini = app.index('// Pending P2 Farol Tocar execution')
+def trecho(inicio, fim):
+    i = app.index(inicio)
+    return app[i:app.index(fim, i)]
+
+# A Home, os links e a ficha compartilham o mesmo pedido de Continuar.
+# Extraia inclusive o ciclo, a sessao e o prazo usados pelo app.
+rotas = trecho('static int cwTocarT, cwTocarE;', '// O mesmo tipo: o mesmo texto')
+rotas += trecho('static int homeAcaoDet = -1;', 'static int senseFontes;')
+rotas += trecho('static int cwRetomar;', '// Episode the source sheet')
+p_ini = app.index('static int cwEspera;')
 p_fim = app.index('\nstatic pthread_t fioFonte;', p_ini)
-farol_pend_blk = app[p_ini:p_fim]
+farol_pend_blk = rotas + app[p_ini:p_fim]
 
 a_ini = app.index('static int podeAbrirPorIndice(const CatItem *c) {')
 a_fim = app.index('\nstatic int abrirPorIndice(int i) {', a_ini)
@@ -102,7 +124,9 @@ abrir_idx_fn = app[ai_ini:ai_fim]
 
 tr_ini = app.index('static void trocaDeTituloSeSolicitada(void) {')
 tr_fim = app.index('\n// EXTRAS DE LEGENDA', tr_ini)
-troca_fn = app[tr_ini:tr_fim]
+troca_fn = trecho('// ASSISTIR assíncrono', '// LINK EXTERNO')
+troca_fn += trecho('static unsigned cwEsperaCiclo;', 'static void tocarPorId(')
+troca_fn += app[tr_ini:tr_fim]
 
 il_ini = app.index('    if (o && qual == ILHA_VIVO && !ilhacart_vivo_vale(&ic))')
 il_fim = app.index('\n  }\n  { DeepLink dl;', il_ini)
@@ -129,7 +153,7 @@ dd_ini = app.index('  { DeepLink dl;')
 dd_fim = app.index('\n  // Da pagina do titulo', dd_ini)
 deeplink_dispatch_blk = app[dd_ini:dd_fim] + '\n'
 
-e_ini = app.index('  if (cwEspera) {\n    if (!detail_aberto()')
+e_ini = app.index('  if (cwEspera == 3) creditoEsperar();')
 e_fim = app.index('\n  legendasDaFonte();', e_ini)
 espera_blk = app[e_ini:e_fim] + '\n'
 
@@ -173,15 +197,16 @@ PY
   NUVIO_DADOS="$work/d3" "$bin3"
 
   if [ "$(uname -s)" != Darwin ]; then
-    bin4="$work/toctou"
-    "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_MAPA_PURO -DCURADORIA_TESTE \
-      -ffunction-sections -fdata-sections "${gc_flags[@]}" -Wl,--wrap=cat_item \
-      tests/farol_dica_toctou.c src/deeplink.c "${home_srcs[@]}" \
-      -I"$work" -Isrc "${sdl_inc[@]}" -O1 -g -pthread -lm \
-      -Wall -Wno-deprecated-declarations -Wno-unused-function \
-      -o "$bin4"
-    NUVIO_DADOS="$work/d4" "$bin4"
+    gc_flags+=(-Wl,--wrap=cat_item)
   fi
+  bin4="$work/toctou"
+  "$CC_BIN" ${flags[@]+"${flags[@]}"} -DNV_MAPA_PURO -DCURADORIA_TESTE \
+    -ffunction-sections -fdata-sections "${gc_flags[@]}" \
+    tests/farol_dica_toctou.c src/deeplink.c "${home_srcs[@]}" \
+    -I"$work" -Isrc "${sdl_inc[@]}" -O1 -g -pthread -lm \
+    -Wall -Wno-deprecated-declarations -Wno-unused-function \
+    -o "$bin4"
+  NUVIO_DADOS="$work/d4" "$bin4"
 fi
 
 echo "farol_dica: tudo ok"

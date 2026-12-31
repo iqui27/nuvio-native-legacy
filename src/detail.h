@@ -64,7 +64,11 @@ int  detail_indice(void);
 // Temporada e episodio em foco (1 = ha episodio; 0 = titulo sem episodios).
 int  detail_ep_foco(int *temporada, int *episodio);
 void detail_selecionar_episodio(int temporada, int episodio);
+const char *detail_fala_pendente(void);  // ler antes de consumir o pedido
 int  detail_pediu_reproduzir(void);   // consome o pedido
+// Consultar antes de consumir. O Retomar do primario expira se mudar o perfil,
+// a pagina, a obra ou o episodio. A confirmacao conserva o alvo travado.
+int  detail_retomar_explicito(void);
 void detail_pedir_reproduzir(void);   // arma o pedido (OK no card de retomada)
 // True while an explicit Detail-screen playback request (Play / Start Over) is pending.
 int  detail_pedido_usuario_pendente(void);
@@ -110,6 +114,13 @@ int  detail_pediu_marcar(void);       // botao "+"
 enum { DETAIL_BARRA_FONTES, DETAIL_BARRA_TRAILER, DETAIL_BARRA_VISTO, DETAIL_BARRA_LISTA };
 void detail_acao_barra(int acao);
 int  detail_trailer_a_caminho(void);  // 1 enquanto o trailer do titulo aberto ainda pode chegar (nada a tocar por ora)
+#ifdef NV_ANDROID
+// A ficha conhece a origem do trailer. O app valida a fonte e o perfil antes
+// de pedir o video de volta. O token identifica o buffer desta mesma escolha.
+void detail_trailer_preparo(unsigned token);
+int  detail_trailer_prioriza_play(void);
+int  detail_trailer_ceder_preparo(unsigned token);
+#endif
 #ifdef NV_SHOT_HOOKS
 // Capturas: o que tem o foco AGORA na pagina, como a pessoa o ve (rotulo ja
 // traduzido; "" quando nada e focavel: leitor, trailer em tela cheia, transicao;

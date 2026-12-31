@@ -159,15 +159,9 @@ void plrilha_shot_reset(void) {
 // final crava o valor exato (nenhum quadro passa do alvo, nem de leve).
 #define MOLA_Z_FIRME 1.0f
 static float molaFirme(float *v, float x, float alvo, float dt) {
-  int k;
   float ini = x - alvo;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = MOLA_W * MOLA_W * (alvo - x) - 2.0f * MOLA_Z_FIRME * MOLA_W * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
+  x = anim_mola_ilha(v, x, alvo, dt, MOLA_W, MOLA_Z_FIRME);
   if (ini * (x - alvo) < 0.0f || (fabsf(x - alvo) < 0.05f && fabsf(*v) < 0.5f)) { *v = 0.0f; return alvo; }
   return x;
 }
@@ -325,6 +319,8 @@ static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
 #define D21_ICONE_VAO 12.0f
 #define D21_TXT       TXT_PAPEL_BODY_L
 #define D21_SEP_VAO   15.0f
+// A tinta do "Termina as" e so da hora: mexer nela nao toca no texto dos botoes.
+#define HORA_FIM_A    GFX_TOK_A(NV_C_GLASS_FG_66)
 #define D21_SALA_VAO  10.0f
 static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   char h[16], fim[RELOGIO_FIM_MAX];
@@ -577,7 +573,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
               fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
       x += D21_SALA_VAO * 2.0f + 1.0f;
     } else if (desenhou) x += 16.0f;
-    txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * plrui_apoio(HORA_FIM_A));
 #ifdef NV_SHOT_HOOKS
     shotFimX = x + (float)lf.w;
     shotTemFim = 1;
@@ -656,7 +652,7 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     x += 12.0f;
     plrui_sep(x, yc, a);
     x += 1.0f + 12.0f;
-    txt_desenhar_alpha(L->fim, x, yc - (float)L->fim.h * 0.5f + 1.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    txt_desenhar_alpha(L->fim, x, yc - (float)L->fim.h * 0.5f + 1.0f, a * plrui_apoio(HORA_FIM_A));
     x += (float)L->fim.w;
   }
   if (L->temVel) {
@@ -812,6 +808,14 @@ static void cartaoCentro(Uint32 agora) {
     gfx_recorte(R.x, R.y, R.w, R.h);
     if (c->corpo && cenCorpoA > 0.01f) c->corpo(F, cenCorpoA * cenA, c->u);
     gfx_sem_recorte(); }
+}
+
+typedef struct { GfxRect r; float raioPx, a, leitura; int semSombra; } PlacaFolha;
+static void placaFolha(void *v) {
+  const PlacaFolha *d = v;
+  plrui_folha_tampa(d->leitura);
+  plrui_material_s(d->r, d->raioPx, 0, d->a, d->semSombra);
+  plrui_folha_leitura(d->r, d->raioPx, d->leitura);
 }
 
 void plrilha_desenhar(Uint32 agora) {
@@ -1067,6 +1071,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // sai de cena SEM o recorte do relogio/avatar (o "fantasma" 1:58 21:20 A).
     int conteudoVivo = quer || voltando || vol.on || (temUlt && corpoA > 0.01f);
     float raioPx = h * 0.5f;
+    int placaPronta = 0;
     cresce = anim_clamp((h - pilH) / 120.0f, 0.0f, 1.0f);
     if (raioPx > RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce))
       raioPx = RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce);
@@ -1083,7 +1088,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
                          0.42f * A, R, raioPx, A);
         gfx_vidro_sem_aro = 1;
       }
-      if (!d21Pilula && layout_tv_ativo() && !ajustes_vidro() && !temUlt)
+      // A placa das folhas (com a camada de leitura) e o que mais pesa sobre o video.
+      placaPronta = !d21Pilula && layout_tv_ativo() && ajustes_vidro() && temUlt && (ult.folha || ult.tituloP5c) &&
+                    !(ult.folha && ult.baixa) && !ult.cabecalhoPilula && !ult.modal && !ult.video && corpoA > 0.01f;
+      if (placaPronta) {
+        PlacaFolha d = { R, raioPx, A, A * corpoA, ult.semSombra };
+        gfx_cena_sobre_video(GFX_CENA_FOLHA, placaFolha, &d);
+      } else if (!d21Pilula && layout_tv_ativo() && !ajustes_vidro() && !temUlt)
         ilha_material_solido(R, raioPx / R.h, 0.0f, A);
       else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
       else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, d21Pilula || (temUlt && ult.semSombra));
@@ -1107,7 +1118,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     } else if (temUlt && ult.cabecalhoPilula && corpoA > 0.01f) {
       // A conversa da Plateia pode cair sobre uma cena clara do filme.
       gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.35f * A * corpoA);
-    } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
+    } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f && !placaPronta) plrui_folha_leitura(R, raioPx, A * corpoA);
 
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);
     gfx_recorte(R.x, R.y, R.w, R.h);
@@ -1206,12 +1217,12 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         }
       }
       if (conteudoVivo && p->direita && k > 0.0f)
-        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (p->cabFontes ? 1.0f : 140.0f / 255.0f));
+        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (p->cabFontes ? 1.0f : plrui_apoio(140.0f / 255.0f)));
       else if (conteudoVivo && titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
         float max = alvoW - L.w - 28.0f - ie - 24.0f - (bordaD - 28.0f);
         if (max > 40.0f) {
           TxtLinha t = txt_linha_corta(TXT_G19M, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, max);
-          txt_desenhar_alpha(t, R.x + ie, yc - (float)t.h * 0.5f + 1.0f, A * k * (200.0f / 255.0f));
+          txt_desenhar_alpha(t, R.x + ie, yc - (float)t.h * 0.5f + 1.0f, A * k * plrui_apoio(200.0f / 255.0f));
         }
       }
       if (!p->semDivisor && !p->tituloP5c && h > CAB_H + 4.0f && dsP == DS_DESLIGADO)

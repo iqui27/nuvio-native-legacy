@@ -33,6 +33,7 @@
 #include "juntos.h"
 #include "janela_recorte.h"
 #include "video.h"
+#include "atrasoaudio.h"
 #include "trailer.h"
 #include "player.h"
 #include "mediaurl.h"
@@ -51,6 +52,7 @@
 #include "audioext.h"
 #include "dts/dts_match.inc"
 #include "streamfitpassiva.h"
+#include "streamfit.h"
 #include "legsync.h"
 #ifdef LEGSYNC_AUDIO_TRECHOS
 #include "addons.h"
@@ -370,6 +372,59 @@ static void kEscolher(int tipo, int idx) {
   fimChamada(env);
 }
 
+// Até o primeiro callback completo a rota é desconhecida. A UI consulta só
+// este espelho, inclusive antes da leitura antecipada das legendas MKV.
+static atomic_int preparoRede;
+// Só o fio da UI lê as preferências e a taxa pedida. A confirmação de
+// partida no Media3 compara a geração uma única vez, sem acessar a UI.
+static atomic_uint partidaGeracao;
+JNIEXPORT jboolean JNICALL
+Java_space_nuvio_nativelegacy_NvPlayer_nativePartidaPermitida(JNIEnv *env, jclass cls, jint geracao) {
+  (void)env; (void)cls;
+  return geracao > 0 && atomic_load_explicit(&partidaGeracao, memory_order_acquire) == (unsigned)geracao
+    ? JNI_TRUE : JNI_FALSE;
+}
+int video_android_preparo_permitido(void) {
+  return atomic_load_explicit(&preparoRede, memory_order_acquire);
+}
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_NvPlayer_nativePreparoRede(JNIEnv *env, jclass cls, jboolean permite) {
+  (void)env; (void)cls;
+  atomic_store_explicit(&preparoRede, permite == JNI_TRUE, memory_order_release);
+}
+
+// Uma consulta por abertura elegível, depois de conhecer o host final.
+// Apenas a janela de transferência do próprio player, nunca um speed test.
+static int partidaKbps(uint64_t rede, const char *origem, uint64_t agoraMs) {
+  const char *host = !origem ? NULL : !strncmp(origem, "https://", 8) ? origem + 8 :
+                     !strncmp(origem, "http://", 7) ? origem + 7 : NULL;
+  StreamfitFoto foto;
+  if (!rede || !agoraMs || !host || !*host || strpbrk(host, "/?#@")) return 0;
+  streamfit_foto(&foto, agoraMs);
+  if (foto.rede != rede) return 0;
+  for (int i = 0; i < foto.n; i++) {
+    const StreamfitHost *h = foto.hosts + i;
+    if (strcmp(host, h->host)) continue;
+    // medidaMs é o fim do último intervalo da janela. PassivoMedidor
+    // descarta amostras com mais de 120 s ao publicar. Aqui limitamos
+    // separadamente a idade da janela desde seu último intervalo.
+    if (h->origem != SF_ORIGEM_PASSIVA || h->amostras < 10 ||
+        !h->medidaMs || h->medidaMs > agoraMs || agoraMs - h->medidaMs > 120000) return 0;
+    return h->sustentadoKbps;
+  }
+  return 0;
+}
+JNIEXPORT jint JNICALL
+Java_space_nuvio_nativelegacy_NvPlayer_nativePartidaKbps(JNIEnv *env, jclass cls, jlong rede, jstring origem) {
+  (void)cls;
+  if (rede <= 0 || !origem || !video_android_preparo_permitido()) return 0;
+  const char *u = (*env)->GetStringUTFChars(env, origem, NULL);
+  if (!u) return 0;
+  int kbps = partidaKbps((uint64_t)rede, u, streamfit_agora_ms());
+  (*env)->ReleaseStringUTFChars(env, origem, u);
+  return (jint)kbps;
+}
+
 static int precarregarVideo(const char *url, const char *cab, double segundos,
                             double pct, int buffer, int cacheMb, unsigned token,
                             const char *idiomaAudio, int kbps, int proximo) {
@@ -377,7 +432,8 @@ static int precarregarVideo(const char *url, const char *cab, double segundos,
   jmethodID metodo;
   jstring u, c, a;
   int inicioMs, fracao, ok;
-  if (!url || !*url || !token || token > INT_MAX || xtream_url_limitada(url)) return 0;
+  if (!video_android_preparo_permitido() || !url || !*url || !token ||
+      token > INT_MAX || xtream_url_limitada(url)) return 0;
   env = ambiente();
   metodo = proximo ? mPrepararProximo : mPreparar;
   if (!env || !metodo || !mPrepararEstado || !mCancelarPreparo || !mAbrirPreparada) return 0;
@@ -673,6 +729,7 @@ static Uint64 posAmostraEm;
 // mudar o tempo e o Media3 segue em 1x, sem erro — nao provado em TV.
 static volatile int velPedida = 100, velEnviada = 100, velRecusada;
 static _Atomic Uint32 bufferDesde, tocandoDesde;
+static _Atomic int tocandoVisto;  // O primeiro EV_TOCANDO pode chegar no tick zero.
 static Uint32 liveRequestDesde;
 static int liveRequestIniciado;
 extern int player_eh_canal(void);
@@ -1186,6 +1243,17 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixa(JNIEnv
   }
 }
 
+// Publica só a identidade. A memória do perfil fica no fio SDL, fora do JNI.
+#ifdef NV_ATRASO_MEM
+static _Atomic uint64_t faixaAtraso;
+uint64_t video_audio_atraso_faixa(void) { return faixaAtraso; }
+static void publicarFaixaAtraso(void) {
+  faixaAtraso = listaDoador ? 0 : atrasoIdFaixa(video_audio(audioAtual));
+}
+#else
+static void publicarFaixaAtraso(void) {}
+#endif
+
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JNIEnv *env, jclass cls, jint selAudio, jint selLeg) {
   // Lista de legendas VAZIA mandada com a de audio ja existente = releitura so
   // do audio (HLS que publica as faixas depois de tocar): a legenda que o app
@@ -1200,6 +1268,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JN
     nAudio = nNovasA; nNovasA = nNovasL = 0;
     listaDoador = selLeg == -2;
     audioAtual = selAudio >= 0 ? selAudio : 0;
+    publicarFaixaAtraso();
     return;
   }
   listaDoador = 0;
@@ -1211,6 +1280,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JN
     nLeg = nNovasL;
   }
   nAudio = nNovasA;
+  publicarFaixaAtraso();
   nNovasA = nNovasL = 0;
   printf("[video] faixas: %d audio, %d legenda\n", nAudio, nLeg);
   fflush(stdout);
@@ -1527,7 +1597,13 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(JNIEn
   (void)env; (void)cls;
   switch (tipo) {
     case EV_PRONTO:  if (!prontoLoad) marco("video: pronto (android)"); durMs = a; prontoLoad = 1; break;
-    case EV_TOCANDO: tocando = 1; bufferando = 0; pausaVista = 0; if (!tocandoDesde) tocandoDesde = SDL_GetTicks() | 1; break;
+    case EV_TOCANDO:
+      if (!tocandoVisto) {
+        tocandoDesde = SDL_GetTicks();
+        tocandoVisto = 1;
+      }
+      tocando = 1; bufferando = 0; pausaVista = 0;
+      break;
     case EV_PAUSADO: tocando = 0; if (pausaPedida) pausaVista = 1; break;
     case EV_FIM:     terminou = 1; tocando = 0; break;
     // Sem `falhou` aqui: o video_bombear decide entre reconectar e desistir.
@@ -1542,7 +1618,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(JNIEn
       if (a < 100) {
         pthread_mutex_lock(&travaStats);
         int antes = redeFit.sinal;
-        if (!bufferando && prontoLoad && tocandoDesde && SDL_GetTicks() - acaoMs > 3000u)
+        if (!bufferando && prontoLoad && tocandoVisto && SDL_GetTicks() - acaoMs > 3000u)
           redefit_rebuffer(&redeFit, SDL_GetTicks());
         printf("[rede] buffering mbps=%.1f loading_s=%d/%d buffer_ms=%d declared_kbps=%d min_ms=%d max_ms=%d max_mb=%d rebuffers=%d\n",
                redeMbps, redeFit.cargaUlt, REDEFIT_JANELA_S,
@@ -1610,7 +1686,7 @@ static int abrirSessao(int inicioMs, int fracao) {
   pthread_mutex_lock(&travaAmostra);
   posAmostraMs = 0; posAmostraEm = nv_ticks64();
   pthread_mutex_unlock(&travaAmostra);
-  tocandoDesde = 0; semDecoderAudio = 0;
+  tocandoVisto = 0; semDecoderAudio = 0;
   pausaVista = 0;
   pausaPedida = juntos_precarregando();
   hdrAtual = "none"; dvAtual = atmosAtual = 0;
@@ -1621,10 +1697,17 @@ static int abrirSessao(int inicioMs, int fracao) {
   pthread_mutex_unlock(&travaStats);
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; legAte = 0;
   nNovasA = nNovasL = 0; listaDoador = 0;
+  publicarFaixaAtraso();
   prevista = 0;
   temEnv = 0;   // a SurfaceView nova ainda nao recebeu janela nenhuma
   if (!travaLeg) travaLeg = SDL_CreateMutex();
   unsigned geracao = novaRetomada(-1, 1, NULL);
+  // O valor em MiB pode ter caído para zero por falta de RAM mesmo com
+  // tamanho manual. A taxa pedida só chega ao Media3 depois de READY.
+  int automatica = playerSessao && !preparado && !inicioMs && !fracao && !recon.tentativa &&
+      recarregarPausa < 0 && ajustes_buffer_preset() == 0 &&
+      video_velocidade_atual() == 100 && video_taxa_efetiva() == 100;
+  atomic_store_explicit(&partidaGeracao, automatica ? geracao : 0u, memory_order_release);
   env = ambiente();
   if (!env) { falhou = 1; printf("[video] android: NvPlayer indisponivel\n"); fflush(stdout); return 0; }
   // F07: the cache limit is sticky in Kotlin (read at each open), so it only
@@ -1844,6 +1927,7 @@ int  video_reconectando(void) {
 void video_bombear(void) {
   double pos = video_pos();
   int rate = video_taxa_efetiva();
+  if (!prontoLoad && rate != 100) atomic_store_explicit(&partidaGeracao, 0u, memory_order_release);
   int eraRecarga = recarregarPausa >= 0;
   if (recarregarPausa >= 0) {
     if (falhou || terminou || !video_ativo()) recarregarPausa = -1;
@@ -1946,6 +2030,7 @@ static int soltarDepois;
 void video_android_soltar_depois(int sim) { soltarDepois = sim; }
 void video_parar(void) {
   int estavaAtivo = 0, depois = soltarDepois;
+  atomic_store_explicit(&partidaGeracao, 0u, memory_order_release);
   soltarDepois = 0;
   novaRetomada(-1, 0, &estavaAtivo);
   capmkv_zerar();   // fio de capitulos em voo nao alimenta o proximo titulo
@@ -2159,8 +2244,9 @@ int  video_pronto(void) {
   Uint32 desde;
   if (!prontoLoad) return 0;
   if (primeiroQuadro) return 1;
+  if (!tocandoVisto || !tocando) return 0;
   desde = tocandoDesde;
-  return desde && tocando && SDL_GetTicks() - desde >= ANDROID_FURO_PRAZO_MS;
+  return SDL_GetTicks() - desde >= ANDROID_FURO_PRAZO_MS;
 }
 int  video_ativo(void) {
   int a;
@@ -2254,6 +2340,7 @@ int  video_legenda_atual(void) { return legAtual; }
 void video_escolher_audio(int i) {
   if (i < 0 || i >= nAudio) return;
   audioAtual = i;
+  publicarFaixaAtraso();
   acaoMs = SDL_GetTicks();   // the switch rebuffers: not a network stall
   // The rows are the other file's tracks: this title's choice and the series'.
   if (listaDoador) {
@@ -2317,7 +2404,10 @@ int  video_largura(void) { return largura; }
 int  video_altura(void) { return altura; }
 int  video_pode_forcar_sdr(void) { return 0; }
 int  video_velocidade_suportada(void) { return mVelocidade != NULL && !velRecusada; }
-void video_velocidade(int c) { if (!velRecusada) velPedida = (c <= 0 || c > 400) ? 100 : c; }
+void video_velocidade(int c) {
+  if (!velRecusada) velPedida = (c <= 0 || c > 400) ? 100 : c;
+  if (velPedida != 100) atomic_store_explicit(&partidaGeracao, 0u, memory_order_release);
+}
 int  video_velocidade_atual(void) { return velRecusada ? 100 : velPedida; }
 void video_velocidade_recusada(void) { velRecusada = 1; velPedida = 100; }   // o bombear manda o 100
 // The Android bridge decodes to PCM at non-normal speeds, restoring encoded
@@ -2333,7 +2423,7 @@ int  video_velocidade_bloqueada(void) { return 0; }
 // it is available only after a normal PCM AudioTrack is confirmed. Unknown
 // output, bitstream, offload and tunneling suspend the value because those
 // paths are outside the validated path; the request comes back with PCM and is
-// forgotten only for a new title (faixas.c).
+// faixas.c restores the local request for the current profile, title and track.
 #ifndef NV_ANDROID_AUDIO_DELAY_EXPERIMENT
 #define NV_ANDROID_AUDIO_DELAY_EXPERIMENT 0
 #endif

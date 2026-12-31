@@ -71,6 +71,12 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 __attribute__((weak)) int idcanal_curto(const char *id, char *dst, size_t n) {
   (void)id; (void)dst; (void)n; return 0;
 }
+// Mesmo motivo: o pais vem de src/ondever.c. Sem ele nao ha pais, e o selo
+// "onde assistir" fica vazio em vez de supor um.
+__attribute__((weak)) void ondever_pais(char *out, unsigned capacity) {
+  if (out && capacity) out[0] = 0;
+}
+#include "ondever.h"
 #include "cwfrente.h"
 #include "servidores.h"
 #include "plex.h"
@@ -239,12 +245,31 @@ static char tmdbChave[64];
 static char tmdbChavePacote[64];
 static char dirArteDesc[512];
 
+static int (*posterAtivo)(void);
+static DescGuardarPoster guardarPoster;
+
+void desc_definir_poster_tmdb(int (*ativo)(void), DescGuardarPoster guardar) {
+  posterAtivo = ativo;
+  guardarPoster = guardar;
+}
+
+const char *desc_poster_idioma(void) {
+  if (!posterAtivo || !posterAtivo() || !desc_chave_tmdb()[0]) return NULL;
+  return desc_tmdb_idioma();
+}
+
 void desc_tmdb_definir(const char *chave) {
-  if (!chave || !*chave) return;
+  if (!chave) return;
+  // A conta ficou sem chave propria: vale de novo a do pacote.
+  if (!*chave) { snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote); return; }
   // Toda chamada aqui e da API v3 (?api_key=). A conta pode trazer um token v4
   // (JWT "eyJ...", ~200 caracteres): posto em api_key da 401 em tudo — MEDIDO
   // na TV — e nem cabe no campo. Fica a chave do pacote.
-  if (strlen(chave) != 32 || !strncmp(chave, "eyJ", 3)) { printf("[desc] tmdb: chave da conta nao e v3, ignorada\n"); return; }
+  if (strlen(chave) != 32 || !strncmp(chave, "eyJ", 3)) {
+    snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote);
+    printf("[desc] tmdb: chave da conta nao e v3, ignorada\n");
+    return;
+  }
   snprintf(tmdbChave, sizeof tmdbChave, "%s", chave);
   printf("[desc] tmdb: chave da conta\n");
   fflush(stdout);
@@ -803,26 +828,29 @@ static void fotosDoElenco(CatItem *d, const char *imdbSerie, int serie, int mant
 
   // Onde assistir. Os campos provLogo/provNome existiam no CatItem e NUNCA
   // eram preenchidos no caminho dinamico — o selo do streaming ficava vazio em
-  // todo titulo. O TMDB responde por regiao; BR e a do dono.
+  // todo titulo. O TMDB responde por regiao; vale a do pais onde a TV esta.
   snprintf(url, sizeof url, "%s/%s/%ld/watch/providers?api_key=%s",
            TMDB, serie ? "tv" : "movie", idTmdb, chave);
   corpo = rede_baixar(url, 20);
   if (corpo) {
-    const char *br = strstr(corpo, "\"BR\"");
-    if (br) {
-      const char *brObj = strchr(br, '{');
-      const char *brFim = brObj ? js_fim(brObj) : NULL;
-      if (brObj && brFim && brFim > brObj) {
+    char pais[3] = "";
+    ondever_pais(pais, sizeof pais);
+    const char *res = js_valor_raiz_em(corpo, NULL, "results");
+    const char *obj = res && *res == '{' && pais[0]
+                      ? js_valor_raiz_em(res, js_fim(res), pais) : NULL;
+    if (obj && *obj == '{') {
+      const char *objFim = js_fim(obj);
+      if (objFim && objFim > obj) {
         // flatrate = incluido na assinatura; rent = aluguel; buy = compra.
         // Se o titulo nao esta em streaming aqui, o selo fica vazio DE
         // PROPOSITO, em vez de anunciar aluguel como se fosse catalogo.
-        provedorEntre(brObj, brFim, "\"flatrate\"",
+        provedorEntre(obj, objFim, "\"flatrate\"",
                       d->provNome, sizeof d->provNome,
                       d->provLogo, sizeof d->provLogo);
-        provedorEntre(brObj, brFim, "\"rent\"",
+        provedorEntre(obj, objFim, "\"rent\"",
                       d->alugNome, sizeof d->alugNome,
                       d->alugLogo, sizeof d->alugLogo);
-        provedorEntre(brObj, brFim, "\"buy\"",
+        provedorEntre(obj, objFim, "\"buy\"",
                       d->compNome, sizeof d->compNome,
                       d->compLogo, sizeof d->compLogo);
       }
@@ -7443,12 +7471,12 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     const char *p = (imObj && imFim) ? js_array(imObj, imFim, "logos") : NULL;
     char base[3];
     snprintf(base, sizeof base, "%.2s", idioma);
-#if NV_POSTER_TMDB_LOCAL
-    char candidato[PP_TMDB_MAX] = "";
-    const char *escolha = af_tmdb_poster(c, idioma, 1, NULL, candidato, sizeof candidato);
-    DESC_PUBLICAR(posterprov_tmdb_guardar(tipo, id, idioma, descSessao(),
-                                         escolha == candidato ? candidato : NULL));
-#endif
+    if (guardarPoster && posterAtivo && posterAtivo()) {
+      char candidato[PP_TMDB_MAX] = "";
+      const char *escolha = af_tmdb_poster(c, idioma, 1, NULL, candidato, sizeof candidato);
+      DESC_PUBLICAR(guardarPoster(tipo, id, idioma, descSessao(),
+                                 escolha == candidato ? candidato : NULL));
+    }
     while (p && !logo[0]) {
       const char *f = js_fim(p);
       char iso[8] = "", fp[160] = "";
@@ -13252,7 +13280,12 @@ const char *desc_tmdb_idioma(void) { return ajustes_tmdb_idioma(); }
 // The epoch was advanced before this hook. No network mutex or job join here.
 void desc_abrir_sessao(void) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
-  snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote);
+  // A chave da conta vale ate a troca de dono. Voltar a do pacote so porque o
+  // token renovou deixava as consultas de plugin em curso com a chave errada.
+  static NvPerfilSessao tmdbSessao;
+  if (!tmdbSessao || !nv_perfil_fonte_mesma(tmdbSessao, sessao))
+    snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote);
+  tmdbSessao = sessao;
   // The drawing thread uses the live session; only detached jobs keep a token.
   pthread_once(&descSessaoUma, descSessaoCriar);
   free(pthread_getspecific(descSessaoChave));

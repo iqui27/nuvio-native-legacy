@@ -106,7 +106,7 @@ static inline float cbTextoVivo(CbTxt *v, TxtEstilo est, const char *s, unsigned
     TxtLinha l;
     if (!v->s[k][0] || (k && ak <= 0.002f)) continue;
     l = linhaTinta(est, v->s[k], cor, larg);
-    if (ak > 0.002f) linhaPintar(l, cor, dir ? x - (float)l.w : x, y, ak);
+    if (ak > 0.002f) linhaPintar(l, cor, dir ? x - (float)l.w : x, y - txt_degrau_sobe(est), ak);
     if (!k) w = (float)l.w;
   }
   return w;
@@ -223,8 +223,8 @@ static inline void bt_pose(GfxRect r, const BtMola *m, float s, float k) {
   gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, bt_setaV ? 0.0f : l, anim_politica_reduzida ? 0.0f : (bt_setaV ? l : 0.0f) - MOVF_SOBE_PX * m->x);
 }
 // O FOCO DE UMA IMAGEM (cartaz, cena, rosto, marca): a mesma pose e a mesma sombra do botao.
-// Desenhe a imagem entre bt_ergue e bt_fio, e feche com bt_fim. `escala`: MOVF_BOTAO para
-// cartaz e cena, MOVF_FOCO_ROSTO para rosto.
+// Desenhe a imagem entre bt_ergue e bt_fio, e feche com bt_fim. `escala`: MOVF_CARTAZ para
+// cartaz em pe, MOVF_BOTAO para cena, MOVF_FOCO_ROSTO para rosto.
 static inline BtAntes bt_ergue(GfxRect r, float raio, float f, float escala, float a) {
   const BtMola *m = bt_mola(f);
   BtAntes ant = { gfx_transforma_ler(), gfx_cascata_grupo(r.y) };
@@ -244,9 +244,11 @@ static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int mo
   float g = r.w > r.h * 1.3f ? MOVF_BOTAO : MOVF_CIRCULO, s, k = anim_clamp(f, 0.0f, 1.0f);
   { float cap = modo & BT_LARGA ? r.w * 0.02f : r.h >= 50.0f ? 10.0f : 6.0f;   // o largo cresce 5 px (ou 3, no fino) de cada lado: o vao da linha fica
     if (g * r.w - r.w > cap) g = 1.0f + cap / r.w; }
-  s = anim_politica_reduzida ? 1.0f : 1.0f + (g - 1.0f) * m->x;
+  s = anim_politica_reduzida || movfoco_calmo ? 1.0f : 1.0f + (g - 1.0f) * m->x;
   if (m->alvo && !anim_politica_reduzida) s *= 1.0f - (1.0f - MOVF_TOQUE) * bt_toque;
-  if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
+  // botao parado (movfoco_calmo): so o OK afunda; nada de salto nem de subida
+  if (movfoco_calmo) { if (fabsf(s - 1.0f) > 0.0005f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, 0.0f); }
+  else if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
   if (a <= 0.002f) return ant;
   if (k < 0.996f) {
     static const float FUMO[3] = { 0.02f, 0.024f, 0.03f };   // escurece a arte sob o vidro
@@ -291,8 +293,8 @@ static inline float bt(float x, float y, float h, const char *ico, const char *r
     float th = g ? 27.0f : 24.0f;
     tx = x + (ico ? (g ? 54.0f : 43.0f) : g ? 26.0f : 18.0f);
     if (v) cbTextoVivo(v, bt_estilo(h), rot, tinta, tx, y + (h - th) * 0.5f, 0.0f, 0, a);
-    else linhaPintar(linhaTinta(bt_estilo(h), rot, tinta, 0.0f), tinta, tx, y + (h - th) * 0.5f, a);
-    if (cont && cont[0]) linhaPintar(linhaTinta(TXT_CB_19M, cont, tinta, 0.0f), tinta, x + w - (g ? 26.0f : 18.0f) - (float)txt_largura(TXT_CB_19M, cont), y + (h - 23.0f) * 0.5f + 0.5f, a * 0.62f);
+    else linhaPintar(linhaTinta(bt_estilo(h), rot, tinta, 0.0f), tinta, tx, y + (h - th) * 0.5f - txt_degrau_sobe(bt_estilo(h)), a);
+    if (cont && cont[0]) linhaPintar(linhaTinta(TXT_CB_19M, cont, tinta, 0.0f), tinta, x + w - (g ? 26.0f : 18.0f) - (float)txt_largura(TXT_CB_19M, cont), y + (h - 23.0f) * 0.5f + 0.5f - txt_degrau_sobe(TXT_CB_19M), a * 0.62f);
   }
   bt_fim(ant);
   return w;
@@ -305,7 +307,7 @@ static inline float btSeta(float x, float y, const char *rot, float f, float a) 
   BtAntes ant;
   if (a <= 0.002f) return w;
   ant = bt_fundo((GfxRect){ x, y, w, BT_ACAO }, BT_ACAO * 0.5f, 0, f, BT_PAGINA, a);
-  linhaPintar(linhaTinta(TXT_CB_22B, rot, t, 0.0f), t, x + 26.0f, y + 14.5f, a);
+  linhaPintar(linhaTinta(TXT_CB_22B, rot, t, 0.0f), t, x + 26.0f, y + 14.5f - txt_degrau_sobe(TXT_CB_22B), a);
   gfx_icone((GfxRect){ x + w - 40.0f, y + 17.0f, 22.0f, 22.0f }, "aj_chevron-right", GFX_TOK_RGB(t), GFX_TOK_A(t) * a);
   bt_fim(ant);
   return w;

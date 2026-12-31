@@ -51,6 +51,23 @@ void busca_desktop_editar(const char *text);
 #endif
 // Foco na barra: 0 teclado, 1 campo, 2 Falar, 3 celular. Para testes.
 int  busca_foco_campo(void);
+
+// Barra da TV com teclado nativo. Cada no e um botao com acao OK.
+// Consultar na thread SDL com a Busca ativa, somente a pedido do leitor.
+// Copiar o valor antes de voltar ao loop de eventos (texto da consulta).
+typedef enum { BUSCA_CAMPO = 1, BUSCA_FALAR, BUSCA_CELULAR } BuscaAlvo;
+typedef struct {
+  BuscaAlvo alvo;
+  const char *rotulo;
+  const char *valor;  // NULL nos botoes auxiliares
+  GfxRect limites;    // unidades do layout real, escala de texto ja aplicada
+  int focado;
+} BuscaBotao;
+// Preenche os primeiros n botoes visiveis. Zero fora do piloto.
+int busca_botoes_acessiveis(BuscaBotao out[3]);
+// Na thread SDL, com a Busca em primeiro plano. Revalida o ID antes
+// de focar e, se ativar, executar o mesmo OK do controle.
+int busca_acao_acessivel(BuscaAlvo alvo, int ativar);
 #ifdef NV_TESTE
 void busca_teste_layout_recentes(void);
 #endif

@@ -7,7 +7,7 @@
 #include <string.h>
 typedef unsigned Uint32;
 static int fonteVODRetentou, vodRenovou, aguardandoFonte, preparoEspera;
-static int fonteVODAutomatica;
+static int fonteVODAutomatica, guardadaTocando;
 static Uint32 fonteVODDesde, fonteManualDesde;
 static int delivered;
 static void novaGeracaoFonte(void) {}

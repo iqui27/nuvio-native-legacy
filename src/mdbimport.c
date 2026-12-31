@@ -38,6 +38,25 @@ static int identificar(const AioJsonNode *titulo, MdbIds *ids) {
   return ids->imdb[0] != 0;
 }
 
+static int textoIgual(const AioJsonNode *n, const char *texto) {
+  return n && n->type == AIOJSON_STRING && n->u.str.len == strlen(texto) &&
+         !memcmp(n->u.str.text, texto, n->u.str.len);
+}
+
+int mdbimport_wetrakr_planejado(const AioJsonNode *item, MdbRegistro *out) {
+  if (!out || !textoIgual(aiojson_obj_get(item, "status"), "planning")) return 0;
+  const AioJsonNode *tipo = aiojson_obj_get(item, "type");
+  MdbRegistro r = {.tipo = MDB_LE_WATCHLIST, .valor = 1};
+  if (textoIgual(tipo, "movie")) r.midia = MDB_FILME;
+  else if (textoIgual(tipo, "show")) r.midia = MDB_SERIE;
+  else return 0;
+
+  const AioJsonNode *imdb = aiojson_obj_get(aiojson_obj_get(item, "ids"), "imdb");
+  if (!imdb || imdb->type != AIOJSON_STRING || !identificar(item, &r.ids)) return 0;
+  *out = r;
+  return 1;
+}
+
 static int retomada(const AioJsonDoc *doc, const AioJsonNode *o, MdbRegistro *r) {
   char tipo[12];
   const AioJsonNode *p = aiojson_obj_get(o, "progress");
@@ -66,9 +85,15 @@ static MdbEstado coletar(const AioJsonDoc *doc, const AioJsonNode *lista, MdbLei
   if (!lista || lista->type != AIOJSON_ARRAY) return MDB_FORMATO;
   for (const AioJsonElem *e = lista->u.arr.first; e; e = e->next) {
     MdbRegistro r = {.tipo = tipo, .midia = midia, .valor = 1};
-    const AioJsonNode *titulo = aiojson_obj_get(e->val, midia == MDB_FILME ? "movie" : "show");
-    int ok = tipo == MDB_LE_PLAYBACK ? retomada(doc, e->val, &r)
-                                      : identificar(titulo ? titulo : e->val, &r.ids);
+    int ok;
+    if (out->fonte == MDB_FONTE_WETRAKR) {
+      ok = mdbimport_wetrakr_planejado(e->val, &r);
+    } else if (tipo == MDB_LE_PLAYBACK) {
+      ok = retomada(doc, e->val, &r);
+    } else {
+      const AioJsonNode *titulo = aiojson_obj_get(e->val, midia == MDB_FILME ? "movie" : "show");
+      ok = identificar(titulo ? titulo : e->val, &r.ids);
+    }
     if (!ok) {
       out->ignorados++;
       continue;
@@ -97,7 +122,8 @@ static MdbEstado acumular(MdbLeitura tipo, const MdbPagina *pagina, MdbPrevia *o
   if (!aiojson_arena_init(&arena, AIOJSON_DEFAULT_ARENA_CAP)) return MDB_CHEIO;
   MdbEstado estado = MDB_FORMATO;
   if (aiojson_parse(&arena, pagina->json, strlen(pagina->json), &doc) == AIOJSON_OK) {
-    if (tipo == MDB_LE_PLAYBACK) estado = coletar(&doc, doc.root, tipo, MDB_FILME, out);
+    if (out->fonte == MDB_FONTE_WETRAKR || tipo == MDB_LE_PLAYBACK)
+      estado = coletar(&doc, doc.root, tipo, MDB_FILME, out);
     else {
       const AioJsonNode *filmes = aiojson_obj_get(doc.root, "movies");
       const AioJsonNode *series = aiojson_obj_get(doc.root, "shows");
@@ -122,7 +148,7 @@ static MdbEstado acumular(MdbLeitura tipo, const MdbPagina *pagina, MdbPrevia *o
 
 // Comparar so depois da ultima pagina. Mesmo um valor igual ao local
 // precisa continuar visivel para detectar uma segunda versao remota.
-static MdbEstado reconciliar(unsigned long long geracao, const MdbSnapshot *local, MdbPrevia *out) {
+static void reconciliar(const MdbSnapshot *local, MdbPrevia *out) {
   size_t total = out->total;
   out->total = 0;
   for (size_t i = 0; i < total; i++) {
@@ -136,9 +162,7 @@ static MdbEstado reconciliar(unsigned long long geracao, const MdbSnapshot *loca
     if (m.ambiguo || m.anterior != -1) out->conflitos++;
     out->itens[out->total++] = m;
   }
-  if (geracao != mdblist_sync_geracao()) return MDB_SESSAO;
-  out->geracao = geracao;
-  return MDB_OK;
+  out->geracao = local->geracao;
 }
 
 static MdbEstado iniciar(MdbFonte fonte, unsigned long long geracao,
@@ -158,7 +182,10 @@ MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitur
   if (tipo != MDB_LE_WATCHLIST && tipo != MDB_LE_PLAYBACK) return MDB_INVALIDO;
   MdbPrevia lote = *out;
   estado = acumular(tipo, pagina, &lote);
-  if (estado == MDB_OK) estado = reconciliar(geracao, local, &lote);
+  if (estado == MDB_OK) {
+    reconciliar(local, &lote);
+    if (geracao != mdblist_sync_geracao()) return MDB_SESSAO;
+  }
   if (estado == MDB_OK) *out = lote;
   return estado;
 }
@@ -196,38 +223,81 @@ MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
 
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out) {
-  MdbResultado r = {.estado = iniciar(fonte, geracao, local, out)};
-  if (r.estado != MDB_OK) return r;
+  return mdbimport_watchlist_cancelavel(fonte, geracao, local, out, NULL);
+}
 
+static unsigned long long sessaoAtual(const WeTrakrCliente *cliente) {
+  return cliente ? cliente->geracao(cliente->contexto) : mdblist_sync_geracao();
+}
+
+static MdbResultado paginar(const WeTrakrCliente *cliente, const MdbSnapshot *local,
+                            MdbPrevia *out, int (*cancelado)(void)) {
+  const unsigned long long geracao = local->geracao;
+  MdbResultado r = {.estado = MDB_OK};
   MdbPrevia lote = reservar(out->capacidade);
   if (!lote.itens) return (MdbResultado){.estado = MDB_CHEIO};
+  lote.fonte = cliente ? MDB_FONTE_WETRAKR : MDB_FONTE_MDBLIST;
   char (*cursores)[MDB_CURSOR_TAM] = calloc(MDB_IMPORT_MAX_PAGINAS, sizeof *cursores);
   if (!cursores) r.estado = MDB_CHEIO;
 
   for (size_t n = 0; r.estado == MDB_OK; n++) {
+    if ((cancelado && cancelado()) || geracao != sessaoAtual(cliente)) {
+      r.estado = MDB_SESSAO;
+      break;
+    }
     MdbPagina pagina = {0};
-    r = mdblist_sync_ler(geracao, MDB_LE_WATCHLIST, NULL, n ? cursores[n - 1] : NULL, 0, &pagina);
-    if (r.estado == MDB_OK && geracao != mdblist_sync_geracao()) r.estado = MDB_SESSAO;
+    const char *cursor = n ? cursores[n - 1] : NULL;
+    if (cliente)
+      r = cliente->ler(cliente->contexto, geracao, "/sync/tracking/planning/all?compact=true",
+                       cursor, &pagina);
+    else
+      r = mdblist_sync_ler(geracao, MDB_LE_WATCHLIST, NULL, cursor, 0, &pagina);
+    if (geracao != sessaoAtual(cliente)) r.estado = MDB_SESSAO;
     if (r.estado == MDB_OK) r.estado = acumular(MDB_LE_WATCHLIST, &pagina, &lote);
     memcpy(cursores[n], pagina.cursor, MDB_CURSOR_TAM);
-    mdblist_pagina_limpar(&pagina);
+    if (cliente) free(pagina.json);
+    else mdblist_pagina_limpar(&pagina);
     if (r.estado != MDB_OK || !cursores[n][0]) break;
     if (!memchr(cursores[n], 0, MDB_CURSOR_TAM)) r.estado = MDB_FORMATO;
     for (size_t i = 0; i < n; i++)
       if (!strncmp(cursores[i], cursores[n], MDB_CURSOR_TAM)) r.estado = MDB_FORMATO;
     if (r.estado == MDB_OK && n + 1 == MDB_IMPORT_MAX_PAGINAS) r.estado = MDB_CHEIO;
   }
-  if (r.estado == MDB_OK) r.estado = reconciliar(geracao, local, &lote);
+  if (r.estado == MDB_OK) {
+    reconciliar(local, &lote);
+    if (geracao != sessaoAtual(cliente)) r.estado = MDB_SESSAO;
+  }
   if (r.estado == MDB_OK) publicar(lote, out);
   free(cursores);
   free(lote.itens);
   return r;
 }
 
+MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long geracao,
+                                            const MdbSnapshot *local, MdbPrevia *out,
+                                            int (*cancelado)(void)) {
+  MdbResultado r = {.estado = iniciar(fonte, geracao, local, out)};
+  if (r.estado != MDB_OK) return r;
+
+  return paginar(NULL, local, out, cancelado);
+}
+
+MdbResultado mdbimport_wetrakr_planning(const WeTrakrCliente *cliente,
+                                        const MdbSnapshot *local, MdbPrevia *out) {
+  if (!out) return (MdbResultado){.estado = MDB_INVALIDO};
+  *out = (MdbPrevia){.itens = out->itens, .capacidade = out->capacidade};
+  if (!cliente || !cliente->geracao || !cliente->ler || !valido(local) || !out->itens)
+    return (MdbResultado){.estado = MDB_INVALIDO};
+  if (!local->geracao || local->geracao != sessaoAtual(cliente))
+    return (MdbResultado){.estado = MDB_SESSAO};
+  return paginar(cliente, local, out, NULL);
+}
+
 MdbEstado mdbimport_aplicar(const MdbPrevia *previa, size_t indice, int aceitarConflito,
                              MdbSnapshot *local) {
   if (!valido(local) || !previa || !previa->itens || indice >= previa->total ||
       previa->total > previa->capacidade) return MDB_INVALIDO;
+  if (previa->fonte != MDB_FONTE_MDBLIST) return MDB_RECUSADO;
   if (!previa->geracao || previa->geracao != local->geracao ||
       previa->geracao != mdblist_sync_geracao()) return MDB_SESSAO;
   const MdbMudanca *m = &previa->itens[indice];

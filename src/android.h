@@ -43,7 +43,7 @@ int android_preparar_apk(const char *caminho);
 // Texto do sistema (sistexto.h). Teclado do sistema com `inicial` no campo;
 // voz no idioma dado ("pt-BR"); fechar os dois; e o proximo evento da fila do
 // NuvioActivity (1 = veio um em dst). O formato dos eventos esta em sistexto.c.
-int  android_st_teclado(const char *inicial, int max);
+int  android_st_teclado(const char *inicial, int max, const char *rotulo);
 int  android_st_ditar(const char *idioma);
 void android_st_fechar(void);
 int android_importar_fonte(int slot);
@@ -89,6 +89,8 @@ char *android_http_seguro(const char *verbo, const char *url, const char *cabs,
                           const char *corpo, int prazoMs, int *status, int *retryAfter,
                           long *n, char *erro, size_t nErro);
 void android_quadro(void);
+// Taxa nominal do modo atual do painel, ou 0 enquanto a atividade nao avisou.
+int android_taxa_tela(void);
 // Nivel (nice) do fio que chama; e o do fio de desenho, uma vez, no main.
 void android_prioridade(int nice);
 void android_prioridade_desenho(void);

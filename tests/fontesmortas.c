@@ -3,7 +3,9 @@
 #include "streams.h"
 #include "selospacote.h"
 #include "fonteregra.h"
+#ifndef FONTESMORTAS_ORCAMENTO
 #include "stub_perfisessao.h"
+#endif
 #include "../src/streams.c"
 #include "stub_player_source_actions.h"
 #include "f10_farol_stub.h"
@@ -33,13 +35,14 @@ int addons_parcial_abas(AddonAba *out, int max) { (void)out; (void)max; return 0
 
 static time_t agora = 1000000;
 static char *disco;
+static const char *arquivoMortas = "fontesmortas.txt";
 time_t time(time_t *t) { if (t) *t = agora; return agora; }
 char *dados_ler(const char *nome) {
-  assert(!strcmp(nome, "fontesmortas.txt"));
+  assert(!strcmp(nome, arquivoMortas));
   return disco ? strdup(disco) : NULL;
 }
 int dados_gravar(const char *nome, const char *s) {
-  assert(!strcmp(nome, "fontesmortas.txt"));
+  assert(!strcmp(nome, arquivoMortas));
   free(disco); disco = strdup(s); return disco != NULL;
 }
 Uint32 SDL_GetTicks(void) { return 1000; }
@@ -132,10 +135,12 @@ unsigned fonteregra_versao(void) { return 0; }
 int fonteregra_grupo(const FonteRegraCfg *c, const char *nome, int plugin, const char *texto) {
   (void)c; (void)nome; (void)plugin; (void)texto; return 0;
 }
-static int sondas, sondaTroca, sondaFalha, falhasAte;
+static int sondas, falhasAte;
 int debrid_resolver_cache(const char *h, int f, char *u, unsigned t, int *fora) {
   (void)h; (void)f; (void)u; (void)t; (void)fora; assert(!"sem torrent nesta sonda"); return 0;
 }
+#ifndef TROCA_FONTE_APP  // A integração pausa a sonda enquanto o player responde.
+static int sondaTroca, sondaFalha;
 int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
                         unsigned t, int *st, char *m, unsigned mt, long *b) {
   (void)s; (void)c; (void)st; (void)m; (void)mt; (void)b;
@@ -151,6 +156,7 @@ int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
   (void)u; (void)s; (void)c; (void)st; assert(!"sem HLS nesta sonda"); return NULL;
 }
+#endif
 int fa_player_falhou_foi(unsigned r, int i) { (void)r; (void)i; return 0; }
 void fa_concluir(unsigned r, int i, int ok) { (void)r; (void)i; (void)ok; }
 
@@ -214,6 +220,59 @@ void prepararOrcamento(int falhas) {
 }
 int totalSondas(void) { return sondas; }
 #else
+static void identidadeLonga(Stream *l) {
+  // Chaves gravadas pela versão anterior, inclusive no limite de 4095 bytes
+  // de host + caminho. Um seletor após esse limite ainda identifica o vídeo.
+  const size_t limite = strlen("https://") + 4095;
+  strcpy(l[0].url, "https://CDN.invalid/");
+  size_t ini = strlen(l[0].url);
+  memset(l[0].url + ini, 'a', limite - ini);
+  strcpy(l[0].url + limite, "?video=A&token=velho#fim");
+  fontesmortas_marcar(&l[0]);
+  assert(strstr(disco, "f5c8197292730e60 1000000\n"));
+
+  l[0].url[limite] = 'b';
+  strcpy(l[0].url + limite + 1, "?video=A&token=velho");
+  fontesmortas_marcar(&l[0]);
+  fontesmortas_iniciar();
+  l[1] = l[0];
+  strcpy(l[1].url + limite + 1, "?sig=nova&video=B#fim");
+  assert(fontesmortas_idade(&l[1]) < 0 && "seletor de outro arquivo após 4095 bytes");
+  strcpy(l[1].url + limite + 1, "?sig=nova&video=A#fim");
+  assert(fontesmortas_idade(&l[1]) == 0);
+
+  // As duas URLs aceitas pelo player diferem só no último byte do caminho.
+  size_t fim = sizeof l[0].url - 1;
+  memset(l[0].url + ini, 'a', fim - ini);
+  l[0].url[fim] = 0;
+  l[0].altura = 1080;
+  l[1] = l[0];
+  l[1].url[fim - 1] = 'A';
+  l[1].altura = 2160;
+  stream_definir_lista(l, 2);
+  stream_vod_falhou(0);
+  fontesmortas_iniciar();
+  assert(!stream_automatico_disponivel(0) && stream_automatico_disponivel(1));
+  assert(stream_proxima_vod(-1) == 1 && sondas == 0);
+  stream_definir_lista(NULL, 0);
+  assert(!strstr(disco, "video=") && !strstr(disco, "token") && !strstr(disco, "invalid"));
+
+  // Mesmo torrent e índice sobrevivem à troca de URL e de caixa do hash.
+  strcpy(l[0].infoHash, "ABC123"); l[0].fileIdx = 2;
+  fontesmortas_marcar(&l[0]);
+  assert(strstr(disco, "3030d9bb70d40245 1000000\n"));
+  strcpy(l[1].infoHash, "abc123"); l[1].fileIdx = 2;
+  assert(fontesmortas_idade(&l[1]) == 0);
+  l[1].fileIdx = 3;
+  assert(fontesmortas_idade(&l[1]) < 0);
+  free(disco); disco = NULL;
+  arquivoMortas = "fontesmortas-631716b538f5cb1e-p2.txt";
+  fontesmortas_definir_escopo("conta-a", 2);
+  assert(fontesmortas_idade(&l[0]) < 0);
+  fontesmortas_marcar(&l[0]);
+  assert(!strcmp(disco, "3030d9bb70d40245 1000000\n"));
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "concorrencia")) {
     concorrencia(); puts("fontesmortas: PASS (concorrencia)"); return 0;
@@ -248,8 +307,10 @@ int main(int argc, char **argv) {
     assert(fontesmortas_idade(&l[1]) < 0 && "filme B nunca foi aberto");
     strcpy(l[1].url, "https://proxy.example/play?token=novo&video=filmeA#fragmento");
     assert(fontesmortas_idade(&l[1]) >= 0);
+    assert(!strcmp(disco, "dcbd6eebd2beb4a0 1000000\n"));
+    identidadeLonga(l);
     free(l); free(disco);
-    puts("fontesmortas: PASS (seletor de conteudo)"); return 0;
+    puts("fontesmortas: PASS (seletor, URL longa, 4K, escopo e registros antigos)"); return 0;
   }
   Stream *s = calloc(4, sizeof *s);
   assert(s);

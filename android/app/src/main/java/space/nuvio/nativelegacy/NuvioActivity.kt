@@ -86,6 +86,10 @@ class NuvioActivity : SDLActivity() {
         options.inScaled = false
         options.inPremultiplied = false
         options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        // Arte com perfil (Adobe RGB, P3) sai em sRGB; antes da 26 quem converte e jpegrapido.c.
+        if (Build.VERSION.SDK_INT >= 26)
+            options.inPreferredColorSpace =
+                android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
         return try {
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } catch (_: OutOfMemoryError) { null }
@@ -395,6 +399,7 @@ class NuvioActivity : SDLActivity() {
         if (redeSequencia == Long.MAX_VALUE) {
             // An exhausted observer cannot represent any more identities.
             PassivoMedidor.redeGlobal = 0L
+            NvPlayer.redeParaPreparo(0L)
             nativeRedeAlterou(redeSequencia, false)
             return
         }
@@ -403,6 +408,13 @@ class NuvioActivity : SDLActivity() {
             redeCap?.let { (it and 3) == 3 } == true && !redeBloqueada
         // The passive StreamFit meter tags its windows with the same epoch.
         PassivoMedidor.redeGlobal = if (conhecida) redeSequencia else 0L
+        val cap = redeCap ?: 0
+        fun transporte(tipo: Int) = cap and (1 shl (tipo + 4)) != 0
+        NvPlayer.redeParaPreparo(PartidaPlayer.redeLivre(
+            PassivoMedidor.redeGlobal, semFranquia = cap and 4 != 0, semVpn = cap and 8 != 0,
+            wifiOuCabo = transporte(NetworkCapabilities.TRANSPORT_WIFI) ||
+                transporte(NetworkCapabilities.TRANSPORT_ETHERNET),
+            celular = transporte(NetworkCapabilities.TRANSPORT_CELLULAR)))
         nativeRedeAlterou(redeSequencia, conhecida)
     }
 
@@ -533,6 +545,20 @@ class NuvioActivity : SDLActivity() {
             }
             votarTaxaInterface(holder)
         }
+    }
+
+    // A taxa do painel para as animacoes. O ajuste de taxa do video troca o modo sem
+    // mudar o tamanho, e o SDL so le a taxa em surfaceChanged.
+    private external fun nativeTaxaTela(hz: Float)
+    private val ouvinteTela = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) { if (id == windowManager.defaultDisplay.displayId) avisarTaxaTela() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun avisarTaxaTela() {
+        try { nativeTaxaTela(windowManager.defaultDisplay.mode.refreshRate) } catch (_: UnsatisfiedLinkError) { }
     }
 
     @Suppress("DEPRECATION")
@@ -850,6 +876,9 @@ class NuvioActivity : SDLActivity() {
         aplicarOrientacaoTouch()
         telaCheiaTouch()
         vigia?.frente(true)
+        getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.registerDisplayListener(ouvinteTela, android.os.Handler(android.os.Looper.getMainLooper()))
+        avisarTaxaTela()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -862,6 +891,7 @@ class NuvioActivity : SDLActivity() {
     // 2.0.3). Direto no logcat: o printf do C passa por um pipe e pode esperar.
     override fun onPause() {
         trimResumida = false
+        getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(ouvinteTela)
         checkpoint()
         val ini = SystemClock.elapsedRealtime()
         vigia?.frente(false)
@@ -985,7 +1015,11 @@ class NuvioActivity : SDLActivity() {
             val metrics = android.util.DisplayMetrics()
             @Suppress("DEPRECATION")
             windowManager.defaultDisplay.getRealMetrics(metrics)
-            if (metrics.xdpi > 0 && metrics.ydpi > 0)
+            // Muita TV repete aqui a densidade do Android (160, 213, 240, 320, 640) em vez da
+            // medida do painel: 160 em 4K daria 27 polegadas numa TV de 65. Isso nao conta.
+            val densidade = metrics.xdpi == metrics.ydpi &&
+                (metrics.xdpi == metrics.densityDpi.toFloat() || metrics.xdpi.toInt() in setOf(120, 160, 213, 240, 320, 480, 640))
+            if (metrics.xdpi > 0 && metrics.ydpi > 0 && !densidade)
                 kotlin.math.hypot((metrics.widthPixels / metrics.xdpi).toDouble(),
                     (metrics.heightPixels / metrics.ydpi).toDouble())
             else 0.0
@@ -1101,7 +1135,7 @@ class NuvioActivity : SDLActivity() {
     private var ignorarMudanca = false
     private var teclaDesceuNoCampo = 0
 
-    private inner class CampoIme(ctx: Context) : EditText(ctx) {
+    private inner class CampoIme(ctx: Context) : AccessibleImeField(ctx) {
         // Voltar com o IME aberto: fecha o IME e devolve o foco ao app (o texto
         // que ja veio fica). Consome as duas metades, senao o UP cairia no app.
         override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
@@ -1116,7 +1150,6 @@ class NuvioActivity : SDLActivity() {
     private fun criarCampo(): CampoIme {
         campo?.let { return it }
         val c = CampoIme(this)
-        c.alpha = if (interfaceMobile) 1f else 0f
         c.isFocusable = true
         c.isFocusableInTouchMode = true
         c.setSingleLine(true)
@@ -1183,7 +1216,7 @@ class NuvioActivity : SDLActivity() {
 
     private fun aplicarCampoModo() {
         val c = campo ?: return
-        c.alpha = if (interfaceMobile) 1f else 0f
+        c.setMobileMode(interfaceMobile)
         c.visibility = if (campoAberto) View.VISIBLE else View.GONE
         c.layoutParams = if (interfaceMobile) RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -1225,7 +1258,7 @@ class NuvioActivity : SDLActivity() {
     // Chamado pelo C (android_st_teclado). Nao bloqueia.
     // `pedido` = max | tipo << 16 (tipo: 0 texto, 1 e-mail, 2 senha; ST_IME_* em
     // src/sistexto.h). Senha: teclado sem sugestao e sem aprender o texto.
-    fun abrirTeclado(inicial: String, pedido: Int): Boolean {
+    fun abrirTeclado(inicial: String, pedido: Int, rotulo: String): Boolean {
         val max = pedido and 0xFFFF
         val tipo = (pedido ushr 16) and 0xFF
         runOnUiThread {
@@ -1242,6 +1275,7 @@ class NuvioActivity : SDLActivity() {
             val flags = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
             c.imeOptions = (if (tipo == 1) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE) or flags
             c.filters = arrayOf(InputFilter.LengthFilter(if (max > 0) max else 400))
+            c.setAccessibilityLabel(rotulo)
             c.setText(inicial)
             c.setSelection(c.text.length)
             ignorarMudanca = false

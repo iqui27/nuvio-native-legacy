@@ -88,6 +88,16 @@ Java_space_nuvio_nativelegacy_NuvioActivity_nativeCheckpoint(JNIEnv *env, jobjec
   SDL_PushEvent(&e);
 }
 
+// O ajuste de taxa do video troca o modo do painel sem novo surfaceChanged: a
+// atividade avisa por DisplayListener.
+static SDL_atomic_t taxaTela;
+int android_taxa_tela(void) { return SDL_AtomicGet(&taxaTela); }
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeTaxaTela(JNIEnv *env, jobject act, jfloat hz) {
+  (void)env; (void)act;
+  SDL_AtomicSet(&taxaTela, hz >= 1.0f && hz <= 1000.0f ? (int)(hz + 0.5f) : 0);
+}
+
 #ifdef NV_TOUCH_UI
 static SDL_atomic_t toqueCancelEvento;
 
@@ -417,8 +427,25 @@ static int chamaBool(const char *nome, const char *assin, const char *s, int i, 
   return ok;
 }
 
-int android_st_teclado(const char *inicial, int max) {
-  return chamaBool("abrirTeclado", "(Ljava/lang/String;I)Z", inicial ? inicial : "", max, 1);
+int android_st_teclado(const char *inicial, int max, const char *rotulo) {
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = (jobject)SDL_AndroidGetActivity();
+  jclass cls;
+  jmethodID m;
+  jstring js = NULL, jr = NULL;
+  int ok = 0;
+  if (!env || !act) return 0;
+  cls = (*env)->GetObjectClass(env, act);
+  m = cls ? (*env)->GetMethodID(env, cls, "abrirTeclado", "(Ljava/lang/String;ILjava/lang/String;)Z") : NULL;
+  js = (*env)->NewStringUTF(env, inicial ? inicial : "");
+  jr = (*env)->NewStringUTF(env, rotulo ? rotulo : "");
+  if (m && js && jr) ok = (*env)->CallBooleanMethod(env, act, m, js, (jint)max, jr) ? 1 : 0;
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = 0; }
+  if (js) (*env)->DeleteLocalRef(env, js);
+  if (jr) (*env)->DeleteLocalRef(env, jr);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+  return ok;
 }
 int android_st_ditar(const char *idioma) {
   return chamaBool("ditar", "(Ljava/lang/String;)Z", idioma ? idioma : "", 0, 0);

@@ -59,6 +59,117 @@ int main(void) {
     legauto_fonte(NULL);
     assert(!strcmp(legauto_midia("u"), "u"));
   }
+  {
+    const char *casos[][3] = {
+      {"Film.1080p.x265.BluRay.REMUX", "Film.1080p.x265.WEB-DL", "Film.Blu-Ray"},
+      {"Film.1080p.x265.HDTV", "Film.1080p.x265.WEBRip", "Film"},
+      {"Film.1080p.x265.AMZN.WEB-DL", "Film.1080p.x265.NF.WEB-DL", "AMZN.WEBRip"},
+      {"Film.1080p.x265-NTb.mkv", "Film.1080p.x265", "Film.NTb"},
+      {"Film.1080p.x265.Director's.Cut", "Film.1080p.x265", "Directors.Cut"},
+      {"Film.IMAX.1080p.x265", "Film.1080p.x265", "IMAX"},
+      {"Film.Extended", "Film.Theatrical", "Film.Extended"},
+      {"Film.REPACK.1080p.x265", "Film.1080p.x265.PROPER", "Repack"},
+      {"https://h/Film.DSNP.mkv?x=/ATVP.WEBRip", "Film.ATVP.WEBRip", "Film.DSNP"},
+      {"Film.Extended", "Film.Extended.forced.srt", "Film.srt"}
+    };
+    for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+      Legenda par[] = { L("eng", "a", casos[i][1]), L("eng", "b", casos[i][2]) };
+      assert(legauto_escolher(par, 2, "en", casos[i][0], NULL, 0, 0) == 1);
+    }
+    Legenda par[] = { L("eng", "a", "Film"), L("eng", "b", "Film") };
+    strcpy(par[0].rotulo, "Signs");
+    strcpy(par[1].rotulo, "Full + Songs");
+    assert(legauto_escolher(par, 2, "en", NULL, NULL, 0, 0) == 1);
+  }
+  // O titulo do release pode vir no arquivo ou no rotulo do addon.
+  {
+    const char *titulos[] = {
+      "Signal.S01E01", "Song.of.the.Sea", "Significant.Other", "Songbird",
+      "Forcedly", "Signs.2002", "Forced.Entry", "Forçada.a.Fugir", "Songs & Karaoke"
+    };
+    int recusadas = 0;
+    for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
+      Legenda l = L("eng", "a", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", titulos[i], NULL, 0, 0) != 0) {
+        fprintf(stderr, "arquivo recusado: %s\n", titulos[i]);
+        recusadas++;
+      }
+      strcpy(l.arquivo, "movie.srt");
+      snprintf(l.rotulo, sizeof l.rotulo, "English - %s", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", titulos[i], NULL, 0, 0) != 0) {
+        fprintf(stderr, "rotulo recusado: %s\n", l.rotulo);
+        recusadas++;
+      }
+    }
+    assert(!recusadas);
+    Legenda l = L("eng", "a", "Song.of.the.Sea.srt");
+    assert(legauto_escolher(&l, 1, "en", NULL, NULL, 0, 0) == 0);
+    strcpy(l.arquivo, "Signs.2002.SIGNS.srt");
+    assert(legauto_escolher(&l, 1, "en", "Signs.2002.mkv", NULL, 0, 0) == -1);
+    strcpy(l.arquivo, "Signal.S01E01.srt");
+    strcpy(l.rotulo, "English [Forçada]");
+    assert(legauto_escolher(&l, 1, "en", "Signal.S01E01", NULL, 0, 0) == -1);
+  }
+  // Sem filename de video, o proprio release ainda da contexto ao marcador.
+  {
+    const char *opaca = "https://rd.example/d/AbC123xYz";
+    const char *titulos[] = { "Sign.of.the.Times", "Song.S01E01", "Forced.Entry",
+                              "Swan Song", "The.Last.Sign", "Signs.2002",
+                              "Signal.S01E01", "Songbird", "Song.2", "Forced.#2Fast" };
+    const char *idiomas[] = { "es", "fr", "de", "it", "nl", "spa", "fre", "ger", "ita" };
+    const char *marcas[] = { "ForcedSubs", "ForcedNarrative", "SignsSongs",
+                             "Forced", "Signs & Songs", "Signs", "Songs", "Forced Narrative",
+                             "Forced (Foreign Parts Only)", "Signs.Netflix", "Forced.PGS",
+                             "Songs & Karaoke", "Forced Latino", "Forced.LATAM.srt",
+                             "Forced #2", "Signs (SubsPlease)", "Forced Spanish",
+                             "Forced Portugal", "Signs #12", "Forced Latin America",
+                             "Forced \xe2\x80\x93 Latino", "Signs \xc2\xb7" };
+    int erros = 0;
+    for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
+      Legenda l = L("eng", "a", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != 0) {
+        fprintf(stderr, "titulo recusado: %s\n", titulos[i]);
+        erros++;
+      }
+      strcpy(l.arquivo, "movie.srt");
+      snprintf(l.rotulo, sizeof l.rotulo, "English - %s", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != 0) {
+        fprintf(stderr, "rotulo recusado: %s\n", l.rotulo);
+        erros++;
+      }
+    }
+    for (size_t i = 0; i < sizeof idiomas / sizeof *idiomas; i++) {
+      Legenda l = L(idiomas[i], "a", "");
+      snprintf(l.arquivo, sizeof l.arquivo, "Movie.2020.Forced.%s.srt", idiomas[i]);
+      if (legauto_escolher(&l, 1, idiomas[i], opaca, NULL, 0, 0) != -1) {
+        fprintf(stderr, "arquivo forcado aceito: %s\n", l.arquivo);
+        erros++;
+      }
+    }
+    for (size_t i = 0; i < sizeof marcas / sizeof *marcas; i++) {
+      Legenda l = L("eng", "a", marcas[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != -1) {
+        fprintf(stderr, "arquivo de letreiro aceito: %s\n", l.arquivo);
+        erros++;
+      }
+      strcpy(l.arquivo, "movie.srt");
+      snprintf(l.rotulo, sizeof l.rotulo, "English - %s", marcas[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != -1) {
+        fprintf(stderr, "letreiro aceito: %s\n", l.rotulo);
+        erros++;
+      }
+    }
+    assert(!erros);
+    Legenda l = L("eng", "a", "Swan.Song.en.Forced.srt");
+    assert(legauto_escolher(&l, 1, "en", "Swan.Song.mkv", NULL, 0, 0) == -1);
+    strcpy(l.arquivo, "Swan.Song.Forced.srt");
+    assert(legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) == -1);
+    strcpy(l.arquivo, "Swan.Song.en.srt");
+    assert(legauto_escolher(&l, 1, "en", "Swan.Song.mkv", NULL, 0, 0) == 0);
+    strcpy(l.arquivo, "movie.srt");
+    strcpy(l.rotulo, "English - The Forced");
+    assert(legauto_escolher(&l, 1, "en", "The.Forced.mkv", NULL, 0, 0) == 0);
+  }
   // Ja recusada pelo AutoSync fica fora.
   uint64_t ex[1] = { legsync_hash_url(v[4].url) };
   assert(legauto_escolher(v, 5, "pt", "http://h/Movie.2020.1080p.BluRay.YIFY.mkv", ex, 1, 0) == 2);

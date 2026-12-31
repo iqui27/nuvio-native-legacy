@@ -75,19 +75,22 @@ int main(void) {
   CONFERE(c.tocou[3] == 0 && c.tocou[4] == 0, "nenhuma alem das 3 e conferida");
 
   // 2. A primeira morre rapido, a segunda serve: devolve sem esperar a terceira lenta.
+  FonteParalelaFoto foto = {~0u, ~0u};
   cena(&c); c.boa[0] = 0; c.ms[0] = 5; c.boa[1] = 1; c.ms[1] = 20; c.boa[2] = 1; c.ms[2] = 600;
   t0 = agora();
-  r = fonteparalela(fila, 8, 3, verificar, falhou, &c, &tocadas, 0);
+  r = fonteparalela_soltando_prio_foto(fila, 8, 3, verificar, falhou, &c, &tocadas, 0, NULL, NULL, NULL, &foto);
   CONFERE(r == 1, "segue para a segunda (r=%d)", r);
   CONFERE(agora() - t0 < 400, "nao espera a terceira (%ld ms)", agora() - t0);
   usleep(50000);
   CONFERE(c.falhou[0] == 1 && c.falhou[1] == 0, "so a reprovada vai para falhou");
   usleep(700000);   // a terceira termina sozinha, sem tocar em memoria liberada
+  CONFERE(foto.falharam == 1u && foto.servem == 2u, "a terceira tardia nao entra na foto");
 
   // 3. Nenhuma das 3 serve: -1, e todas foram para falhou.
   cena(&c); c.ms[0] = 5; c.ms[1] = 10; c.ms[2] = 15;
-  r = fonteparalela(fila, 8, 3, verificar, falhou, &c, &tocadas, 0);
+  r = fonteparalela_soltando_prio_foto(fila, 8, 3, verificar, falhou, &c, &tocadas, 0, NULL, NULL, NULL, &foto);
   CONFERE(r == -1, "nenhuma serve (r=%d)", r);
+  CONFERE(!foto.falharam && !foto.servem, "sem vencedor nao ha desempate");
   usleep(50000);
   CONFERE(c.falhou[0] == 1 && c.falhou[1] == 1 && c.falhou[2] == 1, "as tres reprovadas");
 

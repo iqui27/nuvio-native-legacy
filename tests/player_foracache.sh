@@ -18,7 +18,7 @@ def function(source, signature):
 p = Path('src/player.c').read_text()
 s = Path('src/streams.c').read_text()
 a = Path('src/app.c').read_text()
-parts = [function(p, 'static void durFonteAtualizar(')]
+parts = [function(p, 'static void durFonteMostrar('), function(p, 'static void durFonteAtualizar(')]
 parts += [function(s, 'static int mesmoAddon(')]
 for signature in ('static int debridDaFonte(', 'int stream_automatico_excluir_aviso('):
     if signature in s:

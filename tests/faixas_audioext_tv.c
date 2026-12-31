@@ -121,7 +121,30 @@ static int escolhidoArquivo = -1;
 
 Uint32 SDL_GetTicks(void) { return fakeTicks; }
 const char *i18n(const char *s) { return s; }
-int perfis_ativo(void) { return 0; }
+static int perfilTeste;
+int perfis_ativo(void) { return perfilTeste; }
+#ifdef NV_ATRASO_MEM
+void legenda_pre_reiniciar(void) {}
+void legendasui_reiniciar(void) {}
+void legsync_definir_trocador(LegSyncTrocador t) { (void)t; }
+void legsync_definir_trocador_url(LegSyncTrocadorUrl t) { (void)t; }
+void ialegtrad_encerrar(void) {}
+GLuint tex_obter_larg_qualquer(const char *url, float w) { (void)url; (void)w; return 0; }
+static CatItem tituloTeste;
+static uint64_t faixaTeste;
+static char disco[ATRASOS_BYTES + 1];
+uint64_t video_audio_atraso_faixa(void) { return faixaTeste; }
+char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEstado *estado) {
+  (void)nome; (void)max; (void)tam;
+  *estado = DADOS_LER_OK;
+  return strdup(disco);
+}
+int dados_gravar(const char *nome, const char *buf) {
+  (void)nome;
+  snprintf(disco, sizeof disco, "%s", buf);
+  return 1;
+}
+#endif
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
 static int mockExt = 1;
 int ajustes_audio_externo(void) { return mockExt; }
@@ -294,6 +317,11 @@ int audioesc_dts_truehd(const char *codec, const char *rotulo) { static int z; r
 int audioesc_escolher(const AudioCand *c, int n, int *origem) { static int z; return z; }
 int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) { static int z; return z; }
 void audioesc_lembrar_faixa(const char *idioma, const char *codec, const char *rotulo, int canais, int numero) { lembrancasAudio++; }
+const AudioLembrada *audioesc_lembrada(void) { return NULL; }
+static char idiomaEscolhido[16];
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora) {
+  if (escolhidaAgora) snprintf(idiomaEscolhido, sizeof idiomaEscolhido, "%s", idioma);
+}
 void cacheboost_backend_ganho(int pct) { }
 int cacheboost_ganho_estado(void) { static int z; return z; }
 int cacheboost_suportado(void) { return mockVolumeSup; }
@@ -303,7 +331,12 @@ int cacheboost_volume_passo(int dir) {
   return mockVolume;
 }
 const CatEp  * cat_episodio(int indiceItem, int i) { return NULL; }
-const CatItem * cat_item(int i) { return NULL; }
+const CatItem * cat_item(int i) {
+#ifdef NV_ATRASO_MEM
+  if (tituloTeste.imdb[0]) return &tituloTeste;
+#endif
+  return NULL;
+}
 int cat_n_episodios(int indiceItem) { static int z; return z; }
 int faixasmkv_imagem_overlay(const char *codecId) { static int z; return z; }
 int faixasmkv_overlay(const char *codecId, int textoSimples) { static int z; return z; }
@@ -370,6 +403,7 @@ void player_leg_estilo_tocou(int campos) { }
 int player_leg_fonte_definir(int familia) { static int z; return z; }
 int player_leg_fonte_local_definir(int indice) { static int z; return z; }
 int plrilha_direita(void) { static int z; return z; }
+float plrui_apoio(float a) { return a; }
 void plrui_decimal(char *s) { }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) { return 0.0f; }
 void plrui_limpar_sep(char *s) { }
@@ -628,6 +662,7 @@ static void testarCartoesTv(void) {
   tecla(SDLK_UP);
   fakeTicks += 1400; checksTv = 0; quadro();
   CHECA(hub.opcao == 0 && !trocasAudio && !lembrancasAudio, "time on the candidate does not apply or remember it");
+  CHECA(!idiomaEscolhido[0], "preview must not change the language used by failover");
   CHECA(checksTv == 1 && checkTvY > CORPO_Y + 148, "the check stays on track 2 while track 1 has focus");
   voltarLG.key.keysym.scancode = NV_SCANCODE_BACK;
   voltarLG.type = SDL_KEYDOWN; faixas_evento(&voltarLG); faixas_evento(&voltarLG);
@@ -639,6 +674,7 @@ static void testarCartoesTv(void) {
   CHECA(hub.opcao == 0 && !trocasAudio, "lateral shortcut previews the adjacent track");
   tecla(SDLK_KP_ENTER);
   CHECA(aberta && hub.opcao < 0 && hub.foco == HI_FAIXA && escolhidoAudio == 0 && trocasAudio == 1 && lembrancasAudio == 1, "only explicit OK applies and remembers once");
+  CHECA(idiomaEscolhido[0] && !strcmp(idiomaEscolhido, arqF_[0].idioma), "failover protects the confirmed language");
   arqAtual_ = 0;
   tecla(SDLK_RETURN); tecla(SDLK_RETURN);
   CHECA(trocasAudio == 1 && lembrancasAudio == 1, "confirming the current track does not persist it again");
@@ -745,6 +781,11 @@ int main(void) {
   OK("TV sheet keeps all five audio controls and the volume ruler");
   /* The new TV sheet lays out the delay card alone or next to speed. */
   osdNovoTeste = 1; mockAtrasoSup = 1; totalSources = 1;
+#ifdef NV_ATRASO_MEM
+  strcpy(tituloTeste.imdb, "tt123");
+  faixas_reiniciar();
+  faixaTeste = 7;
+#endif
   for (velocidadeTeste = 0; velocidadeTeste <= 1; velocidadeTeste++) {
     faixas_abrir_em(0);
     tecla(SDLK_DOWN);
@@ -763,13 +804,45 @@ int main(void) {
     CHECA(mockAtrasoMs == -5000 && !hubRegI(), "lower bound");
     tecla(SDLK_ESCAPE);
     CHECA(mockAtrasoMs == -50 && aberta && !hub.regua, "Back restores exact previous delay");
+#ifdef NV_ATRASO_MEM
+    CHECA(atrasoIndice() >= 0 && atrasos[atrasoIndice()].ms == -50, "Back restores in-memory delay");
+    atrasoCarregar(perfis_ativo());
+    CHECA(atrasoIndice() >= 0 && atrasos[atrasoIndice()].ms == -50, "Back restores persisted delay");
+#endif
     hubAtivarPt(HI_AATRASO, 0); hubRegClique(1, HI_AATRASO); hubRegClique(0, HI_AATRASO);
     CHECA(mockAtrasoMs == 0 && !hub.regua, "pointer also adjusts and confirms");
+#ifdef NV_ATRASO_MEM
+    tecla(SDLK_RETURN); tecla(SDLK_RIGHT); tecla(SDLK_ESCAPE);
+    CHECA(!mockAtrasoMs && !disco[0] && atrasoIndice() < 0, "Back to zero removes the preview");
+#endif
     tecla(SDLK_RETURN); mockAtrasoSup = 0; tecla(SDLK_RIGHT);
     CHECA(!hub.regua && !mockAtrasoMs, "unsupported output closes the ruler safely");
     tecla(SDLK_ESCAPE); mockAtrasoSup = 1;
   }
   osdNovoTeste = velocidadeTeste = mockAtrasoSup = 0;
+#ifdef NV_ATRASO_MEM
+  mockAtrasoSup = 1;
+  faixaTeste = 0;  // donor or unknown track
+  atrasoSincronizar(atrasoTitulo);
+  passoAtrasoAudio(1);
+  CHECA(mockAtrasoMs == 50 && !disco[0], "anonymous adjustment stays local");
+  mockAtrasoSup = 0;
+  faixas_reiniciar();
+  CHECA(mockAtrasoMs == 50, "same title retains anonymous delay before PCM");
+  perfilTeste++;
+  faixas_reiniciar();
+  CHECA(!mockAtrasoMs, "different profile clears anonymous delay");
+  perfilTeste--;
+  faixas_reiniciar();
+  mockAtrasoMs = 100;
+  strcpy(tituloTeste.imdb, "tt456");
+  faixas_reiniciar();
+  CHECA(!mockAtrasoMs, "different title clears anonymous delay");
+  mockAtrasoMs = -100;
+  tituloTeste.imdb[0] = 0;
+  faixas_reiniciar();
+  CHECA(!mockAtrasoMs, "missing title clears anonymous delay");
+#endif
   OK("new TV audio delay ruler, preview, bounds, undo and output loss");
   /* 0. The setting is off out of the box: the switch is still on the sheet
    * while there are other sources, and OK on it turns the setting on. */

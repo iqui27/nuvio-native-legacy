@@ -273,9 +273,47 @@ static void testarRestartReload(void) {
   assert(!player_recarregar_contexto());
   puts("player playback actions: PASS (Restart seek/pause, held key, Reload source ownership)");
 }
-int main(void) {
+// Um 401 no meio do filme renova o token da MESMA conta: o ponto e o visto
+// continuam. Trocar de perfil ou de conta nao grava nada na identidade nova.
+static double pontoSalvo(const char *id) {
+  ProgRegistro r;
+  prog_invalidar();
+  return prog_por_chave(id, &r) ? r.posSeg : -1;
+}
+static void testarToken(void) {
+  enum { TOKEN, SESSAO, PERFIL, CASOS };
+  for (int caso = 0; caso < CASOS; caso++) for (int fim = 0; fim < 2; fim++) {
+    char id[16];
+    snprintf(id, sizeof id, "tt9100%04d", caso * 2 + fim);
+    assert(prog_gravar_local(id, 0, 0, 600, 1800, 1));
+    sessao(id, 33, 1800); tocar(200, 1);
+    double pontoAntes = pontoSalvo(id);
+    int traktAntes = nTrakt;
+    assert(pontoAntes == 600);
+    if (caso == TOKEN) perfis_invalidar_token();
+    else if (caso == SESSAO) perfis_invalidar_sessao();
+    else perfis_definir_ativo(2);
+    // O Next e a troca de fonte leem daqui o titulo da sessao.
+    assert(player_ultimo_titulo(NULL, NULL, NULL) == (caso == TOKEN));
+    tocar(fim ? 950 : 300, 1);
+    double saida = pos;
+    player_encerrar();
+    if (caso == PERFIL) {
+      assert(pontoSalvo(id) == -1);
+      perfis_definir_ativo(1);
+    }
+    double salvoAgora = pontoSalvo(id);
+    if (caso == TOKEN) {
+      assert(fabs(salvoAgora - (fim ? 1800 : saida)) < 2);
+      assert(nVisto == fim && nTrakt == traktAntes + 1 && tkAssistiu == fim);
+    } else assert(salvoAgora == pontoAntes && !nVisto && nTrakt == traktAntes);
+  }
+  puts("player progresso: PASS (token renovado grava, outra identidade nao)");
+}
+int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0); dados_iniciar(""); ling_local_legenda("none");
   ticks = 1;
+  if (argc > 1 && !strcmp(argv[1], "token")) { testarToken(); return 0; }
 
   // Feed real: historico e progresso locais, sem cqregra_registrar no teste.
   cat_historico_definir_id("tt0018578", "movie", 1);
@@ -546,8 +584,10 @@ int main(void) {
   // base de 2843 s nao vale contra 129 s: so os 70 s contam.
   sessao("tt90000024", 0, 2843); tocar(133, 1); player_encerrar();
   assert(prog_tocou("tt90000024") == 1);
-  { int pct = cat_item(0)->progresso;
-    sessao("tt90000024", pct, 129.036); }
+  { int pct = cat_item(0)->progresso, buscas = nBuscas;
+    assert(pct > 0);
+    sessao("tt90000024", pct, 129.036);
+    assert(nBuscas == buscas && pos == 0.0); }
   tocar(70, 1); player_encerrar();
   assert(nVisto == 0 && !tkAssistiu && cat_item(0)->progresso < 90);
 

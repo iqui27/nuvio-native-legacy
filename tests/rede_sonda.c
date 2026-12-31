@@ -28,6 +28,14 @@ int main(int argc, char **argv) {
   char pequeno[100];
   int http;
   assert(argc == 2);
+  // O 302 tem corpo de 512 B. A espera por dados do 206 supera os 2 s do
+  // vigia, mas cabe no prazo de 5 s da sonda. O corpo final ainda nao comecou.
+  snprintf(url, sizeof url, "%s/redirect-lento", argv[1]);
+  assert(rede_url_final_cab(url, 5, NULL, fim, sizeof fim, &http) && http == 206 && strstr(fim, "/partial-late"));
+  // Com 7 B reais e o restante parado, o vigia ainda deve cortar antes do prazo.
+  snprintf(url, sizeof url, "%s/partial-stalled", argv[1]);
+  assert(!rede_url_final_cab(url, 5, NULL, fim, sizeof fim, &http) && http == 206 && !fim[0]);
+  assert(rede_url_final_curl() == 42);
   snprintf(url, sizeof url, "%s/erro500", argv[1]);
   assert(!rede_url_final(url, 2, fim, sizeof fim));
   assert(!fim[0]);

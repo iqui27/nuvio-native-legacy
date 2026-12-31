@@ -18,6 +18,7 @@
 #include "focoprof.h"
 #include "posterprov.h"
 #include "corviva.h"
+#include "veuhero.h"
 // NV_LEVE (tools/tizen.sh --leve): build de diagnostico sem a animacao do
 // cartaz em foco, um dos suspeitos do travamento de #72.
 #ifdef NV_LEVE
@@ -1132,6 +1133,14 @@ static int homeRetratoTelefone(void) {
   return 0;
 #endif
 }
+
+// TV Moderna: a fileira move o veu, nunca a escala da fotografia.
+static int heroModernoFixo(int lay) {
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) return 0;
+#endif
+  return lay == HOME_LAYOUT_MODERNA && !m6_ativo() && !layout_desktop_ativo();
+}
 static float homeConteudoX(void) {
   if (m6_ativo()) return M6_X;
   // Retrato usa a barra como camada. Se ainda houver uma rail visivel,
@@ -2229,7 +2238,7 @@ static int temRotulo(TipoFileira t) {
          (t == FILEIRA_NORMAL && !ajustes_posteres_deitados()));
 }
 // O gap comum é 24px. Cards editoriais grandes precisam de 40px porque crescem
-// 6% quando focados e, com o gap menor, quase encostam no vizinho.
+// 8% quando focados e, com o gap menor, quase encostam no vizinho.
 static float gapDe(TipoFileira t) {
   // Espaco entre titulos (Ajustes): so o vao medido escala, nunca o xOffTipo. Os
   // cards grandes crescem 6% no foco, entao o vao deles nao desce de 24.
@@ -2406,17 +2415,17 @@ static void desenhaFaixaAberta(const CatItem *ci, int r, float px, float py,
 // ser o tamanho. Pedido do dono: "vamos deixar ele crescer ao focar quando
 // tirar o contorno". As duas coisas nunca acontecem juntas.
 //
-// 6%, e o teto vem da medida que ja estava escrita aqui: o titulo da fileira
+// 8%, e o teto vem da medida que ja estava escrita aqui: o titulo da fileira
 // fica 15 px acima dos cards, o crescimento e simetrico em torno do centro, e
-// um poster de 322 px sobe metade de 322*0,06 = 9,7 px. Os 9% do tvOS subiam
+// um poster de 322 px sobe metade de 322*0,08 = 12,9 px. Os 9% do tvOS subiam
 // 14,5 px e era isso que encostava no titulo.
 static float escalaDe(TipoFileira t) {
-  if (m6_ativo()) return NV_FOCUS_SCALE - 1.0f;   // $focus-scale, todos os estilos
+  if (m6_ativo()) return FOCO_ZOOM;   // todos os estilos
   // O cartão Herói já é a fileira inteira: crescer no foco o tiraria da
   // tela. Quem diz que ele está em foco é o anel, como no redondo.
   if (t == FILEIRA_HEROI || t == FILEIRA_FICHA) return 0.0f;
-  // 7 % da prancha (MM6l2, p4v0gL; dono, 14/12/2026); a 2.0.8 usava 6 %.
-  return layout_desktop_ativo() ? .025f : 0.07f;
+  // 8 % em todo cartaz (D1, dono, 30/12/2026); a prancha MM6l2 dizia 7 %.
+  return layout_desktop_ativo() ? .025f : FOCO_ZOOM;
 }
 // --- MEDIDA POR FILEIRA, e nao por tipo -------------------------------------
 //
@@ -2673,6 +2682,17 @@ static float deslocamentoSlot(int r, int c) {
     x += M6_DIV_PAINEL_W * m6EscalaFil(r) + M6_DIV_VAO;
   return x;
 }
+// #260: pôsteres e a forma automática em pé da Home clássica de TV.
+// Índices, molas e pedidos de textura continuam em coordenadas lógicas.
+static int homeRtlExperimental;
+static int fileiraRtl(int r) {
+  if (!homeRtlExperimental || r < 0 || r >= nFileiras ||
+      !layout_tv_ativo() || m6_ativo()) return 0;
+  if (fileiras[r].tipo == FILEIRA_POSTER) return 1;
+  return fileiras[r].tipo == FILEIRA_NORMAL && !ajustes_posteres_deitados() &&
+         layoutHome() != HOME_LAYOUT_DINAMICA;
+}
+
 static float homeFileiraX(int r, int c) {
   return homeConteudoX() + deslocamentoSlot(r, c) - scrollX[r] + bordaX(r)
        + (fileiras[r].tipo == FILEIRA_FICHA ? fichaOffset(r, c) : 0);
@@ -2731,7 +2751,7 @@ static float dinRolagemTopo(int r, float off) {
 //
 // As tres parcelas, nas mesmas contas que o desenho faz la embaixo:
 //
-//   ESCALA   lw*(esc-1)/2. Sao os 6% de escalaDe: num cartaz de 322 px, 9,7 px
+//   ESCALA   lw*(esc-1)/2. Sao os 8% de escalaDe: num cartaz de 322 px, 12,9 px
 //            de cada lado. VALE ZERO com a borda de foco ligada — la o foco se
 //            marca pelo anel e o card nao cresce (ver escalaDe).
 //
@@ -3504,6 +3524,8 @@ static void homePreviewRestaurarLocal(void) {
 }
 
 int home_iniciar(const char *dirArte) {
+  const char *rtl = getenv("NUVIO_HOME_RTL");
+  homeRtlExperimental = rtl && !strcmp(rtl, "1");
   snprintf(homeDirArte, sizeof homeDirArte, "%s", dirArte ? dirArte : "");
   extras_carregar(dirArte);
   col_carregar(dirArte);
@@ -3922,6 +3944,9 @@ static void home_evento_(const SDL_Event *e) {
   }
   // Hero, friends and horizontal row scrolling own their arrows.
   if (k != SDLK_LEFT && k != SDLK_RIGHT && navigationMove(k)) return;
+  const int rtl = (k == SDLK_LEFT || k == SDLK_RIGHT) && fileiraRtl(foco.fileira);
+  if (rtl)
+    k = k == SDLK_LEFT ? SDLK_RIGHT : SDLK_LEFT;
   if (k == SDLK_RIGHT) {
     // O `&&` aqui era um curto-circuito com efeito colateral: escrito como
     // `if (fileira == 0 && !focus_mover(...))`, o focus_mover so era chamado
@@ -3940,7 +3965,7 @@ static void home_evento_(const SDL_Event *e) {
     int colMin = (foco.fileira >= 0 && foco.fileira < nFileiras)
                ? fileiraColMin(&fileiras[foco.fileira]) : 0;
     if (foco.coluna <= colMin) {
-      if (!ajustes_menu_topo()) pedidoMenu = 1;
+      if (!ajustes_menu_topo()) pedidoMenu = rtl ? HOME_MENU_RTL : 1;
       else if (foco.fileira < MAX_FIL) anim_borda_bater(&bordaFil[foco.fileira], -NV_BORDA_AMP);
       return;
     }
@@ -5555,7 +5580,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
         if (quente) tex_arquivo(quente); }
       // Voltou para a arte que ja esta no ar: cancela a troca que ainda nao
       // aconteceu, senao ela dispararia depois sem ninguem ter pedido.
-      if (heroPendente == heroAtual) heroDesejado = -1;
+      if (heroPendente == heroAtual || (heroModernoFixo(layoutHome()) && heroDesejado != alvo))
+        heroDesejado = -1;
     }
     // M6 (hero fixo): com o foco nas fileiras o hero e o do titulo delas. No
     // See all e nas pastas (alvo < 0) ele fica no ultimo titulo em repouso
@@ -5720,7 +5746,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
   }
 
   // Reduzidas: a cena funde em 120 ms no lugar, sem deslize nem corte seco.
-  const float fusaoCenaMs = motionReduzido ? (float)NV_MOTION_FADE_REDUCED_MS : NV_HERO_FADE_MS;
+  const float fusaoCenaMs = motionReduzido ? (float)NV_MOTION_FADE_REDUCED_MS :
+                            heroModernoFixo(layoutHome()) ? 400.0f : NV_HERO_FADE_MS;
   if (heroSai > 0.0f) {
     heroSai -= dt * (1000.0f / fusaoCenaMs);
     if (heroSai < 0.0f) heroSai = 0.0f;
@@ -6356,6 +6383,7 @@ static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
 // MESMO item do cache, sem promocao nem segundo decode.
 // Quanto da arte do destaque ja esta em TELA CHEIA (1) contra a faixa (0), e a
 // largura do logo que acompanha. So a Moderna com o ajuste desligado anda.
+static VeuMola veuFileira, veuCheio;
 static float heroCheioT = -1.0f;
 static Uint32 heroCheioEm;
 static void heroCheioPasso(int lay, int cheio, Uint32 agora) {
@@ -6368,12 +6396,12 @@ static void heroCheioPasso(int lay, int cheio, Uint32 agora) {
   heroCheioEm = agora;
   visto = anim_quadro_id;
   if (dt > 0.05f) dt = 0.05f;
-  if (parado) { heroCheioT = cheio ? 1.0f : 0.0f; return; }
-  // A mistura e um esvanecimento, entao vale tambem com movimento reduzido, no
-  // prazo dele ($motion-fade-reduced-ms).
-  float passo = dt * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)NV_MOTION_FADE_REDUCED_MS
-                                                              : NV_HERO_FADE_MS);
-  heroCheioT = anim_clamp(heroCheioT + (cheio ? passo : -passo), 0.0f, 1.0f);
+  static int ultimoLay=-1;
+  veuPasso(&veuFileira, focoHero ? 0 : 1, dt, lay==HOME_LAYOUT_DINAMICA ? 13 : 16,
+           fora || ultimoLay!=lay, ajustes_animacoes_reduzidas());
+  ultimoLay=lay;
+  veuPasso(&veuCheio, cheio ? 1 : 0, dt, 16, parado, ajustes_animacoes_reduzidas());
+  heroCheioT=veuCheio.p;
 }
 static float heroLogoMaxW(int lay, int cheio) {
   float e = ajustes_hero_escala_logo();
@@ -6501,7 +6529,12 @@ static void brilhosPintar(float y0) {
       GLuint t = tex_obter_larg(b->arte, b->larg);
       if (!t) continue;
       gfx_opacidade_grupo = b->grupo;
-      if (b->r >= 0 && b->r < MAX_FIL && fileiras[b->r].tipo != FILEIRA_PALCO) b->capa.x -= scrollX[b->r] - b->sx;
+      if (b->r >= 0 && b->r < MAX_FIL && fileiras[b->r].tipo != FILEIRA_PALCO) {
+        // Na fileira RTL o cartao anda no sentido contrario da rolagem (o
+        // espelho inverte o sinal): a correcao do brilho acompanha o desenho.
+        float ds = scrollX[b->r] - b->sx;
+        b->capa.x += fileiraRtl(b->r) ? ds : -ds;
+      }
       b->capa.y += dy * subidaFator(b->r);
       GLuint d = gfx_desfocado_tela(t, b->arte, 90.0f);
       GfxRect q = { b->capa.x - b->capa.w * 0.275f, b->capa.y + b->capa.h - 6.0f,
@@ -7214,12 +7247,9 @@ static void alvoAcaoHero(GfxRect r, float saida, float cin, float alpha) {
 // arte em cover e os veus/luz da paleta da arte (homeluz.c) por cima, no lugar
 // das rampas do GFX_VITRINE. Moderna, Padrao, mobile e desktop ficam como estao.
 static int luzB(int lay) {
-#ifdef NV_TOUCH_UI
-  (void)lay;
-  return 0;
-#else
-  return lay == HOME_LAYOUT_DINAMICA && !layout_desktop_ativo() && !m6_ativo();
-#endif
+  // O APK tambem compila NV_TOUCH_UI nas TVs. A interface pode mudar
+  // sem recriar a janela, portanto decidir pelo modo ativo em cada uso.
+  return lay == HOME_LAYOUT_DINAMICA && layout_tv_ativo() && !m6_ativo();
 }
 static void heroVeuLayout(int lay, float h) {
   vitVeu = 0.92f; vitDissolve = 1.0f; vitRaio = 0.0f;
@@ -7455,9 +7485,7 @@ static void desenhaHero(Uint32 agora, float saida) {
   // Em tela cheia o bloco sobe 70px (ver layout.h).
   GfxModo modoHero = cheio ? GFX_HERO_CHEIO : GFX_HERO;
   GfxRect r = heroArtworkRect(lay, cheio);
-  // Ajuste desligado: a arte troca entre a tela cheia (foco no destaque) e a
-  // faixa (foco nas fileiras). As duas tem veus diferentes, e a troca seca lia
-  // como um salto do degrade ao descer; heroCheioT mistura uma na outra.
+  // A largura do logo continua acompanhando o layout escolhido.
   heroCheioPasso(lay, cheio, agora);
   // LAYOUTS NOVOS. O destaque deles e sempre "de titulo" (a arte do titulo em
   // foco) e nunca o de colecao/social da Moderna, que sao telas cheias de
@@ -7632,8 +7660,13 @@ static void desenhaHero(Uint32 agora, float saida) {
       fflush(stdout);
     }
   }
+  // Voltar ao anterior durante a fusao troca as pontas sem reiniciar o tempo.
+  if (heroModernoFixo(lay) && heroSai>0 && heroDesejado>=0 && heroDesejado==heroAnterior && heroAnterior!=heroAtual) {
+    heroAnterior=heroAtual; heroAtual=heroDesejado; heroDesejado=-1;
+    heroSai=heroEntra; heroEntra=1.0f-heroSai; heroDirDesejado=0;
+  }
   if (heroDesejado >= 0 && heroDesejado != heroAtual && heroDesliza >= (luzB(lay) ? NV_HERO_LUZ_LIVRE : 1.0f) &&
-      heroSai <= 0.2f) {   // no meio da fusao a proxima espera: cortar ali seria um pulo
+      heroSai <= (heroModernoFixo(lay) ? 0.0f : 0.2f)) {   // no meio da fusao a proxima espera: cortar ali seria um pulo
     const char *arteD = arte_por_identidade(heroDesejado, 2);
     // Ausencia de arte tambem e um estado pronto: o placeholder pertence ao
     // item e pode entrar sem apagar o hero anterior primeiro.
@@ -7653,7 +7686,8 @@ static void desenhaHero(Uint32 agora, float saida) {
     // prazo troca mesmo sem textura, e o heroi mostra o marcador do titulo
     // novo em vez da arte do anterior. O pedido acima ja enfileirou o decode,
     // entao a arte entra sozinha assim que chegar.
-    if (!artePronta && SDL_GetTicks() - heroDesejadoEm >= NV_HERO_ESPERA_MS) {
+    if (!artePronta && (!heroModernoFixo(lay) || tex_falhou(arteD)) &&
+        SDL_GetTicks() - heroDesejadoEm >= NV_HERO_ESPERA_MS) {
       artePronta = 1;
       heroEstourou = 1;
     }
@@ -7706,7 +7740,7 @@ static void desenhaHero(Uint32 agora, float saida) {
       // ai vale o esvanecimento de sempre. Efeitos minimos (GPU fraca) tambem
       // esvanecem: o deslize pinta duas artes de tela por quadro durante a
       // troca. Animacoes reduzidas: funde no lugar.
-      int desliza = heroDirDesejado != 0 && !heroEstourou && !motionReduzido &&
+      int desliza = !heroModernoFixo(lay) && heroDirDesejado != 0 && !heroEstourou && !motionReduzido &&
                     ajustes_hero_deslizar() && !gfx_efeitos_minimos();
       // Luz B funde sempre; a direcao so diz para que lado as artes derivam.
       if (luzB(lay)) {
@@ -7792,6 +7826,8 @@ static void desenhaHero(Uint32 agora, float saida) {
   // trailer: ver home_trailer_passo).
   float aTrailer = (heroTrailerFade > 0.005f && heroTrailerItem == heroAtual &&
                     !heroTrailerNoCartao) ? heroTrailerFade : 0.0f;
+  const int veuMod=heroModernoFixo(lay);
+  if (veuMod) { r=heroArtworkRect(lay,1); modoHero=GFX_ARTE_M6; }
   GfxRect furo = r;
   if (furo.y + furo.h > NV_TELA_H) furo.h = NV_TELA_H - furo.y;
   if (furo.y < 0.0f) { furo.h += furo.y; furo.y = 0.0f; }
@@ -7802,12 +7838,12 @@ static void desenhaHero(Uint32 agora, float saida) {
     gfx_furo(furo);
     aArte *= (1.0f - aTrailer);
   }
-  int heroM6Unico = 0, heroLuzUnico = 0, luzJunta = 0;
+  int heroM6Unico = 0, heroLuzUnico = 0, veuPronto = 0, veuFeito = 0;
   if (luzB(lay) && !luzTroca) homeluz_alvo(arteA, agora);
   // LUZ B: a arte NAO sobe com a pagina. Subindo, a borda de baixo dela aparecia cortada
   // por cima do fundo e o veu apagava antes (dono, 25/12/2026: "mudar de fileira").
   const GfxRect rLuz = { 0.0f, 0.0f, NV_TELA_W, NV_TELA_H };
-  const float luzSai = luzB(lay) ? anim_clamp(-dinY / NV_DIN_ARTE_FADE_B, 0.0f, 1.0f) : 0.0f;
+  if (luzB(lay)) r=rLuz;
   // FAIXA E TELA CHEIA NA MESMA TROCA: a faixa opaca embaixo e a tela cheia por
   // cima com o alfa da troca. Fora dela e uma camada so, como sempre. Com o
   // trailer no ar o furo e do retangulo final, e nao ha mistura.
@@ -7815,7 +7851,7 @@ static void desenhaHero(Uint32 agora, float saida) {
   const GfxModo modoFinal = modoHero;
   const float aArteFinal = aArte;
   int enquadres = 1;
-  if (!m6_ativo() && lay == HOME_LAYOUT_MODERNA && aTrailer <= 0.0f &&
+  if (!veuMod && !m6_ativo() && lay == HOME_LAYOUT_MODERNA && aTrailer <= 0.0f &&
       heroCheioT > 0.0f && heroCheioT < 1.0f) enquadres = 2;
   for (int enq = 0; enq < enquadres; enq++) {
   if (enquadres == 2) {
@@ -7897,32 +7933,31 @@ static void desenhaHero(Uint32 agora, float saida) {
       if (heroM6Unico && cobreTela) m6FundoPendente = 0;
     }
   }
-  // LUZ B parada: arte e veus numa passada opaca (gfx_hero_luz).
+  // Mesmo veu sobre a fusao e sobre a arte parada, inclusive ao inverter a rolagem.
   if (luzTroca && tAtu) {
     const float k = anim_suave(anim_clamp(heroDesliza / NV_HERO_LUZ_LIVRE, 0.0f, 1.0f));
-    const int limpa = !(ci && home_proximo_desfocar(ci, arteA)) && !(cAnt && home_proximo_desfocar(cAnt, arteB));
     homeluz_alvo_em(arteA, agora, k);
-    if (homeluz_veus() && limpa && aTrailer <= 0.0f && aArte >= 0.999f)
-      heroLuzUnico = gfx_hero_duo(r, tAtu, tex_aspecto(arteA), tAnt, tAnt ? tex_aspecto(arteB) : 0.0f,
-                                  k, anim_saida(heroDesliza), (float)heroDeslizaDir);
-    if (!heroLuzUnico) {   // rolando, com trailer ou sem uma das artes: a mesma fusao em passadas
+    const int limpa = !(ci && home_proximo_desfocar(ci, arteA)) && !(cAnt && home_proximo_desfocar(cAnt, arteB));
+    if (limpa && aTrailer<=0 && aArte>=.999f && tAnt)
+      heroLuzUnico=gfx_hero_duo(rLuz,tAtu,tex_aspecto(arteA),tAnt,tex_aspecto(arteB),
+                                k,anim_saida(heroDesliza),(float)heroDeslizaDir);
+    if (!heroLuzUnico) {
       m6FundoDescarregar(agora);
       if (tAnt && k < 1.0f) (void)desenhaArteHero(rLuz, modoHero, cAnt, arteB, aArte, 0.0f);
       (void)desenhaArteHero(rLuz, modoHero, ci, arteA, (tAnt ? k : 1.0f) * aArte, 0.0f);
-      homeluz_fundo(rLuz, 0.0f, 0.0f, aArte);
-      heroLuzUnico = 1;
     }
-  } else if (luzB(lay) && modoHero == GFX_ARTE_M6 && aTrailer <= 0.0f && gfx_opacidade_grupo >= 0.999f &&
-      heroSai <= 0.0f && heroEntra >= 0.999f && tAtu != 0) {
-    int ehPoster = 0;
-    const char *arte = (arteA && arteA[0]) ? arteA : ci ? arteDoItem(ci, &ehPoster) : NULL;
-    if (arte && arte[0] && !home_proximo_desfocar(ci, arte)) {
-      homeluz_alvo(arteA, agora);
-      // De 0,86 em diante a dissolucao ja levou tudo (1.45 - 1.70 * sai <= 0 no topo):
-      // desenhar seria uma tela inteira transparente por quadro (C9: 50 -> 30 fps).
-      if (luzSai >= 0.86f) heroLuzUnico = 1;
-      else if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(rLuz, tAtu, tex_aspecto(arte), luzSai);
-    }
+    heroLuzUnico=1;
+  }
+  // ARTE E VEU NUMA PASSADA OPACA. Eram duas telas cheias, e o veu contado ponto a ponto
+  // era a mais cara das duas (veuDinAssar). Fusao, trailer e entrada seguem em camadas.
+  if (luzB(lay)) {
+    const float t = veuTemperatura();   // as mesmas contas de veuHero
+    veuPronto = gfx_veu_din(veuFileira.p, anim_clamp((t - .025f) * 5.0f, 0.0f, 1.0f),
+                            anim_clamp((-t - .025f) * 5.0f, 0.0f, 1.0f));
+    float asp = 0.0f;
+    if (veuPronto && !heroLuzUnico && modoHero == GFX_ARTE_M6 && tAtu && aTrailer <= 0.0f && aArte >= 0.999f &&
+        heroSai <= 0.0f && heroEntra >= 0.999f && heroArtePlana(ci, arteA, &asp))
+      heroLuzUnico = veuFeito = gfx_hero_veu_din(rLuz, tAtu, asp);
   }
   if (!heroM6Unico && !heroLuzUnico) {
   m6FundoDescarregar(agora);
@@ -7948,17 +7983,14 @@ static void desenhaHero(Uint32 agora, float saida) {
     // Esvanecimento com aceleracao e desaceleracao: o medido fica ~25% do
     // percurso quase parado no comeco, entao rampa reta le como corte na saida.
     (void)desenhaArteHero(r, modoHero, cAnt, arteB,
-                          heroSaiAlfa() * aArte, 0.0f);
+                          (veuMod ? 1.0f : heroSaiAlfa()) * aArte, 0.0f);
   } else if (heroSai > 0.0f) {
     desenhaPlaceholderHero(r, cAnt, heroSaiAlfa() * aArte, 0);
   }
   if (camadas) {
   } else if (tAtu && heroEntra > 0.0f) {
-    // Uma arte so na tela: a luz sai na passada dela.
-    if (luzB(lay) && !tAnt && heroSai <= 0.0f && aTrailer <= 0.0f) homeluz_juntar(aArte);
     (void)desenhaArteHero(r, modoHero, ci, arteA,
                           anim_suave(heroEntra) * aArte, 0.0f);
-    luzJunta = gfx_veu_luz_juntou();
   } else if (!tAtu && aTrailer <= 0.0f) {
     // ESPERANDO quando ha caminho de arte e ela ainda nao decodificou; ausente
     // quando o titulo nao tem arte nenhuma para pedir.
@@ -7981,12 +8013,17 @@ static void desenhaHero(Uint32 agora, float saida) {
   // rampas fica constante no crossfade. Desenhado DEPOIS do furo, com alfa:
   // no .tpk/LG/Android o plano de video aparece com 1 - alfa sob a rampa.
   if (aTrailer > 0.0f && aTrailer < 0.995f) gfx_furo_alfa(furo, aTrailer);
-  if (aTrailer > 0.0f && (modoHero == GFX_HERO || modoHero == GFX_HERO_CHEIO))
+  if (aTrailer > 0.0f && (modoHero == GFX_HERO || (!veuMod && modoHero == GFX_HERO_CHEIO)))
     gfx_rect(r, 0, modoHero, 0, 1.0f, 0, 0.0f, 0, 0, 0, aTrailer);
   gfx_tex_aspect_atual = 0.0f;
   // LUZ B: lateral, vertical e radial na paleta da arte, sobre a arte (e sobre
   // o trailer, como as rampas de #290), antes de qualquer texto.
-  if (luzB(lay) && !heroLuzUnico && !luzJunta) homeluz_fundo(r, 0.0f, 0.0f, aArte);
+  if (luzB(lay)) {
+    const float a = fmaxf(aArte, aTrailer);
+    if (!veuFeito && a > .002f && !(veuPronto && gfx_veu_din_desenhar(rLuz, a)))
+      veuHero(rLuz, VEU_DIN, veuFileira.p, a);
+  }
+  else if (veuMod) veuHero(rLuz,VEU_MOD,veuFileira.p,1.0f);
   heroArteRect = m6_ativo() ? m6Camada(r) : r;
   if (m6_ativo()) {
     // Os veus valem tambem sobre o trailer (sao as rampas dele, #290).
@@ -8187,8 +8224,8 @@ static void desenhaHero(Uint32 agora, float saida) {
         const BtMola *mov = bt_mola(foco_vivo(&donoBotao, 0, moderna || focoHero));
         const float bf = moderna ? 1.0f : anim_clamp(mov->x, 0.0f, 1.0f);
         const float luz = anim_suave((bf - 0.30f) / 0.40f);
-        const unsigned tinta = pn_mistura(retomada ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG,
-                                          movfoco_tinta(1, 1), luz);
+        const unsigned tintaFoco = movfoco_tinta(1, 1);
+        const unsigned tinta = pn_mistura(retomada ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG, tintaFoco, luz);
         TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 255, 255, 255, 255);
         float bh = (heroCompactoTelefone() || homeRetratoTelefone()) ? btnH : ANC(btnH);
         float bw = lb.w + 38.0f * 2;   // NV_DETW2_BTN_PADX, igual ao detalhe
@@ -8220,13 +8257,15 @@ static void desenhaHero(Uint32 agora, float saida) {
         // A Dinamica mantem a capsula com seta.
         if (luzB(lay)) {
           TxtLinha ll = txt_linha(TXT_LUZ_BTN, rot, 255, 255, 255, 255);
-          float lw = 54.0f + ll.w + 11.0f + 28.0f + 51.0f;
+          const HeroRotulo linha = { 54.0f, ll.w, ll.h, ajustes_texto_brilho_k(ajustes_texto_brilho()) };
+          const HeroPintura pintura = hero_pintura(luz, bf, linha.brilho, tinta, NV_C_GLASS_FG, tintaFoco, movfoco_acento());
+          float lw = linha.x + ll.w + 11.0f + 28.0f + 51.0f;
           GfxRect cap = { x, by, lw > 254.0f ? lw : 254.0f, 64.0f };
-          if (luz < 0.996f) gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn * (1.0f - luz));
-          movfoco_acetinado(cap, mov->idade, luz, aBtn);
-          txt_desenhar_tom(ll, cap.x + 54.0f, cap.y + (cap.h - ll.h) * 0.5f, GFX_TOK_RGB(tinta), aBtn);
-          float chx = cap.x + 54.0f + ll.w + 11.0f;
-          gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right", GFX_TOK_RGB(tinta), aBtn);
+          if (pintura.luz < 0.996f) gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn * (1.0f - pintura.luz));
+          movfoco_acetinado_rotulo(cap, mov->idade, pintura.luz, aBtn, &linha);
+          txt_desenhar_tom(ll, cap.x + linha.x, cap.y + (cap.h - ll.h) * 0.5f, GFX_TOK_RGB(pintura.tinta), aBtn);
+          float chx = cap.x + linha.x + ll.w + 11.0f;
+          gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right", GFX_TOK_RGB(pintura.seta), aBtn);
           if (bf > 0.004f) {
             int p = heroPosDe(heroIntencao());
             // A prancha pede y 1000, mas ali a fileira que espia (2.0.8) poe o
@@ -10623,7 +10662,7 @@ static const char *tfKicker(const Fileira *f) {
 // Devolve o x onde o titulo (e o que vem junto) termina; `tl` sai com o texto
 // do titulo (w/h) para quem mede o resto do cabecalho.
 static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, int cb,
-                              float k, float maxW, int desenhar, TxtLinha *tl) {
+                              float k, float maxW, int desenhar, int rtl, TxtLinha *tl) {
   const Fileira *f = &fileiras[r];
   // PONTO DE LUZ DO FAROL (issue 45): o titulo recua 18 px para o ponto de
   // acento que o chamador desenha a esquerda (marca de "veio do seu gosto").
@@ -10689,7 +10728,8 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
     // Focus color changes every spring frame; keep it out of the raster cache key.
     // Corpo da prancha: $txt-title 28/700 (TXT_M6_TITULO), dono 14/12/2026.
     *tl = txt_linha_corta(TXT_M6_TITULO, rot, 255, 255, 255, 255, maxW);
-    if (desenhar) txt_desenhar_tom(*tl, x0, y, cr / 255.0f, cg / 255.0f, cb / 255.0f, 1);
+    const float tx = rtl ? homeConteudoDireita() - tl->w : x0;
+    if (desenhar) txt_desenhar_tom(*tl, tx, y, cr / 255.0f, cg / 255.0f, cb / 255.0f, 1);
   }
   if (est == 3) {   // ACENTO
     const float bw = 10.0f + 44.0f * k, bh = 10.0f - 3.0f * k;
@@ -11357,6 +11397,8 @@ static void home_desenhar_(Uint32 agora) {
                     tipo != FILEIRA_LINHA_TEMPO) &&   // o cartao dela e sempre em pe (ufo31)
                    ajustes_posteres_deitados());
     int rotuloFora = temRotulo(tipo);
+    const int rtl = fileiraRtl(r);
+    const float somaBordas = rtl ? homeConteudoX() + homeConteudoDireita() : 0.0f;
     if (m6FileiraAtiva(r)) {
       if (y < NV_TELA_H && y + HOME_CAB_H + lh > corte) m6Fileira(r, y, cardY, corte, agora);
       gfx_opacidade_grupo = grupoFil;
@@ -11393,6 +11435,11 @@ static void home_desenhar_(Uint32 agora) {
         if (ts && ts[0]) rotFil = ts;
       }
       TxtLinha tl;
+      // Cabeçalhos compostos (selos, chips e estilos) mantêm o layout próprio.
+      const int tituloRtl = rtl && ajustes_titulo_fil() == 0 &&
+          !farol_fileira(fileiras[r].chave) && !sensefileira_eh(fileiras[r].chave) &&
+          strncmp(fileiras[r].catId, "ai_", 3) && !fileiras[r].vistosOcultos &&
+          strncmp(fileiras[r].chave, CF_PREFIXO, strlen(CF_PREFIXO));
       float fimTit;
       // PRANCHA (dono, 14/12/2026; MM6l2, B9tD42): o titulo fica no MESMO tom
       // #D1D0CD com ou sem foco — quem diz onde esta o foco e o cartao.
@@ -11403,7 +11450,7 @@ static void home_desenhar_(Uint32 agora) {
         const float og = gfx_opacidade_grupo;
         if (tipo == FILEIRA_HEROI_DIVIDIDO) gfx_opacidade_grupo = og * divididoRotuloAlfa(k);
         if (fioNoTitulo(r)) gfx_opacidade_grupo *= 1.0f - sensefio_op();
-        fimTit = desenhaTituloFil(r, y, rotFil, cr, cg, cb, k, maxW, !mudo, &tl);
+        fimTit = desenhaTituloFil(r, y, rotFil, cr, cg, cb, k, maxW, !mudo, tituloRtl, &tl);
         gfx_opacidade_grupo = og; }
       // PONTO DE LUZ + MOTIVO DO FAROL (issue 45, PLANO-GOSTO 4.2). O ponto de
       // acento marca a fileira; com o foco num cartaz, a linha "motivo" daquele
@@ -11569,7 +11616,8 @@ static void home_desenhar_(Uint32 agora) {
           char tot[16];
           snprintf(tot, sizeof tot, "%d", fileiras[r].n - (fileiras[r].temDica ? 1 : 0));
           TxtLinha lt = txt_linha(TXT_HERO_META, tot, 137, 140, 147, 255);
-          txt_desenhar_alpha(lt, homeConteudoDireita() - lt.w, y + (tl.h - lt.h) * .5f, kTot);
+          txt_desenhar_alpha(lt, tituloRtl ? homeConteudoX() : homeConteudoDireita() - lt.w,
+                             y + (tl.h - lt.h) * .5f, kTot);
         }
         if (kPos > 0.004f) {
         int temD = fileiras[r].temDica;
@@ -11587,7 +11635,8 @@ static void home_desenhar_(Uint32 agora) {
           txt_desenhar_alpha(lc, homeConteudoDireita() - lc.w, y + (tl.h - lc.h) * .5f, kPos);
         } else {
         TxtLinha lp = txt_linha(TXT_HERO_META, pos, 238, 240, 245, 255);
-        float px = homeConteudoDireita() - lp.w, py = y + (tl.h - lp.h)*.5f;
+        float px = tituloRtl ? homeConteudoX() : homeConteudoDireita() - lp.w;
+        float py = y + (tl.h - lp.h)*.5f;
         // xJ7IO: o "See all" do cabecalho e texto solto (sem pilula), como o
         // contador ao lado dele nas demais colunas.
         // A3hG4P/J04Sv3: no See all a pilula tambem aparece (dono, 14/12/2026).
@@ -11629,6 +11678,7 @@ static void home_desenhar_(Uint32 agora) {
         float cx = homeFileiraX(r, c) + lw * 0.5f + xOffTipo(tipo);
         float cy = cardY + artH * 0.5f;
         if (tipo == FILEIRA_PALCO) { float s; palcoGeo(r, c, lw, &cx, &s); w = lw * s; h = artH * s; }
+        if (rtl) cx = somaBordas - cx;
         if (cx > -lw * 1.5f && cx < NV_TELA_W + lw) {
           float px = cx - w * 0.5f, py = cy - h * 0.5f;
           // O foco pode aumentar o card. No 4:3 ele nao pode subir sobre o
@@ -11676,8 +11726,8 @@ static void home_desenhar_(Uint32 agora) {
             TxtLinha lc = txt_linha(TXT_M6_CAP, cont, 243, 242, 239, 255);
             float bloco = 40.0f + 12.0f + lr.h + (cont[0] ? 10.0f + lc.h : 0.0f);
             float by = py + (h - bloco) * 0.5f;
-            gfx_icone((GfxRect){ px + (w - 40.0f) * 0.5f, by, 40.0f, 40.0f }, "aj_arrow-right",
-                      0.95f, 0.95f, 0.94f, 1.0f);
+            gfx_icone((GfxRect){ px + (w - 40.0f) * 0.5f, by, 40.0f, 40.0f },
+                      rtl ? "aj_arrow-left" : "aj_arrow-right", 0.95f, 0.95f, 0.94f, 1.0f);
             txt_desenhar_alpha(lr, px + (w - lr.w) * 0.5f, by + 52.0f, 1.0f);
             if (cont[0]) txt_desenhar_alpha(lc, px + (w - lc.w) * 0.5f, by + 52.0f + lr.h + 10.0f, 0.62f); }
         }
@@ -11691,6 +11741,7 @@ static void home_desenhar_(Uint32 agora) {
       tex_grade_movendo(fabsf(velX[r]) > 120.0f);
       // A direcao, em cards por quadro, alimenta o nivel 3 (lado que entra)
       // e o tex_lookahead_mover da fileira.
+      const float velocidadeTela = rtl ? -velX[r] : velX[r];
       tex_grade_velocidade(velX[r] / passo);
       // Keep partial posters moving inside the strip, with the row's vertical clip.
       if (tipo == FILEIRA_HEROI_DIVIDIDO) {
@@ -11756,6 +11807,9 @@ static void home_desenhar_(Uint32 agora) {
             cy += artH * HOME_CW_FOCO * f * 0.5f;
             extraRetomada += extra;
           }
+          // Espelha o centro final, já com escala, expansão e deslocamento dos
+          // vizinhos. O mesmo px abaixo alimenta desenho, foco e ponteiro.
+          if (rtl) cx = somaBordas - cx;
           if (tipo == FILEIRA_FICHA
               ? cx + w * .5f < -lw || cx - w * .5f > NV_TELA_W + lw
               : cx < -lw * 1.5f || cx > NV_TELA_W + lw) continue;
@@ -11769,8 +11823,8 @@ static void home_desenhar_(Uint32 agora) {
           tex_pedido_fora(
             (cx + w * 0.5f < 0.0f || cx - w * 0.5f > NV_TELA_W) &&
             !(r == foco.fileira && c == foco.coluna)
-              ? ((velX[r] > 0.0f && cx > NV_TELA_W) ||
-                 (velX[r] < 0.0f && cx < 0.0f) ? 3 : 2)
+              ? ((velocidadeTela > 0.0f && cx > NV_TELA_W) ||
+                 (velocidadeTela < 0.0f && cx < 0.0f) ? 3 : 2)
               : 0);
           float px = cx - w * 0.5f, py = cy - h * 0.5f;
           // O foco pode aumentar o card. No 4:3 ele nao pode subir sobre o
@@ -12024,7 +12078,7 @@ static void home_desenhar_(Uint32 agora) {
             float asp = caminho ? tex_aspecto(caminho) : 0.0f;
             if (mist < 0.999f) {
               int antes = homeBrilhoN;
-              brilhoGuardar(r, capa, (GfxRect){ px, py, wF, hF }, caminho, fixa ? lw : lw * esc,
+              brilhoGuardar(r, capa, (GfxRect){ rtl ? px + w - wF : px, py, wF, hF }, caminho, fixa ? lw : lw * esc,
                             asp > 0.01f ? asp : lw / artH, f * aArte * (1.0f - mist));
               // PNG, WebP e GIF podem ter furo; o circulo e o palco nao enchem a caixa.
               if (homeBrilhoN > antes)
@@ -12034,7 +12088,7 @@ static void home_desenhar_(Uint32 agora) {
             }
             if (mist > 0.0f) {
               asp = tex_aspecto(caminhoD);
-              brilhoGuardar(r, capa, (GfxRect){ px, py, wAberto, artH * kF }, caminhoD, wAberto,
+              brilhoGuardar(r, capa, (GfxRect){ rtl ? px + w - wAberto : px, py, wAberto, artH * kF }, caminhoD, wAberto,
                             asp > 0.01f ? asp : NV_EXP_ASPECTO, f * mist);
             }
           }

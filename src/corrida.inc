@@ -82,7 +82,7 @@ static float cbCorMola(float *pos, float *vel, float alvo) {
 }
 // Uma imagem em foco: sobe com a sombra justa (a mesma pose dos botoes).
 static void cbCorFoto(const char *url, GfxRect r, float raio, float f, float a) {
-  BtAntes ant = bt_ergue(r, raio, f, MOVF_BOTAO, a);
+  BtAntes ant = bt_ergue(r, raio, f, r.h > r.w ? MOVF_CARTAZ : MOVF_BOTAO, a);
   cbRetrato(url, r, raio, a);
   bt_fio(r, raio, f, a);
   bt_fim(ant);
@@ -125,7 +125,7 @@ static int cbCorProgLer(void) {
       int min = filmeMinTotal(), nf = cbartes_n();
       if (min <= 0) return 0;
       crDur = min * 60.0; crPartes = 1;
-      crPos = ci->restanteMin > 0 && ci->restanteMin < min ? crDur - ci->restanteMin * 60.0 : crDur * ci->progresso / 100.0;
+      crPos = filmePosSeg(crDur, ci->restanteMin, ci->progresso);
       for (i = 0; i < 7; i++) {
         CrCena *c = &crCena[crN++];
         const char *u = nf > 0 ? cbartes_url(i % nf) : NULL;
@@ -139,8 +139,7 @@ static int cbCorProgLer(void) {
       return crN;
     }
     crDur = dur;
-    crPos = ci->restanteMin > 0 && crDur > ci->restanteMin * 60.0 ? crDur - ci->restanteMin * 60.0
-                                                                 : crDur * ci->progresso / 100.0;
+    crPos = filmePosSeg(crDur, ci->restanteMin, ci->progresso);
     for (i = 0; i < ncap && i < CR_CENAS_MAX; i++) {
       CrCena *c = &crCena[crN++];
       const char *u = NULL;

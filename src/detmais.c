@@ -277,7 +277,7 @@ GfxRect detmais_caixa(GfxRect anc) {
   float h = alturaMenu();
   if (estiloCb) {
     // CB-22: presa embaixo a esquerda no "...", cresce para cima e para a direita.
-    r.w = DM_CB_W; r.h = h;
+    r.w = floorf(DM_CB_W * txt_degrau() + 0.5f); r.h = h;   // a letra maior nao corta o rotulo
     r.x = anc.x;
     if (r.x + r.w > NV_TELA_W - DM_BORDA) r.x = NV_TELA_W - DM_BORDA - r.w;
     r.y = anc.y + anc.h - h;
@@ -377,7 +377,7 @@ static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
     }
     // Para onde a linha leva, ou o que vale agora.
     if (acao == DMAIS_ESTILO || acao == DMAIS_EXPLORAR) {
-      const char *val = acao == DMAIS_EXPLORAR ? i18n("Explorar") : ajustes_pagina_corrida() ? i18n("Corrida") : i18n(ajustes_pagina_estilo_nome());
+      const char *val = acao == DMAIS_EXPLORAR ? i18n("Explorar") : i18n(ajustes_pagina_estilo_nome());
       TxtLinha v = txt_linha(estV, val, 255, 255, 255, 255);
       direita -= (float)v.w;
       txt_desenhar_tom(v, direita, l.y + (l.h - v.h) * 0.5f, cr, cg, cb, anim_mistura(0.50f, 0.60f, f) * ra);

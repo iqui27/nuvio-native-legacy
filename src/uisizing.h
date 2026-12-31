@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <stdio.h>
 
 // Append only: the first four indexes are already saved in ajustes.txt.
 #define UI_SIZE_AUTO 8
@@ -33,6 +34,27 @@ static inline float ui_size_diagonal(int width, int height, float xdpi, float yd
   if (width <= 0 || height <= 0 || !isfinite(xdpi) || !isfinite(ydpi) || xdpi <= 0 || ydpi <= 0) return 0;
   float inches = hypotf(width / xdpi, height / ydpi);
   return isfinite(inches) && inches >= 20 && inches <= 120 ? inches : 0;
+}
+// Escala que devolve o mesmo angulo de visao de 55" a 2,5 m (20 px = 17,4
+// minutos de arco), em degraus. Nunca encolhe; dado fora da faixa = 1,0.
+static inline float ui_size_recomendada(float inches, float metros) {
+  if (!isfinite(inches) || !isfinite(metros) || inches < 20 || inches > 120 ||
+      metros < 1.0f || metros > 6.0f) return 1.0f;
+  float k = (metros / 2.5f) * (55.0f / inches);
+  return k < 1.075f ? 1.0f : k < 1.225f ? 1.15f : 1.3f;
+}
+// DEGRAU DE TEXTO (TV pequena ou longe): o desenho NAO e ampliado; so o corpo da letra
+// troca de medida, sempre inteira. Cartao, botao e fio seguem no pixel de 100%.
+// O texto pequeno e o que perde leitura com a distancia: ate 30 px cresce `k`
+// inteiro; dai em diante o ganho em px diminui e some em 80 (titulo ja se le de
+// longe). Corpo abaixo de 14 e miniatura desenhada, nao leitura: fica.
+static inline float ui_size_degrau(float corpo, float k) {
+  float mais;
+  if (!(k > 1.0f) || corpo < 14.0f || corpo >= 80.0f) return corpo;
+  if (k > 1.3f) k = 1.3f;
+  mais = corpo * (k - 1.0f);
+  if (corpo > 30.0f) mais = 30.0f * (k - 1.0f) * (80.0f - corpo) / 50.0f;
+  return floorf(corpo + mais + 0.5f);
 }
 static inline float ui_size_text(float body, float scale) {
   return scale < 1 && body * scale < 18 ? 18 / scale : body;

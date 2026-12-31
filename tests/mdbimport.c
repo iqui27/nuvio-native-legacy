@@ -1,4 +1,5 @@
 #include "mdbimport.h"
+#include "aiojson.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,7 +120,106 @@ static void paginacao(void) {
   assert(ler(&local, &p, MDB_IMPORT_MAX_PAGINAS).estado == MDB_OK && !p.total);
 }
 
+static void planejamentoWeTrakr(void) {
+  const char json[] =
+      "[{\"type\":\"movie\",\"id\":126,\"ids\":{\"tmdb\":155,\"imdb\":\"tt0468569\"},\"status\":\"planning\"},"
+      "{\"type\":\"show\",\"ids\":{\"imdb\":\"tt0903747\"},\"status\":\"planning\"},"
+      "{\"type\":\"episode\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"},"
+      "{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"watched\"},"
+      "{\"type\":\"show\",\"ids\":{\"tmdb\":123},\"status\":\"planning\"},"
+      "{\"type\":\"movie\",\"imdb\":\"tt12\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"},"
+      "{\"type\":\"movie\\u0000x\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"}]";
+  AioJsonArena arena = {0};
+  AioJsonDoc doc;
+  assert(aiojson_arena_init(&arena, AIOJSON_DEFAULT_ARENA_CAP));
+  assert(aiojson_parse(&arena, json, strlen(json), &doc) == AIOJSON_OK);
+  const AioJsonElem *e = doc.root->u.arr.first;
+  MdbRegistro r;
+  assert(mdbimport_wetrakr_planejado(e->val, &r));
+  assert(r.tipo == MDB_LE_WATCHLIST && r.valor == 1 && r.midia == MDB_FILME);
+  assert(!strcmp(r.ids.imdb, "tt0468569"));
+  e = e->next;
+  assert(mdbimport_wetrakr_planejado(e->val, &r));
+  assert(r.midia == MDB_SERIE && !strcmp(r.ids.imdb, "tt0903747"));
+  for (e = e->next; e; e = e->next) {
+    assert(!mdbimport_wetrakr_planejado(e->val, &r));
+    assert(r.midia == MDB_SERIE && !strcmp(r.ids.imdb, "tt0903747"));
+  }
+  aiojson_arena_free(&arena);
+}
+
+typedef struct {
+  unsigned long long geracao;
+  int chamadas, trocar, ciclo;
+  const char *segunda;
+} WeFixture;
+
+static unsigned long long sessaoWe(void *ctx) {
+  return ((WeFixture *)ctx)->geracao;
+}
+
+static MdbResultado lerWe(void *ctx, unsigned long long geracao, const char *caminho,
+                          const char *after, MdbPagina *pagina) {
+  WeFixture *f = ctx;
+  assert(geracao == f->geracao);
+  assert(!strcmp(caminho, "/sync/tracking/planning/all?compact=true"));
+  f->chamadas++;
+  if (!after) {
+    pagina->json = strdup("[{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"}]");
+    strcpy(pagina->cursor, "opaco+/=");
+  } else {
+    assert(!strcmp(after, "opaco+/="));
+    if (!f->segunda) return (MdbResultado){.estado = MDB_HTTP, .http = 503};
+    pagina->json = strdup(f->segunda);
+    if (f->ciclo) strcpy(pagina->cursor, after);
+    if (f->trocar) f->geracao++;
+  }
+  assert(pagina->json);
+  return (MdbResultado){.http = 200};
+}
+
+static void previaWeTrakr(void) {
+  WeFixture f = {.geracao = 42};
+  WeTrakrCliente cliente = {&f, sessaoWe, lerWe};
+  MdbRegistro item = {.tipo = MDB_LE_WATCHLIST, .midia = MDB_SERIE, .ids.imdb = "tt22"};
+  MdbSnapshot local = {.geracao = 42, .itens = &item, .total = 1, .capacidade = 1};
+  MdbMudanca itens[2] = {{.anterior = 123}};
+  MdbPrevia p = {.itens = itens, .capacidade = 2};
+  MdbResultado r = mdbimport_wetrakr_planning(&cliente, &local, &p);
+  assert(r.estado == MDB_HTTP && r.http == 503 && f.chamadas == 2);
+  assert(!p.total && !p.geracao && itens[0].anterior == 123);
+  f.segunda = "{}";
+  assert(mdbimport_wetrakr_planning(&cliente, &local, &p).estado == MDB_FORMATO);
+  f.segunda = "[{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"},"
+              "{\"type\":\"show\",\"ids\":{\"imdb\":\"tt22\"},\"status\":\"planning\"},"
+              "{\"type\":\"episode\",\"ids\":{\"imdb\":\"tt33\"},\"status\":\"planning\"}]";
+  f.ciclo = 1;
+  assert(mdbimport_wetrakr_planning(&cliente, &local, &p).estado == MDB_FORMATO);
+  f.ciclo = 0;
+  p.capacidade = 1;
+  assert(mdbimport_wetrakr_planning(&cliente, &local, &p).estado == MDB_CHEIO);
+  assert(!p.total && !p.geracao && itens[0].anterior == 123);
+  p.capacidade = 2;
+  assert(mdbimport_wetrakr_planning(&cliente, &local, &p).estado == MDB_OK);
+  assert(p.fonte == MDB_FONTE_WETRAKR && p.geracao == 42 && p.total == 2);
+  assert(p.repetidos == 1 && p.ignorados == 1 && p.conflitos == 1);
+  assert(itens[0].anterior == -1 && !strcmp(itens[0].remoto.ids.imdb, "tt11"));
+  assert(itens[1].anterior == 0 && itens[1].remoto.midia == MDB_SERIE);
+  ativa = 42; // Mesmo numero de geracao em outro provedor.
+  assert(mdbimport_aplicar(&p, 1, 1, &local) == MDB_RECUSADO && !item.valor);
+  ativa = 7;
+  f.trocar = 1;
+  f.chamadas = 0;
+  assert(mdbimport_wetrakr_planning(&cliente, &local, &p).estado == MDB_SESSAO);
+  assert(!p.total && !p.geracao && !p.repetidos);
+  f.geracao = 0;
+  assert(mdbimport_wetrakr_planning(&cliente, &local, &p).estado == MDB_SESSAO);
+  assert(f.chamadas == 2);
+}
+
 int main(void) {
+  previaWeTrakr();
+  planejamentoWeTrakr();
   MdbCapacidades c = mdbimport_capacidades(MDB_FONTE_WETRAKR);
   assert(c.autorizacao == MDB_DESCONHECIDO && c.escrita == MDB_DESCONHECIDO);
   assert(c.biblioteca == MDB_DESCONHECIDO && c.retomada == MDB_DESCONHECIDO);

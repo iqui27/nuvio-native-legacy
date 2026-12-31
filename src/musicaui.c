@@ -1,4 +1,5 @@
 #include "musicaui.h"
+#include "catalogo.h"
 #include "anim.h"
 #include "focovivo.h"
 #include "video.h"
@@ -33,6 +34,8 @@ static struct {
   float rolY, rolYV;    // onde a lista esta (em faixas): corre, nao troca de pagina
   // Cinema B: pausa da previa embutida, QR no lugar da capa, foco do modal.
   int pausado, qrMostra, cbAcao;
+  int temporadas[CAT_TEMP_MAX], nTemp, pedTemp, semTemp;
+  Uint32 mudouTemp;
   Uint32 pausadoEm;
   float qrT;
 } ui;
@@ -277,10 +280,48 @@ static void tocarDesde(int k) {
     if (i < ui.p.n) { ui.p.pos = i; ui.p.faixa = k; ui.foco = 5 + k; }
   }
 }
+void musicaui_temporadas(const int *temporadas, int n) {
+  ui.nTemp = 0;
+  for (int i = 0; i < n && i < CAT_TEMP_MAX; ++i)
+    if (temporadas[i] > 0) ui.temporadas[ui.nTemp++] = temporadas[i];
+}
+static void trocarTemporada(int d) {
+  int de = ui.pedTemp ? ui.pedTemp : ui.temp;
+  for (int i = 0; i < ui.nTemp; ++i) {
+    if (ui.temporadas[i] != de || i+d < 0 || i+d >= ui.nTemp) continue;
+    ui.pedTemp = ui.temporadas[i+d]; ui.semTemp = 0;
+    if (ui.pedTemp == ui.temp) ui.pedTemp = 0;
+    else mus_pedir(ui.imdb, ui.titulo, ui.ano, ui.pedTemp);
+    return;
+  }
+}
+static void conferirTemporada(Uint32 agora) {
+  static MusAlbum al;
+  MusEstado estado = mus_estado(ui.imdb, ui.pedTemp, &al);
+  if (estado == MUS_CARREGANDO) return;
+  if (estado != MUS_PRONTO || !al.n) {
+    ui.semTemp = ui.pedTemp; ui.mudouTemp = agora;
+    ui.pedTemp = 0; return;
+  }
+  // abrir zera ui. Preservar a origem e não reiniciar a animação do painel.
+  char id[sizeof ui.imdb], titulo[sizeof ui.titulo];
+  int temps[CAT_TEMP_MAX], n = ui.nTemp;
+  float k = abertura;
+  memcpy(temps, ui.temporadas, sizeof temps);
+  strcpy(id, ui.imdb); strcpy(titulo, ui.titulo);
+  musicaui_abrir(&al, id, titulo, ui.ano, ui.pedTemp);
+  musicaui_estilo_cb(1); musicaui_temporadas(temps, n);
+  abertura = k; ui.foco = 5; ui.entrada = agora - 800;
+}
 static void eventoCb(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   int f = ui.foco;
   if (nv_tecla_voltar(e)) { if (ui.qrMostra) ui.qrMostra = 0; else voltar(); return; }
+  if (f >= 5 && !ui.qrMostra && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    if (!e->key.repeat) trocarTemporada(k == SDLK_RIGHT ? 1 : -1);
+    return;
+  }
+  if (ui.pedTemp) return;
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
     if (e->key.repeat) return;
     if (f == 3) { ui.qrMostra = !ui.qrMostra; return; }
@@ -359,6 +400,7 @@ void musicaui_atualizar(Uint32 agora) {
     else abertura=anim_mola2(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,ui.aberta ? 18 : 24);
     if (!ui.aberta && abertura<.001f) { musicaui_fechar(); return; }
   }
+  if (ui.aberta && ui.pedTemp) conferirTemporada(agora);
   ui.agora = agora;
   if (ui.p.ativa) {
     if (ocupado() || trailer_aberto()) { parar(); return; }
@@ -625,6 +667,8 @@ static void desenharCb(Uint32 agora) {
     float x = 728 + dx, y;
     if (ui.temp > 0) snprintf(buf, sizeof buf, i18n("Trilha sonora original   ·   Temporada %d"), ui.temp);
     else snprintf(buf, sizeof buf, "%s", i18n("Trilha sonora original"));
+    if (ui.pedTemp) snprintf(buf, sizeof buf, "%s…", i18n("Carregando"));
+    else if (ui.semTemp && ui.agora - ui.mudouTemp < 2500) snprintf(buf, sizeof buf, "%s", i18n("Sem trilha nesta temporada"));
     icoTok("aj_circle-dot", x, 175, 32, NV_C_GLASS_FG_88, c);
     txtTok(TXT_CB_24B, buf, NV_C_GLASS_FG_88, x + 42, 174, 900, c, 0);
     // 52/700 sem aperto (a Display do estilo ja vem apertada); o titulo que

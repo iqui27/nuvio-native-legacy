@@ -1,0 +1,174 @@
+// Recomeço/retomada: o seek recusado e o Start over na reassistida não podem
+// gravar um ponto baixo por cima do progresso salvo (local, arquivo, parcial).
+// Inclui a fixture do trailer (pipeline falso, NV_SHOT_HOOKS) e exercita a
+// saída real do player.
+#define main fixture_main
+#include "player_visto_trailer.c"
+#undef main
+#include "partes.h"
+#include "rewatch.h"
+#include "sessao.h"
+
+static double pontoLocal(const char *chave) {
+  ProgRegistro r;
+  prog_invalidar();
+  return prog_por_chave(chave, &r) ? r.posSeg : -1.0;
+}
+
+static double pontoArquivo(const char *alvo) {
+  PartesPonto p;
+  return partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &p) ? p.pos : -1.0;
+}
+
+static void guardarArquivo(const char *alvo, double pos) {
+  PartesPonto p = { 0, 1, 1, pos };
+  partes_arquivo_definir(alvo, 0, 1, 1);
+  partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &p);
+}
+
+static void filmeComPonto(const char *id, double pos, double duracao, int pct) {
+  CatItem c = {0};
+  assert(prog_gravar_local(id, 0, 0, pos, duracao, 1));
+  strcpy(c.imdb, id); strcpy(c.tipo, "movie"); c.progresso = pct;
+  cat_definir(&c, 1);
+  nTrakt = nVisto = 0; dur = duracao; creditos = 0;
+}
+
+static void serieRewatch(const char *id, int parcial) {
+  CatItem c = {0}; CatEp ep = {0};
+  strcpy(c.imdb, id); strcpy(c.tipo, "series");
+  strcpy(c.meta, "17 min");
+  c.temporada = 1; c.episodio = 1; c.progresso = 0;
+  ep.temporada = ep.episodio = 1;
+  snprintf(ep.duracao, sizeof ep.duracao, "17 min");
+  cat_definir(&c, 1);
+  cat_definir_episodios(0, &ep, 1);
+  rewatch_iniciar(id, RW_ORIGEM_TITULO);
+  rewatch_parcial(id, 1, 1, parcial);
+  nTrakt = nVisto = 0; dur = 1020; creditos = 0;
+}
+
+static void abrirSerie(void) {
+  pos = 0;
+  player_abrir(0, fonte);
+  player_definir_episodio(1, 1);
+  quadro(); quadro();
+}
+
+static void recomecarConfirmado(void) {
+  if (player_retomar_pergunta_aberta()) player_retomar_pergunta_responder(0);
+  else player_recomecar();
+  quadro();
+}
+
+static int parcialDe(const char *id) {
+  int t = 0, e = 0, p = 0;
+  return rewatch_parcial_de(id, &t, &e, &p) && t == 1 && e == 1 ? p : -1;
+}
+
+int main(void) {
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  dados_iniciar(""); ling_local_legenda("none");
+  ticks = 1;
+
+  // (a) Seek recusado com 4800 s salvos, inclusive no ponto do arquivo.
+  // Sem proteger o arquivo, sair aos 40 s grava 40 s por cima dos 4800 s.
+  filmeComPonto("tt90004800", 4800, 7200, 66);
+  guardarArquivo("tt90004800", 4800);
+  pos = 0; seekRecusado = 1; seekDesistiu = 0;
+  player_abrir(0, fonte); quadro(); quadro();
+  assert(responderRetomar());
+  seekDesistiu = 1; quadro();
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoLocal("tt90004800") - 4800) < 1.0);
+  assert(fabs(pontoArquivo("tt90004800") - 4800) < 1.0);
+  seekRecusado = seekDesistiu = 0;
+  partes_arquivo_limpar();
+
+  // Seek recusado e depois passou dos 4800 s: vale a posição real, no
+  // progresso local e no ponto do arquivo.
+  filmeComPonto("tt90004801", 4800, 7200, 66);
+  guardarArquivo("tt90004801", 4800);
+  pos = 0; seekRecusado = 1; seekDesistiu = 0;
+  player_abrir(0, fonte); quadro(); quadro();
+  assert(responderRetomar());
+  seekDesistiu = 1; quadro();
+  tocar(4900, 1);
+  player_encerrar();
+  assert(fabs(pontoLocal("tt90004801") - 4900) < 2.0);
+  assert(fabs(pontoArquivo("tt90004801") - 4900) < 2.0);
+  seekRecusado = seekDesistiu = 0;
+  partes_arquivo_limpar();
+
+  // (b) Reassistida com parcial 60%. Start over e saída aos 3%: o parcial
+  // fica, e o checkpoint/Trakt não publicam o ponto baixo.
+  serieRewatch("tt90004802", 60);
+  abrirSerie();
+  recomecarConfirmado();
+  tocar(30, 1);
+  player_shot_checkpoint();
+  player_encerrar();
+  assert(parcialDe("tt90004802") == 60);
+  assert(nTrakt == 0);
+  rewatch_encerrar("tt90004802");
+
+  // Seek recusado na reassistida: a retomada de 60% não pôde saltar; sair
+  // aos 3% não pode reduzir o parcial.
+  serieRewatch("tt90004803", 60);
+  seekRecusado = 1; seekDesistiu = 0;
+  abrirSerie();
+  assert(responderRetomar());
+  seekDesistiu = 1; quadro();
+  tocar(30, 1);
+  player_encerrar();
+  assert(parcialDe("tt90004803") == 60);
+  seekRecusado = seekDesistiu = 0;
+  rewatch_encerrar("tt90004803");
+
+  // Start over confirmado, sessão normal: sair antes do ponto antigo
+  // conserva 4800 s; passar dele grava a posição real.
+  filmeComPonto("tt90004804", 4800, 7200, 66);
+  guardarArquivo("tt90004804", 4800);
+  player_abrir(0, fonte); quadro(); quadro();
+  recomecarConfirmado();
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoLocal("tt90004804") - 4800) < 1.0);
+  assert(fabs(pontoArquivo("tt90004804") - 4800) < 1.0);
+  partes_arquivo_limpar();
+
+  filmeComPonto("tt90004805", 4800, 7200, 66);
+  guardarArquivo("tt90004805", 4800);
+  player_abrir(0, fonte); quadro(); quadro();
+  recomecarConfirmado();
+  tocar(5000, 1);
+  player_encerrar();
+  assert(fabs(pontoLocal("tt90004805") - 5000) < 2.0);
+  assert(fabs(pontoArquivo("tt90004805") - 5000) < 2.0);
+  partes_arquivo_limpar();
+
+  // Start over confirmado na reassistida, saída DEPOIS do parcial: 70% vale.
+  serieRewatch("tt90004806", 60);
+  abrirSerie();
+  recomecarConfirmado();
+  tocar(714, 1);
+  player_encerrar();
+  assert(parcialDe("tt90004806") == 70);
+  rewatch_encerrar("tt90004806");
+
+  // API legada player_do_inicio: sem guarda, a saída grava o ponto novo.
+  // Chamar antes dos quadros: a pergunta P8 ainda não abriu, e responder
+  // "Do início" nela armaria o Start over confirmado.
+  filmeComPonto("tt90004807", 4800, 7200, 66);
+  player_abrir(0, fonte);
+  player_do_inicio();
+  quadro(); quadro();
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoLocal("tt90004807") - 40) < 2.0);
+
+  SDL_Quit();
+  puts("PASS: seek recusado e rewatch preservam o ponto salvo; Start over legitimo continua");
+  return 0;
+}

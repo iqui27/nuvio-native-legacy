@@ -6,16 +6,46 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include "fontefalha_limites.h"
 
-int addons_busca_parcial(void) { return 0; }
+static int esperarFolha, folhas, contextos, recuperarInicial, guias;
+static int resultadoRec, leiturasRec, cancelamentosRec;
+void player_inicio_conferencia(int conferindo) { (void)conferindo; }
+int addons_busca_parcial(void) { return coletaParcial; }
+AddEstado addons_estado(void) { return coletaParcial ? ADD_BUSCANDO : ADD_PRONTO; }
 void juntos_preferir_reserva(void) {}
 void p2p_cancelar(void) { assert(sair || !aberto); }
 int player_fonte_fora_cache(void) { return 0; }
 float player_posicao_seg(void) { return (float)posicao; }
 int player_retido(void) { return 0; }
 int stream_folha_aberta(void) { return 0; }
+int addonguia_aberto(void) { return 0; }
+void addonguia_falha(void) { guias++; }
 int stream_regra_bloqueou(void) { return 0; }
-int tbabrir_recuperar(const Stream *s, const char *urlAtual) { return 0; }
-int tbabrir_servico(const Stream *s) { return -1; }
+int tbabrir_recuperar(const Stream *s, const char *urlAtual) { return recuperarInicial; }
+int tbabrir_servico(const Stream *s) { return recuperarInicial ? 0 : -1; }
+const char *debrid_servico_nome(int servico) {
+  if (!recuperarInicial) foraDoCenario(__func__);
+  return "Teste";
+}
+int tbabrir_resultado(char *url, unsigned n, char *motivo, unsigned mn) {
+  assert(recuperarInicial);
+  leiturasRec++;
+  if (resultadoRec == 1) snprintf(url, n, "https://resolved.invalid/renovada.mp4");
+  return resultadoRec;
+}
+void tbabrir_cancelar(void) { assert(recuperarInicial); cancelamentosRec++; }
+#ifndef I613_APP  // i613.c verifica os argumentos da renovacao Android.
+void tbabrir_procurar_cedo(const Stream *s, const char *porque) {
+  if (entradaTeste != FJOB_ADDON) foraDoCenario(__func__);
+  assert(antAberta == 0 && s == &fontes[0] && !strcmp(porque, "Play"));
+}
+void audioesc_fonte_binge(const char *grupo) {
+  if (entradaTeste == FJOB_ADDON) {
+    assert(antAberta == 0 && grupo && !*grupo);
+    return;
+  }
+  assert(recuperarInicial);
+}
+#endif
 double video_pos_amostra(Uint64 *ticksDaAmostra) { if (ticksDaAmostra) *ticksDaAmostra = agora; return posicao; }
 int video_tocando(void) { return pronto && !falhou; }
 void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) { assert(motivo > 0); }
@@ -40,7 +70,7 @@ int guia_variantes(const char *id, GuiaVariante *out, int max) { foraDoCenario(_
 void ilhaacao_feita(const IlhaAcao *a) { foraDoCenario(__func__); }
 const JsMotor *juntos_motor(void) { foraDoCenario(__func__); }
 int juntos_no_player(void) { foraDoCenario(__func__); }
-int juntosui_escolhendo_filme(void) { foraDoCenario(__func__); }
+int juntosui_escolhendo_filme(void) { assert(esperarFolha); return 0; }
 void juntosui_sala_abriu(void) { foraDoCenario(__func__); }
 void player_fim_proprio(int sim) { foraDoCenario(__func__); }
 int player_minha_noite(void) { foraDoCenario(__func__); }
@@ -49,13 +79,27 @@ void player_passivo_armar(void) { foraDoCenario(__func__); }
 void player_passivo_repor(int minhaNoite, int passiva) { foraDoCenario(__func__); }
 void player_recomecar(void) { foraDoCenario(__func__); }
 int player_recomeco_ativo(void) { foraDoCenario(__func__); }
+int player_guarda_arquivo(void) { foraDoCenario(__func__); }
 void player_registrar_erro_farol_silencioso(void) { assert(reservaSense); }
 int player_tocou_real(double *pos) { foraDoCenario(__func__); }
-int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) { foraDoCenario(__func__); }
+int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
+  assert(esperarFolha && out); return 0;
+}
 int stalker_e_id(const char *id) { foraDoCenario(__func__); }
 int stream_automatico_excluir_aviso(int indice) { foraDoCenario(__func__); }
 void stream_definir_alvo(const char *id) { foraDoCenario(__func__); }
-int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) { foraDoCenario(__func__); }
+static int rotasRestantes, consultasRota;
+int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) {
+  (void)sessao; (void)lista;
+  consultasRota++;
+  return rotasRestantes;
+}
+int stream_falha_tem_saida(const FonteFalhaSessao *sessao, unsigned lista) {
+  return stream_falha_tem_proxima(sessao, lista);
+}
+#ifndef FONTEFALHA_TESTA_PROXIMA
+int stream_proxima_mesma(int atual) { foraDoCenario(__func__); }
+#endif
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   assert(reservaSense && max >= 3);
   *geracao = lista;
@@ -64,20 +108,48 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   dst[2] = (FarolFonteLinha){ .indice = 2, .ok = 1 };
   return 3;
 }
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel) {
+  (void)nivel;
+  return stream_farol_fontes(dst, max, geracao);
+}
 int stream_farol_trocar(int indice, unsigned geracao) {
   assert(geracao == lista && indice == 2 && !trocaSense);
   trocaSense = indice;
   return 1;
 }
 void stream_filtro_atualizar(void) { foraDoCenario(__func__); }
-void stream_folha_abrir(void) { foraDoCenario(__func__); }
-void stream_folha_canal(int sim) { foraDoCenario(__func__); }
-void stream_folha_contexto(const char *texto) { foraDoCenario(__func__); }
-void stream_folha_item(int indice) { foraDoCenario(__func__); }
-void stream_folha_marca(unsigned marca) { foraDoCenario(__func__); }
-void stream_folha_nome(const char *nome) { foraDoCenario(__func__); }
-void stream_preferir(int indice) { foraDoCenario(__func__); }
-int stream_verificar_indice_sessao(int indice, uint64_t sessao) { foraDoCenario(__func__); }
-void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) { foraDoCenario(__func__); }
-void video_definir_dv(int dv) { foraDoCenario(__func__); }
+void stream_folha_abrir(void) { assert(esperarFolha && !folhas); folhas++; }
+void stream_folha_canal(int sim) { assert(esperarFolha && !sim); }
+void stream_folha_contexto(const char *texto) {
+  assert(esperarFolha && folhas && texto && *texto); contextos++;
+}
+void stream_folha_item(int indice) { assert(esperarFolha && indice == -1); }
+void stream_folha_marca(unsigned marca) { assert(esperarFolha && marca); }
+void stream_folha_nome(const char *nome) { assert(esperarFolha && nome); }
+void stream_preferir(int indice) {
+  if (entradaTeste != FJOB_NEXT_MANUAL) foraDoCenario(__func__);
+  assert(esperarFolha && indice == -1);
+}
+int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
+  if (entradaTeste != FJOB_NEXT_MANUAL) foraDoCenario(__func__);
+  assert(indice == 1 && perfis_fonte_atual(sessao) && fonteJob.listaGeracao == lista);
+  return indice;
+}
+void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) {
+  assert(recuperarInicial); snprintf(out, n, "recuperar-teste");
+}
+void video_definir_dv(int dv) { assert(entradaTeste == FJOB_ADDON); }
+#ifndef I613_APP
+int stream_antecipada(int *estado) {
+  unsigned geracao;
+  int indice = fa_ver(estado, &geracao);
+  if (geracao == lista) return indice;
+  *estado = FA_NADA;
+  return -1;
+}
+int fontepref_escolher_manual(const char *id) { foraDoCenario(__func__); }
+int g5ui_fontes_vod_atual(void) { foraDoCenario(__func__); }
+int stream_e_mp4(const Stream *s) { assert(entradaTeste == FJOB_ADDON); return 1; }
+void video_definir_mp4(int mp4) { assert(entradaTeste == FJOB_ADDON); }
+#endif
 #pragma GCC diagnostic pop

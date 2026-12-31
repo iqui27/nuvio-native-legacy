@@ -1,6 +1,7 @@
 // Ver plrguia.h.
 #include "plrguia.h"
 #include "plrilha.h"
+#include "plrui.h"
 #include "parental.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -61,7 +62,7 @@ static void corpo(GfxRect c, float a, void *u) {
                : txt_linha(TXT_VOD_17M, gv, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     txt_desenhar_alpha(lr, c.x + LADO, yl + 25.0f - (float)lr.h * 0.5f, ag);
     txt_desenhar_alpha(lg, c.x + c.w - LADO - (float)lg.w, yl + 25.0f - (float)lg.h * 0.5f,
-                       forte ? ag : ag * GFX_TOK_A(NV_C_GLASS_FG_62));
+                       forte ? ag : ag * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_62)));
   }
 }
 

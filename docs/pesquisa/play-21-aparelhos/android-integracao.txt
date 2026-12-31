@@ -1,0 +1,121 @@
+Android TV ARMv7 — troca automática de fonte e teclado acessível
+30 de dezembro de 2026, UTC
+
+Código do APK b266012ce8959882c67b19ae443c5b64a5b77099
+Correção exclusiva dos dublês de teste 4c0bbf89c970c9ac131ba9d49b84526e51898c88
+Referência para comparar o pacote a03065d3da0ffd659ef9f21cb65d7e7e0b30d837
+
+Resultado do pacote
+
+Gradle concluiu as 47 tarefas em 4 min 11 s. Variante release sem assinatura de space.nuvio.nativelegacy 2.1.0, código 20100, API mínima 24 e destino 35. A única ABI é armeabi-v7a. O modo nativo foi RelWithDebInfo, com NV_PLAYER_DEBUG e NV_APK_LITE desativados e NV_ANDROID_AUDIO_DELAY_EXPERIMENT ativado.
+
+Revisão | bytes do APK | SHA-256
+a03065d3d | 111.683.482 | e84c1cb8a596b2cb02ea279275f0e24c050712f061419f04b8abf6de954b529a
+b266012ce | 111.690.222 | 15dd9d6f7a881aacc6f43fcb8644e917f288c7c2b52bd1fded699ecdf6024eff
+
+O APK cresceu 6.740 bytes. O SHA-256 foi recalculado em duas cópias e conferido com a saída do Gradle. O pacote passou na verificação de CRC e nomes únicos das 2.268 entradas e no zipalign -c -P 16 4. Conferi o manifesto, a ausência de assinatura e os sete ELF ARM de 32 bits. Os 2.131 arquivos preparados em assets/ conferiram por SHA-256. Com os perfis dexopt do Gradle, há 2.133 entradas em assets/. Há também 95 entradas em res/. As 72 referências de arte passaram sem falha.
+
+A comparação foi feita contra os registros da compilação anterior. O hash mudou em classes2.dex, libmain.so e libSDL2.so. A SDL2 manteve 1.027.032 bytes. A causa exata da mudança do seu hash não foi isolada porque o binário anterior já tinha sido removido. O primeiro DEX e as outras cinco bibliotecas nativas têm o mesmo conteúdo da referência.
+
+Entrada | bytes | comparação com a03065d3d | SHA-256 atual
+classes.dex | 9.418.948 | igual | 5c284185cdc6d4eae360220fa805ef95ca0ace4a1f969d3743e77aa553fdf719
+classes2.dex | 2.089.028 | mudou | fe27ffaf9252ee394d73d8655678879228f63cfbe3b4f6884c7bed3d205c16dc
+lib/armeabi-v7a/libSDL2.so | 1.027.032 | mudou | 0ead6d6d3ea6d957d737cf717eedc54bf93972e301a49a297ce2ade781494761
+lib/armeabi-v7a/libcurl.so | 846.816 | igual | 258d5b1a6e81f4ceca3add30fe5c0825988371a5b5019a891193b0beeb564550
+lib/armeabi-v7a/libffmpegJNI.so | 1.370.136 | igual | 03609e862bd6f71ddddb462d6a92eabaa5cce31b35269571bd05872c3a754ede
+lib/armeabi-v7a/libjpeg.so | 428.156 | igual | 2c4652ee37de6bdcaec279950612c26dbb2a611e58f3711134e5574d4598e836
+lib/armeabi-v7a/libmain.so | 60.163.788 | mudou | f018f035df966f8ede36210a46c8985a6409872623d72f3da5beef9eb2baa7ff
+lib/armeabi-v7a/libnuviotail.so | 21.407.620 | igual | d21f123b4d1cfccb5581fad5b50f1119edee527cbf500c86a1a0ff6e6a7c915d
+lib/armeabi-v7a/libwebp.so | 367.680 | igual | 9dd7ea435d431f4d7253aaa8a215a7d6deecc3133850440a1e6c36bab6cb1423
+
+SHA-256 das seções executáveis
+libmain.so .text | 23.310.104 bytes | 8491d0680a6ee87caf5aedfa0c0ebd553e81ee68c42fb1e684caa9b79ca195f4
+libSDL2.so .text | 722.124 bytes | 189f387e124ba902df2558f0d72482ee9670a957d88c2e6f502ee36492b4afb9
+
+A inspeção das tabelas do segundo DEX confirmou a presença dos campos fichaDoInicio e primeiraLeituraFicha e dos métodos lerInicioMkv, pedidoMkv, fimMkv e confirmarPreparo.
+
+Troca automática de fonte
+
+O código passou a distinguir uma espera antecipada de um erro efetivo de reprodução. Antes de trocar, consulta a compatibilidade da alternativa e volta a verificar a sessão e a lista quando a resposta chega. Se a fonte atual já apresentou imagem ou progresso, mantém a abertura em curso. A lista parcialmente carregada e a disponibilidade de informações sobre a mídia também influenciam a decisão.
+
+A primeira rodada executou os 20 controles anteriores e três adicionais. Vinte e dois passaram. No Darwin, o primeiro executável de tests/fontefalha_worker.sh não vinculou porque o dublê de busca não definia addons_busca_parcial, agora referenciado em previaDaFalha de streams.c. O hash do registro dessa falha é 7df80aba6ca8d1df97c64ffd61e925ec5751db250a42b6787b98d209bd503712.
+
+O commit 4c0bbf89c acrescentou somente duas funções de teste. Em tests/fontefalha_worker.c, a simulação indica busca parcial durante ADD_BUSCANDO. Em tests/farol_acao_fonte_streams.c, a lista simulada está completa. Confirmei a diferença entre as revisões e usei os mesmos fontes do aplicativo na segunda rodada. A bateria repetiu os testes anteriores e incluiu o Farol. Os 24 comandos passaram.
+
+O ensaio troca_fonte simulou os seguintes resultados.
+
+Cenário | Casos | Prazos de 15 s | Sem destino | Perdas detectadas
+Metadados originais | 48 | 0 | 22 | 0
+Faixa e áudio declarados | 48 | 32 | 24 | 0
+
+Das tentativas antecipadas, 14 ficaram sem destino. Em duas delas, uma reserva ficou disponível após falha efetiva. Em outras 32 filas, houve oito recuperações com metadados incertos após erro real. Os testes verificam as regras de comparação de fontes por metadados e cobrem, entre outros exemplos, resolução, faixa dinâmica, idioma e corte. Os resultados sem destino não foram contabilizados como trocas bem-sucedidas.
+
+O roteiro de orçamento exercitou o trabalhador e o consumidor do aplicativo. Conferiu o limite de três sondas, a quarta fonte intacta e a preservação da qualidade da original quando a sonda falha. A bateria de reprodução verificou os gatilhos, a retomada e o descarte de respostas vencidas. O Farol passou no ensaio isolado e no integrado com streams.c.
+
+Teclado acessível
+
+Os seis casos do teste AccessibleImeFieldTest passaram sem falha, erro ou caso ignorado. Executei :app:testReleaseUnitTest --tests space.nuvio.nativelegacy.AccessibleImeFieldTest na configuração original do projeto com Robolectric 4.14.1, totalmente offline. A tarefa levou 1 minuto e executou 6 das 27 ações do Gradle. As três verificações rodaram nas APIs 24 e 34.
+
+• tvTracksServicesOnlyWhileAttached conferiu a exposição para serviços de acessibilidade enquanto o campo está ligado à janela.
+• tvKeepsNativeEditingAndPasswordSemantics verificou foco, edição nativa, marcação de senha e uso do rótulo quando não há texto.
+• onlyMobilePaintsTheEditor verificou que o campo nativo é pintado apenas na interface móvel.
+
+Em classes2.dex, CampoIme estende AccessibleImeField, que estende EditText. O descritor de abrirTeclado no DEX confere com a referência JNI de libmain.so para texto inicial, parâmetros e rótulo, com retorno booleano. A classe de teste não aparece entre as classes do APK.
+
+SHA-256 do XML de resultados do IME
+374fa03143eebd80951dc7e2cb7513a8c8d34201697ab89bb5912b0f34ae21cc
+
+Os JARs públicos do Robolectric foram copiados isoladamente do cache e conferidos pelos respectivos hashes SHA-512. O SDK 35 estava disponível para a compilação, e os cenários foram configurados para os SDKs 24 e 34.
+Artefato | SHA-256
+android-all-instrumented-14-robolectric-10818077-i7.jar | 3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701
+android-all-instrumented-15-robolectric-12650502-i7.jar | 33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f
+android-all-instrumented-7.0.0_r1-robolectric-r1-i7.jar | 57dc8d57a5d69adacf3aa4306aefbf147bd1621da347e20f3cf1f41c88a5dd49
+
+Origem e dependências
+
+A cópia temporária recebeu 4.026 arquivos conferidos por objeto Git. Um cabeçalho adicional necessário ao roteiro de orçamento foi conferido pelo mesmo processo e por SHA-256, elevando o total inicial a 4.027 arquivos e 163.548.847 bytes. O segundo conjunto trouxe 54 arquivos de testes verificados na revisão 4c0bbf89c, em diretório separado. A preparação excluiu o histórico Git, configurações locais do usuário, arquivos de ambiente, credenciais e material de assinatura.
+SHA-256 da lista inicial completa de objetos, tamanhos e caminhos
+c5a44b33fa963800b37539a4283cb93d8848aa79ce428f306e18643c2f4af3c1
+SHA-256 da lista de testes da segunda rodada
+476df90bdf0737858a8789039bfbb1587168d92403899cf166f68131c0f77989
+
+Gradle 8.9 offline, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, NDK 27.2.12479018 e CMake 3.22.1, dois trabalhadores do Gradle, JVM com 1 GiB e dependências em cache local. Cargo offline para armv7-linux-androideabi com dependências fixadas. Aplicativo com Media3 1.8.0, OkHttp 4.12.0, DASH, HLS, FFmpeg, mini-FFmpeg e motor P2P.
+
+O AAR HLS reempacotado tem 201.699 bytes, cinco a menos que o anterior. O SHA-256 da lista ordenada dos conteúdos preservados permaneceu igual. Conferi os quatro itens fora de classes.jar e os 95 itens preservados dentro dele contra o AAR original. A tarefa patchHls removeu apenas HlsChunkSource e cinco classes internas para a substituição Java do projeto.
+HLS original | cc7fe465f7e35c5992946ea257b6014b722d29d4cd0d2d1ac39dc712817879f7
+HLS reempacotado | b94920b77ac336fb16414559e2ee949f872b52c5f6ae51cb851c99486dce6816
+Lista normalizada do HLS preservado | 3322acb9f101f25fea2f8078b0c070eacfeccadf57fe7c4619b22b1ddaab3358
+HlsChunkSource.java | e8d0f2e88a59d35ebb4e9eb09a161069a54149bee50937bf4817166114bf0fb2
+media3-ffmpeg-16kb.aar | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+
+Limites e limpeza
+
+Não houve instalação, assinatura, distribuição ou acesso a aparelhos. A bateria simulou a rede e os estados do player. Não mediu latência do clique até a primeira imagem, equivalência perceptiva, HDR em uma tela física, sincronismo de áudio ou comportamento dos serviços de acessibilidade de um fabricante. Os prazos de 15, 30 e 60 segundos pertencem às condições do ensaio de política de fontes. Não são tempos de início observados em TVs.
+O Gradle avisou sobre a ABI exclusiva de 32 bits, a leitura de metadados SDK XML 4 por uma ferramenta com suporte até 3 e a ausência de platform-tools na cópia privada. Nenhum aviso impediu o empacotamento ou os testes. Verifiquei a remoção da pasta temporária de compilação no MacBook. A raiz voltou a registrar 20 GiB livres. O APK, as dependências privadas de teste e os intermediários de compilação foram descartados.
+
+SHA-256 do registro da segunda rodada aprovada | comando
+f4d63f7e7061897bd258e28ffa250ec6614c9c28b6eccb4eee08a01be151751d | bash tests/video_android_partida.sh
+967b91ab5670b43a87ab87ea70cceb93317384b6c928b4a3f49c466cb2857776 | bash tests/video_android_gref195.sh
+bc6bf774a0deee8a0a65b502659a7693a969fa49ddd9a883559704abd91ab46c | bash tests/video_android_cacheboost.sh
+e59dfcd0064e29ffa9066953cda4423afb491ad7bbb53d77487e9678caa25b1f | bash tests/video_android_doador.sh
+60fc64d9739c3c0e2db92e7dfe29a0333620db4cbf783b8cad01b717a055d63b | bash tests/video_android_janela.sh
+faaf9346e536b715a2c18e9eef9f1317e7ce8f338940136ee311f5b9222bc9f7 | bash tests/android_speed_room.sh
+258b230a339f834e58150fa3fcebf0b8d92297c05ae7f0c3be92f8a6ba996289 | bash tests/android_seek_desistiu_gate.sh
+30e88b3d8e56408392eeb1c77943bbfb5920deffcb8f12a2ed0d947a874e32d3 | bash tests/audio_foco_android.sh
+ab49eb3205736570ea9a76e32ea06e47690ed698690cc41f2353c3ed42f54de6 | bash tests/velocidade_android_gate.sh
+a81c15e60f43c49a232402e0f226bc343c7e80797196f0a00c646332cc9bd98a | python3 tests/android_warm_snapshot.py
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | bash tests/video_android_live_window.sh
+e7d506f157b2eceeca83cea1fe9df03c6d47d513ff78445e3fa40f8c307a0c58 | bash tests/android_superficie_solta.sh
+bbc822a6de2ba85232d67a935c49d4b5177754e551bff1f38ea171986c3404d5 | bash tests/rede_android_latch.sh
+ed910be4f3acf947b9512c1752d924c864366ad3fa0f74e7753022aacc6ee71a | bash tests/rede_android_seguro.sh
+11f72191a61a5aee2af314a9e62eaf20d218643f0286fbd5acfa42dcc85ae274 | bash tests/rede_android_teto.sh
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | env JNI_ONLY=1 bash tests/video_android_retomada.sh
+cc25a51a62659c95a66357efa2be8cf7ceba2e1fb4dd96b4346da62b13924edc | bash tests/video_android_retomada.sh
+a8bcb0cc969632d653852a40bafa04d807fc274de84a502db811f167457fb36e | bash tests/rebuffer_review.sh diagnostics
+b47eae64096983cf3ae2536083d37eec2e56aacc7ecd3fc8568196cfa5efa2d0 | bash tests/rebuffer_review.sh policy
+dffa01882306bc064bf8c7af45a012724fc9ec5cb2a00bb829a57d3918e8b642 | bash tests/fontefalha_worker.sh
+23fdf898ea151068bfa5642a4b092cf43d9b7705ce59346609bc02368bbca6a7 | bash tests/troca_fonte.sh
+2f35e47637d56526b0d697d2dbc66614cd344e57e27fd1b6188de5e025cdb64b | bash tests/fontesmortas_orcamento.sh
+fdfeb6e6f3c2c421b30014e4ad3f7590124e40d0354b1fab16f1d0aabe912603 | bash tests/fontefalha_playback.sh
+114ed83269de1b20b2bbc9592f291f61bdfc16a83994635eeed84efc7fb25537 | bash tests/farol_acao_fonte.sh

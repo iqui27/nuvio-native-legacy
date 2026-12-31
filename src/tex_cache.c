@@ -3019,6 +3019,14 @@ static SDL_Surface *reduzirBilinear(SDL_Surface *src, int lw, int lh) {
       unsigned k;
       for (k = 0; k < 4; k++)
         out[ox * 4 + k] = (unsigned char)((a[k] * w00 + b[k] * w10 + c[k] * w01 + d[k] * w11 + 32768) >> 16);
+      // A COR PESA PELO ALFA, como na media de area: sem isto o preto escondido
+      // sob o transparente entra na borda do logo e vira contorno cinza. Opaco
+      // (e alfa igual nos quatro) ja saiu certo acima. 255 x 255 x 65536 cabe.
+      if (a[3] != b[3] || a[3] != c[3] || a[3] != d[3]) {
+        unsigned pa = a[3] * w00, pb = b[3] * w10, pc = c[3] * w01, pd = d[3] * w11, pt = pa + pb + pc + pd;
+        if (pt) for (k = 0; k < 3; k++)
+          out[ox * 4 + k] = (unsigned char)((a[k] * pa + b[k] * pb + c[k] * pc + d[k] * pd + pt / 2) / pt);
+      }
     }
   }
   if (SDL_MUSTLOCK(src)) SDL_UnlockSurface(src);
@@ -3212,6 +3220,45 @@ int tex_piramide_cpu(SDL_Surface *base) {
 
 void tex_piramide_liberar(SDL_Surface *base) { liberarSup(base); }
 
+// BORDA DO LOGO (30/12/2026). A textura e desenhada com alfa direto e filtro
+// linear: o preto escondido no pixel transparente vizinho entra na conta e a
+// borda de um logo branco sai cinza. Aqui o transparente encostado no desenho
+// recebe a cor dele; o alfa nao muda, entao parado 1:1 nada muda na tela.
+// Vale para cada nivel da piramide. NUVIO_OPT_OFF=franja desliga.
+static int franjaLigada(void) {
+  static int ligada = -1;
+  if (ligada < 0) {
+    const char *e = getenv("NUVIO_OPT_OFF"), *p = e;
+    int v = 1;
+    while (v && p && (p = strstr(p, "franja")) != NULL) {
+      if ((p == e || strchr(" ,;:", p[-1])) && (!p[6] || strchr(" ,;:", p[6]))) v = 0;
+      p += 6;
+    }
+    ligada = v;
+  }
+  return ligada;
+}
+static void corNaBorda(SDL_Surface *s) {
+  for (; s; s = (SDL_Surface *)s->userdata) {
+    int x, y, i, j, k;
+    for (y = 0; y < s->h; y++) {
+      unsigned char *ln = (unsigned char *)s->pixels + (size_t)y * (size_t)s->pitch;
+      for (x = 0; x < s->w; x++) {
+        unsigned soma[3] = { 0, 0, 0 }, peso = 0;
+        if (ln[x * 4 + 3]) continue;
+        for (j = y > 0 ? -1 : 0; j <= (y + 1 < s->h); j++)
+          for (i = x > 0 ? -1 : 0; i <= (x + 1 < s->w); i++) {
+            const unsigned char *q = ln + (long)j * s->pitch + (x + i) * 4;
+            if (!q[3]) continue;
+            for (k = 0; k < 3; k++) soma[k] += (unsigned)q[k] * q[3];
+            peso += q[3];
+          }
+        if (peso) for (k = 0; k < 3; k++) ln[x * 4 + k] = (unsigned char)((soma[k] + peso / 2) / peso);
+      }
+    }
+  }
+}
+
 // Sobe os niveis 1..n encadeados em `base` na textura ligada. Devolve quantos
 // bytes subiu (para tex_upl_bytes).
 static long subirNiveis(SDL_Surface *base, int reusada) {
@@ -3291,6 +3338,7 @@ static SDL_Surface *decodeArteMem(const unsigned char *b, size_t n, int limite,
       s = rw ? IMG_Load_RW(rw, 1) : NULL;
       if (s) { *ow = s->w; *oh = s->h; }
     }
+    arte_srgb_mem(s, b, n);
     if (!s) s = gifFotoMem(b, n, limite, ow, oh);
   }
 #endif
@@ -3307,6 +3355,7 @@ static SDL_Surface *decodeArteArquivo(const char *caminho, int limite,
       if (s) { *ow = s->w; *oh = s->h; }
     }
 #ifndef __EMSCRIPTEN__
+    arte_srgb_arquivo(s, caminho);
     if (!s) s = gifFotoArquivo(caminho, limite, ow, oh);
 #endif
   }
@@ -3462,6 +3511,11 @@ static int threadDecode(void *arg) {
     }
     tLoad = SDL_GetTicks();
     if (bruta && !srcW) { srcW = bruta->w; srcH = bruta->h; }
+    // A PALETA SAI DO QUE O DECODER ENTREGOU, antes da reducao ao `limite`: a
+    // mesma arte pedida a 212 e a 640 px da a mesma cor (corviva.c, CV_REF).
+    CorvivaPaleta pal = {0};
+    int temPal = bruta && bruta->w > limite && bruta->format->format == SDL_PIXELFORMAT_ABGR8888;
+    if (temPal) corviva_extrair((const unsigned char *)bruta->pixels, bruta->w, bruta->h, bruta->pitch, &pal);
     if (bruta) {
       // REDUZ DIRETO DA BRUTA quando ela e maior que o teto, em vez de
       // converter em tamanho cheio e so depois reduzir.
@@ -3659,16 +3713,15 @@ static int threadDecode(void *arg) {
       horizonte_medir((const unsigned char *)conv->pixels, conv->w, conv->h, conv->pitch, horiz);
 
     // COR VIVA: a paleta sai DAQUI, dos pixels que este fio ja tem — nenhuma
-    // leitura de volta da GPU, nenhum decode a mais. corviva_extrair amostra
-    // uma grade de 32x18 (576 pontos) e nao aloca nada. O custo vai ao log UMA
-    // vez, na primeira arte, para a medida da C9 existir sem inundar o log.
-    // Roda em TODA arte (~15 us), mas so ANOTA a de tela cheia e a que tem
+    // leitura de volta da GPU, nenhum decode a mais. corviva_extrair le uma
+    // referencia de tamanho fixo. O custo vai ao log UMA vez, na primeira arte
+    // que nao foi reduzida, para a medida da TV existir sem inundar o log.
+    // Roda em TODA arte (~0,2 ms no Mac), mas so ANOTA a de tela cheia e a que tem
     // transparencia — o LOGO do titulo ("Cor da logo"), que e decodificado na
     // largura do desenho, nunca no teto do destaque. Cartaz de fileira e opaco
     // e pequeno: fica no slot, sem empurrar ninguem do anel. Retratos podem
     // publicar essa paleta sob demanda, sem decodificar de novo.
-    CorvivaPaleta pal = {0};
-    if (conv && conv->format->BytesPerPixel == 4) {
+    if (conv && !temPal && conv->format->BytesPerPixel == 4) {
       static int medido;
       Uint64 c0 = SDL_GetPerformanceCounter();
       corviva_extrair((const unsigned char *)conv->pixels, conv->w, conv->h,
@@ -3681,8 +3734,8 @@ static int threadDecode(void *arg) {
                conv->w, conv->h, pal.ok ? "com cor" : "sem cor");
         fflush(stdout);
       }
-      if (heroiPedido || pal.transparente) corviva_anotar(urlOrig, &pal);
     }
+    if (conv && (heroiPedido || pal.transparente)) corviva_anotar(urlOrig, &pal);
 
     // A FALHA PRECISA APARECER. Sem log, uma imagem que nunca decodifica vira
     // um laco silencioso: o desenho pede todo quadro, o fio tenta todo quadro,
@@ -3691,8 +3744,13 @@ static int threadDecode(void *arg) {
     // PIRAMIDE NA CPU, aqui e nao no envio: este fio e de prioridade baixa e
     // ja tem os pixels. Mesma decisao (temPiramide) da contabilidade de bytes.
     // Ver tex_piramide_cpu.
-    if (conv && mipCpuAtivo() && temPiramide(conv->w, conv->h, card))
+    // Logo (com transparencia, ate 1024) tambem monta aqui em todo alvo: o
+    // glGenerateMipmap mistura a cor sem pesar o alfa.
+    int comAlfa = conv && !opaca && conv->w <= 1024 && conv->h <= 1024 &&
+                  conv->format->format == SDL_PIXELFORMAT_ABGR8888 && franjaLigada();
+    if (conv && (mipCpuAtivo() || comAlfa) && temPiramide(conv->w, conv->h, card))
       tex_piramide_cpu(conv);
+    if (comAlfa) corNaBorda(conv);
 
     int falhou = 0;
     SDL_LockMutex(mtx);
@@ -4725,7 +4783,8 @@ int tex_lookahead_mover(TexLookahead *s) {
   return gradeRolDir > 0.0f ? 1 : gradeRolDir < 0.0f ? -1 : 0;
 }
 
-int tex_lookahead_pedir(const char *caminho, float largura) {
+static int falhaVencida(Item *it);
+static int pedirAdiante(const char *caminho, float largura, int tentarNovamente) {
   static unsigned long pedidoQuadro;
   // Em movimento vale um pedido a cada DOIS quadros: quem entra na janela e
   // demanda, nao especulacao, e esperar o repouso e o defeito que se corrige.
@@ -4745,7 +4804,11 @@ int tex_lookahead_pedir(const char *caminho, float largura) {
   // a demanda existe sempre — as filas nunca esvaziam — entao o criterio e
   // so nao saturar os slots nem a memoria; a arte pedida sera demanda a
   // seguir, e ja entra com a largura certa.
-  int pode = i < 0 && livre > 0 && adiante < 30 &&
+  // O cartaz localizado so entra no desenho depois de pronto. Nao ha
+  // pedido visivel para reativar o slot quando termina o recuo de rede.
+  int repetir = tentarNovamente && i >= 0 && itens[i].estado == FALHOU &&
+                falhaVencida(&itens[i]);
+  int pode = ((i < 0 && livre > 0) || repetir) && adiante < 30 &&
              !pressaoAtiva() && bytesUsados < orcamento * 3 / 4 &&
              (gradeMovendo ? emVoo() < nMax / 3 - 2
                            : (!emVoo() && filaIni == filaFim && decIni == decFim));
@@ -4765,6 +4828,14 @@ int tex_lookahead_pedir(const char *caminho, float largura) {
   }
   SDL_UnlockMutex(mtx);
   return 1;
+}
+
+int tex_lookahead_pedir(const char *caminho, float largura) {
+  return pedirAdiante(caminho, largura, 0);
+}
+
+int tex_poster_tmdb_pedir(const char *caminho, float largura) {
+  return pedirAdiante(caminho, largura, 1);
 }
 
 // Como tex_obter_larg, mas ENTREGA O QUE JA EXISTE: se o arquivo foi
@@ -5266,6 +5337,19 @@ static void medirEnvio(int classe, Uint64 inicio) {
   if (ms > uplPiorMs[classe]) uplPiorMs[classe] = ms;
 }
 
+// LOGO JUNTO DA FAIXA: a arte grande ocupava a chamada sozinha ate publicar, e
+// o logo do foco, ja decodificado, esperava por ela (1080p com piramide:
+// decima chamada). Agora ele sobe na MESMA chamada, depois da faixa, se couber
+// no orcamento de tempo do quadro e em uma faixa de bytes. A arte nao perde
+// chamada nenhuma; sem folga de tempo, fica como antes. O estudo (variante E)
+// trocava parte da faixa pelo logo, o que so fecha a conta com logo minusculo.
+// NUVIO_OPT_OFF=logofura: a arte grande ocupa a fila sozinha.
+static int uplLogoJunto(void) {
+  static int ligado = -1;
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && strstr(e, "logofura")); }
+  return ligado && !pressaoAtiva() && pressaoPlay >= 100 && !pressaoPlayLigada;
+}
+
 static void uplAbortar(void) {
   if (uplTex) glDeleteTextures(1, &uplTex);
   uplTex = 0; uplIdx = -1; uplSup = NULL; uplY = 0; uplNiveis = 0;
@@ -5298,6 +5382,7 @@ int tex_bombear(int max_por_quadro) {
     } }
   Uint64 inicio = SDL_GetPerformanceCounter();
   double freq = (double)SDL_GetPerformanceFrequency();
+  int soLogo = 0;   // a faixa ja subiu: cabe no maximo o logo do foco
   for (int passo = 0; passo < max_por_quadro + nMax + 16; passo++) {
     if (!c3Ativo && trabalhou &&
         (double)(SDL_GetPerformanceCounter() - inicio) * 1000.0 / freq >=
@@ -5306,7 +5391,7 @@ int tex_bombear(int max_por_quadro) {
     if (subiu >= max_por_quadro) break;
 
     // 1. Ha um envio em faixas em curso: a proxima faixa.
-    if (uplIdx >= 0) {
+    if (uplIdx >= 0 && !soLogo) {
       if (trabalhou) break;  // residencia ocupa o quadro sozinha
       Uint64 passoEm = SDL_GetPerformanceCounter();
       int ok, alvo = uplIdx;
@@ -5345,7 +5430,12 @@ int tex_bombear(int max_por_quadro) {
         if (envioFalhou(alvo, uplTex, sup)) { trabalhou = 1; break; }
         uplGlMs += SDL_GetTicks() - em;
         trabalhou = 1;
-        if (uplY < sup->h) { medirEnvio(2, passoEm); break; }
+        if (uplY < sup->h) {
+          medirEnvio(2, passoEm);
+          soLogo = uplLogoJunto();
+          if (soLogo) continue;
+          break;
+        }
         if (sup->userdata && uplComMip && !uplNiveis) { uplNiveis = 1; medirEnvio(2, passoEm); break; }
         // Ultima faixa: a textura esta inteira, publica.
         { GLuint t = uplTex;
@@ -5362,10 +5452,12 @@ int tex_bombear(int max_por_quadro) {
       break;
     }
 
-    // 2. O proximo decodificado: LOGO (2) e TELA CHEIA (1) antes do resto,
-    //    empate na ordem dos slots (a de sempre). Um cartaz que chega antes
-    //    nao segura o heroi, que e o que a pessoa esta olhando.
-    SDL_Surface *sup = NULL; int alvo = -1, nivel = -1, classe = 0;
+    // 2. O proximo decodificado: o que a tela pediu no ultimo quadro antes do
+    //    que ja passou (mesma conta de tirarFila), e dentro disso LOGO (2) e
+    //    TELA CHEIA (1); empate na ordem dos slots. Um cartaz que chega antes
+    //    nao segura o heroi, que e o que a pessoa esta olhando. O de um foco
+    //    antigo so espera: continua na fila e sobe inteiro depois.
+    SDL_Surface *sup = NULL; int alvo = -1, nivel = -1, ordem = -1, classe = 0;
     int comMip = 0, reusada = 0;
     GLuint reusedTex = 0;
     Uint32 filaEm = 0, filaWait = 0;
@@ -5373,9 +5465,12 @@ int tex_bombear(int max_por_quadro) {
     // Defer queued work if a network/decode worker holds the cache lock.
     if (SDL_TryLockMutex(mtx) != 0) break;
     for (int i = 0; i < nMax; i++)
-      if (!blocked[i] && itens[i].estado == DECODIFICADO && itens[i].sup && itens[i].urgente > nivel) {
-        alvo = i; nivel = itens[i].urgente;
-        if (nivel >= 2) break;
+      if (!blocked[i] && itens[i].estado == DECODIFICADO && itens[i].sup &&
+          quente(&itens[i]) * 3 + itens[i].urgente > ordem &&
+          (!soLogo || (itens[i].urgente == 2 && quente(&itens[i]) &&
+                       bytesTexturaMip(itens[i].sup->w, itens[i].sup->h, 1) <= NV_TEX_FAIXA_BYTES))) {
+        alvo = i; nivel = itens[i].urgente; ordem = quente(&itens[i]) * 3 + nivel;
+        if (ordem >= 5) break;
       }
     if (alvo >= 0) {
       SDL_Surface *s = itens[alvo].sup;
@@ -5484,7 +5579,7 @@ int tex_bombear(int max_por_quadro) {
     subiu += publicarEnvio(alvo, t, sup, comMip, uploadEm, SDL_GetTicks() - uploadEm, filaWait, uploadPath);
     medirEnvio(classe, passoEm);
     porClasse[classe]++;
-    if (classe == 2) break;
+    if (classe == 2 || soLogo) break;
   }
   return subiu;
 }

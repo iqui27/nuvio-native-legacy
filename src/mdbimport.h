@@ -19,6 +19,12 @@ typedef struct {
   int valor; // 1 = salvo, ou progresso em centesimos de %. 0 = removido localmente.
 } MdbRegistro;
 
+// Um item de GET /sync/tracking/planning/all?compact=true (https://api.wetrakr.com/#/sync/tracking-list).
+// Conversao offline para a futura previa. Retorna 0 sem alterar out se o item
+// nao identificar um titulo salvo. Nao usa a sessao MDBList.
+struct AioJsonNode;
+int mdbimport_wetrakr_planejado(const struct AioJsonNode *item, MdbRegistro *out);
+
 // Snapshot exclusivo do chamador, sem estado global. Serializar com as
 // alteracoes locais. Ao trocar conta/perfil ou desconectar, descartar o lote.
 typedef struct {
@@ -38,7 +44,24 @@ typedef struct {
   size_t capacidade;
   size_t total, ignorados, repetidos, conflitos;
   unsigned long long geracao;
+  MdbFonte fonte;
 } MdbPrevia;
+
+// Transporte injetado, sem credenciais ou sessao MDBList. geracao retorna
+// zero ao desconectar e muda com a conta/perfil. ler faz GET no caminho
+// indicado, acrescentando after (opaco, codificado na URL) se nao for NULL.
+// Em sucesso entrega JSON alocado com malloc e X-Pagination-Next em cursor
+// (vazio ao terminar, rejeitar truncamento). O importador libera o JSON.
+typedef struct {
+  void *contexto;
+  unsigned long long (*geracao)(void *contexto);
+  MdbResultado (*ler)(void *contexto, unsigned long long geracao, const char *caminho,
+                      const char *after, MdbPagina *pagina);
+} WeTrakrCliente;
+
+// Worker bloqueante, somente previa. Snapshot da sessao WeTrakr.
+MdbResultado mdbimport_wetrakr_planning(const WeTrakrCliente *cliente,
+                                        const MdbSnapshot *local, MdbPrevia *out);
 
 // Uma pagina validada por mdblist_sync_ler por vez. O cursor continua com
 // o chamador. So consumir a previa em MDB_OK. Ausencias nunca apagam dados.
@@ -52,12 +75,18 @@ MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitur
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out);
 
+// Consulta cancelado antes de cada leitura. Se retornar verdadeiro,
+// interrompe com MDB_SESSAO, sem publicar o lote parcial.
+MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long geracao,
+                                            const MdbSnapshot *local, MdbPrevia *out,
+                                            int (*cancelado)(void));
+
 // Le todas as retomadas em uma unica resposta, com as mesmas garantias
 // de capacidade e publicacao da watchlist. Cada episodio tem chave propria.
 MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out);
 
-// Aplica somente ao snapshot em memoria. Confirmar cada conflito explicitamente.
+// Apenas MDBList. Aplica somente ao snapshot em memoria. Confirmar cada conflito explicitamente.
 // Repeticao devolve MDB_DUPLICADO. Edicao desde a previa exige nova previa.
 MdbEstado mdbimport_aplicar(const MdbPrevia *previa, size_t indice, int aceitarConflito,
                              MdbSnapshot *local);

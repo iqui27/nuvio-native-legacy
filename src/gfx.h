@@ -583,6 +583,9 @@ unsigned gfx_snap_geracao(void);
 // Retorna 0 quando o chamador precisa desenhar direto (video, transicao, etc.).
 int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
                    void (*pintar)(GLuint, float, int));
+// Inclui o tom do veu na chave quando a luz da arte pode mudar.
+int gfx_fundo_fixo_tom(GLuint tex, float aspecto, int variante, float tom,
+                       void (*pintar)(GLuint, float, int));
 // O PISO: copia da tela como esta, para nao repintar camadas paradas a cada
 // quadro. copiar devolve 0 se o quadro nao serve (giro, snapshot, brilho do
 // OSD); ok = a copia existe no tamanho do alvo atual. Quem usa decide quando
@@ -645,6 +648,11 @@ void gfx_grupo_terminar(GfxGrupo *g, float alpha);
 void  gfx_escala_ui_definir(float s);
 float gfx_escala_ui(void);
 float gfx_escala(void);
+// 1 se `chave` (ou all) esta em NUVIO_OPT_OFF.
+int gfx_opt_fora(const char *chave);
+// Pixels fisicos por unidade de layout em cada eixo, quando o texto pode cair na
+// grade da tela. 0 em 1080p (ja cai) e sob ampliacao, transformacao ou alvo proprio.
+int gfx_texto_grade(float *ex, float *ey);
 float gfx_escala_entrar(void);
 void  gfx_escala_sair(float anterior);
 // ESCALA DE TEXTO E COMPONENTES (Ajustes > Aparencia). Cobre o que o Tamanho
@@ -781,6 +789,12 @@ void gfx_texto_lote_forcar_falha(int falhar);
 int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
                    GfxRect bounds, float cr, float cg, float cb, float ca);
 
+// Canto de `px` pixels na convencao do shader: fracao da ALTURA, preso a metade
+// do menor lado. Dividir pela largura engorda o canto de peca em retrato.
+static inline float gfx_raio_px(GfxRect r, float px) {
+  float m = (r.w < r.h ? r.w : r.h) * 0.5f;
+  return r.h > 0.0f ? (px < m ? px : m) / r.h : 0.0f;
+}
 // Atalhos legiveis para os casos comuns.
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
@@ -906,6 +920,10 @@ void gfx_chrome_dens(float out[3]);
 #define GFX_VIDRO_DENS_MODAL 0.86f
 void gfx_vidro_material(GfxRect r, float raio, float dens, float a);
 extern int gfx_vidro_sem_aro;   // set around one glass draw: no light rim
+// Cor chapada que cobriria o proximo vidro inteiro. Sobre o video, entra nele;
+// gfx_vidro_tampa_gasta() diz se entrou (senao quem pediu ainda precisa pintar).
+void gfx_vidro_tampa(float cr, float cg, float cb, float ca);
+int  gfx_vidro_tampa_gasta(void);
 // 1 while drawing a glass LAYER above the screen (sidebar): earlier glasses it
 // covers no longer force it flat (set/cleared by the caller around the draw).
 extern int gfx_vidro_camada;
@@ -992,6 +1010,8 @@ void gfx_ambiente_descarregar_fora(const GfxRect *furos, int n);
 // opaca (GFX_VITRINE_DIN) e o fundo so e pintado onde o destaque nao chega;
 // senao o fundo e pintado antes dele, como sempre. Mesmo pixel.
 void          gfx_fundo_din_desenhar(const float topo[3], float queda);
+// Sonda de custo da fusao do fundo (gfx_fusao_custo.inc). So com -DNV_LAB_FUSAO_CUSTO=1.
+int           gfx_lab_fusao_custo(void);
 // Um cartaz OPACO desenhado sobre o fundo da Dinamica adiado (Android): marca
 // o retangulo (sem os cantos de `raioPx`) na profundidade para o fundo nao ser
 // sombreado embaixo dele. No-op fora desse regime. Ver dinAdiado em gfx.c.
@@ -1109,10 +1129,13 @@ int gfx_furo_veu_guia(float baixo);
 // tem de cobrir tudo o que aparece por baixo dele. `desenhar` roda todo quadro (e as
 // vezes duas vezes): so desenho pelo gfx.h, sem texto e sem passo de animacao. `i` e a
 // copia: GFX_CENA_*.
-enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENAS };
-extern int gfx_cena_ligada;   // so no Android; 0 = sempre as passadas
+enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENA_FOLHA, GFX_CENAS };
+extern int gfx_cena_ligada;   // Android 1, webOS 2 (so sobre video); 0 = sempre as passadas
 extern int gfx_cena_usos, gfx_cena_copias;
 void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), void *ctx);
+// O mesmo para a placa de uma folha sobre o video: so usa a copia quando ela e o primeiro
+// desenho depois do furo (e do veu chapado). Fora disso `desenhar` pinta como sempre.
+void gfx_cena_sobre_video(int i, void (*desenhar)(void *), void *ctx);
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.
@@ -1258,6 +1281,7 @@ extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
+int gfx_veu_tabelas(void);   // quantos veus pretos sobre video sairam da tabela (teste)
 int  gfx_programas_enxutos(void);
 // O cartao do titulo (GFX_JANELA, janela em gfx_janela_atual) com as duas rampas de
 // tres paradas da mesma tinta, em x e em y (fracao de r), numa passada. `pg`/`e` =
@@ -1284,6 +1308,11 @@ int  gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai);
 // A troca: `antes` -> `tex`. `mistura` 0..1 = quanto da nova; `anda` 0..1 = percurso
 // da deriva; `dir` +1/-1 = lado de onde a nova vem (0 = so aproxima). 0 = nao deu.
 int  gfx_hero_duo(GfxRect r, GLuint tex, float asp, GLuint antes, float aspAntes, float mistura, float anda, float dir);
+// O veu da Dinamica (veuhero.h) assado: pede a versao de (k, quente, fria) para o proximo
+// quadro. 1 = a que existe serve agora. Depois, arte + veu numa passada, ou so o veu.
+int  gfx_veu_din(float k, float quente, float fria);
+int  gfx_hero_veu_din(GfxRect r, GLuint tex, float asp);
+int  gfx_veu_din_desenhar(GfxRect r, float a);
 void gfx_veu_assado_desenhar(GfxRect r, float a);        // so os veus, uma mistura
 // A luz que cai do cartao em foco (acabamento Projecao); `tex` ja desfocada.
 void gfx_projecao(GfxRect r, GLuint tex, float a);

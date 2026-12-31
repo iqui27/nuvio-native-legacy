@@ -42,6 +42,8 @@ void debrid_conta_definir(DebridConta *conta, const char *servico, const char *c
 int  debrid_aplicar_chaves_conta(const DebridConta *conta, uint64_t sessao);
 void debrid_aplicar_chaves_locais(const DebridConta *conta);
 void debrid_abrir_sessao(uint64_t sessao);
+// Mesma conta e perfil com token novo: as chaves e os contextos em uso ficam.
+void debrid_renovar_sessao(uint64_t sessao);
 
 // Capturar ao despachar um trabalho, antes de trocar de perfil. Todas as
 // chamadas HTTP dele leem estas chaves e este episodio, nunca os da pessoa
@@ -239,7 +241,9 @@ int   debrid_tb_em_cache(const char *hash);
 // BLOCKS, search-bound. Cache check of a source list on one service
 // (DEBRID_TB or DEBRID_PM; the others have no such call and return -1):
 // res[i] = 1 cached, 0 the service says not cached, -1 no answer (alias reply,
-// failure, time cap `tetoMs` between chunks). Returns hashes answered.
+// failure, time cap `tetoMs` between chunks). Returns the number of input
+// rows processed, including repeats. A deduplicated TorBox request still
+// reports one result at each original index.
 int   debrid_cache_lote(int servico, const char (*hashes)[48], int n, signed char *res, unsigned tetoMs);
 
 
