@@ -48,7 +48,7 @@ if [ "${1:-}" = --troca-app ]; then
     src/fontesonda.c src/memlog.c src/stream_parse.c src/dobra.c src/cachemarca.c src/js.c src/perfis.c \
     "${linker[@]}" -o "$dir/teste"
   for rota in vod addons; do
-    for caso in esgotada imagem resposta confirmacao cancelar segunda hls_valida hls_imagem; do
+    for caso in esgotada imagem resposta confirmacao cancelar segunda falha hls_valida hls_imagem; do
       "$dir/teste" "$rota" "$caso"
     done
   done

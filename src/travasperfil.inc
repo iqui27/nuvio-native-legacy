@@ -107,7 +107,7 @@ void travaui_perfil_atualizar(float dt) {
   if (pFoco >= n) pLinha = 0;
   if (!pRol.w) { pRol = nv_mola(0, NV_MV_VIZINHO); pTexto = nv_mola(1, NV_MV_TEXTO); }
   if (!pChega.w) { pChega = nv_mola(0, NV_MV_CHEGAR); nv_mola_vai(&pChega, 1, NV_MV_CHEGAR); }
-  float max = fmaxf(0, (float)tot * TP_PASSO - 1728.0f), rol = (float)(pFoco - 1) * TP_PASSO;
+  float max = fmaxf(0, (float)tot * TP_PASSO - 1728.0f / gfx_escala_txt()), rol = (float)(pFoco - 1) * TP_PASSO;
   nv_mola_vai(&pRol, fmaxf(0, fminf(max, rol)), NV_MV_VIZINHO);
   nv_mola_anda(&pRol, dt, red);
   int alvo = pFoco < n ? pFoco : pVis < n ? pVis : n - 1;       // "Nova trava" mantem a cena
@@ -193,10 +193,10 @@ static void tpTrilho(const Trava *t, float y, float a) {
   for (int k = 0; k < t->n; k++) if (t->m[k].estado != TRAVA_SAIU && t->m[k].t == temp && t->m[k].e + 2 > n) n = t->m[k].e + 2;
   if (n > 40) n = 40;
   if (eu >= 0 && t->m[eu].t == temp) meu = t->m[eu].e;
-  float passo = fminf(94.5f, 1134.0f / (float)n), seg = passo - 10.0f;
+  float passo = fminf(94.5f, 1134.0f / (float)n), seg = passo - 10.0f, x0 = 96.0f / gfx_escala_txt();
   char s[32];
   for (int i = 1; i <= n; i++) {
-    GfxRect c = { 96.0f + passo * (float)(i - 1), y, seg, 12.0f };
+    GfxRect c = { x0 + passo * (float)(i - 1), y, seg, 12.0f };
     float cheio = tuClamp01(pChega.x * (float)n * 1.2f - (float)i);
     tuCorTok(c, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
     if (i <= meu) gfx_cor(c, .5f, r, g, b, a * cheio);
@@ -209,12 +209,12 @@ static void tpTrilho(const Trava *t, float y, float a) {
     if (m->estado == TRAVA_SAIU) continue;
     int e = m->t == temp ? m->e : 0;
     if (e > n) e = n;
-    float x = 96.0f + passo * (float)(e > 0 ? e - 1 : 0) + seg * .5f - 26.0f + empilha[e];
+    float x = x0 + passo * (float)(e > 0 ? e - 1 : 0) + seg * .5f - 26.0f + empilha[e];
     empilha[e] += 40.0f;
     rostoMembroTrava((GfxRect){ x, y - 66, 52, 52 }, m, (m->estado == TRAVA_CONVIDADO || !m->e ? .58f : 1.f) * a);
   }
   snprintf(s, sizeof s, i18n("Temporada %d"), temp);
-  linhaTrava(TU_TXT_BODY_L, s, 96.0f + passo * (float)n + 16, y + 6, 300, NV_C_GLASS_FG_66, a);
+  linhaTrava(TU_TXT_BODY_L, s, x0 + passo * (float)n + 16, y + 6, 300, NV_C_GLASS_FG_66, a);
 }
 
 static void tpCartao(GfxRect r, const Trava *t, float f, float a) {
@@ -236,7 +236,7 @@ static void tpCartao(GfxRect r, const Trava *t, float f, float a) {
     rostoMembroTrava((GfxRect){ r.x + 32 + 44.0f * (float)j++, r.y + 127, 38, 38 }, &t->m[i], a);   // sobre a cena: a frase fica com a linha toda
   }
   int espera = tipo == TRAVA_FRASE_ATRAS || tipo == TRAVA_FRASE_ESPERA_UM || tipo == TRAVA_FRASE_ESPERA_VARIOS;
-  linhaTrava(TU_TXT_CAPTION, frase, x, r.y + 147, w, f > .5f ? tinta : espera ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_88, a);
+  linhaTrava(TU_TXT_CAPTION, frase, x, r.y + 147, w, f > .5f ? tinta : espera ? NV_C_PRESSURE_WARN : NV_C_GLASS_FG_88, a);
   gfx_sem_transformar();
 }
 
@@ -249,14 +249,11 @@ static float tpLado(const void *dono, int i, int tot) {
   return d;
 }
 
-void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
+static void tpPagina(float x, float a) {
   static char dono;
   int ix[TRAVA_MAX], n = nTravasDoPerfil(ix), foco = !tela, ptr = foco && a > .5f, infantil = ativoInfantil();
   float dy, u = tpK(0, &dy);
   char s[384];
-  (void)y; (void)h;
-  gfx_sem_recorte();                     // a cena vai ate as bordas
-  f07_cena_desenhar(&pCena, pCenaUrl, 1.05f, pDt, a);
   linhaTrava(TU_TXT_DISPLAY, i18n("Travas"), x, 86 + dy, 900, NV_C_GLASS_FG_66, a * u);
   if (!n) {
     int podeNova = travaui_disponivel() && !infantil;
@@ -310,5 +307,14 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
     }
     if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, ptrTpCartao, ptrTpAgir, i, 0);
   }
-  (void)w;
+}
+
+void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
+  (void)y; (void)w; (void)h;
+  gfx_sem_recorte();                     // a cena vai ate as bordas
+  f07_cena_desenhar(&pCena, pCenaUrl, 1.05f, pDt, a);
+  float ex = x / gfx_escala_txt();       // a margem fica no mesmo pixel real
+  TXT_INI();
+  tpPagina(ex, a);
+  TXT_FIM();
 }

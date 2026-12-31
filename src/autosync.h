@@ -41,6 +41,12 @@ typedef struct {
 typedef struct AutoSyncMapa AutoSyncMapa;
 #define AUTOSYNC_SEM_LEGENDA (-1e9) /* nothing of this subtitle belongs here */
 double autosync_mapa_tempo(const AutoSyncMapa *mapa, double posVideo);
+/* A inversa exata: instante da legenda -> instante do video, ancoras
+ * inclusive. AUTOSYNC_SEM_VIDEO = o video nao tem esse pedaco da legenda. */
+#define AUTOSYNC_SEM_VIDEO (-1e9)
+double autosync_mapa_video(const AutoSyncMapa *mapa, double posLegenda);
+/* 1 = fala de dialogo para o motor (nem letreiro, nem SDH puro, nem musica). */
+int autosync_fala(const LegendaCue *cue);
 void autosync_mapa_liberar(AutoSyncMapa *mapa);
 typedef int (*AutoSyncCancelar)(void *usuario);
 AutoSyncConfig autosync_config(AutoSyncModo modo);

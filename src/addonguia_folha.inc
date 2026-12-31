@@ -63,7 +63,7 @@ static void agMontar(void) {
   char s[420], t[200];
   float y, w0 = 0, bx = 32;
   int i, venceu = agVencido(), resta = celular_restante_s(), nuvem = agNuvem();
-  unsigned ponto = NV_C_STATUS_YELLOW;
+  unsigned ponto = NV_C_PRESSURE_WARN;
   snprintf(s, sizeof s, "%s %s", i18n("Use sua conta do serviço para preparar o vídeo fora da TV."), i18n("Quando o arquivo já está pronto, ele costuma abrir mais rápido."));
   i = tfBloco(c, TXT_VOD_21R, s, 32, 84.5f, c->w - 64, 25.5f, NV_C_GLASS_FG_88, 3);
   y = 141 + 25.5f * (float)(i - 2);

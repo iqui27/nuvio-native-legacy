@@ -820,8 +820,6 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 // Escala do foco DERIVADA das tabelas oficiais de Top Shelf, que publicam
 // tamanho focado e nao focado: poster 2:3 e quadrado crescem ~14%, card 16:9
 // cresce ~9%. Eu usava 9% para tudo, o que deixava o poster subdimensionado.
-#define NV_FOCO_ESCALA   0.09f    // cards 16:9
-#define NV_FOCO_ESCALA_P 0.14f    // posters 2:3 e circulos
 // O item em foco tambem SOBE, nao so cresce: no tvOS ele se levanta em direcao
 // ao espectador e a sombra cai por baixo. Sem o deslocamento, escala e sombra
 // juntas leem como "a imagem inchou", nao como "esta item veio para frente".
@@ -1075,7 +1073,6 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 // `.library-grid-card.focused { transform: scale(1.02) }` com origem no topo —
 // e a UNICA escala de foco que sobrou em qualquer tela deste app, e ela e do
 // web: as outras eram das tabelas de Top Shelf do tvOS e foram removidas.
-#define NV_BIB_FOCO_ESCALA  0.02f
 
 #define NV_DET_MARGEM_X  120.0f
 #define NV_DET_MARGEM_Y   38.0f

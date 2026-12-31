@@ -14,6 +14,8 @@
 #include "ponteiro.h"
 #include "ajustes.h"
 #include "nv_tokens.h"
+#define NV_ESCALA_TELA_ATIVA   // desenhado dentro da camada de quem chama (escala.h)
+#include "escala.h"
 
 #define HV_W 1240.0f
 #define HV_H 520.0f

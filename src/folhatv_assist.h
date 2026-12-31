@@ -113,7 +113,7 @@ static inline float tfAssBotao(TfCena *c, float x, float y, const char *rot, int
 // O cabecalho de um erro: o ponto vermelho, a frase e o porque. Devolve o y dos botoes.
 static inline float tfAssErro(TfCena *c, float y, const char *tit, const char *txt) {
   int n;
-  tfPonto(c, 57, y + 21, NV_C_STATUS_RED);
+  tfPonto(c, 57, y + 21, NV_C_PRESSURE_CRIT);
   tfTexto(c, TXT_VOD_28B, tit, 76, y + 21, c->w - 108, NV_C_GLASS_FG, TF_ESQ);
   n = tfBloco(c, TXT_VOD_21R, txt, 52, y + 64, c->w - 104, 29, NV_C_GLASS_FG_88, 5);
   return y + 73 + 29.0f * (float)n;

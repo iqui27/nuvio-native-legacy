@@ -41,6 +41,7 @@ static int tentativaN = 1, tentativaM = 3;
 static int retomarPct = 12, medirAbertura;
 static unsigned clock_ms = 300, abertoEm = 100, loadEm = 200;
 static PlayInicio inicioPlay;
+static void player_inicio_motivo(PlayMotivo m) { playinicio_marca(&inicioPlay, 0, playmotivo_evento(m)); }
 static PlrRecuperacao recuperacao;
 static int saindo, erroFonte, retomadaAplicada = 1, duracaoReal = 1;
 static int durFonteForaCache, durFonteManter, pedProximaFonte, durDivDialogo;

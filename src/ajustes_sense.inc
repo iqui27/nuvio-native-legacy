@@ -126,7 +126,7 @@ static void seCapDes(GfxRect r, int p, float a) {
   float raio = 24.0f / r.h, al = alvo || !(p & 32) ? 1 : 0.72f;
   TxtLinha n, s;
   a *= al;
-  if (v > 0) acCorFunda(r, raio, NV_C_V3_OK, alvo ? 1.0f : 0.0f, a); else acNeutraFunda(r, raio, a);
+  if (v > 0) acCorFunda(r, raio, NV_C_PRESSURE_OK, alvo ? 1.0f : 0.0f, a); else acNeutraFunda(r, raio, a);
   if (alvo && v <= 0) gfx_cor(r, raio, 1, 1, 1, 0.12f * a);
   gfx_cor((GfxRect){ r.x + 24, r.y + r.h * 0.5f - 24, 48, 48 }, 0.5f, 1, 1, 1, (v > 0 ? 0.18f : 0.08f) * a);
   gfx_icone((GfxRect){ r.x + 36, r.y + r.h * 0.5f - 12, 24, 24 }, v > 0 ? "aj_check" : v == 0 ? "aj_x" : "aj_circle-help", GFX_TOK_RGB(NV_C_GLASS_FG), (v > 0 ? 1.0f : 0.66f) * a);
@@ -147,7 +147,7 @@ static float seLinha(TfCena *c, float y, int k) {   // um ajuste da lista: muda 
   snprintf(p, sizeof p, "%s%s%s", i18n(uxCaminho(op)), b[0] ? " › " : "", b[0] ? i18n(b) : "");
   tfTexto(c, TXT_G23B, seNome(op), 98, y + 29, 470, AC_FG, TF_ESQ);
   tfTexto(c, TXT_AJ_18, p, 98, y + 58, 470, f ? AC_88 : AC_66, TF_ESQ);
-  if (ehInterruptor(op)) tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, (uxValorAtual(op) == 0) | (f ? 2 : 0));
+  if (ehInterruptor(op)) tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 88, y + 24, PN_CHAVE_W, PN_CHAVE_H }, (uxValorAtual(op) == 0) | (f ? 2 : 0));
   else {
     uxValorTexto(op, uxValorAtual(op), v, sizeof v);
     tfTexto(c, TXT_AJ_ITEM, v, SE_LE - 56, y + 42, 190, AC_88, TF_DIR);
@@ -165,7 +165,7 @@ static float seControle(TfCena *c, float y) {   // o ajuste, inteiro, aqui
     f = seItem(c, r, SI_LIGA, 0);
     if (f) tfFoco(c, TFF_PLACA, r, 20); else tfLivre(c, acLinhaDes, r, 0);
     tfTexto(c, TXT_G26B, i18n(v == 0 ? "Ligado" : "Desligado"), 28, y + 42, 500, AC_FG, TF_ESQ);
-    tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, (v == 0) | (f ? 2 : 0));
+    tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 88, y + 24, PN_CHAVE_W, PN_CHAVE_H }, (v == 0) | (f ? 2 : 0));
     return y + 100;
   }
   if (OPCOES[op].tipo == OP_NUMERO) {
@@ -233,7 +233,7 @@ static void seMontar(void) {
     if (seR.tipo == SE_AJUSTE && seR.feito) {   // o que mudou, antes de tudo
       uxValorTexto(seR.op, seR.antes, a, sizeof a); uxValorTexto(seR.op, seR.depois, b, sizeof b);
       x = 0;
-      tfIcone(c, seR.feito == 3 ? "aj_lock" : "aj_circle-check-big", 13, y + 14, 26, seR.feito == 3 ? NV_C_STATUS_YELLOW : NV_C_V3_OK); x = 40;
+      tfIcone(c, seR.feito == 3 ? "aj_lock" : "aj_circle-check-big", 13, y + 14, 26, seR.feito == 3 ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK); x = 40;
       if (seR.feito == 1) {
         tfTexto(c, TXT_G26B, a, x, y + 14, 230, AC_66, TF_ESQ); x += fminf(230, tfLargura(TXT_G26B, a)) + 14;
         tfIcone(c, "aj_arrow-right", x + 12, y + 14, 24, AC_66); x += 38;

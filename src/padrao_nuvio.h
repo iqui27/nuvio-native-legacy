@@ -74,7 +74,7 @@ static inline float pn_vivo(const void *dono, int item, int focado) {
 #define PN_FINO_H   44.0f      // aba e filtro
 #define PN_CARTAO_R 24.0f      // cartao e linha
 #define PN_CARTAZ_R 16.0f
-#define PN_CARTAZ   1.10f      // o cartaz em foco; os vizinhos ficam em PN_VIZINHO
+#define PN_CARTAZ   1.08f      // o cartaz em foco (1 + FOCO_ZOOM); os vizinhos ficam em PN_VIZINHO
 #define PN_VIZINHO  0.70f
 #define PN_VAO      12.0f
 #define PN_LINHA1   64.0f      // linha de lista com uma linha de texto

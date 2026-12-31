@@ -20,7 +20,7 @@ static int teclaVoltarM21(const SDL_Event *e) {
 float modal21_botao_largura(const char *rotulo, const char *icone) {
   float txtW = 0.0f;
   if (rotulo && rotulo[0]) {
-    TxtLinha l = txt_linha(TXT_PAPEL_BODY_L_STRONG, rotulo, 255, 255, 255, 255);
+    TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 255, 255, 255, 255);
     txtW = (float)l.w;
   }
   float w = txtW + MODAL21_BOTAO_PAD_X * 2.0f;
@@ -181,7 +181,7 @@ static void botaoPintar(GfxRect r, const char *rotulo, const char *icone, float 
   for (int i = 0; i < 3; i++) c[i] = anim_mistura(cr[i], cf[i], modal21_tinta(f));
   float alfaTxt = a * anim_mistura(GFX_TOK_A(rep), 1.0f, modal21_tinta(f));
 
-  TxtEstilo est = f > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+  TxtEstilo est = TXT_CB_22B;
   int temIc = icone && icone[0];
   float padIc = temIc ? MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP : 0.0f;
   float maxTxtW = r.w - 24.0f - padIc;
@@ -668,12 +668,14 @@ int modal21_p5_capsula_oculta(const Modal21P5 *m) {
   return m && m->origemOculta && m->estado != M21_FECHADO;
 }
 
+// Chamado de uma camada menor que 100%, o veu cresce o que ela encolhe e segue cobrindo a tela.
+static float modal21TelaK(void) { float k = gfx_escala(); return k < 1.0f ? 1.0f / k : 1.0f; }
 static void desenharSuperficieModal(GfxRect tela, GfxRect r, float raioPx,
                                     float a, float veuMul, float formaMul,
                                     int formaTela, int comSombra, int papel) {
   if (a <= 0.002f) return;
-  if (tela.w <= 0.0f) tela.w = NV_TELA_W;
-  if (tela.h <= 0.0f) tela.h = NV_TELA_H;
+  if (tela.w <= 0.0f) tela.w = NV_TELA_W * modal21TelaK();
+  if (tela.h <= 0.0f) tela.h = NV_TELA_H * modal21TelaK();
   int modoVidro = ajustes_vidro();
   int usarBlur = modoVidro && !gfx_efeitos_leves() && !gfx_efeitos_minimos();
   GLuint blur = usarBlur ? gfx_modal_blur_obter() : 0;
@@ -711,7 +713,7 @@ void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a) {
   if (!m || m->estado == M21_FECHADO || a <= 0.002f) return;
   int formaTela = (m->forma == MODAL21_FORMA_TELA);
   int papel = (formaTela || m->p >= 0.5f) ? GFX_MAT_MODAL : GFX_MAT_ILHA;
-  desenharSuperficieModal((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H },
+  desenharSuperficieModal((GfxRect){ 0.0f, 0.0f, NV_TELA_W * modal21TelaK(), NV_TELA_H * modal21TelaK() },
                           m->curRect, m->curRaio, a, m->veuA, m->formaA,
                           formaTela, !formaTela, papel);
 }

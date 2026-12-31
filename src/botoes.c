@@ -67,9 +67,8 @@ void botao_luz(GfxRect r, float foco, float a) {
 }
 
 float botao_largura(const char *rotulo, const char *icone, int primario) {
-  TxtLinha l = txt_linha(TXT_DET_BOTAO, rotulo, 0, 0, 0, 255);
-  float w = (float)l.w + (primario ? BOTAO_PAD_X : BOTAO_PAD_X2) * 2.0f;
-  if (icone && icone[0]) w += BOTAO_ICONE + BOTAO_ICONE_GAP;
+  TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 0, 0, 0, 255);
+  float w = (float)l.w + (icone && icone[0] ? 48.0f + BOTAO_ICONE + BOTAO_ICONE_GAP : (primario ? BOTAO_PAD_X : BOTAO_PAD_X2) * 2.0f);
   return w;
 }
 
@@ -176,7 +175,7 @@ static void desenharPilula(GfxRect r, const char *rotulo, const char *icone,
     }
   }
 
-  l = txt_linha(TXT_DET_BOTAO, rotulo, GFX_RGB_BYTES(tinta), 255);
+  l = txt_linha(TXT_CB_22B, rotulo, GFX_RGB_BYTES(tinta), 255);
   grupo = (float)l.w + temIcone * (BOTAO_ICONE + BOTAO_ICONE_GAP);
   x0 = alinhar ? r.x + padx : r.x + (r.w - grupo) * 0.5f;
   if (temIcone > 0.0f) {

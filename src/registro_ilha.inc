@@ -1074,6 +1074,7 @@ static void desenhaErroTela(int mostrarFoco) {
 // --- S09: FOLHA "ENVIAR REGISTRO" SOBRE A TELA DO LOG ------------------------
 static void desenhaEnviarFolha(int mostrarRelogio) {
   GfxRect r = modal21_p5_destino_folha(MODAL21_FOLHA_W, 434.0f);
+  r.x = NV_TELA_W - MODAL21_FOLHA_MARGEM - r.w;   // a borda na camada daqui
   float pad = 36.0f, x = r.x + pad, w = r.w - pad * 2.0f;
   float by = r.y + r.h - pad - MODAL21_BOTAO_H;
   AvisosEnvio env;
@@ -1175,6 +1176,7 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
 // --- S10: FOLHA "BAIXAR VIA QR" ACIMA DO PAINEL DO LOG (B2) ------------------
 static void desenhaQrFolha(int mostrarRelogio) {
   GfxRect r = modal21_p5_destino_folha(MODAL21_FOLHA_W, 456.0f);
+  r.x = NV_TELA_W - MODAL21_FOLHA_MARGEM - r.w;
   float pad = 36.0f, x = r.x + pad, w = r.w - pad * 2.0f;
   float qx = x, qy = r.y + 144.0f, qrLado = 196.0f;
   float mx = qx + qrLado + 28.0f, mw = x + w - mx;
@@ -1417,6 +1419,7 @@ static void desenhaPainel(void) {
 static void avisoPonteiro(int a, int b) { (void)a; (void)b; fecharAviso(); }
 static void desenhaAviso(void) {
   GfxRect r = modal21_p5_destino_pergunta(314.0f);
+  r.x = (NV_TELA_W - r.w) * 0.5f; r.y = roundf((NV_TELA_H - r.h) * 0.5f);   // o centro na camada daqui
   float pad = 44.0f;
   float bx = r.x + pad;
   float by = r.y + r.h - pad - MODAL21_BOTAO_H;

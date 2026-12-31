@@ -685,7 +685,7 @@ static void hub4BotaoModalDesenhar(int id, GfxRect r, const char *nome, int focu
   if (alpha <= 0.002f) return;
   const float f = foco_vivo(&dono, id, focused);
   const unsigned tinta = hubModalChapa(r, f, alpha);
-  hubRotuloVivo(r, nome, r.w > 24.0f ? r.w - 24.0f : r.w, destrutivo ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY,
+  hubRotuloVivo(r, nome, r.w > 24.0f ? r.w - 24.0f : r.w, destrutivo ? NV_C_PRESSURE_CRIT : NV_C_TEXT_PRIMARY,
                 destrutivo ? 1.0f : 0.88f, tinta, f, alpha);
 }
 
@@ -720,7 +720,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
   int vid = hubVidro();
   /* MV-05: véu 0 -> 0.45 (Vidro) / 0 -> 0.42 (Sólido) usando tokens NV_C_VEU_*. */
   GLuint blurFonte = vid ? gfx_modal_blur_obter() : 0;
-  hubCor((GfxRect){0.0f, 0.0f, 1920.0f, 1080.0f}, 0.0f,
+  hubCor((GfxRect){0.0f, 0.0f, 1920.0f + HUB_DW, 1080.0f + HUB_DH}, 0.0f,
          vid ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, alfa);
   if (vid) gfx_vidro_cobrir();
 
@@ -728,8 +728,8 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
   float sheetH = hub4PerguntaCalcularAltura(cfg);
   float dy = gHub4Perg.anim.dy;
   GfxRect sheet = {
-    (1920.0f - sheetW) * 0.5f,
-    (1080.0f - sheetH) * 0.5f + dy,
+    (1920.0f + HUB_DW - sheetW) * 0.5f,
+    (1080.0f + HUB_DH - sheetH) * 0.5f + dy,
     sheetW,
     sheetH
   };
@@ -860,7 +860,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
     GfxRect ab = {innerX, y, innerW, 78.0f};
     hubCardSurface(ab, NV_R_CARD, alfa);
     const char *ic = cfg->avisoIcone[0] ? cfg->avisoIcone : "aj_circle-alert";
-    unsigned icTok = cfg->avisoIconeTok ? cfg->avisoIconeTok : NV_C_STATUS_RED;
+    unsigned icTok = cfg->avisoIconeTok ? cfg->avisoIconeTok : NV_C_PRESSURE_CRIT;
     gfx_icone((GfxRect){ab.x + 20.0f, ab.y + 27.0f, 24.0f, 24.0f}, ic,
               hubR(icTok), hubG(icTok), hubB(icTok), alfa);
     if (cfg->avisoCaminho[0]) {
@@ -912,13 +912,13 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
 
   /* Dicas de tecla do modal (G2 + Gate R2 N1: 1 botão -> OK Fechar · Voltar Fechar). */
   float hintY = sheet.y + sheet.h + 28.0f;
-  if (hintY > 1044.0f) hintY = 1044.0f;
+  if (hintY > 1044.0f + HUB_DH) hintY = 1044.0f + HUB_DH;
   if (cfg->nBotoes <= 1) {
     const char *lbl = cfg->botoes[0].rotulo[0] ? cfg->botoes[0].rotulo : i18n("Fechar");
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {lbl, lbl};
     float dw = hubDicas(k, l, 2, -1.0f, 0.0f, 0, 1.0f);
-    hubDicas(k, l, 2, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 240.0f),
+    hubDicas(k, l, 2, dw > 0.0f ? (960.0f + HUB_DW * 0.5f - dw * 0.5f) : (sheet.x + 240.0f),
                 hintY, 0, alfa);
   } else {
     int fi = (gHub4Perg.foco >= 0 && gHub4Perg.foco < cfg->nBotoes) ? gHub4Perg.foco : 0;
@@ -926,7 +926,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
     const char *k[] = {"OK", "◀ ▶", "Voltar"};
     const char *l[] = {lbl, "Botões", "Cancelar"};
     float dw = hubDicas(k, l, 3, -1.0f, 0.0f, 0, 1.0f);
-    hubDicas(k, l, 3, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 190.0f),
+    hubDicas(k, l, 3, dw > 0.0f ? (960.0f + HUB_DW * 0.5f - dw * 0.5f) : (sheet.x + 190.0f),
                 hintY, 0, alfa);
   }
 }
@@ -988,7 +988,7 @@ static void hub4ToastTexto(const char *msg, GfxRect pill, float cresce, float al
   if (!msg || !msg[0] || alfa <= 0.002f) return;
   int isWarn = strstr(msg, ".wgt") != NULL || strstr(msg, "autor") != NULL ||
                strstr(msg, "Conflito") != NULL;
-  unsigned icTok = isWarn ? NV_C_AMBER : NV_C_STATUS_GREEN;
+  unsigned icTok = isWarn ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK;
   gfx_icone((GfxRect){pill.x + 24.0f, pill.y + 21.0f, 22.0f, 22.0f}, isWarn ? "aj_lock" : "aj_circle-check",
             hubR(icTok), hubG(icTok), hubB(icTok), alfa);
   hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), msg, pill.x + 56.0f, pill.y + 19.0f,
@@ -1248,7 +1248,7 @@ static void hub4TmplAbrirModalBloqueado(const char *caminho, int protegido) {
              ? i18n("Nada foi alterado.")
              : i18n("Ele usa uma regex que a sua instância não permite. Nada foi alterado."));
   snprintf(cfg.avisoIcone, sizeof cfg.avisoIcone, "aj_circle-alert");
-  cfg.avisoIconeTok = NV_C_STATUS_RED;
+  cfg.avisoIconeTok = NV_C_PRESSURE_CRIT;
   snprintf(cfg.avisoCaminho, sizeof cfg.avisoCaminho, "%s",
            (caminho && caminho[0]) ? caminho : "template");
   snprintf(cfg.avisoTexto, sizeof cfg.avisoTexto, "%s",
@@ -1342,7 +1342,7 @@ static void hub4TmplAbrirModalPrevia(void) {
   snprintf(cfg.kpis[2].rotulo, sizeof cfg.kpis[2].rotulo, "%s", i18n("Ficam iguais"));
   cfg.kpis[3].valor = (int)confRest;
   snprintf(cfg.kpis[3].rotulo, sizeof cfg.kpis[3].rotulo, "%s", i18n("Conflito"));
-  cfg.kpis[3].valorTok = confRest > 0u ? NV_C_STATUS_YELLOW : NV_C_TEXT_PRIMARY;
+  cfg.kpis[3].valorTok = confRest > 0u ? NV_C_PRESSURE_WARN : NV_C_TEXT_PRIMARY;
   cfg.kpis[4].valor = (int)p->report.bloqueados;
   snprintf(cfg.kpis[4].rotulo, sizeof cfg.kpis[4].rotulo, "%s", i18n("Bloqueados"));
 
@@ -1374,7 +1374,7 @@ static void hub4TmplAbrirModalPrevia(void) {
       ln->seloBgTok = hubChipTok();
     } else {
       snprintf(ln->selo, sizeof ln->selo, "%s", i18n("Conflito"));
-      ln->seloTxtTok = NV_C_STATUS_YELLOW;
+      ln->seloTxtTok = NV_C_PRESSURE_WARN;
       ln->seloBgTok = hubChipTok();
     }
   }
@@ -1581,7 +1581,7 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
     row->tipo = SV_SETA;
     if (!it->hasConfig) row->valTok = NV_C_TEXT_DIM;
   }
-  secLista(976.0f);
+  secLista(976.0f + HUB_PE);
 
   /* Inspetor direito (HT-07) */
   int sel = (foco >= 1 && foco <= cnt) ? (foco - 1) : 0;
@@ -1612,7 +1612,7 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
 
     /* CTA "Ver prévia" no inspetor (em repouso enquanto o foco está na lista: foco único!). */
     if (!modalAtivo) {
-      float ctaY = 868.0f;
+      float ctaY = 868.0f + HUB_PE;
       float ctaW = hubGhostButton(-1, i18n("Ver prévia"), "aj_eye",
                                   secFX + HUB_INSP_PAD, ctaY, 52.0f, 0.0f,
                                   it->hasConfig ? 1.0f : 0.45f, 0);
@@ -1627,7 +1627,7 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
   if (!modalAtivo) {
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {foco == 0 ? "Categoria" : "Ver prévia", "Avançado"};
-    hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+    hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
   }
 
   hubPerguntaOpen = savedPergOpen;
@@ -1926,7 +1926,7 @@ static void hub4RevisarAbrirModalConflito(void) {
   snprintf(cfg.sub, sizeof cfg.sub, "%s",
            i18n("Alguém salvou outra versão desde que você abriu o Hub. Recarregar mantém o servidor; sobrescrever mantém o seu rascunho."));
   snprintf(cfg.avisoIcone, sizeof cfg.avisoIcone, "aj_git-branch");
-  cfg.avisoIconeTok = NV_C_STATUS_YELLOW;
+  cfg.avisoIconeTok = NV_C_PRESSURE_WARN;
   snprintf(cfg.avisoCaminho, sizeof cfg.avisoCaminho, "%s",
            editState.conflictPath[0] ? editState.conflictPath : i18n("Conflito"));
   snprintf(cfg.avisoTexto, sizeof cfg.avisoTexto,
@@ -2072,7 +2072,7 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
                               i18n("Manifesto respondeu com a nova configuração"));
       vRow->ponto = 1;
     }
-    secLista(976.0f);
+    secLista(976.0f + HUB_PE);
 
     /* Inspetor direito HT-06 */
     secCena(hubCenaRascunho(0, 1));
@@ -2096,11 +2096,11 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
       if (undoOk) {
         const char *k[] = {"OK", "Voltar"};
         const char *l[] = {"Desfazer", "Conta e instância"};
-        hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+        hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
       } else {
         const char *k[] = {"Voltar"};
         const char *l[] = {"Conta e instância"};
-        hubDicas(k, l, 1, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+        hubDicas(k, l, 1, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
       }
     }
   } else {
@@ -2133,7 +2133,7 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
 
     SecLinha *actRow = secAdd(0, NULL, "aj_check", NULL, i18n("Aplicar agora"), NULL);
     actRow->h = 64.0f;
-    secLista(976.0f);
+    secLista(976.0f + HUB_PE);
 
     /* Inspetor direito: a pilha de mudancas esperando a instancia. */
     secCena(hubCenaRascunho(pend, 0));
@@ -2148,7 +2148,7 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
     if (!modalAtivo) {
       const char *k[] = {"OK", "Voltar"};
       const char *l[] = {"Aplicar agora", "Conta e instância"};
-      hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
     }
   }
 
@@ -2589,7 +2589,7 @@ static void hub4PairDesenharQrCard(float x, float y, float boxSize, int red) {
       float d = 72.0f * (ckS > 0.01f ? ckS : 1.0f);
       gfx_icone((GfxRect){x + (boxSize - d) * 0.5f, y + (boxSize - d) * 0.5f, d, d},
                 "aj_circle-check",
-                hubR(NV_C_STATUS_GREEN), hubG(NV_C_STATUS_GREEN), hubB(NV_C_STATUS_GREEN),
+                hubR(NV_C_PRESSURE_OK), hubG(NV_C_PRESSURE_OK), hubB(NV_C_PRESSURE_OK),
                 ckA);
     }
     return;
@@ -2621,7 +2621,7 @@ static void hub4PairDesenharQrCard(float x, float y, float boxSize, int red) {
     hubCardSurface(box, NV_R_TILE, 1.0f);
     gfx_icone((GfxRect){x + (boxSize - 64.0f) * 0.5f, y + (boxSize - 64.0f) * 0.5f, 64.0f, 64.0f},
               "aj_circle-alert",
-              hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED), 0.85f);
+              hubR(NV_C_PRESSURE_CRIT), hubG(NV_C_PRESSURE_CRIT), hubB(NV_C_PRESSURE_CRIT), 0.85f);
   }
 }
 
@@ -2726,7 +2726,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
   } else if (st == AIOPAIR_SYNCED) {
     desc = i18n("Sincronizado");
     gfx_icone((GfxRect){sx + 1.0f, statusY + 3.0f, 20.0f, 20.0f}, "aj_circle-check",
-              hubR(NV_C_STATUS_GREEN), hubG(NV_C_STATUS_GREEN), hubB(NV_C_STATUS_GREEN),
+              hubR(NV_C_PRESSURE_OK), hubG(NV_C_PRESSURE_OK), hubB(NV_C_PRESSURE_OK),
               1.0f);
     hubTxtBruta(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_LABEL_WEIGHT), desc,
                 sx + 30.0f, statusY, sw - 30.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
@@ -2735,7 +2735,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
            ? i18n("A conexão com o servidor caiu no meio.")
            : i18n("Acesso recusado. Confira UUID e senha.");
     gfx_icone((GfxRect){sx + 1.0f, statusY + 3.0f, 20.0f, 20.0f}, "aj_circle-alert",
-              hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED),
+              hubR(NV_C_PRESSURE_CRIT), hubG(NV_C_PRESSURE_CRIT), hubB(NV_C_PRESSURE_CRIT),
               1.0f);
     statusH = hub4BlocoTexto(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_LABEL_WEIGHT), desc,
                              sx + 30.0f, statusY, sw - 30.0f, 26.0f, 2,
@@ -2743,7 +2743,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
   } else if (st == AIOPAIR_EXPIRED) {
     desc = i18n("Pareamento expirado. Gere outro QR.");
     gfx_icone((GfxRect){sx + 1.0f, statusY + 3.0f, 20.0f, 20.0f}, "aj_timer-off",
-              hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW),
+              hubR(NV_C_PRESSURE_WARN), hubG(NV_C_PRESSURE_WARN), hubB(NV_C_PRESSURE_WARN),
               1.0f);
     statusH = hub4BlocoTexto(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_LABEL_WEIGHT), desc,
                              sx + 30.0f, statusY, sw - 30.0f, 26.0f, 2,
@@ -2751,7 +2751,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
   } else {
     desc = i18n("Pareamento indisponível. Tente novamente ou use a TV.");
     gfx_icone((GfxRect){sx + 1.0f, statusY + 3.0f, 20.0f, 20.0f}, "aj_wifi-off",
-              hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED),
+              hubR(NV_C_PRESSURE_CRIT), hubG(NV_C_PRESSURE_CRIT), hubB(NV_C_PRESSURE_CRIT),
               1.0f);
     statusH = hub4BlocoTexto(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_LABEL_WEIGHT), desc,
                              sx + 30.0f, statusY, sw - 30.0f, 26.0f, 2,

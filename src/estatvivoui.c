@@ -1142,7 +1142,8 @@ static void desenharVirtual(Uint32 agora) {
   estatvivo_retangulo_atual(alvoRet);
   // Reuse the player clock's origin and the shared rectangle spring.
   if (quer && inicial) {
-    GfxRect clock = { NV_LAYOUT_REAL_W / gfx_escala_ui() - EVU_MARG - NV_ILHA_REP_W, EVU_TOPO, NV_ILHA_REP_W, EVU_PH };
+    GfxRect clock = { NV_LAYOUT_REAL_W / gfx_escala_ui() - EVU_MARG / gfx_escala_txt() - NV_ILHA_REP_W,
+                        EVU_TOPO / gfx_escala_txt(), NV_ILHA_REP_W, EVU_PH };
     float k = gfx_escala_ui() / escP;   // the clock lays out at the Interface size
     plrilha_rect(&clock);
     ret[0] = clock.x * k; ret[1] = clock.y * k; ret[2] = clock.w * k; ret[3] = clock.h * k;

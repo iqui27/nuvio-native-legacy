@@ -126,7 +126,7 @@ static void gv_vit_gravar(char *tit,size_t nt,char *exp,size_t ne){
       #undef GR_N
       gr_quando(e->inicio,w,sizeof w);snprintf(s,sizeof s,"%s%s%s",e->estado==1?i18n("Agora"):w,e->nEmissoras?", ":"",e->nEmissoras?e->emissoras[0]:"");gd_tx(GD_PAPEL(21,500),s,NV_C_GLASS_FG_88,b.x+184,y+80,500);
       {const char *k=i18n(e->estado==1?"Grava daqui":e->inicio>time(NULL)+3*86400?"Procura no dia":"Vai procurar o canal");float kw=gd_larg(GD_PAPEL(20,600),k);
-       gd_icone(e->estado==1?"aj_circle-dot":"aj_timer",b.x+b.w-kw-60,y+64,24,e->estado==1?NV_C_STATUS_RED:NV_C_GLASS_FG);gd_tx(GD_PAPEL(20,600),k,NV_C_GLASS_FG,b.x+b.w-kw-28,y+64,kw+8);}}
+       gd_icone(e->estado==1?"aj_circle-dot":"aj_timer",b.x+b.w-kw-60,y+64,24,e->estado==1?NV_C_PRESSURE_CRIT:NV_C_GLASS_FG);gd_tx(GD_PAPEL(20,600),k,NV_C_GLASS_FG,b.x+b.w-kw-28,y+64,kw+8);}}
     if(focus==GR_ID){snprintf(tit,nt,"%s \xc3\x97 %s",gr_time(0),gr_time(1));snprintf(exp,ne,"%s",i18n("Grava só este, no canal que você escolheu."));}
     else{if(lado<2)snprintf(tit,nt,i18n("Todos os jogos: %s"),gr_time(lado));else snprintf(tit,nt,"%s",gr.ev.liga);
       snprintf(exp,ne,"%s",i18n("Cada jogo novo entra sozinho, no canal que transmitir."));}

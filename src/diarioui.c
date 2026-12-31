@@ -12,6 +12,7 @@
 #include "f07_hubdiario.h"
 #include "corviva.h"
 #include "gfx.h"
+#include "escala.h"
 #include "layout.h"
 #include "modal21.h"
 #include "modal21_topo.h"
@@ -853,7 +854,7 @@ static int focoAcoesNaTrava(void) {
          S.focoIdx == 3 && travaui_foco_origem();
 }
 
-void diarioui_desenhar_foco_trava(void) {
+static void desenharFocoTrava(void) {
   if (!S.focoTravaPendente) return;
   S.focoTravaPendente = 0;
   if (S.focoTravaQuadro != gfx_quadro_n || !focoAcoesNaTrava()) return;
@@ -870,6 +871,11 @@ void diarioui_desenhar_foco_trava(void) {
   gfx_icone((GfxRect){ x, r.y + (r.h - DU_CHIP_ICON) * .5f, DU_CHIP_ICON, DU_CHIP_ICON },
             "aj_ellipsis", GFX_TOK_RGB(NV_C_GLASS_BG), 1.f);
   txt_desenhar_alpha(rot, x + DU_CHIP_ICON + DU_CHIP_GAP, r.y + (r.h - rot.h) * .5f, 1.f);
+}
+void diarioui_desenhar_foco_trava(void) {
+  TXT_INI();
+  desenharFocoTrava();
+  TXT_FIM();
 }
 
 // So o texto apaga na troca de registro. A arte antiga fica ate a nova estar pronta, e

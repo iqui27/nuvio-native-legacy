@@ -32,4 +32,9 @@ echo "$saida" | grep -qF '[addons] Fonte e catalogo: 0 fontes' \
   || { echo "FALHOU: amostra de {\"streams\":[]} fora do log"; exit 1; }
 echo "$saida" | grep -qF '[addons] 2 da conta ficaram de fora: o app guarda no maximo 128' \
   || { echo "FALHOU: corte de 130 para 128 fora do log"; exit 1; }
+# contagens da busca: vazios e quem respondeu sem fonte, separado de com_fontes
+for linha in 'consultados=2 com_fontes=0 vazios=2 sem_resposta=0 recusas=0 causa=0' \
+             'consultados=2 com_fontes=1 vazios=0 sem_resposta=1 recusas=0 causa=0'; do
+  echo "$saida" | grep -qF "[fonte] resumo $linha" || { echo "FALHOU: $linha fora do log"; exit 1; }
+done
 echo "addonslista.sh: ok"

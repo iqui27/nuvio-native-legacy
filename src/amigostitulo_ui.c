@@ -12,6 +12,8 @@
 #include "idioma.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
+#define NV_ESCALA_TELA_ATIVA   // desenhado dentro da camada de quem chama (escala.h)
+#include "escala.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>

@@ -46,3 +46,9 @@ int main(void) {
   puts("agenda_previa_tv: OK");
   return 0;
 }
+
+// Escala da tela (gfx.c): neste teste a interface fica em 100%.
+float gfx_escala_tela_txt(void) { return 1.0f; }
+float gfx_escala(void) { return 1.0f; }
+void gfx_escala_sair(float anterior) { (void)anterior; }
+float gfx_escala_txt_entrar(void) { return 1.0f; }

@@ -68,7 +68,7 @@ static void gn_convite(const GrupoMotor *m, float a) {
     gn_rosto(x, y, 60, mb, i, a);
     gr_linha(TXT_VOD_22S, mb->nome[0] ? mb->nome : i18n("Colega"), x + 80, y + 18, w - 130, NV_C_GLASS_FG, a, 0);
     gr_linha(TXT_VOD_18M, i18n(mb->eu ? "Na TV" : aqui ? "Já entrou" : "Ainda não chegou"), x + 80, y + 46, w - 130, NV_C_GLASS_FG_66, a, 0);
-    gr_tok((GfxRect){x + w - 24, y + 23, 14, 14}, .5f, aqui ? NV_C_STATUS_GREEN : NV_C_GLASS_FG_45, a);
+    gr_tok((GfxRect){x + w - 24, y + 23, 14, 14}, .5f, aqui ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_45, a);
   }
 }
 

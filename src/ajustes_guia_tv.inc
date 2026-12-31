@@ -713,7 +713,7 @@ static void ttCartao(int i, float x, float y, float topo, float base, float a) {
     pgIcCor("aj_lock", ix + triU(10), yp, 20, PG_FG, 0.66f * a);
     pgTx(TXT_AJ_18, i18n("Não disponível nesta TV"), ix + triU(30), yp, PG_FG, triU(TT_TX) - 30, 0.80f * a);
   } else if (sai > 0.01f) {
-    gfx_cor((GfxRect){ ix, yp - 5, 10, 10 }, 0.5f, GFX_TOK_RGB(tt[i].lig ? NV_C_V3_OK : NV_C_GLASS_FG), (tt[i].lig ? 1.0f : 0.38f) * al * sai);
+    gfx_cor((GfxRect){ ix, yp - 5, 10, 10 }, 0.5f, GFX_TOK_RGB(tt[i].lig ? NV_C_PRESSURE_OK : NV_C_GLASS_FG), (tt[i].lig ? 1.0f : 0.38f) * al * sai);
     pgTx(TXT_AJ_18, i18n(tt[i].lig ? "Ligado" : "Desligado"), ix + 20, yp, PG_FG, triU(TT_TX), (tt[i].lig ? 1.0f : 0.66f) * al * sai);
     if (novo) { const char *t = i18n("NOVO"); pgTxD(TXT_AJ_16B, t, x + triU(TT_W - 22), yp, PG_FG, 120, 0.80f * al * sai); }
   }

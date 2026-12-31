@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "aionotice.h"
 #include "idbase.h"
 #include "js.h"
 #include "rede.h"
@@ -47,6 +48,12 @@ static inline int idttValido(const char *tt) {
   return idbase_e_imdb(tt) && tt[2] && strspn(tt + 2, "0123456789") == strlen(tt + 2);
 }
 
+// Portal de hotel ou pagina de erro responde 200 com HTML, e a rede pode cortar o
+// corpo no meio: nenhum dos dois prova nada.
+static inline int idttJson(const char *c, const char *campo) {
+  return aio_json_valid(c) && strstr(c, campo);
+}
+
 // 1 = `tt` preenchido; 0 = o TMDB nao tem o IMDb deste titulo; -1 = nao deu para
 // saber (rede, chave). BLOQUEIA: nunca no fio da tela. So a falha nao e lembrada.
 static inline int idttBase(const char *id, int serie, const char *chaveTmdb, char *tt, size_t nTt) {
@@ -70,7 +77,7 @@ static inline int idttBase(const char *id, int serie, const char *chaveTmdb, cha
     const char *p, *f;
     snprintf(url, sizeof url, "https://api.themoviedb.org/3/find/%ld?api_key=%s&external_source=tvdb_id", num, chaveTmdb);
     c = rede_baixar_st(url, 8, NULL, &st);
-    if (!c || (st >= 400 && st != 404)) { free(c); return -1; }
+    if (!c || (st != 404 && (st >= 400 || !idttJson(c, "\"tv_results\"")))) { free(c); return -1; }
     p = js_raiz_array(js_campo_array_raiz(c, serie ? "tv_results" : "movie_results"));
     f = p && *p == '{' ? js_fim(p) : NULL;
     num = f && f > p ? (long)js_num(p, f, "id", 0.0) : 0;
@@ -79,7 +86,7 @@ static inline int idttBase(const char *id, int serie, const char *chaveTmdb, cha
   if (num > 0) {
     snprintf(url, sizeof url, "https://api.themoviedb.org/3/%s/%ld/external_ids?api_key=%s", serie ? "tv" : "movie", num, chaveTmdb);
     c = rede_baixar_st(url, 8, NULL, &st);
-    if (!c || (st >= 400 && st != 404)) { free(c); return -1; }
+    if (!c || (st != 404 && (st >= 400 || !idttJson(c, "\"imdb_id\"")))) { free(c); return -1; }
     if (st != 404) js_texto(c, NULL, "imdb_id", achado, sizeof achado);
     free(c);
     if (!idttValido(achado)) achado[0] = 0;

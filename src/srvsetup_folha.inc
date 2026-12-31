@@ -99,7 +99,7 @@ static float sfBotao(TfCena *c, float *x, float y, const char *rot, int forte, i
 static void sfMensagem(TfCena *c, float *y, int viva) {   // a frase curta de erro ou de espera, antes dos botoes
   const char *m = message[0] ? message : viva ? i18n("Carregando…") : "";
   if (!m[0]) return;
-  tfAssEstado(c, 32, *y + 8, viva || sfVencido("Conferindo o servidor…") || sfVencido("Carregando…") ? NV_C_STATUS_YELLOW : NV_C_STATUS_RED, m);
+  tfAssEstado(c, 32, *y + 8, viva || sfVencido("Conferindo o servidor…") || sfVencido("Carregando…") ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_CRIT, m);
   *y += 34;
 }
 // O corpo da lista que rola: a janela deixa o pe da folha sempre a vista.
@@ -127,7 +127,7 @@ static void sfCodigo(TfCena *c, Uint32 now) {
   else if (espera) snprintf(est, sizeof est, "%s", i18n("Carregando…"));
   else if (resta >= 60) snprintf(est, sizeof est, i18n("Aguardando aprovação · vale por mais %d min"), (int)(resta / 60));
   else snprintf(est, sizeof est, i18n("Aguardando aprovação · vale por mais %d s"), (int)resta);
-  tfAssEstado(c, x, 276 + dy + (plexo ? 4 : 0), venceu || (message[0] && !sfVencido("Carregando…")) ? NV_C_STATUS_RED : NV_C_STATUS_YELLOW, est);
+  tfAssEstado(c, x, 276 + dy + (plexo ? 4 : 0), venceu || (message[0] && !sfVencido("Carregando…")) ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN, est);
   y = plexo ? 392 : 313;
   sfPadrao = venceu || message[0] ? 1 : SF_CANCELAR;
   if (selected == 0) selected = sfPadrao;
@@ -235,7 +235,7 @@ static void sfMontar(Uint32 now) {
     case DISCOVER: case PLEX_SERVERS: case CONNECT_SERVERS:
       n = listCount(screen);
       if (worker.alive) {
-        tfAssEstado(c, 32, y + 21, NV_C_STATUS_YELLOW, i18n(screen == DISCOVER ? "Buscando na sua rede…" : "Carregando…"));
+        tfAssEstado(c, 32, y + 21, NV_C_PRESSURE_WARN, i18n(screen == DISCOVER ? "Buscando na sua rede…" : "Carregando…"));
         y += 58;
         sfPadrao = SF_CANCELAR;
         if (screen == DISCOVER) y = sfBotao(c, &bx, y, "Informar endereço", 0, 1);
@@ -292,7 +292,7 @@ static void sfMontar(Uint32 now) {
       n = listCount(screen);
       if (!n || worker.alive) {   // o servidor ainda responde: a frase, e a saida
         if (!message[0]) snprintf(s, sizeof s, "%s", i18n("Conferindo o servidor…")); else snprintf(s, sizeof s, "%s", message);
-        tfAssEstado(c, 32, y + 21, NV_C_STATUS_YELLOW, s);
+        tfAssEstado(c, 32, y + 21, NV_C_PRESSURE_WARN, s);
         sfPadrao = SF_CANCELAR;
         sfBotao(c, &bx, y + 58, "Cancelar", 0, SF_CANCELAR);
         sfPronta( y + 149);
@@ -323,7 +323,7 @@ static void sfMontar(Uint32 now) {
       if (!con) y = tfAssCampo(c, y, i18n("Servidor"), sfHost(), i18n("Endereço e porta do servidor"), selected == SF_SERVIDOR, NULL, 0, sfPont, sfAgir, SF_SERVIDOR, 0);
       y = tfAssCampo(c, y, i18n(con ? "Conta Emby Connect" : "Usuário"), username, "", selected == 0, NULL, 0, sfPont, sfAgir, 0, 0);
       y = tfAssCampo(c, y, i18n("Senha"), sfMostra ? password : bola, "", selected == 1, password[0] ? i18n(sfMostra ? "Ocultar" : "Mostrar") : NULL, selected == SF_MOSTRAR, sfPont, sfAgir, 1, SF_MOSTRAR) - 3;
-      if (verifica && !message[0]) { tfAssEstado(c, 32, y + 8, NV_C_STATUS_YELLOW, i18n("Carregando…")); y += 34; }
+      if (verifica && !message[0]) { tfAssEstado(c, 32, y + 8, NV_C_PRESSURE_WARN, i18n("Carregando…")); y += 34; }
       else sfMensagem(c, &y, worker.alive);
       y = sfBotao(c, &bx, y, "Entrar", 1, 2);
       if (con) y = sfBotao(c, &bx, y, "Informar endereço do servidor", 0, SF_ENDERECO);
