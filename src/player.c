@@ -7380,6 +7380,8 @@ int player_outro_corte_perguntar(void) {
   if (outroCorteDialogo) return 1;
   outroCorteZerar();
   opcoesFecharAgora(); perdiFechar(); nesteAberto = cenasAberto = 0;
+  // O fim do episodio e a pergunta de duracao pegariam o OK desta.
+  posplay_fechar(); durDivDialogo = 0;
   recuperacao = (PlrRecuperacao){0};   // sem "Retomando…": nada esta sendo aberto
   durFonteSkipEm = 0; pedProximaFonte = 0;
   visivel = 0; outroCorteBotao = 1; outroCorteDialogo = 1;
@@ -10656,7 +10658,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // programacao.
     // O fim de uma parte do meio nao e o fim do filme: sem relacionados nem
     // "o que achou"; a parte seguinte entra sozinha (app.c, vigiarPartes).
-    int meio = partesMeio() || fimProprio || retomarDialogo;
+    int meio = partesMeio() || fimProprio || retomarDialogo || outroCorteDialogo;
     if (meio && posplay_visivel()) posplay_fechar();
     if (!ehCanal() && !sessaoPassiva && !meio) {
       posplay_atualizar(dt, agora, posSeg, duracaoSeg, eSerie, idxAtual(),

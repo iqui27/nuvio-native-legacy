@@ -113,6 +113,16 @@ static int capturarFolha(const char *nome) {
   assert(player_outro_corte_resposta() == PLR_OUTRO_CORTE_AUTOMATICO);
   ponteiro_teste_toque(0);
 
+  // Com o proximo episodio e a pergunta de duracao no ar, o OK responde a esta.
+  posplay_shot(0, 1, 1, 5, relogio + 60000); durDivDialogo = 1;
+  assert(posplay_visivel());
+  perguntar();
+  assert(!posplay_visivel() && !durDivDialogo);
+  quadros(40); assert(!posplay_visivel());
+  apertar(SDLK_LEFT, 0); assert(outroCorteBotao == 0);
+  apertar(SDLK_RETURN, 0);
+  assert(player_outro_corte_resposta() == PLR_OUTRO_CORTE_AUTOMATICO && !posplay_visivel());
+
   // A folha passa na frente e a pergunta volta quando ela fecha.
   perguntar(); quadros(40);
   Stream st = { .altura = 1080, .fileIdx = -1 };
