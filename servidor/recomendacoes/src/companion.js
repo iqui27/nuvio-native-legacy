@@ -453,6 +453,10 @@ const ROTAS_PUBLICAS = new Set([
   "/v1/companion/celular/diario/resumo",
 ]);
 
+// O inventario de TVs e da conta inteira: so o aparelho com escopo 'casa' o ve.
+// O de escopo 'perfil' (convidado) segue pareando pelo codigo mostrado na TV.
+const veTvsDaConta = (conta, escopo) => escopo === "casa" && String(conta || "").startsWith("nuvio:");
+
 export async function rotaCompanionPublica(rota, req, env, h, limitar) {
   if (!ROTAS_PUBLICAS.has(rota)) return null;
   if (req.method !== "POST") return noStore(h.erro("metodo nao suportado", 405));
@@ -540,7 +544,7 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         ws: end.ws,
         bilhete,
         vapidPublica: vapidPublicaDe(env),
-        ...(String(row.conta || "").startsWith("nuvio:") ? { recursos: ["tvs_conta_v1"] } : {}),
+        ...(veTvsDaConta(row.conta, row.escopo) ? { recursos: ["tvs_conta_v1"] } : {}),
       }));
     }
 
@@ -602,17 +606,17 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         ws: end.ws,
         bilhete,
         vapidPublica: vapidPublicaDe(env),
-        ...(dev.estado === "ativo" && String(dev.conta || "").startsWith("nuvio:") ? { recursos: ["tvs_conta_v1"] } : {}),
+        ...(dev.estado === "ativo" && veTvsDaConta(dev.conta, dev.escopo) ? { recursos: ["tvs_conta_v1"] } : {}),
       }));
     }
 
-    // Lista somente as TVs da conta comprovada por um vinculo ativo. A conta
+    // Lista somente as TVs da conta comprovada por um vinculo ativo da casa. A conta
     // nunca sai no corpo: ela e derivada do segredo do celular no servidor.
     if (rota === "/v1/companion/celular/tvs") {
       const t = h.agora();
       if (!(await limitar(env, `comp-tvs:${ip}`, 60, 600, t))) return noStore(h.erro("limite", 429));
       const dev = await autenticarCelular(env, corpo);
-      if (!dev || dev.estado !== "ativo" || dev.tv_inf || !String(dev.conta || "").startsWith("nuvio:")) {
+      if (!dev || dev.estado !== "ativo" || dev.tv_inf || !veTvsDaConta(dev.conta, dev.escopo)) {
         return noStore(h.erro("nao autorizado", 403));
       }
       if (!(await limitar(env, `comp-tvs-cel:${dev.cel_id}`, 60, 600, t))) return noStore(h.erro("limite", 429));
@@ -644,7 +648,7 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
       const t = h.agora();
       if (!(await limitar(env, `comp-tvs-vinc:${ip}`, 15, 600, t))) return noStore(h.erro("limite", 429));
       const dev = await autenticarCelular(env, corpo);
-      if (!dev || dev.estado !== "ativo" || dev.tv_inf || !String(dev.conta || "").startsWith("nuvio:")) {
+      if (!dev || dev.estado !== "ativo" || dev.tv_inf || !veTvsDaConta(dev.conta, dev.escopo)) {
         return noStore(h.erro("nao autorizado", 403));
       }
       const alvoTvId = typeof corpo?.alvoTvId === "string" ? corpo.alvoTvId : "";
@@ -719,7 +723,7 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         ws: end.ws,
         bilhete,
         vapidPublica: vapidPublicaDe(env),
-        ...(String(row.conta || "").startsWith("nuvio:") ? { recursos: ["tvs_conta_v1"] } : {}),
+        ...(veTvsDaConta(row.conta, row.escopo) ? { recursos: ["tvs_conta_v1"] } : {}),
       }));
     }
 

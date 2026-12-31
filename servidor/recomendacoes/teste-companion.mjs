@@ -1370,10 +1370,10 @@ test("Companion multi-TV: lista e vincula somente TVs da mesma conta, com aprova
     assert.equal(s.status, 200);
     return s;
   };
-  const abrirCodigo = async (tvId, nomeTv, token = "tok-a") => {
+  const abrirCodigo = async (tvId, nomeTv, token = "tok-a", escopo = "casa") => {
     await abrirTv(tvId, nomeTv, token);
     const r = await apiTv(token, "POST", "/v1/companion/parear/iniciar", {
-      tvId, nomeTv, perfil: 1, perfilNome: "Henrique", escopo: "perfil", infantil: 0,
+      tvId, nomeTv, perfil: 1, perfilNome: "Henrique", escopo, infantil: 0,
     });
     assert.equal(r.status, 200);
     return r.body.codigo;
@@ -1430,5 +1430,39 @@ test("Companion multi-TV: lista e vincula somente TVs da mesma conta, com aprova
   assert.equal((await apiPub("/v1/companion/celular/tvs", celA)).status, 403);
   assert.equal((await apiPub("/v1/companion/celular/tvs/vincular", {
     ...celA, alvoTvId: TV_B, codigo: codigoB, nomeCel: "Pixel",
+  })).status, 403);
+});
+
+test("Companion multi-TV: convidado com escopo perfil nao ve nem vincula TVs da conta", async (t) => {
+  const { apiTv, apiPub } = cenario(t);
+  const abrirCodigo = async (tvId, nomeTv) => {
+    assert.equal((await apiTv("tok-a", "POST", "/v1/companion/tv/sessao", {
+      tvId, nomeTv, perfil: 1, perfilNome: "Henrique", inf: 0, geracao: 1,
+    })).status, 200);
+    const r = await apiTv("tok-a", "POST", "/v1/companion/parear/iniciar", {
+      tvId, nomeTv, perfil: 1, perfilNome: "Henrique", escopo: "perfil", infantil: 0,
+    });
+    assert.equal(r.status, 200);
+    return r.body.codigo;
+  };
+  const resgate = await apiPub("/v1/companion/parear/resgatar", {
+    codigo: await abrirCodigo(TV_A, "Sala"), nomeCel: "Visita",
+  });
+  assert.equal(resgate.status, 200);
+  assert.equal(resgate.body.recursos, undefined);
+  const cel = { tvId: TV_A, celId: resgate.body.celId, celSegredo: resgate.body.celSegredo };
+  assert.equal((await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar", {
+    tvId: TV_A, celId: cel.celId, aceitar: 1,
+  })).status, 200);
+  const sessao = await apiPub("/v1/companion/celular/sessao", cel);
+  assert.equal(sessao.status, 200);
+  assert.equal(sessao.body.recursos, undefined);
+
+  const codigoB = await abrirCodigo(TV_B, "Quarto");
+  const lista = await apiPub("/v1/companion/celular/tvs", cel);
+  assert.equal(lista.status, 403);
+  assert.equal(lista.body.tvs, undefined);
+  assert.equal((await apiPub("/v1/companion/celular/tvs/vincular", {
+    ...cel, alvoTvId: TV_B, codigo: codigoB, nomeCel: "Visita",
   })).status, 403);
 });

@@ -59,13 +59,13 @@ function juntarCookie(header) {
 }
 
 function fatiarCookie(valor, ttl) {
-  if (valor.length <= FATIA_COOKIE) return [cookie(NOME, valor, ttl)];
-  const partes = [];
-  for (let i = 0, n = 0; i < valor.length; i += FATIA_COOKIE, n++) {
-    if (n >= MAX_COOKIES) return null;
-    partes.push(cookie(n === 0 ? NOME : `${NOME}_${n}`, valor.slice(i, i + FATIA_COOKIE), ttl));
-  }
-  return partes;
+  if (valor.length > FATIA_COOKIE * MAX_COOKIES) return null;
+  // As fatias que sobram vencem: uma gravacao mais longa anterior deixaria
+  // pedacos que juntarCookie colaria ao valor novo.
+  return nomesCookies().map((nome, n) => {
+    const parte = valor.slice(n * FATIA_COOKIE, (n + 1) * FATIA_COOKIE);
+    return cookie(nome, parte, parte ? ttl : 0);
+  });
 }
 
 export async function respostaPassagem(req, url, env, agoraS = Math.floor(Date.now() / 1000)) {

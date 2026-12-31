@@ -2048,6 +2048,9 @@ function confirmarNovaTv() {
   if (adotarVinculoDeOutraAba()) return false;
   const antiga = tvAnterior;
   const nova = st.cred;
+  // A TV de destino pode ja estar salva sem ser a ativa. O vinculo novo grava
+  // por cima do dela, entao guarde o antigo para tira-lo do servidor.
+  const substituida = estadoTvs.vinculos[nova.tvId];
   tvAnterior = null;
   // Sem espaço para persistir a troca, não revogue o único vínculo que vai
   // sobreviver quando a pessoa fechar esta aba. As demais TVs continuam salvas.
@@ -2061,9 +2064,9 @@ function confirmarNovaTv() {
   }
   dizer(fmt(T.controleTv, { n: st.cred.nomeTv || T.tvPadrao }));
   limparPushAnterior = Promise.resolve();
-  // Refazer o pareamento da mesma TV aposenta so o celular antigo. Adicionar
-  // uma TV diferente nunca revoga os vinculos que ja existiam.
-  if (antiga.tvId === nova.tvId && antiga.celId !== nova.celId) encerrarVinculo(antiga).catch(() => {});
+  // Refazer o pareamento de uma TV salva (ativa ou nao) aposenta so o celular
+  // antigo dela. Adicionar uma TV diferente nunca revoga os vinculos que ja existiam.
+  if (substituida && substituida.celId !== nova.celId) encerrarVinculo(substituida).catch(() => {});
   return true;
 }
 function retomarTv() {
@@ -2171,7 +2174,7 @@ async function listarTvsConta() {
 async function vincularTvConta(alvoTvId, codigoRaw) {
   if (!st.cred || st.pareando) return { ok: false, status: 0 };
   const origem = st.cred;
-  const codigo = String(codigoRaw || "").replace(/\D/g, "").slice(0, 6);
+  const codigo = String(codigoRaw || "").replace(/\\D/g, "").slice(0, 6);
   if (!/^[0-9a-f]{32}$/.test(alvoTvId) || codigo.length !== 6) return { ok: false, status: 400 };
   tvAnterior = origem;
   limparTransporte();

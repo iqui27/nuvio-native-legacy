@@ -1318,6 +1318,44 @@ test("Companion multi-TV: parear de novo uma TV removida reativa o vinculo", asy
   assert.equal(e("tvAtiva"), "sala");
 });
 
+test("Companion multi-TV: parear de novo uma TV salva mas inativa revoga so o celular antigo dela", async () => {
+  const a = { tvId: "sala", celId: "um", celSegredo: "segredo-sala", nomeTv: "Sala", nomeCel: "Pixel" };
+  const b = { tvId: "quarto", celId: "dois", celSegredo: "segredo-quarto", nomeTv: "Quarto", nomeCel: "Pixel" };
+  const novo = { tvId: "quarto", celId: "tres", celSegredo: "segredo-novo", nomeTv: "Quarto", perfilDono: 1, expira: 1234 };
+  const local = new Map([["nuvio_companion_v1", JSON.stringify(a)]]);
+  const ctx = contextoComStorage(local, new Map());
+  const e = (s) => vm.runInContext(s, ctx);
+  const chamadas = [];
+  e("retomarTv = () => {}; conectarWs = () => {}; agendarPollPendente = () => {}");
+  e("gravarVinculo(" + JSON.stringify(b) + ", { reativar: true })");
+  ctx.postApi = async (rota, corpo) => {
+    chamadas.push({ rota, corpo: { ...corpo } });
+    const estado = rota === "/v1/companion/parear/resgatar" ? "pendente" : "ativo";
+    return { ok: true, status: 200, dados: { ...novo, estado, ws: "", bilhete: "b", vapidPublica: "" } };
+  };
+  const revogados = () => chamadas.filter((x) => x.rota === "/v1/companion/celular/desconectar").map((x) => x.corpo);
+  assert.equal(e("tvAtiva"), "sala");
+  e('st.codigoForm = "123 456"');
+  await e("resgatarCodigo(true)");
+  assert.deepEqual(revogados(), [], "nada e revogado antes da aprovacao na TV");
+  assert.equal(await e("renovarSessao(true)"), true);
+  assert.deepEqual(revogados(), [{ tvId: "quarto", celId: "dois", celSegredo: "segredo-quarto" }]);
+  const v2 = JSON.parse(local.get("nuvio_companion_v2"));
+  assert.equal(v2.vinculos.quarto.celId, "tres");
+  assert.equal(v2.vinculos.sala.celId, "um");
+});
+
+test("Companion multi-TV: vinculo pela conta normaliza o codigo digitado", async () => {
+  const a = { tvId: "sala", celId: "um", celSegredo: "segredo-sala", nomeTv: "Sala", nomeCel: "Pixel" };
+  const ctx = contextoComStorage(new Map([["nuvio_companion_v1", JSON.stringify(a)]]), new Map());
+  const e = (s) => vm.runInContext(s, ctx);
+  e("retomarTv = () => {}");
+  let enviado = "";
+  ctx.postApi = async (_, corpo) => { enviado = corpo.codigo; return { ok: false, status: 404, dados: {} }; };
+  await e('vincularTvConta("' + "c".repeat(32) + '", "123 456")');
+  assert.equal(enviado, "123456");
+});
+
 test("Companion multi-TV: passagem do iPhone acompanha inclusao e remocao de TVs", () => {
   const a = { tvId: "a".repeat(32), celId: "b".repeat(32), celSegredo: "segredo-a", nomeTv: "Sala", nomeCel: "iPhone" };
   const b = { tvId: "c".repeat(32), celId: "d".repeat(32), celSegredo: "segredo-b", nomeTv: "Quarto", nomeCel: "iPhone" };
@@ -1384,6 +1422,23 @@ test("Passagem: leva todas as TVs ao app instalado e preserva o formato antigo",
   })).json();
   assert.equal(todas.credenciais.length, 20);
   assert.equal(todas.cred.tvId, muitas[19].tvId);
+
+  // Gravacao menor por cima da maior: o navegador nao pode guardar as fatias antigas.
+  const jarra = new Map();
+  const guardar = (r) => {
+    for (const linha of r.headers.getSetCookie()) {
+      const [par, ...atributos] = linha.split("; ");
+      const [nome, valor] = [par.slice(0, par.indexOf("=")), par.slice(par.indexOf("=") + 1)];
+      if (atributos.includes("Max-Age=0")) jarra.delete(nome); else jarra.set(nome, valor);
+    }
+  };
+  guardar(grande);
+  guardar(await pede("/c/passagem", { credenciais: [a], ativa: a.tvId }));
+  assert.deepEqual([...jarra.keys()], ["nv_passagem"]);
+  const curta = await (await pede("/c/passagem/abrir", {}, {
+    cookie: [...jarra].map(([n, v]) => n + "=" + v).join("; "),
+  })).json();
+  assert.deepEqual(curta.credenciais, [a]);
 });
 
 test("sw.js: push multi-TV roteia o clique e reassina apenas os avisos ligados", async () => {
