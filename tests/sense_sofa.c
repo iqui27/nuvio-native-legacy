@@ -770,6 +770,24 @@ static void testarGostoOpostoOrdenacaoECatalogo(void) {
   assert(resp.nBlocos >= 1 && resp.blocos[0].nTitulos >= 1);
   assert(strcmp(resp.blocos[0].titulos[0].imdb, "tt3003") == 0);
 
+  // 5) Genero + nome: o titulo pedido nao some atras do gosto do grupo
+  zeraCatalogo();
+  addCatalogo("tt3101", "movie", "Vingadores Aventura", "Aventura · Ação", "2024 · 100 min", "12", 75);
+  for (int i = 0; i < 8; i++) {
+    char id[16], nome[32];
+    snprintf(id, sizeof id, "tt32%02d", i);
+    snprintf(nome, sizeof nome, "Trilha %d", i);
+    addCatalogo(id, "movie", nome, "Aventura", "2024 · 100 min", "12", 75);
+  }
+  senseacao_limpar();
+  assert(senseacao_pedir("aventura vingadores") > 0 && senseacao_estado(&resp) == SENSE_EST_PRONTO);
+  assert(resp.blocos[0].nTitulos >= 1 && !strcmp(resp.blocos[0].titulos[0].imdb, "tt3101"));
+  // So o genero: a palavra do genero no titulo nao fura o gosto do grupo
+  senseacao_limpar();
+  assert(senseacao_pedir("aventura") > 0 && senseacao_estado(&resp) == SENSE_EST_PRONTO);
+  assert(resp.blocos[0].nTitulos >= 1);
+  for (int i = 0; i < resp.blocos[0].nTitulos; i++) assert(strcmp(resp.blocos[0].titulos[i].imdb, "tt3101"));
+
   sensesofa_encerrar();
 }
 
