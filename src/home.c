@@ -2719,6 +2719,10 @@ static int heroMoverBotao(int dir) {
   for (int i = hb.foco + dir; i >= 0 && i < HB_N; i += dir) {
     if (hb.alvo[i].w > 0) {
       hb.foco = i;
+      // Mexer nos botoes e navegacao manual como a seta de titulo: o carrossel
+      // para. Se ele virasse com o foco em Ver titulo/Minha lista, o foco cairia
+      // em Assistir de OUTRA obra e o OK reproduziria o titulo errado.
+      heroAutoDesligado = 1;
       bt_seta(homeRtl() ? -dir : dir);
       return 1;
     }
@@ -7308,16 +7312,19 @@ static void heroTrailerAtualizaRect(GfxRect r, float saida) {
     trailer_rect(r);
 }
 #endif
-static void heroDesenharBotoes(const CatItem *ci, float x, float y, float h, float alpha, int ativo) {
-  static char dono;
+// Estado dos botoes por titulo, separado do desenho para o harness cobrir a
+// regra de foco sem GL. A consulta por titulo percorre copias do catalogo:
+// so refazer na mudanca.
+static void heroBotoesSincronizar(const CatItem *ci) {
   unsigned rev = cat_revisao_itens();
   int fonte = ajustes_fonte_biblioteca();
   int limite = ajustes_cw_concluido();
-  // A consulta por titulo percorre copias do catalogo. So refazer na mudanca.
   if (hb.indice != heroAtual || hb.revisao != rev || hb.fonte != fonte || hb.limite != limite) {
     if (hb.indice != heroAtual || strcmp(hb.imdb, ci->imdb)) {
       snprintf(hb.imdb, sizeof hb.imdb, "%s", ci->imdb);
-      hb.foco = HB_PLAY;
+      // O foco NAO volta para Assistir na virada: na rotacao automatica o OK
+      // reproduzia outra obra enquanto a pessoa lia a sinopse. O botao focado
+      // que nao existir no titulo novo cai no fallback ao fim.
       hb.armado = -1;
     }
     hb.indice = heroAtual;
@@ -7326,6 +7333,13 @@ static void heroDesenharBotoes(const CatItem *ci, float x, float y, float h, flo
     hb.limite = limite;
     hb.acoes = hero_acoes_tv(ci, 1, 1, fonte, limite);
   }
+  if ((hb.foco == HB_PLAY && !hb.acoes.reproducao) || (hb.foco == HB_LISTA && !hb.acoes.biblioteca))
+    hb.foco = hb.acoes.reproducao ? HB_PLAY : HB_TITULO;
+}
+
+static void heroDesenharBotoes(const CatItem *ci, float x, float y, float h, float alpha, int ativo) {
+  static char dono;
+  heroBotoesSincronizar(ci);
   HeroAcoes a = hb.acoes;
   char play[128];
   const char *verbo = i18n(a.reproducao == HERO_CONTINUAR ? "Continuar" : "Assistir");
@@ -7335,7 +7349,6 @@ static void heroDesenharBotoes(const CatItem *ci, float x, float y, float h, flo
   const char *rot[HB_N] = { a.reproducao ? play : NULL,
                             i18n("Ver título"), a.biblioteca ? i18n("Minha lista") : NULL };
   const char *ico[HB_N] = { "pl_play-f", NULL, a.biblioteca == HERO_SALVO ? "pl_check" : "aj_plus" };
-  if (!rot[hb.foco]) hb.foco = a.reproducao ? HB_PLAY : HB_TITULO;
   // Preserva a ancora da sinopse. Em RTL a primeira acao fica a direita do grupo.
   int rtl = homeRtl();
   y += (h - BT_ACAO) * 0.5f;
