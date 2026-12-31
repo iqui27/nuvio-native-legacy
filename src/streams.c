@@ -5420,6 +5420,46 @@ int stream_incompativel(int i) {
   return r;
 }
 static int proximaVODSemTrava(int atualIdx) { return proximaVODComFiltro(atualIdx, NULL, 0); }
+// Um link com token muda de URL a cada consulta: vale a identidade do arquivo,
+// a mesma regra de stream_vod_renovar.
+static int mesmoArquivoGuardado(const Stream *g, const Stream *s) {
+  if (g->url[0] && !strcmp(g->url, s->url)) return 1;
+  if (!g->addonChave[0] || strcmp(g->addonChave, s->addonChave)) return 0;
+  if (g->tamanhoBytes && s->tamanhoBytes && g->tamanhoBytes != s->tamanhoBytes) return 0;
+  if (g->infoHash[0]) return !strcasecmp(g->infoHash, s->infoHash) && g->fileIdx == s->fileIdx;
+  if (g->arquivo[0]) return !strcmp(g->arquivo, s->arquivo);
+  return g->rotulo[0] && !strcmp(g->rotulo, s->rotulo) &&
+         ((g->tamanhoBytes && g->tamanhoBytes == s->tamanhoBytes) ||
+          (g->bingeGroup[0] && !strcmp(g->bingeGroup, s->bingeGroup)));
+}
+int stream_outra_vod(const Stream *tocando, int *gemea) {
+  int outra = 0, forca = 0, g = -1;
+  pthread_mutex_lock(&verTrava);
+  // A URL exata vence. Sem ela, o rotulo separa o mesmo arquivo em dois servicos.
+  for (int k = 0; k < n && forca < 3; k++) {
+    int i = ORD(k);
+    if (!mesmoArquivoGuardado(tocando, &lista[i])) continue;
+    // Outro rotulo em outro servico e outra rota para o arquivo, nao a que travou.
+    int f = tocando->url[0] && !strcmp(tocando->url, lista[i].url) ? 3
+          : !strcmp(tocando->rotulo, lista[i].rotulo) ? 2
+          : debridDaFonte(tocando) == debridDaFonte(&lista[i]) ? 1 : 0;
+    if (f > forca) { forca = f; g = i; }
+  }
+  // Copia que nao se distingue da que travou pode ser ela mesma: so sai do
+  // automatico, na segunda volta, se houver para onde ir.
+  for (int volta = 0; volta < 1 + outra; volta++)
+    for (int i = 0; i < n; i++) {
+      if (i == g) continue;
+      int copia = g >= 0 && forca < 3 && mesmoArquivoGuardado(tocando, &lista[i]) &&
+                  !strcmp(lista[g].rotulo, lista[i].rotulo);
+      if (volta) { if (copia) stream_automatico_excluir(i); }
+      // Os mesmos vetos da troca, para nao tirar o filme do ar sem destino.
+      else if (!copia && !foraDoAuto(i) && grupoDe(i) >= 0 && perdaNaRecuperacao(g, i) >= 0) outra = 1;
+    }
+  pthread_mutex_unlock(&verTrava);
+  *gemea = g;
+  return outra;
+}
 int stream_proxima_vod(int atualIdx) {
   int i;
   pthread_mutex_lock(&verTrava);

@@ -914,6 +914,7 @@ static unsigned vodPreparoLista;
 // Retomar pela fonte guardada em curso (tocarFonteGuardada); 0 = caminho normal.
 static int    voltaAtiva;
 static Stream voltaFonte;  // fonte aberta fora da lista; vive alem da conferencia
+static int    guardadaTocando;  // o player esta com a fonte guardada (vigiarTravadaGuardada)
 // O episodio que o Next abriu buscando (sem preparo): a escolha dele pensa
 // primeiro no bingeGroup da fonte que tocava (escolhaDoNext).
 static char buscaNextAlvo[64];
@@ -1026,6 +1027,7 @@ static void bingeDaFonteAtual(void);
 static void definirFonteVOD(const char *url) {
   if (stream_url_eh_nzb(url)) { player_erro_fonte(); return; }
   fonteVODRetentou = 0;
+  guardadaTocando = 0;
   vodPreparo = PREPARO_LIVRE;
   vodRenovou = 0;
   bingeDaFonteAtual();
@@ -1353,7 +1355,7 @@ static void limparFonteVOD(void) {
   vodRenovou = 0; vodRenovandoDesde = 0;
   antAberta = -1;
   fonteVODAutomatica = 0;
-  voltaAtiva = 0;
+  voltaAtiva = guardadaTocando = 0;
   memset(&voltaFonte, 0, sizeof voltaFonte);
 #ifdef NV_ANDROID
   stream_contexto_guardado(NULL);
@@ -2717,7 +2719,7 @@ static int tocarFonteGuardada(int deCw) {
   fflush(stdout);
   fontevolta_conferir_fonte(&s);
   preparoEspera = 0; // A late preflight result must not replace local resume.
-  voltaAtiva = 1;
+  voltaAtiva = guardadaTocando = 1;
   voltaDesde = SDL_GetTicks();
   /* Log 18 (owner 23/11/2026): an earlier Play (E03) closed while its source
    * search was still on its way left aguardandoFonte at 1. E09 then opened
@@ -6058,7 +6060,7 @@ static int travadaPedeTroca(void) {
   // Para VOD no Android, a borda vem de VideoStats.bufferSeg.
   { static BufAvanco av; VideoStats vs;
     video_estatisticas(&vs);
-    if (bufavanco_segura(&av, fonteVODDesde, ms, agora,
+    if (bufavanco_segura(&av, fonteVODDesde ? fonteVODDesde : voltaDesde, ms, agora,
                          bufavanco_borda(video_pos(), vs.bufferSeg))) return fonteFalha ? 0 : -1;
   }
 #endif
@@ -6230,6 +6232,77 @@ static void tentarProximaFonteVOD(void) {
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
          atual, fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   marco("fonte VOD travou; tentando proxima");
+}
+
+// A FONTE GUARDADA (Continuar) toca sem indice na lista, entao o vigia acima nao
+// a via: travada com internet boa, ela esperava para sempre. Aos mesmos 30 s ela
+// vira a fonte automatica da lista e tentarProximaFonteVOD faz a troca, no mesmo
+// ponto e na mesma ordem de qualidade. Sem outra fonte o filme fica como esta, e
+// tambem com "Escolher a fonte ao reproduzir" ou com a troca desligada em Ajustes.
+static void vigiarTravadaGuardada(void) {
+  static Uint32 olhou, buscou;
+  if (!guardadaTocando || fonteVODAutomatica || aguardandoFonte || player_id_canal()[0] ||
+      !player_aberto() || player_quer_sair() || parteFase != PF_NADA || tbRec.fase ||
+      video_reconectando() || video_falhou() || player_fonte_falhou() || ajustes_fonte_manual() ||
+      (!fontefalha_ativa() && !ajustes_fonte_repor()) || travadaPedeTroca() <= 0) return;
+  Uint32 agora = SDL_GetTicks();
+  if (olhou && agora - olhou < 1000u) return;
+  olhou = agora ? agora : 1;
+  char alvo[64];
+  alvoPlayer(alvo, sizeof alvo);
+  if (!stream_lista_do_alvo(alvo)) {
+    // A busca de fundo falhou: outra vez, sem parar o filme.
+    if (addons_estado() != ADD_BUSCANDO && (!buscou || agora - buscou > 60000u)) {
+      buscou = agora ? agora : 1;
+      renovarListaDoPlayer();
+    }
+    return;
+  }
+  int gemea, outra = stream_outra_vod(&voltaFonte, &gemea);
+  guardarPosicaoFonteFalha();
+  double pos = fonteFalhaPos;
+  if (fontefalha_ativa()) {
+    // A politica tem vetos e rotas proprios (outro debrid para o mesmo arquivo):
+    // quem diz se ha para onde ir e a sessao dela, ja com a que travou contada.
+    const Stream *s = stream_item(gemea);
+    // Torrent resolvido pelo app nao tem URL na linha: a que toca e a dela.
+    if (s && !s->url[0] && voltaFonte.debridServico > 0)
+      (void)stream_falha_aplicar(gemea, stream_lista_geracao(), voltaFonte.debridServico - 1, voltaFonte.url);
+    int armada = s ? armarPoliticaFonteAberta(gemea, 1, s->url) : iniciarPoliticaFonte(-1, 0);
+    int saida = armada && stream_falha_tem_saida(fonteFalha, fonteFalhaLista);
+    fonteFalhaPos = pos;
+    if (!s || !saida) {
+      fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+      fonteFalhaManual = -1; fonteVODAutomatica = 0;
+      fonteVODTentativas = 0; fonteVODDesde = 0;
+      player_definir_tentativa(0, 0);
+      // Linha que a politica nao aceita segue a troca comum, se permitida.
+      outra = s && !armada ? outra && ajustes_fonte_repor() : saida;
+    }
+  }
+  if (!fonteFalha && !outra) return;
+  if (gemea >= 0) {
+    stream_definir_atual_automatico(gemea);
+    if (!fonteFalha) fonteVODTentativas = 1;
+    fonteVODAutomatica = 1;
+    // O prazo de abertura e o veto do buffer seguem contando da abertura real.
+    fonteVODDesde = voltaDesde ? voltaDesde : 1;
+    voltaAtiva = guardadaTocando = 0;
+    printf("[voltafonte] travada por mais de %u s: o vigia da lista assume\n", VOD_FONTE_BUFFER_MS / 1000u);
+    fflush(stdout);
+    fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), "travou");
+    return;
+  }
+  fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), "travou");
+  printf("[voltafonte] travada por mais de %u s e fora da lista: busca normal\n", VOD_FONTE_BUFFER_MS / 1000u);
+  fflush(stdout);
+  registrarFalhaVOD(3);
+  if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
+  if (!esperarRecuperacaoVOD())
+    player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+  limparFonteVOD();
+  renovarListaDoPlayer();
+  aguardandoFonte = 1;
 }
 
 static void atenderPedidoProximaFonte(void) {
@@ -14177,6 +14250,7 @@ void app_atualizar(float dt, Uint32 agora) {
   atenderPedidoProximaFonte();
   renovarVodInterrompido();
   vigiarTbRecuperar();
+  vigiarTravadaGuardada();
   tentarProximaFonteVOD();
   senseAvancarConserto(agora);
   lembrarAutomatica();

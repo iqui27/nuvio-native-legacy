@@ -8,7 +8,8 @@ import sys
 import tempfile
 import threading
 
-COPIAS = {"/copia1080.mp4", "/copia2160.mp4", "/outra2160.mp4"}
+COPIAS = {"/copia1080.mp4", "/copia2160.mp4", "/outra2160.mp4", "/copia2160.mp4?token=bom",
+          "/copia2160.mp4?token=bom2", "/copia2160.mp4?token=bom3"}
 VENCIDAS = {"/expirada2160.mp4", "/copia2160.mp4?token=velho"}
 
 
@@ -74,6 +75,10 @@ def executar(binario, porta, modo, raiz):
     for caso in ("falha", "sonda", "token"):
         teste(caso, caso)
     teste("apos_token", "token")
+    for caso in ("travada", "travada_so", "travada_fora", "travada_lista", "travada_politica",
+                 "travada_copia", "travada_desligada", "travada_escolhida",
+                 "travada_sem_saida", "travada_pacote", "travada_servico"):
+        teste(caso, caso)
 
 
 def main():

@@ -40,11 +40,17 @@ void lab_saida_filme(void) {
 #define player_definir_retomada_fonte lab_ponto
 #define player_carregando lab_carregando
 #define video_duracao lab_duracao
+#define video_bufferando_ms lab_parado
+#define video_fonte_tocou lab_tocou
+#define video_pos lab_pos
 #include "../src/app.c"
 
 static const char *filme = "tt7000001";
 static int pedir, tocando, pronto, falhou, chamadas;
-static double retomada;
+static double retomada = -1;
+static unsigned parado;
+static int comChave;
+static int politica, semSaida, desligada, escolhida;
 static char entregue[3][256];
 static Stream fontes[2], anterior;
 void lab_saida_filme(void);
@@ -63,6 +69,9 @@ int lab_falha(void) { return falhou; }
 double lab_duracao(void) { return pronto ? 7200 : 0; }
 int lab_carregando(void) { return !pronto; }
 void lab_ponto(double p) { retomada = p; }
+unsigned lab_parado(void) { return parado; }
+int lab_tocou(void) { return pronto; }
+double lab_pos(void) { return pronto ? 700 : 0; }
 const char *lab_conta(void) { return "perfil-ficticio"; }
 int lab_perfil(void) { return 1; }
 const char *lab_url(void) { return chamadas ? entregue[chamadas - 1] : ""; }
@@ -70,6 +79,7 @@ void lab_fonte(const char *url) {
   if (!url || !*url) return;
   assert(chamadas < 3 && strlen(url) < sizeof entregue[0]);
   strcpy(entregue[chamadas++], url);
+  parado = 0;
 }
 
 static void criar(Stream *s, int altura, const char *caminho, unsigned porta) {
@@ -81,6 +91,7 @@ static void criar(Stream *s, int altura, const char *caminho, unsigned porta) {
   strcpy(s->audioIdiomas, "pt");
   snprintf(s->url, sizeof s->url, "http://127.0.0.1:%u/%s", porta, caminho);
   s->altura = altura; s->mp4 = 1;
+  if (comChave) strcpy(s->addonChave, "lab");
 }
 
 static void inicio(const char *dir, unsigned porta, int prioridade, int outra4k) {
@@ -89,13 +100,20 @@ static void inicio(const char *dir, unsigned porta, int prioridade, int outra4k)
   FILE *f = fopen(caminho, "w"); assert(f);
   // Equilíbrio usa os padrões. Só a prioridade muda no segundo grupo.
   if (prioridade) fputs("fontePrioridadeLocal 1\n", f);
+  if (desligada) fputs("fonteReporLocal 0\n", f);
+  if (escolhida) fputs("escolherFonteManual 0\n", f);
   assert(fclose(f) == 0);
+  if (politica) {
+    snprintf(caminho, sizeof caminho, "%s/fontefalha.txt", dir);
+    f = fopen(caminho, "w"); assert(f);
+    fputs(semSaida ? "provedores 1\naddons 0\n" : "provedores 1\naddons 1\n", f); assert(fclose(f) == 0);
+  }
   dados_iniciar(dir);
   assert(!strcmp(dados_dir(), dir));
   ajustes_iniciar(); ajustes_dir(dir); fontefalha_dir(dir);
-  assert(!ajustes_fonte_manual() && !ajustes_fonte_primeira());
+  assert(ajustes_fonte_manual() == escolhida && !ajustes_fonte_repor() == desligada && !ajustes_fonte_primeira());
   assert(ajustes_fonte_prioridade() == prioridade && ajustes_link_reusar());
-  assert(ajustes_link_prazo_s() == 86400 && !fontefalha_ativa());
+  assert(ajustes_link_prazo_s() == 86400 && fontefalha_ativa() == politica);
   fontepref_definir_perfil(lab_perfil());
   fontepref_configurar(ajustes_fonte_grupo(), 0, ajustes_fonte_grupo(), ajustes_fonte_grupo_sessoes());
   fontevolta_definir_arquivo(dados_ler, dados_gravar, dados_apagar);
@@ -121,15 +139,56 @@ static void esperar_sonda(int estado) {
   assert(fontevolta_conferencia() == estado);
 }
 
-static void terminar_escolha(int esperado) {
+static void terminar_escolha_em(int esperado, const char *url) {
   Uint32 inicio = SDL_GetTicks();
   while ((aguardandoFonte || fioFonteVivo) && SDL_GetTicks() - inicio < 12000) {
     SDL_Delay(1);
     app_atualizar(0, SDL_GetTicks());
   }
   assert(!aguardandoFonte && !fioFonteVivo);
-  assert(stream_atual() == esperado && !strcmp(lab_url(), fontes[esperado].url));
+  assert(stream_atual() == esperado && !strcmp(lab_url(), url));
   assert(fonteVODAutomatica && stream_item(esperado)->conferencia == FA_OK);
+}
+static void terminar_escolha(int esperado) { terminar_escolha_em(esperado, fontes[esperado].url); }
+
+// Aberta e andando pelo link guardado; o servidor do video para de responder.
+// A internet responde: o corte dela e de tests/redesonda.c.
+static void travada(const char *caso) {
+  int fora = !strcmp(caso, "travada_fora"), so = !strcmp(caso, "travada_so") || desligada || escolhida || semSaida || !strcmp(caso, "travada_pacote");
+  int lista = !strcmp(caso, "travada_lista");
+  pronto = 1;
+  vigiarFonteGuardada();
+  assert(guardadaTocando && !fonteVODAutomatica && stream_atual() == -1);
+  parado = 0; app_atualizar(0, SDL_GetTicks());
+  parado = VOD_FONTE_BUFFER_MS; app_atualizar(0, SDL_GetTicks());
+  assert(guardadaTocando && !aguardandoFonte && chamadas == 1);
+  if (lista) stream_definir_alvo("tt7000002"), stream_definir_lista(fontes, 2);
+  parado = VOD_FONTE_BUFFER_MS + 1; app_atualizar(0, SDL_GetTicks());
+  if (so || lista) {
+    // Sem outra fonte, ou com a lista de outro titulo, o filme nao para.
+    assert(guardadaTocando && !aguardandoFonte && !fonteVODAutomatica && !fonteFalha && chamadas == 1);
+    assert(voltaAtiva == (politica ? 2 : 0) && stream_atual() == -1);
+    assert(fontevolta_pegar(filme, lab_conta(), lab_perfil(), SDL_GetTicks(), NULL));
+    if (so) return;
+    stream_definir_alvo(filme); stream_definir_lista(fontes, 2);
+    SDL_Delay(1100);
+    app_atualizar(0, SDL_GetTicks());
+  }
+  assert(aguardandoFonte && !guardadaTocando && retomada == 700);
+  assert(!fontevolta_pegar(filme, lab_conta(), lab_perfil(), SDL_GetTicks(), NULL));
+  if (!strcmp(caso, "travada_servico")) { terminar_escolha_em(0, fontes[1].url); return; }
+  if (!strcmp(caso, "travada_copia")) {
+    assert(stream_automatico_excluida(0) && stream_automatico_excluida(2));
+    terminar_escolha_em(1, fontes[0].url);
+    return;
+  }
+  assert(fontesmortas_idade(&fontes[0]) < 0 && fontesmortas_idade(&fontes[1]) < 0);
+  if (!strcmp(caso, "travada_politica")) assert(fonteFalha);
+  terminar_escolha(fora ? 1 : 0);
+  assert(chamadas == 2 && retomada == 700);
+  // A fonte nova ja e do vigia comum: outra travada nao volta para a primeira.
+  parado = 0; tentarProximaFonteVOD();
+  assert(fonteVODAutomatica && stream_automatico_excluida(1) == (!fora && !fonteFalha));
 }
 
 int main(int argc, char **argv) {
@@ -139,13 +198,19 @@ int main(int argc, char **argv) {
   unsigned porta = (unsigned)atoi(argv[3]);
   assert(dir && *dir && porta && porta < 65536);
   int depois = !strcmp(caso, "apos_token");
+  int trava = !strncmp(caso, "travada", 7);
+  comChave = trava;
+  semSaida = !strcmp(caso, "travada_sem_saida");
+  politica = !strcmp(caso, "travada_politica") || semSaida;
+  desligada = !strcmp(caso, "travada_desligada");
+  escolhida = !strcmp(caso, "travada_escolhida");
   inicio(dir, porta, prioridade, depois);
   int manual = !strcmp(caso, "manual") || !strcmp(caso, "manual_sem_link");
   int guardada = !strcmp(caso, "guardada") || !strcmp(caso, "manual") || depois;
   int recuo = !strcmp(caso, "falha") || !strcmp(caso, "token") || !strcmp(caso, "sonda");
   int token = !strcmp(caso, "token") || !strcmp(caso, "sonda");
   int salvar = !strcmp(caso, "salvar") || !strcmp(caso, "escolher");
-  assert(salvar || recuo || guardada || manual || !strcmp(caso, "normal") || !strcmp(caso, "continuar"));
+  assert(salvar || recuo || guardada || manual || trava || !strcmp(caso, "normal") || !strcmp(caso, "continuar"));
   if (salvar) {
     // Mesma URL. A escolha explícita deixa também uma preferência separada,
     // como em app.c, quando manual == 1.
@@ -160,6 +225,32 @@ int main(int argc, char **argv) {
   if (guardada) {
     assert(fontevolta_pegar(filme, lab_conta(), lab_perfil(), SDL_GetTicks(), &anterior));
     assert(anterior.altura == 1080 && !strcmp(anterior.url, fontes[0].url));
+  } else if (trava) {
+    if (!strcmp(caso, "travada_so")) stream_definir_lista(&fontes[1], 1);
+    if (!strcmp(caso, "travada_copia")) {
+      // Duas linhas iguais do arquivo que travou: nenhuma pode voltar.
+      Stream tres[3] = { fontes[1], fontes[0], fontes[1] };
+      strcat(tres[0].url, "?token=bom2"); strcat(tres[2].url, "?token=bom3");
+      stream_definir_lista(tres, 3);
+    }
+    // O link com token mudou de URL: so a identidade do arquivo o reconhece.
+    criar(&anterior, 2160, "copia2160.mp4?token=bom", porta);
+    if (!strcmp(caso, "travada_fora")) strcpy(anterior.arquivo, "Outro.arquivo.mp4");
+    if (!strcmp(caso, "travada_pacote")) {
+      // O mesmo torrent com outro arquivo: outro episodio, nunca alternativa.
+      for (int i = 0; i < 2; i++) { memset(fontes[i].infoHash, 'a', 40); fontes[i].fileIdx = i; }
+      memset(anterior.infoHash, 'a', 40); anterior.fileIdx = 1;
+      stream_definir_lista(fontes, 2);
+      assert(stream_n() == 2);
+    }
+    // Outro rotulo e outro debrid para o mesmo arquivo: e alternativa.
+    if (!strcmp(caso, "travada_servico")) {
+      strcpy(anterior.rotulo, "[RD+] Filme"); anterior.debridServico = 1;
+      Stream so1 = fontes[1];
+      strcpy(so1.rotulo, "[TB+] Filme"); so1.debridServico = 2;
+      stream_definir_lista(&so1, 1);
+    }
+    fontevolta_guardar(filme, lab_conta(), lab_perfil(), &anterior, 0, SDL_GetTicks());
   } else if (recuo) {
     criar(&anterior, 2160, token ? "copia2160.mp4?token=velho" : "expirada2160.mp4", porta);
     fontevolta_guardar(filme, lab_conta(), lab_perfil(), &anterior, 0, SDL_GetTicks());
@@ -172,10 +263,16 @@ int main(int argc, char **argv) {
   cwRetomar = strcmp(caso, "normal") != 0;
   app_atualizar(0, SDL_GetTicks());
   assert(tocando && !pedir);
-  if (guardada || recuo) {
+  if (guardada || recuo || trava) {
     assert(voltaAtiva && !aguardandoFonte && chamadas == 1);
     assert(!strcmp(lab_url(), anterior.url) && stream_atual() == -1);
     esperar_sonda(recuo ? FV_FALHOU : FV_OK);
+  }
+  if (trava) {
+    travada(caso);
+    printf("VOLTA %s,%s,0,%d,%d,1,%d,%d\n", prioridade ? "maxima" : "equilibrio", caso, stream_n_candidatas(),
+           stream_item(stream_automatico())->altura, chamadas, !strcmp(lab_url(), fontes[0].url) ? 1080 : 2160);
+    return 0;
   }
   if (recuo) {
     falhou = strcmp(caso, "sonda") != 0;
