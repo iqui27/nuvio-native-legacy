@@ -120,7 +120,7 @@ static const unsigned CORES[] = {
 #define PEX_NOVO_PASSO     84.0f
 #define PEX_NOVO_KIDS_Y   465.0f   // centro da linha «Perfil infantil»
 #define PEX_NOVO_BOTAO_Y  504.0f
-#define PEX_INTERRUPTOR_W  52.0f   // largura de ajustes_ui_interruptor
+#define PEX_INTERRUPTOR_W  64.0f   // largura de ajustes_ui_interruptor (PN_CHAVE_W)
 
 // G-10: o teclado compacto do nome, 10×3 caracteres e a fileira de ações.
 #define PEX_TEC_W         1080.0f

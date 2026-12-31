@@ -1285,15 +1285,8 @@ static void triInterruptorCores(float on, float ar, float ag, float ab,
   }
 }
 float ajustes_ui_interruptor(float xDir, float yc, float on, float a) {
-  float ar, ag, ab;
-  float w = 52.0f, h = 30.0f;
-  GfxRect r = { xDir - w, yc - h * 0.5f, w, h };
-  GfxRect k = { r.x + 3.0f + 22.0f * on, yc - 12.0f, 24.0f, 24.0f };
-  ajustes_acento(&ar, &ag, &ab);
-  gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * (1.0f - on) * a);
-  if (on > 0.005f) gfx_cor(r, 0.5f, ar, ag, ab, on * a);
-  gfx_cor(k, 0.5f, 0.953f, 0.949f, 0.937f, (0.78f + 0.22f * on) * a);
-  return w;
+  pn_chave(xDir - PN_CHAVE_W, yc - PN_CHAVE_H * 0.5f, anim_clamp(on, 0.0f, 1.0f), 0.0f, a);
+  return PN_CHAVE_W;
 }
 static float aj2SegLargura(int op, int n) {
   float w = 10.0f;
