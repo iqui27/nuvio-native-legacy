@@ -114,6 +114,14 @@ static int sinal(const LegendaCue *c) {
   size_t n=strlen(s);
   return n>1&&((s[0]=='['&&s[n-1]==']')||(s[0]=='('&&s[n-1]==')'));
 }
+static int falaBoa(const LegendaCue *c,int letras) {
+  double dur=c->fim-c->inicio;
+  return !(letras<3||dur<.20||dur>15||c->inicio<0||c->fim>AS_MAX_SEG);
+}
+int autosync_fala(const LegendaCue *c) {
+  int letras=0;if(!c||sinal(c))return 0;
+  textoHash(c->texto,&letras);return falaBoa(c,letras);
+}
 static AutoSyncMotivo preparar(const LegendaDocumento *doc,Falas *f,Controle *c,
                               double inicio,double fim) {
   const LegendaDocumentoInfo *info=legenda_documento_info(doc);
@@ -127,12 +135,12 @@ static AutoSyncMotivo preparar(const LegendaDocumento *doc,Falas *f,Controle *c,
   if(!f->v||!hashes){free(hashes);return AUTOSYNC_MEMORY;}
   for(i=0;i<n;i++) {
     if(!(i%256)&&parou(c)){free(hashes);return (AutoSyncMotivo)c->terminou;}
-    int letras=0;double dur=v[i].fim-v[i].inicio;
+    int letras=0;
     if(inicio>=0&&(v[i].inicio<inicio||v[i].fim>fim))continue;
     naJanela++;
     if(sinal(&v[i])){sinais++;continue;}
     uint64_t h=textoHash(v[i].texto,&letras);
-    if(letras<3||dur<.20||dur>15||v[i].inicio<0||v[i].fim>AS_MAX_SEG)continue;
+    if(!falaBoa(&v[i],letras))continue;
     hashes[usados++]=h;f->v[f->n++]=(Fala){v[i].inicio,v[i].fim};
   }
   if(sinais*5>naJanela){free(hashes);return AUTOSYNC_FORCED_SIGNS;}
@@ -402,6 +410,28 @@ double autosync_mapa_tempo(const AutoSyncMapa *m,double t) {
    * tem fica sem legenda; cena que so a legenda tem nunca aparece. */
   if(s<m->t[k].s0||s>m->t[k].s1)return AUTOSYNC_SEM_LEGENDA;
   return s;
+}
+double autosync_mapa_video(const AutoSyncMapa *m,double s) {
+  if(!m||m->nt<=0)return s;
+  for(int k=0;k<m->nt;k++) {
+    if(s<m->t[k].s0||s>m->t[k].s1)continue;
+    double u=m->t[k].p*s+m->t[k].q,t=u;   /* sem ancora: r = 0 */
+    int n=m->t[k].nn;
+    const No *v=n ? m->nos+m->t[k].n0 : NULL;
+    /* Entre duas ancoras r e linear em t, entao u=t-r tambem e: a mesma
+     * regra de tres, pelo eixo u. */
+    if(n&&u>=v[0].t-v[0].r&&u<=v[n-1].t-v[n-1].r) {
+      int lo=0,hi=n-1;
+      while(hi-lo>1){int mid=(lo+hi)/2;if(v[mid].t-v[mid].r<=u)lo=mid;else hi=mid;}
+      double a=v[lo].t-v[lo].r,d=v[hi].t-v[hi].r-a;
+      t=d>0?v[lo].t+(v[hi].t-v[lo].t)*(u-a)/d:v[lo].t;
+    }
+    /* Do outro lado da emenda quem manda no video e o trecho seguinte. */
+    if(k+1<m->nt&&t>=m->t[k+1].t0)continue;
+    if(k&&t<m->t[k].t0)t=m->t[k].t0;   /* emenda colada: as folgas de 0,05 s se cruzam */
+    return t;
+  }
+  return AUTOSYNC_SEM_VIDEO;
 }
 void autosync_mapa_liberar(AutoSyncMapa *m){if(m){free(m->nos);free(m);}}
 

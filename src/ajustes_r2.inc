@@ -393,11 +393,8 @@ static float r2Valor(int op, float xd, float yc, float larg, int foco, float a) 
   float x = xd;
   if (tipo == AJL_TOG) {
     float on = anim_clamp(aj2PilulaOn(op, lig(op)), 0.0f, 1.0f);
-    GfxRect r = { xd - 52.0f, yc - 15.0f, 52.0f, 30.0f };
-    if (r2Tinta > 0.004f) gfx_cor(r, 0.5f, GFX_TOK_RGB(foco_tinta()), anim_mistura(0.30f, 0.88f, on) * r2Tinta * a);
-    gfx_cor(r, 0.5f, 1, 1, 1, ((foco ? 0.24f : 0.14f) * (1.0f - on) + 0.38f * on) * (1 - r2Tinta) * a);
-    gfx_cor((GfxRect){ r.x + 4.0f + 22.0f * on, yc - 11.0f, 22.0f, 22.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), fmaxf(r2Tinta, 0.45f + 0.55f * on) * a);
-    return 52.0f;
+    pn_chave(xd - PN_CHAVE_W, yc - PN_CHAVE_H * 0.5f, on, r2Tinta, a);
+    return PN_CHAVE_W;
   }
   if (tipo == AJL_ACAO) {
     v = ajEstadoAcao(op);

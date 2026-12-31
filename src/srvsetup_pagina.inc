@@ -296,7 +296,7 @@ static void spBibliotecas(TfCena *c) {   // BEFeP
       tfTexto(c, TXT_G26B, libraries[i].titulo, r.x + 24, r.y + 184, w - 130, AC_FG, TF_ESQ);
       snprintf(t, sizeof t, i18n("%d títulos"), libraries[i].n);
       tfTexto(c, TXT_AJ_18, t, r.x + 24, r.y + 216, w - 130, AC_66, TF_ESQ);
-      tfLivre(c, acChaveDes, (GfxRect){ r.x + w - 76, r.y + 181, 52, 30 }, checked[i]);
+      tfLivre(c, acChaveDes, (GfxRect){ r.x + w - 88, r.y + 178, PN_CHAVE_W, PN_CHAVE_H }, checked[i]);
       tfAlvo(c, r, sfPont, sfAgir, i, 0);
     }
     tfRolaFim(c, (float)linhas * 270 - 21 + 12);

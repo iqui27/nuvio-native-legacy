@@ -2,6 +2,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../src/playmotivo.h"
+static int folhasPlay;
+static void player_inicio_folha(void) { folhasPlay++; }
 // Os tons do aviso: o trecho extraido usa os de player.h, que nao cabe aqui.
 enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
 typedef unsigned Uint32;

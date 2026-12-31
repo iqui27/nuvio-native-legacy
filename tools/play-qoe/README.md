@@ -23,7 +23,7 @@ Os arquivos posicionais formam o controle. Cada `--variante` acrescenta um arqui
 
 Cada `pedido` inicia uma observação. O relógio parte do pedido registrado pelo aplicativo. Ações anteriores, como navegar até a ficha, ficam fora dessa janela. O primeiro sinal de imagem depende do backend de vídeo. Para validar tempo até a imagem na tela física, confira uma amostra com filmagem externa.
 
-O relatório mostra o total e a combinação de entrada (`assistir`, `retomar`, `proximo`, `retido`, `outros`) com preparação (`preparo` disponível, `preparando` em curso, `sem_marca` sem informação). O grupo `proximo` inclui o próximo episódio pedido manualmente ou por reprodução automática. A entrada `retido` reaproveita o player anterior. A primeira carga nesse caso marca a retomada lógica, sem exigir nova abertura da mídia. O grupo `outros` cobre pedidos sem entrada explícita. Ausência de marca de preparação também ocorre com um link guardado.
+O relatório mostra o total e a combinação de entrada (`assistir`, `retomar`, `proximo`, `retido`, `episodio`, `pela_sala`, `biblioteca`, `guia`, `reparo`, `outros`) com preparação (`preparo` disponível, `preparando` em curso, `sem_marca` sem informação). O grupo `proximo` inclui o próximo episódio pedido manualmente ou por reprodução automática. A entrada `retido` reaproveita o player anterior. A primeira carga nesse caso marca a retomada lógica, sem exigir nova abertura da mídia. O grupo `outros` cobre pedidos sem entrada explícita. Ausência de marca de preparação também ocorre com um link guardado.
 
 | Medida | Definição |
 |---|---|
@@ -49,6 +49,26 @@ A soma dos três contadores de quadro corresponde ao tamanho da série `pedido_q
 Os percentis p50, p90 e p95 usam a posição inteira imediatamente superior ou igual a `n × p / 100` na amostra ordenada. Cada série informa seu próprio tamanho. Um tempo ausente fica fora do cálculo. Uma base vazia aparece como `—` ou `null`. Observe as frações junto dos percentis. Uma versão que falha em mais aberturas pode apresentar tempos menores entre as que chegaram à imagem.
 
 O player exige duração real de pelo menos 120 s para confirmar 30 s de avanço. Pausas e saltos ficam fora da contagem. A medição de estabilidade inicial termina após a confirmação. Uma carga extra pode representar troca de fonte ou recarga da mesma origem. `com_erro` inclui recuperações bem-sucedidas. `erro_sem_quadro` e `erro_apos_quadro` contam encerramentos por erro. `saida_sem_quadro` registra encerramento sem imagem e sem erro final. `fim_curto` registra encerramento após imagem sem confirmação de estabilidade.
+
+## Causa, fim e comparação
+
+O pedido traz o alvo (`alvo_android`, `alvo_tpk`, `alvo_webos`, `alvo_outro`) e o relatório separa os segmentos por ele. O vocabulário está em [playmotivo.h](../../src/playmotivo.h). Nada aqui leva título, endereço, conta ou add-on.
+
+| Campo | Definição |
+|---|---|
+| `com_folha`, `com_sala` | A folha de fontes abriu com o player esperando, ou a sala segurou o vídeo até o horário combinado. Contam em `com_intervencao`. Sem `esperas_ativas` no pedido (captura antiga) o Play direto fica desconhecido. |
+| `cargas_por_motivo` | Cada carga extra pela última decisão antes dela: `troca_falha`, `troca_prazo`, `troca_travou`, `troca_lenta`, `troca_pessoa`, `troca_reparo`, `repete`, `recarga`, `troca_internet` (reabertura depois da queda da internet). Sem decisão registrada fica `sem_motivo`. |
+| `troca_quadro_ms` | Da decisão até o quadro da carga extra. |
+| `erros_por_classe` | `erro_rede`, `erro_http`, `erro_formato`, `erro_audio`, `erro_sistema`, `erro_parado`, `erro_outro` (inclui travada e prazo, sem texto do player) e `erro_sem_fonte`. A troca por rede lenta não soma como erro. |
+| `erros_desfeitos` | A fonte voltou a entregar e o cartão saiu. O pedido continua em `com_erro`. |
+| `saidas` | Como a sessão acabou: `saida_voltar`, `saida_fim`, `saida_proximo`, `saida_externo`, `saida_desistiu`, `saida_suspensa`, `saida_app`, `saida_outra`. Vale o primeiro motivo: Voltar que suspende o vídeo sai como `saida_voltar`. |
+| `saida_externo`, `cancelados` | Fora do denominador de `imagem_2s`. |
+| `com_fundo_antes_do_quadro` | O app foi ao segundo plano antes da imagem. O pedido sai dos percentis e continua no total. No webOS o evento também cobre perda de foco. |
+| `com_parada_apos_fundo` | Parada depois de um `fundo` na mesma carga, fora de `com_parada`. |
+
+`--variante` é recusada (saída diferente de zero) quando os grupos têm alvos diferentes ou misturados, sinal de imagem diferente, ou quando falta `alvo_*`, `dialogos_ativos` ou `esperas_ativas`. Cada captura continua podendo ser resumida sozinha.
+
+O registro do app traz ainda `[fonte] resumo` (contagens da busca; `vazios` respondeu sem fonte e `recusas` já está dentro de `sem_resposta`), `[fonte] cartao etapa=...`, `[fonte] causa cod=...` e, numa troca automática para outra fonte com retomada, `[fonte] retomada ponto=... dur_antes=... dur_nova=... dif=...%`.
 
 ## Integridade
 

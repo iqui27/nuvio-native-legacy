@@ -122,7 +122,7 @@ static void corpoCentralTv(GfxRect c, float a, void *u) {
         ftv_texto(TXT_G22M, no, r.x + 22, r.y + 33, tw, 0, f, .70f, a);
         ftv_texto((float)txt_largura(TXT_V2_LN_B, vl) <= tw ? TXT_V2_LN_B : TXT_G22M, vl, r.x + 22, r.y + 69, tw, 0, f, 1, a);
         if (op[i] == AJ_RAPIDO_COR) { float R, G, B; ajustes_acento_marca(&R, &G, &B); gfx_cor((GfxRect){ dir - 48, cy - 24, 48, 48 }, .5f, R, G, B, a); }
-        else if (lig >= 0) ftv_chave(dir - 58, cy, animLig[i], f, a);
+        else if (lig >= 0) ftv_chave(dir - 64, cy, animLig[i], f, a);
         else ftv_icone(ct->icone, dir - 44, cy, 40, f, .86f, a);
       } else {
         const char *ic = "pl_pencil", *no = "Editar atalhos", *val = "";

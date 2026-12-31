@@ -93,6 +93,13 @@ int dados_gravar(const char *nome, const char *conteudo) {
 int dados_apagar(const char *nome) {
   char c[512]; caminho(c, sizeof c, nome); return remove(c) == 0;
 }
+const char *dados_dir(void) { return pasta(); }
+// A limpeza por perfil filtra so a vaga (-pN-) no nome do arquivo de serie.
+static unsigned long long contaAtiva = 0xabc;
+unsigned long long farolconsent_identidade(int *viaTrakt, unsigned long long *geracao) {
+  (void)viaTrakt; (void)geracao;
+  return contaAtiva;
+}
 void fil_definir_perfil(int p) { (void)p; }
 void cf_definir_perfil(int p) { (void)p; }
 void ov_definir_perfil(int p) { (void)p; }
@@ -588,11 +595,25 @@ int main(int argc, char **argv) {
     assert(dados_gravar(slot, "fala"));
   }
   permissoes[4] = 1;
+  // Escolhas de traducao por serie: as do perfil 4 saem com ele; as dos
+  // outros perfis e de outra conta ficam.
+  assert(dados_gravar("ialeg-serie-0000000000000abc-p4-0000000000000001.txt", "1"));
+  assert(dados_gravar("ialeg-serie-0000000000000abc-p2-0000000000000001.txt", "1"));
+  assert(dados_gravar("ialeg-serie-0000000000000def-p4-0000000000000001.txt", "1"));
+  assert(dados_gravar("ialeg-serie-0000000000000abc-p4-0000000000000002.txt.tmp", "1"));
+  // O perfil 4 ja teve outra conta Trakt ligada (0xdef) e a remocao acontece
+  // com uma terceira identidade ativa: a vaga e do aparelho, nao da conta.
+  contaAtiva = 0x999;
   assert(perfis_remover(4) == 1);
+  contaAtiva = 0xabc;
   for (int i = 0; i < 12; i++) {
     snprintf(slot, sizeof slot, "ialeg-%02d.bin", i);
     assert(!dados_ler(slot));
   }
+  assert(!dados_ler("ialeg-serie-0000000000000abc-p4-0000000000000001.txt"));
+  assert(!dados_ler("ialeg-serie-0000000000000abc-p4-0000000000000002.txt.tmp"));
+  assert(dados_ler("ialeg-serie-0000000000000abc-p2-0000000000000001.txt"));
+  assert(!dados_ler("ialeg-serie-0000000000000def-p4-0000000000000001.txt"));
   assert(permissoes[4] == 0);
   assert(strstr(removerCorpo, "\"p_profile_id\":4"));
   assert(!strstr(removerCorpo, "p_profiles"));

@@ -35,13 +35,15 @@ static void tocarCanal(const CatItem *it) { canal = tocou = atoi(it->imdb); }
 #define NV_ADDON_URL_MAX 600
 #define i18n(s) (s)
 static int tela, ficha, esperaLista, comecou, liberado = 1;
-static uint64_t sessao = 1;
+static uint64_t sessao = 1, base = 1;          // base: primeira sessao do dono atual
+static uint64_t perfilSessaoAplicada = 1;      // a sessao que o app ja abriu
 static const char *avisoCurto = "";
 static int guia_canal_espera_lista(const char *id, const char *n, const char *b, int comecar) {
   (void)id; (void)n; (void)b; comecou += comecar && esperaLista > 0; return esperaLista; }
 static int detail_aberto(void) { return ficha; }
 static uint64_t nv_perfil_sessao_ler(void) { return sessao; }
 static int nv_perfil_sessao_atual(uint64_t s) { return s == sessao; }
+static int nv_perfil_fonte_atual(uint64_t s) { return s >= base && s <= sessao; }
 static void glem_aviso_curto(const char *t) { avisoCurto = t; }
 static int appLiveTvPermitida(void) { return liberado; }
 static int g5ui_check_channel(const CatItem *it) { return it->imdb[0] != 0; }
@@ -84,16 +86,40 @@ int main(void) {
   avisoCurto = ""; ultimo = 1; pedidos(0);
   assert(tocou == -1 && canal == 10 && !canalEspera.ativo && *avisoCurto);
   // Sair da tela, abrir ficha, trocar de canal ou de perfil cancela em silencio.
-  for (int k = 0; k < 4; k++) {
+  // Perfil/conta (k == 3) e sair da conta (k == 4) trocam o dono.
+  for (int k = 0; k < 5; k++) {
     esperarGuardado(); esperaLista = 0;
     if (k == 0) tela++;
     if (k == 1) ficha = 1;
     if (k == 2) canal = 11;
-    if (k == 3) sessao++;
+    if (k == 3) perfilSessaoAplicada = base = ++sessao;
+    if (k == 4) { base = ++sessao; perfilSessaoAplicada = 0; }
     canalEsperaPasso(canalEspera.desde + 100);
     assert(tocou == -1 && !canalEspera.ativo && !*avisoCurto);
     ficha = 0;
+    perfilSessaoAplicada = sessao;
   }
+  // Token renovado, mesmo dono: o pedido segue. O app zera o guia ao abrir a
+  // sessao nova; so ai a carga recomeca, uma vez, com o prazo inteiro.
+  esperarGuardado();
+  Uint32 t0 = canalEspera.desde;
+  sessao++; canalEsperaPasso(t0 + 100);
+  assert(canalEspera.ativo && comecou == 1 && tocou == -1);
+  perfilSessaoAplicada = sessao;
+  canalEsperaPasso(t0 + CANAL_ESPERA_MS - 100);
+  assert(canalEspera.ativo && comecou == 2 && !*avisoCurto);
+  canalEsperaPasso(t0 + CANAL_ESPERA_MS + 100);
+  assert(canalEspera.ativo && comecou == 2 && !*avisoCurto);
+  esperaLista = 0; canalEsperaPasso(t0 + CANAL_ESPERA_MS + 200);
+  assert(tocou == 7 && !canalEspera.ativo && !*avisoCurto);
+  // Renovado e depois outro dono: cancela. E o prazo novo tambem vence.
+  esperarGuardado(); perfilSessaoAplicada = ++sessao; canalEsperaPasso(t0 + 100);
+  base = ++sessao; esperaLista = 0; canalEsperaPasso(t0 + 200);
+  assert(tocou == -1 && !canalEspera.ativo && !*avisoCurto);
+  perfilSessaoAplicada = sessao;
+  esperarGuardado(); perfilSessaoAplicada = ++sessao; canalEsperaPasso(t0 + 100);
+  canalEsperaPasso(t0 + 100 + CANAL_ESPERA_MS);
+  assert(tocou == -1 && !canalEspera.ativo && *avisoCurto);
   // Player fechado: pedido velho e descartado, nao guardado para a proxima sessao.
   aberto = 0; tocou = -1; zap = ultimo = 1; pedidos(0); assert(tocou == -1 && !zap && !ultimo);
   puts("livetv_pedido_espera: ok");
