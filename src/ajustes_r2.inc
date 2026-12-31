@@ -665,7 +665,7 @@ static float r2Fato(GfxRect c, float y, const char *rot, const char *val, float 
   else txt_desenhar_alpha(v, x + w - v.w, y + 23.0f - v.h * 0.5f, a);
   if (r2FatoOp >= 0 && r2FatoOp == r2Selo.op && r2Selo.m.x > 0.01f) {
     float z = 22.0f * r2Selo.m.x, cx = x + w - v.w - 23.0f;
-    gfx_cor((GfxRect){ cx - z * 0.5f, y + 23.0f - z * 0.5f, z, z }, 0.5f, GFX_TOK_RGB(NV_C_V3_OK), a);
+    gfx_cor((GfxRect){ cx - z * 0.5f, y + 23.0f - z * 0.5f, z, z }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
     gfx_icone((GfxRect){ cx - z * 0.32f, y + 23.0f - z * 0.32f, z * 0.64f, z * 0.64f }, "aj_check", GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), a);
   }
   return y + 46.0f;

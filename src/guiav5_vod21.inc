@@ -430,11 +430,11 @@ static void v21_heroi_bloqueado(const G5Item *h){
   int vidro=ajustes_vidro();
   float x=v21_x0,y=V21_HEROI_Y,cy=y+14;
   {const char *s=i18n("CONTROLE PARENTAL");
-   float tw=v21_trk(18,700,s,NV_C_AMBER,0,0,0,1.4f,0);
+   float tw=v21_trk(18,700,s,NV_C_PRESSURE_WARN,0,0,0,1.4f,0);
    GfxRect r={x,y,11+13+6+tw+11,28};
-   v21_cor(r,6,NV_C_AMBER,.102f/GFX_TOK_A(NV_C_AMBER));
-   gd_icone("aj_lock",x+11,cy-6.5f,13,NV_C_AMBER);
-   v21_trk(18,700,s,NV_C_AMBER,x+11+13+6,y,28,1.4f,1);
+   v21_cor(r,6,NV_C_PRESSURE_WARN,.102f/GFX_TOK_A(NV_C_PRESSURE_WARN));
+   gd_icone("aj_lock",x+11,cy-6.5f,13,NV_C_PRESSURE_WARN);
+   v21_trk(18,700,s,NV_C_PRESSURE_WARN,x+11+13+6,y,28,1.4f,1);
    char cat[200];snprintf(cat,sizeof cat,"%s" V21_SEP "%s",i18n(h->kind==G5_SERIES?"Séries":"Filmes"),vod_category(h->group));
    v21_tx(15,500,cat,NV_C_GLASS_FG_55,r.x+r.w+12,cy-v21_caixa(15)*.5f,V21_HEROI_W);}
   y+=28+9;
@@ -1635,7 +1635,7 @@ static void v21_lista_estado(const V21Lista *L,float dy){
   V21Estado e={.ci=NV_C_GLASS_FG_66};
   char apoio_vazio[200];e.apoio=apoio_vazio;
   if(L->estado==1){e.ic="aj_loader-circle";e.gira=1;e.tit=i18n("Carregando episódios…");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Buscando a temporada %d no seu provedor."),L->temporada);}
-  else if(L->estado==2){e.ic="aj_wifi-off";e.ci=NV_C_V3_ERRO;e.tit=i18n("Não foi possível carregar os episódios");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Verifique a conexão e tente carregar a temporada %d de novo."),L->temporada);
+  else if(L->estado==2){e.ic="aj_wifi-off";e.ci=NV_C_PRESSURE_CRIT;e.tit=i18n("Não foi possível carregar os episódios");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Verifique a conexão e tente carregar a temporada %d de novo."),L->temporada);
     e.acao=V21_ID_DE_NOVO;e.aic="aj_rotate-ccw";e.atx=i18n("Tentar novamente");}
   else{e.ic="aj_search-x";e.tit=i18n("Esta temporada ainda não tem episódios");v21_vazio_apoio_temporada(apoio_vazio,sizeof apoio_vazio);}
   v21_estado_bloco(&e,v21_x0+V21_LISTA_DX+V21_ESTADO_W*.5f,V21_CORPO_Y+dy,V21_CORPO_FIM+2+dy);
@@ -1853,7 +1853,7 @@ static void v21_aviso(float a){
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
   gd_material(r,r.h*.5f,GFX_VIDRO_DENS,1);
   float cy=r.y+r.h*.5f,x=r.x+22;
-  gd_icone("aj_wifi-off",x,cy-9,18,NV_C_V3_ERRO);x+=18+12;
+  gd_icone("aj_wifi-off",x,cy-9,18,NV_C_PRESSURE_CRIT);x+=18+12;
   v21_tx(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,msg,NV_C_GLASS_FG,x,cy-v21_caixa(NV_TXT_CAPTION_SIZE)*.5f,mw+1);x+=mw+12;
   v21_pilula(810,"aj_refresh-cw",bt,0,x,cy-V21_PIL_H*.5f);
   gfx_opacidade_grupo=og;
@@ -2004,7 +2004,7 @@ static int v21_estado_catalogo(V21EstadoCat *s){
   if(v21_tem_titulo()||v21_carregando())return 0;
   if(vod_failed){
     /* V-15 (n7qvL3): nome real da fonte, «Sem conexão» e nova tentativa. */
-    s->e.ic="aj_wifi-off";s->e.ci=NV_C_V3_ERRO;s->e.tit=i18n("Falha na conexão");s->e.apoio=i18n("Verifique a conexão da TV e tente novamente.");
+    s->e.ic="aj_wifi-off";s->e.ci=NV_C_PRESSURE_CRIT;s->e.tit=i18n("Falha na conexão");s->e.apoio=i18n("Verifique a conexão da TV e tente novamente.");
     s->e.acao=810;s->e.aic="aj_rotate-ccw";s->e.atx=i18n("Tentar novamente");
     s->hz=v21_fonte_nome_real(hz_fonte,sizeof hz_fonte);s->conta=i18n("Sem conexão");
   }else if(query[0]){

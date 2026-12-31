@@ -2637,7 +2637,7 @@ static void desenhaPin(Uint32 agora) {
     tilePerfil((GfxRect){cx - 48, 209 + oy, 96, 96}, p, -1, 0, 1, a, agora);
     const char *status = verificando ? i18n("verificando…") : pinRede ? i18n("Sem conexão. Tente novamente.") :
                          pinErrado ? i18n("PIN incorreto") : i18n("4 dígitos");
-    unsigned cor = verificando ? NV_C_GLASS_FG_88 : pinRede || pinErrado ? NV_C_STATUS_RED : NV_C_GLASS_FG_55;
+    unsigned cor = verificando ? NV_C_GLASS_FG_88 : pinRede || pinErrado ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_55;
     float limite = painel.w - 2 * NV_SP_FLOW00_PANEL;
     TxtLinha nome = txt_linha_corta_bruta(F00_TXT(TITLE), titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite);
     TxtLinha sub = txt_linha_corta_bruta(F00_TXT(BODY), status, GFX_TOK_BYTES(cor), 255, limite);
@@ -2656,8 +2656,8 @@ static void desenhaPin(Uint32 agora) {
   float px = cx - ((PS_PIN_LEN - 1) * passoPonto + diam) * 0.5f;
   px += pinDeslocamento();                    // T6: sin(50 t) * 18 * (1 - t/0,4), 400 ms
   for (int i = 0; i < PS_PIN_LEN; i++) {
-    GfxRect ponto = {px + i * passoPonto, (modal ? 421 : 434) + oy, diam, diam};
-    if (modal && (pinErrado || pinRede)) gfx_arco(ponto, NV_BORDER_FLOW00_FIELD, 0, 1, GFX_TOK_RGB(NV_C_STATUS_RED), a);
+    GfxRect ponto = {px + i * passoPonto, modal ? 421 : 434, diam, diam};
+    if (modal && (pinErrado || pinRede)) gfx_arco(ponto, NV_BORDER_FLOW00_FIELD, 0, 1, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
     else {
       perfis_ui_cor(ponto, diam * 0.5f, modal ? NV_C_GLASS_FG_32 : NV_C_SURFACE_ACTIVE, a);
       perfis_ui_cor(ponto, diam * 0.5f, NV_C_GLASS_FG, pinPontos[i] * a);
@@ -2670,9 +2670,9 @@ static void desenhaPin(Uint32 agora) {
                                            NV_TELA_W - 2 * NV_SP_TV_SAFE - NV_SP_FLOW00_INSET);
     float x = cx - (aviso.w + NV_SP_FLOW00_INSET) * 0.5f;
     float op = pinRede ? a : a * pinErroAlfa;
-    perfis_ui_icone((GfxRect){x, 480 + oy + (aviso.h - NV_TXT_LABEL_SIZE) * 0.5f, NV_TXT_LABEL_SIZE, NV_TXT_LABEL_SIZE},
-                    pinRede ? "aj_wifi-off" : "aj_circle-alert", pinRede ? NV_C_GLASS_FG_66 : NV_C_STATUS_RED, op);
-    txt_desenhar_alpha(aviso, x + NV_SP_FLOW00_INSET, 480 + oy, op * GFX_TOK_A(NV_C_GLASS_FG_88));
+    perfis_ui_icone((GfxRect){x, 480 + (aviso.h - NV_TXT_LABEL_SIZE) * 0.5f, NV_TXT_LABEL_SIZE, NV_TXT_LABEL_SIZE},
+                    pinRede ? "aj_wifi-off" : "aj_circle-alert", pinRede ? NV_C_GLASS_FG_66 : NV_C_PRESSURE_CRIT, op);
+    txt_desenhar_alpha(aviso, x + NV_SP_FLOW00_INSET, 480, op * GFX_TOK_A(NV_C_GLASS_FG_88));
   }
   float altura = modal ? 82.0f : PS_TECLA;
   float gap = modal ? NV_SP_BUTTONS : PS_TECLA_GAP;
@@ -2721,12 +2721,12 @@ static void estadoLista(Uint32 agora, float a) {
                 330 + oy, NV_C_GLASS_FG_66, a);
   } else if (perfilFluxo00()) {
     float cx = NV_TELA_W * 0.5f;
-    if (erro) perfis_ui_icone((GfxRect){cx - 24, 603 + oy, 48, 48}, "aj_circle-alert", NV_C_STATUS_RED, a);
-    else perfis_ui_spinner(cx, 627 + oy, 48, agora, ajustes_animacoes_reduzidas(), a);
+    if (erro) perfis_ui_icone((GfxRect){cx - 24, 603, 48, 48}, "aj_circle-alert", NV_C_PRESSURE_CRIT, a);
+    else perfis_ui_spinner(cx, 627, 48, agora, ajustes_animacoes_reduzidas(), a);
     const char *status = erro ? i18n("Não foi possível carregar os perfis. OK: tentar novamente") :
                          cargaComSaida() ? i18n("Os perfis estão demorando para chegar") :
                          i18n("Carregando os perfis da sua conta…");
-    textoCentro(F00_TXT(BODY_L_STRONG), status, 667 + oy, erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, a);
+    textoCentro(F00_TXT(BODY_L_STRONG), status, 667, erro ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_88, a);
     // Na falha a frase ja diz o que o OK faz. As pilulas so aparecem quando a
     // pessoa pede a outra saida (Voltar ou direita: Voltar ao login).
     if (!cargaComSaida() || (erro && !acaoDaCarga())) {

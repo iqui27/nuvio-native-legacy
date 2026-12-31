@@ -6751,9 +6751,9 @@ static void desenhaLinhaTitulo(const CatItem *ci, int idx, float y, float f, flo
         txt_desenhar_alpha(o, cS, y + (BIB_TL_H - (float)o.h) * 0.5f, a); }
       if (cat_visto(ci)) {
         fr = 1.0f; rot = "Assistido";
-        gr = bibCorR(NV_C_GREEN);
-        gg = bibCorG(NV_C_GREEN);
-        gb = bibCorB(NV_C_GREEN);
+        gr = bibCorR(NV_C_PRESSURE_OK);
+        gg = bibCorG(NV_C_PRESSURE_OK);
+        gb = bibCorB(NV_C_PRESSURE_OK);
       } else if (bibProgressoFracao(ci, &fr)) {
         if (ci->restanteMin > 0) snprintf(tmp, sizeof tmp, i18n("Restam %d min"), ci->restanteMin);
         else snprintf(tmp, sizeof tmp, i18n("%d%% assistido"), (int)(fr * 100.0f + 0.5f));
@@ -7945,9 +7945,9 @@ static void desenhaCabecalho(void) {
       TxtLinha aviso = txt_linha_bruta(TXT_ILHA_APOIO, status, BIB_FG, 255);
       gfx_icone((GfxRect){x - aviso.w - 24, resumoY() + (aviso.h - 18) * .5f, 18, 18},
                 "aj_circle-alert",
-                ((NV_C_STATUS_YELLOW >> 24) & 255u) / 255.0f,
-                ((NV_C_STATUS_YELLOW >> 16) & 255u) / 255.0f,
-                ((NV_C_STATUS_YELLOW >> 8) & 255u) / 255.0f, 1);
+                ((NV_C_PRESSURE_WARN >> 24) & 255u) / 255.0f,
+                ((NV_C_PRESSURE_WARN >> 16) & 255u) / 255.0f,
+                ((NV_C_PRESSURE_WARN >> 8) & 255u) / 255.0f, 1);
       txt_desenhar(aviso, x - aviso.w, resumoY());
       return;
     }

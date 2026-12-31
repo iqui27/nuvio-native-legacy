@@ -79,7 +79,7 @@ static void afMontarPergunta(void) {
   if (afP.usb) { float h = ajUsbPainel(0, 0, c->w - 96, 0); tfLivre(c, afUsbDesenhar, (GfxRect){ 48, 108, c->w - 96, h }, 0); y = 108 + h - 14; }
   else if (afP.txt[0]) {
     float x = 48;
-    if (afP.alerta) { tfIcone(c, "aj_triangle-alert", 60, y, 24, NV_C_STATUS_YELLOW); x = 84; }
+    if (afP.alerta) { tfIcone(c, "aj_triangle-alert", 60, y, 24, NV_C_PRESSURE_WARN); x = 84; }
     y += 29.0f * (float)(tfBloco(c, TXT_VOD_21R, afP.txt, x, y, c->w - 48 - x, 29, AF_FG, 8) - 1);
   } else y = 68;
   if (afP.temDe) {
@@ -430,7 +430,7 @@ static void afMontarVinculo(void) {
     tfPonto(c, 249, 235 + dy, AF_38);
     tfBloco(c, TXT_VOD_16M, i18n(afV.falha), 264, 235 + dy, 344, 20, AF_FG, 2);
   } else {
-    tfPonto(c, 249, 235, NV_C_STATUS_YELLOW);
+    tfPonto(c, 249, 235, NV_C_PRESSURE_WARN);
     tfTexto(c, TXT_VOD_16M, i18n(afV.cod[0] ? "Aguardando aprovação" : "Preparando o código…"), 264, rest >= 0 ? 226 : 235, 344, AF_FG, TF_ESQ);
     if (rest >= 0) {
       if (rest < 60) snprintf(t, sizeof t, i18n("O código vale por mais %d s"), rest);

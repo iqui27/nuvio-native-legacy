@@ -1087,9 +1087,9 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
             if (p->on) { ativos++; if (pronto) prontos++; }
             rec_avatar((GfxRect){ mx, my, 26.0f, 26.0f }, p->av, p->nome, p->id, (p->on ? 1.0f : 0.45f) * cardA);
             gfx_cor((GfxRect){ mx + 18.0f, my + 18.0f, 8.0f, 8.0f }, 0.5f,
-                    !p->on ? 0.5f : pronto ? GFX_TOK_R(NV_C_STATUS_GREEN) : GFX_TOK_R(NV_C_AMBER),
-                    !p->on ? 0.5f : pronto ? GFX_TOK_G(NV_C_STATUS_GREEN) : GFX_TOK_G(NV_C_AMBER),
-                    !p->on ? 0.5f : pronto ? GFX_TOK_B(NV_C_STATUS_GREEN) : GFX_TOK_B(NV_C_AMBER), cardA);
+                    !p->on ? 0.5f : pronto ? GFX_TOK_R(NV_C_PRESSURE_OK) : GFX_TOK_R(NV_C_PRESSURE_WARN),
+                    !p->on ? 0.5f : pronto ? GFX_TOK_G(NV_C_PRESSURE_OK) : GFX_TOK_G(NV_C_PRESSURE_WARN),
+                    !p->on ? 0.5f : pronto ? GFX_TOK_B(NV_C_PRESSURE_OK) : GFX_TOK_B(NV_C_PRESSURE_WARN), cardA);
             mx += 32.0f;
           }
           { char mst[64];

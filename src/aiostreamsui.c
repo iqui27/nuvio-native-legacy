@@ -3154,9 +3154,9 @@ void aioui_atualizar(float dt,Uint32 agora) {
 }
 
 // Rendering is fixed-cost per visible page: no network, JSON, regex or allocation.
-static const float aioOk[3]    = { GFX_TOK_RGB(NV_C_STATUS_GREEN) };
-static const float aioErr[3]   = { GFX_TOK_RGB(NV_C_STATUS_RED) };
-static const float aioWarn[3]  = { GFX_TOK_RGB(NV_C_STATUS_YELLOW) };
+static const float aioOk[3]    = { GFX_TOK_RGB(NV_C_PRESSURE_OK) };
+static const float aioErr[3]   = { GFX_TOK_RGB(NV_C_PRESSURE_CRIT) };
+static const float aioWarn[3]  = { GFX_TOK_RGB(NV_C_PRESSURE_WARN) };
 
 static unsigned hubFocusTok(void) { return hubVidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS; }
 static unsigned hubChipTok(void) { return hubVidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP; }
@@ -3568,7 +3568,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), hostDom, rx + 66.0f, ry + 43.0f, rw - 280.0f, NV_C_GLASS_MUT, 1.0f, 0);
       if (isSel) gfx_icone((GfxRect){rx + rw - 28.0f, ry + 27.0f, 24.0f, 24.0f}, "aj_check", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 1.0f);
       else if (isNightly || isRestricted)
-        hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(isNightly ? "Nightly" : "Restrita"), rx + rw - 4.0f, ry + 26.0f, 190.0f, isNightly ? NV_C_GLASS_MUT : NV_C_STATUS_YELLOW, 1.0f, 1);
+        hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(isNightly ? "Nightly" : "Restrita"), rx + rw - 4.0f, ry + 26.0f, 190.0f, isNightly ? NV_C_GLASS_MUT : NV_C_PRESSURE_WARN, 1.0f, 1);
       if (interactive) ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, idx, 0);
       gfx_opacidade_grupo = alpha;
     }
@@ -3635,9 +3635,9 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
         char dom[160]; hubHostCurto(rawH, dom, sizeof dom);
         snprintf(cfgUrl, sizeof cfgUrl, "%s%s/stremio/configure", sch, dom);
       }
-      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), cfgUrl, rx + 50.0f, 259.0f, rw - 100.0f, NV_C_STATUS_RED, 1.0f, 0);
-      gfx_icone((GfxRect){rx + rw - 32.0f, 242.0f, 24.0f, 24.0f}, "aj_circle-alert", hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED), 1.0f);
-      gfx_icone((GfxRect){rx, 318.0f, 24.0f, 24.0f}, "aj_circle-alert", hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), cfgUrl, rx + 50.0f, 259.0f, rw - 100.0f, NV_C_PRESSURE_CRIT, 1.0f, 0);
+      gfx_icone((GfxRect){rx + rw - 32.0f, 242.0f, 24.0f, 24.0f}, "aj_circle-alert", hubR(NV_C_PRESSURE_CRIT), hubG(NV_C_PRESSURE_CRIT), hubB(NV_C_PRESSURE_CRIT), 1.0f);
+      gfx_icone((GfxRect){rx, 318.0f, 24.0f, 24.0f}, "aj_circle-alert", hubR(NV_C_PRESSURE_WARN), hubG(NV_C_PRESSURE_WARN), hubB(NV_C_PRESSURE_WARN), 1.0f);
       blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), mensagem, rx + 38.0f, 316.0f, rw - 38.0f, 28.0f, 3);
       /* O endereco lado a lado com o certo: a diferenca esta no fim dele. */
       hubCor((GfxRect){rx, 400.0f, rw, 304.0f}, NV_R_CARD, hubCardTok(), 1.0f);
@@ -3649,7 +3649,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
         char *f = strrchr(ini, '/'), ult[96];
         snprintf(ult, sizeof ult, "%.95s", f && f[1] ? f + 1 : f ? "" : ini);
         if (f) f[1] = 0; else ini[0] = 0;
-        unsigned tk = k ? NV_C_STATUS_GREEN : NV_C_STATUS_YELLOW;
+        unsigned tk = k ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN;
         gfx_icone((GfxRect){rx + 28.0f, by, 20.0f, 20.0f}, k ? "aj_check" : "aj_x", hubR(tk), hubG(tk), hubB(tk), 1.0f);
         hubTxt(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_LABEL_S_WEIGHT), i18n(k ? "O certo termina assim" : "Você colou"), rx + 58.0f, by - 2.0f, rw - 90.0f, tk, 1.0f, 0);
         hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), ini, rx + 28.0f, by + 34.0f, rw - 56.0f, NV_C_GLASS_MUT, 1.0f, 0);
@@ -3674,7 +3674,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
     const char *s3[] = {msBuf, i18n(snap.configurada ? "Aberta para editar" : "Somente leitura"), i18n("Nada sensível na tela")};
     for (int i = 0; i < 3; i++) {
       float ry = 372.0f + i * 74.0f;
-      gfx_icone((GfxRect){rx, ry + 16.0f, 26.0f, 26.0f}, "aj_circle-check", hubR(NV_C_STATUS_GREEN), hubG(NV_C_STATUS_GREEN), hubB(NV_C_STATUS_GREEN), 1.0f);
+      gfx_icone((GfxRect){rx, ry + 16.0f, 26.0f, 26.0f}, "aj_circle-check", hubR(NV_C_PRESSURE_OK), hubG(NV_C_PRESSURE_OK), hubB(NV_C_PRESSURE_OK), 1.0f);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), t3[i], rx + 46.0f, ry + 6.0f, rw - 100.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), s3[i], rx + 46.0f, ry + 36.0f, rw - 100.0f, NV_C_GLASS_MUT, 1.0f, 0);
     }
@@ -3728,10 +3728,10 @@ static void setupMarca(int p, int i, float alpha) {
   int estado = setupEstado(p, i);
   float x = HUB_RAIL_X + i * (324.0f + HUB_SOBRA / 3.0f), w = 312.0f + HUB_SOBRA / 3.0f, prevA = gfx_opacidade_grupo;
   gfx_opacidade_grupo = prevA * alpha;
-  hubCor((GfxRect){x, 938.0f + HUB_PE, w, 5.0f}, NV_R_PILL, NV_C_TEXT_PRIMARY, 0.16f);
-  if (estado) hubCor((GfxRect){x, 938.0f + HUB_PE, estado == 2 ? w : w * 0.5f, 5.0f}, NV_R_PILL, NV_C_TEXT_PRIMARY, 1.0f);
-  if (estado == 2) gfx_icone((GfxRect){x, 961.0f + HUB_PE, 20.0f, 20.0f}, "aj_check", hubR(NV_C_STATUS_GREEN), hubG(NV_C_STATUS_GREEN), hubB(NV_C_STATUS_GREEN), 1.0f);
-  hubTxtBruta((estado == 1 ? (TxtEstilo)TXT_VOD_21S : hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT)), steps[i], x + (estado == 2 ? 28.0f : 0.0f), 957.0f + HUB_PE,
+  hubCor((GfxRect){x, 938.0f, w, 5.0f}, NV_R_PILL, NV_C_TEXT_PRIMARY, 0.16f);
+  if (estado) hubCor((GfxRect){x, 938.0f, estado == 2 ? w : w * 0.5f, 5.0f}, NV_R_PILL, NV_C_TEXT_PRIMARY, 1.0f);
+  if (estado == 2) gfx_icone((GfxRect){x, 961.0f, 20.0f, 20.0f}, "aj_check", hubR(NV_C_PRESSURE_OK), hubG(NV_C_PRESSURE_OK), hubB(NV_C_PRESSURE_OK), 1.0f);
+  hubTxtBruta((estado == 1 ? (TxtEstilo)TXT_VOD_21S : hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT)), steps[i], x + (estado == 2 ? 28.0f : 0.0f), 957.0f,
               w - (estado == 2 ? 40.0f : 12.0f), estado ? NV_C_TEXT_PRIMARY : NV_C_TEXT_DIM, 1.0f, 0);
   gfx_opacidade_grupo = prevA;
 }
@@ -3899,7 +3899,7 @@ static void tituloDesenhar(void) {
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), nstr, rr.x + 34.0f, y + 28.0f, 24.0f, NV_C_TEXT_DIM, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), e->titulo, rr.x + 80.0f, y + 13.0f, rr.w - 180.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->descricao, rr.x + 80.0f, y + 43.0f, rr.w - 180.0f, NV_C_GLASS_MUT, 1.0f, 0);
-      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), evidenciaStatusTxt(e->status), rr.x + rr.w - 16.0f, y + 26.0f, 140.0f, e->erro ? NV_C_STATUS_RED : NV_C_STATUS_GREEN, 1.0f, 1);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), evidenciaStatusTxt(e->status), rr.x + rr.w - 16.0f, y + 26.0f, 140.0f, e->erro ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_OK, 1.0f, 1);
       ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, pointer, click, i + 2, 0);
       gfx_opacidade_grupo = alpha;
     }
@@ -3938,7 +3938,7 @@ static void tituloDesenhar(void) {
                    i18n("Erros"), pt->error >= 0 ? pt->error : 0);
         }
         hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), ptxt, rx, py, rw,
-                    pt->error > 0 ? NV_C_STATUS_RED : NV_C_GLASS_MUT, 1.0f, 0);
+                    pt->error > 0 ? NV_C_PRESSURE_CRIT : NV_C_GLASS_MUT, 1.0f, 0);
         py += 28.0f;
       }
       if (se->pointsOmitted > 0) {
@@ -3978,11 +3978,11 @@ static void tituloDesenhar(void) {
     unsigned statTok = NV_C_TEXT_MUTED;
     char statBuf[64];
     if (r->decisao == 2 || r->decisao == 3) {
-      statTok = NV_C_STATUS_YELLOW;
+      statTok = NV_C_PRESSURE_WARN;
       snprintf(statBuf, sizeof statBuf, "%s", r->provedor[0] && strstr(r->provedor, "qual") ? i18n("Oculta · qualidade") : i18n("Oculta · tamanho"));
       statTxt = statBuf;
     } else if (r->decisao == 5 || (r->cache == -2)) {
-      statTok = NV_C_STATUS_RED;
+      statTok = NV_C_PRESSURE_CRIT;
       statTxt = i18n("Falhou");
     } else if (r->rank > 0) {
       snprintf(statBuf, sizeof statBuf, i18n("TV %d · Mostrada"), r->rank);
@@ -4225,9 +4225,9 @@ static void dashboardLinhaDesenhar(int c, int row, float x, float y, float w, in
     int k = row == 2 ? 3 : row == 3 ? 5 : row;
     int code = snap.http[k], ms = snap.ms[k];
     unsigned dot = !code ? (inv ? NV_C_V3_FG3 : NV_C_TEXT_DIM)
-                 : (code >= 400 || ms >= 2000) ? (inv ? NV_C_FOCO_CLARO_VERMELHO : NV_C_STATUS_RED)
-                 : ms >= 500 ? (inv ? NV_C_FOCO_CLARO_AMBAR : NV_C_STATUS_YELLOW)
-                 : (inv ? NV_C_FOCO_CLARO_VERDE : NV_C_STATUS_GREEN);
+                 : (code >= 400 || ms >= 2000) ? (inv ? NV_C_FOCO_CLARO_VERMELHO : NV_C_PRESSURE_CRIT)
+                 : ms >= 500 ? (inv ? NV_C_FOCO_CLARO_AMBAR : NV_C_PRESSURE_WARN)
+                 : (inv ? NV_C_FOCO_CLARO_VERDE : NV_C_PRESSURE_OK);
     hubCor((GfxRect){xl, y + 9.0f, 9.0f, 9.0f}, NV_R_PILL, dot, 1.0f);
     char msBuf[32];
     if (code) hubFormatMs(ms, msBuf, sizeof msBuf);
@@ -4236,17 +4236,17 @@ static void dashboardLinhaDesenhar(int c, int row, float x, float y, float w, in
     hubTxtBruta(lt, t, xl + 20.0f, y, room - 32.0f - vw, txtTok, 1.0f, 0);
   } else if (c == 0) {
     int ativo = !strcmp(v, i18n("Ativado"));
-    unsigned dot = ativo ? (inv ? NV_C_FOCO_CLARO_VERDE : NV_C_STATUS_GREEN) : (inv ? NV_C_V3_FG3 : NV_C_TEXT_DIM);
+    unsigned dot = ativo ? (inv ? NV_C_FOCO_CLARO_VERDE : NV_C_PRESSURE_OK) : (inv ? NV_C_V3_FG3 : NV_C_TEXT_DIM);
     hubCor((GfxRect){xl, y + 9.0f, 9.0f, 9.0f}, NV_R_PILL, dot, 1.0f);
-    unsigned vTok = inv ? NV_C_SOLID_SEG_ON : (ativo ? NV_C_STATUS_GREEN : NV_C_GLASS_MUT);
+    unsigned vTok = inv ? NV_C_SOLID_SEG_ON : (ativo ? NV_C_PRESSURE_OK : NV_C_GLASS_MUT);
     float vw = hubTxtBruta(lv, v, xr, y + 3.0f, room * 0.45f, vTok, 1.0f, 1);
     hubTxtBruta(lt, t, xl + 20.0f, y, room - 32.0f - vw, txtTok, 1.0f, 0);
   } else {
     unsigned vTok = mutTok;
     if (!inv) {
-      if (!strcmp(v, i18n("Ativado")) || !strcmp(v, i18n("Conectada"))) vTok = NV_C_STATUS_GREEN;
-      else if (strstr(v, "falha")) vTok = NV_C_STATUS_RED;
-      else if (!strcmp(v, i18n("Ativo"))) vTok = NV_C_STATUS_YELLOW;
+      if (!strcmp(v, i18n("Ativado")) || !strcmp(v, i18n("Conectada"))) vTok = NV_C_PRESSURE_OK;
+      else if (strstr(v, "falha")) vTok = NV_C_PRESSURE_CRIT;
+      else if (!strcmp(v, i18n("Ativo"))) vTok = NV_C_PRESSURE_WARN;
     }
     float vw = hubTxtBruta(lv, v, xr, y + 3.0f, room * 0.50f, vTok, 1.0f, 1);
     hubTxtBruta(lt, t, xl, y, room - 16.0f - vw, txtTok, 1.0f, 0);
@@ -4295,7 +4295,7 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
       if (c == 2) snprintf(metric, sizeof metric, "%d", snap.catalogos);
       else if (c == 3) snprintf(metric, sizeof metric, "%s", snap.valida ? "OK" : i18n("Falha"));
       else snprintf(metric, sizeof metric, "—");
-      float mw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), metric, r.x + r.w - 24.0f, r.y + 20.0f, 90.0f, (!snap.valida && c == 3) ? NV_C_STATUS_RED : hTxtTok, 1.0f, 1);
+      float mw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), metric, r.x + r.w - 24.0f, r.y + 20.0f, 90.0f, (!snap.valida && c == 3) ? NV_C_PRESSURE_CRIT : hTxtTok, 1.0f, 1);
       hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 68.0f, r.y + 20.0f, r.w - 100.0f - mw, hTxtTok, 1.0f, 0);
       hubCor((GfxRect){r.x + 24.0f, r.y + 68.0f, r.w - 48.0f, 1.0f}, 0, divTok, divA);
       if (c == 2) {
@@ -4303,7 +4303,7 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
         hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Publicados pelo manifesto"), r.x + 24.0f, r.y + 92.0f, r.w - 110.0f, hTxtTok, 1.0f, 0);
         hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), num, r.x + r.w - 24.0f, r.y + 95.0f, 70.0f, hMutTok, 1.0f, 1);
       } else if (c == 3) {
-        hubCor((GfxRect){r.x + 24.0f, r.y + 100.0f, 9.0f, 9.0f}, NV_R_PILL, snap.valida ? NV_C_STATUS_GREEN : NV_C_STATUS_RED, 1.0f);
+        hubCor((GfxRect){r.x + 24.0f, r.y + 100.0f, 9.0f, 9.0f}, NV_R_PILL, snap.valida ? NV_C_PRESSURE_OK : NV_C_PRESSURE_CRIT, 1.0f);
         hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Manifesto"), r.x + 44.0f, r.y + 92.0f, r.w - 140.0f, hTxtTok, 1.0f, 0);
         char msBuf[32];
         if (!snap.valida) snprintf(msBuf, sizeof msBuf, "HTTP %d", snap.http[0] ? snap.http[0] : 503);
@@ -4391,7 +4391,7 @@ static void dashboard(void) {
   hubHostCurto(rawHost, dom, sizeof dom);
   float hw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), dom, DASH_X + 84.0f, 152.0f, 680.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
 
-  unsigned stDot = skel ? NV_C_TEXT_DIM : !snap.valida ? NV_C_STATUS_RED : snap.configurada ? NV_C_STATUS_GREEN : NV_C_STATUS_YELLOW;
+  unsigned stDot = skel ? NV_C_TEXT_DIM : !snap.valida ? NV_C_PRESSURE_CRIT : snap.configurada ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN;
   const char *stLabel = skel ? i18n("Sincronizando…") : !snap.valida ? i18n("Indisponível") : snap.configurada ? i18n("Conectado") : i18n("Só streams");
   hubSelo(DASH_X + 84.0f + hw + 16.0f, 154.0f, stLabel, stDot, 1, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 0, 0);
 
@@ -4469,11 +4469,11 @@ static void dashboard(void) {
   } else {
     GfxRect ban = {DASH_X, 240.0f, HUB_WIDE_W - 72.0f, 104.0f};
     hubCardSurface(ban, NV_R_TILE, 1.0f);
-    hubCor((GfxRect){DASH_X + 26.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
-    gfx_icone((GfxRect){DASH_X + 38.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
-              snap.valida ? GFX_TOK_R(NV_C_GLASS_FG) : hubR(NV_C_STATUS_RED),
-              snap.valida ? GFX_TOK_G(NV_C_GLASS_FG) : hubG(NV_C_STATUS_RED),
-              snap.valida ? GFX_TOK_B(NV_C_GLASS_FG) : hubB(NV_C_STATUS_RED), 1.0f);
+    hubCor((GfxRect){222.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+    gfx_icone((GfxRect){234.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
+              snap.valida ? GFX_TOK_R(NV_C_GLASS_FG) : hubR(NV_C_PRESSURE_CRIT),
+              snap.valida ? GFX_TOK_G(NV_C_GLASS_FG) : hubG(NV_C_PRESSURE_CRIT),
+              snap.valida ? GFX_TOK_B(NV_C_GLASS_FG) : hubB(NV_C_PRESSURE_CRIT), 1.0f);
     int cta = dashboardCta();
     botaoPrimario(cta, 1810.0f + HUB_DIR, 264.0f);
     hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(snap.valida ? "Veja sua configuração completa" : "A instância não respondeu"), DASH_X + 92.0f, 258.0f, 1120.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
@@ -4592,9 +4592,9 @@ static void secTopo(const char *kicker, const char *grande, const float *cor, in
   const char *heading = (grande && !numero && strcmp(grande, "OK") && !isdigit((unsigned char)grande[0])) ? grande : kicker;
   if (!heading || !heading[0]) heading = kicker;
   unsigned hTok = NV_C_TEXT_PRIMARY;
-  if (cor == aioOk) hTok = NV_C_STATUS_GREEN;
-  else if (cor == aioWarn) hTok = NV_C_STATUS_YELLOW;
-  else if (cor == aioErr) hTok = NV_C_STATUS_RED;
+  if (cor == aioOk) hTok = NV_C_PRESSURE_OK;
+  else if (cor == aioWarn) hTok = NV_C_PRESSURE_WARN;
+  else if (cor == aioErr) hTok = NV_C_PRESSURE_CRIT;
   { unsigned h = 2166136261u;
     for (const char *p = heading; p && *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
     if (h != detalheDe) { detalheDe = h; detalheT = hubTroca.ativa || corpo < 1.0f || hubReduzido() ? 1.0f : 0.0f; } }
@@ -4604,7 +4604,7 @@ static void secTopo(const char *kicker, const char *grande, const float *cor, in
   secFY += 20.0f;
 }
 static void secFato(const char *a, const char *b, const float *cor) {
-  unsigned vTok = cor == aioOk ? NV_C_STATUS_GREEN : cor == aioWarn ? NV_C_STATUS_YELLOW : cor == aioErr ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY;
+  unsigned vTok = cor == aioOk ? NV_C_PRESSURE_OK : cor == aioWarn ? NV_C_PRESSURE_WARN : cor == aioErr ? NV_C_PRESSURE_CRIT : NV_C_TEXT_PRIMARY;
   hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), a, secFX + HUB_INSP_PAD, secFY + 2.0f, 166.0f, NV_C_TEXT_MUTED, detalheA(), 0);
   hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), b, secFX + 200.0f, secFY, secFW - 228.0f, vTok, detalheA(), 0);
   secFY += 38.0f;
@@ -4715,14 +4715,14 @@ static void secLista(float fim) {
     if (e->preenche) e->preenche(e);
     GfxRect rr = {x, yy, w, rh};
     if (e->tipo == SV_AVISO) {
-      gfx_icone((GfxRect){x + 18.0f, yy + (rh - 24.0f) * 0.5f, 24.0f, 24.0f}, e->ic ? e->ic : "aj_triangle-alert", hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
+      gfx_icone((GfxRect){x + 18.0f, yy + (rh - 24.0f) * 0.5f, 24.0f, 24.0f}, e->ic ? e->ic : "aj_triangle-alert", hubR(NV_C_PRESSURE_WARN), hubG(NV_C_PRESSURE_WARN), hubB(NV_C_PRESSURE_WARN), 1.0f);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), e->nome, x + 58.0f, yy + 10.0f, w - 76.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->sub, x + 58.0f, yy + 38.0f, w - 76.0f, NV_C_GLASS_MUT, 1.0f, 0);
       gfx_opacidade_grupo = alpha;
       continue;
     }
     if (e->tipo == SV_BARRA) {
-      unsigned dot = e->ponto == 1 ? NV_C_STATUS_GREEN : e->ponto == 2 ? NV_C_STATUS_RED : e->ponto == 4 ? NV_C_STATUS_YELLOW : NV_C_TEXT_DIM;
+      unsigned dot = e->ponto == 1 ? NV_C_PRESSURE_OK : e->ponto == 2 ? NV_C_PRESSURE_CRIT : e->ponto == 4 ? NV_C_PRESSURE_WARN : NV_C_TEXT_DIM;
       hubCor((GfxRect){x + 16.0f, yy + 15.0f, 10.0f, 10.0f}, NV_R_PILL, dot, 1.0f);
       hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), e->nome, x + 38.0f, yy + 8.0f, 260.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       float bw = 160.0f, bx = x + w - 120.0f - bw;
@@ -4746,12 +4746,12 @@ static void secLista(float fim) {
       dir -= hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), e->val, dir, yy + (rh - 24.0f) * 0.5f, 260.0f, e->valTok ? e->valTok : NV_C_TEXT_PRIMARY, 1.0f, 1) + 16.0f;
     } else if (e->tipo == SV_SELO) {
       dir -= hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), e->val, dir, yy + (rh - 26.0f) * 0.5f, 220.0f, NV_C_GLASS_MUT, 1.0f, 1) + 14.0f;
-      if (e->on) { hubCor((GfxRect){dir - 10.0f, yy + (rh - 10.0f) * 0.5f, 10.0f, 10.0f}, NV_R_PILL, NV_C_STATUS_GREEN, 1.0f); dir -= 22.0f; }
+      if (e->on) { hubCor((GfxRect){dir - 10.0f, yy + (rh - 10.0f) * 0.5f, 10.0f, 10.0f}, NV_R_PILL, NV_C_PRESSURE_OK, 1.0f); dir -= 22.0f; }
     } else if (e->tipo == SV_SETA) {
       gfx_icone((GfxRect){dir - 18.0f, yy + (rh - 20.0f) * 0.5f, 20.0f, 20.0f}, "aj_chevron-right", 1, 1, 1, 0.55f);
       dir -= 30.0f;
       if (e->ponto) {
-        unsigned dot = e->ponto == 1 ? NV_C_STATUS_GREEN : e->ponto == 2 ? NV_C_STATUS_RED : NV_C_STATUS_YELLOW;
+        unsigned dot = e->ponto == 1 ? NV_C_PRESSURE_OK : e->ponto == 2 ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN;
         hubCor((GfxRect){dir - 12.0f, yy + (rh - 10.0f) * 0.5f, 10.0f, 10.0f}, NV_R_PILL, dot, 1.0f);
         dir -= 22.0f;
       }
@@ -5321,7 +5321,7 @@ static void secoes(void) {
     float px = secL + 36.0f;
     for (int i = 0; i < snap.addons && px < secL + secLW - 120.0f; i++) {
       if (!snap.addon[i].legenda) continue;
-      px += hubSelo(px, 240.0f, snap.addon[i].nome, NV_C_STATUS_GREEN, snap.addon[i].ativo, snap.addon[i].ativo ? NV_C_TEXT_PRIMARY : NV_C_TEXT_MUTED, hubChipTok(), 1.0f, 0, 1) + 8.0f;
+      px += hubSelo(px, 240.0f, snap.addon[i].nome, NV_C_PRESSURE_OK, snap.addon[i].ativo, snap.addon[i].ativo ? NV_C_TEXT_PRIMARY : NV_C_TEXT_MUTED, hubChipTok(), 1.0f, 0, 1) + 8.0f;
     }
     for (int i = 0; i < snap.legendas; i++) {
       snprintf(tmp, sizeof tmp, "%s: %s · SDH: %s", i18n("Forçada"), snap.legenda[i].forcada<0?i18n("não"):snap.legenda[i].forcada?i18n("sim"):i18n("não"), snap.legenda[i].sdh<0?i18n("não"):snap.legenda[i].sdh?i18n("sim"):i18n("não"));
@@ -5517,7 +5517,7 @@ static void secoes(void) {
   } else if (pagina == TITULO_BUSCA) {
     if (searchNeedsAuth) {
       float cx = secL + secLW * 0.5f;
-      gfx_icone((GfxRect){cx - 22.0f, 316.0f, 44.0f, 44.0f}, "aj_triangle-alert", hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
+      gfx_icone((GfxRect){cx - 22.0f, 316.0f, 44.0f, 44.0f}, "aj_triangle-alert", hubR(NV_C_PRESSURE_WARN), hubG(NV_C_PRESSURE_WARN), hubB(NV_C_PRESSURE_WARN), 1.0f);
       hubTxtCenter(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n("A busca exige autorização"), cx, 382.0f, secLW - 100.0f, NV_C_TEXT_PRIMARY, 1.0f);
       hubBlocoCenter(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("A busca na instância pede UUID e senha. Conecte pelo celular ou digite um ID."), cx, 424.0f, secLW - 160.0f, 28.0f, 3, NV_C_GLASS_MUT, 1.0f);
       float btnW = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Conectar pelo celular")) + 76.0f;
