@@ -375,6 +375,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_VIDRO_CONTORNO] = { "aj_square-dashed", "aj_square" },
   [AJ_FOCO_ESTILO] = { "aj_focus", NULL },
   [AJ_FUNDO_ACENTO] = { "aj_paint-roller", NULL },
+  [AJ_BIB_FUNDO] = { "aj_wallpaper", NULL },
   [AJ_SUAVIZAR_DEGRADES] = { "aj_waves", NULL },
   [AJ_VIDRO_OPAC] = { "aj_droplet", NULL },
   [AJ_VIDRO_FOSCO] = { "aj_cloud-fog", NULL },
