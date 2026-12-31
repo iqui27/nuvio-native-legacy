@@ -28,7 +28,8 @@
 // Sem vídeo anterior, sala, IA, download local ou conserto em andamento.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
-int player_fonte_falhou(void) { return 0; }
+static int falhaReal;
+int player_fonte_falhou(void) { return falhaReal; }
 float player_posicao_seg(void) { return 0; }
 void player_registrar_erro_farol_silencioso(void) { foraDoCenario(__func__); }
 static int loteParcial, buscaParcial, voltar, vencerAoDecidir;
@@ -36,6 +37,15 @@ static int antecipadaTocou, mudouIdentidade, paradas, conferindo;
 int video_falhou(void) { return 0; }
 int video_pronto(void) { return 0; }
 double video_pos(void) { return 0; }
+// Medicao do Play: os motivos ficam anotados para o ensaio da troca conferir.
+static PlayMotivo motivos[8];
+static int nMotivos;
+void player_inicio_motivo(PlayMotivo m) { if (nMotivos < 8) motivos[nMotivos++] = m; }
+void player_inicio_folha(void) {}
+void player_inicio_manter(void) {}
+void player_inicio_soltar(void) {}
+void player_inicio_saida(PlaySaida s) { (void)s; }
+PlayEtapa addons_etapa_vazio(void) { return PE_VAZIO; }
 #ifndef TROCA_FONTE_APP
 void player_inicio_falha(void) {}
 static int timeouts;
@@ -468,6 +478,7 @@ static void antecipadaNoMarco(const char *caso) {
   assert(conferindo == !manter); // a fonte mantida encerra a conferencia
   assert(!entregas && metadados == 3 * manter && !folhaAberta && !fioFonteVivo);
   assert(paradas == !manter && erros == !manter);
+  assert(nMotivos == !manter && (manter || motivos[0] == PM_FALHA));
   assert(fonteVODAutomatica == manter && fonteVODTentativas == manter);
   stream_definir_lista(NULL, 0);
   printf("fontesmortas: PASS (%s)\n", caso);

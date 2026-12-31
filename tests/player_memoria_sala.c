@@ -23,6 +23,7 @@ static int ehCanal(void) { return 0; }
 static int video_tpk_fundo(double alvo) { (void)alvo; return 1; }
 static void mkvfix_memoria_soltar(const char *porque) { (void)porque; mkvSoltas++; }
 #endif
+#define playinicio_fundo(m, t) ((void)0)   // medicao do play, fora deste teste
 #include "player_ciclo.h"
 
 static void evento(Uint32 tipo, int naSala, int continuaAberto) {

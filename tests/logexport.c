@@ -30,6 +30,17 @@ int main(void) {
   hides("[range-diag] host=long-cdn-delivery.example.net/shortpw", "shortpw");
   hides("[range-diag] host=person:shortpw@long-cdn-delivery.example.net", "shortpw");
   hides("[range-diag] host=long-cdn-delivery.example.net token=shortpw", "shortpw");
+  // Medicao do Play: as linhas novas chegam inteiras ao registro exportado.
+  const char *medicao[] = {
+    "[fonte] resumo consultados=4 com_fontes=1 vazios=2 sem_resposta=1 recusas=0 causa=0",
+    "[fonte] cartao etapa=sem_resposta total=0 motivo=2",
+    "[fonte] causa cod=ums_100",
+    "[fonte] retomada ponto=600 dur_antes=7000 dur_nova=7280 dif=4.0%",
+    "[play-qoe] id=3 tentativa=2 evento=troca_internet ms=81000 carga_ms=200",
+    "[play-qoe] id=3 tentativa=0 evento=esperas_ativas ms=0 carga_ms=0" };
+  for (unsigned i = 0; i < sizeof medicao / sizeof *medicao; i++) {
+    logexport_redact(medicao[i], out, sizeof out); assert(!strcmp(medicao[i], out));
+  }
   int fd = mkstemp(source); assert(fd >= 0);
   FILE *f = fdopen(fd, "wb"); assert(f);
   const char *safe = "[playback-diag] tick=123 generation=2 pos=123.456 readyBytes=268435456 availableKiB=245760";
