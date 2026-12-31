@@ -1,6 +1,7 @@
 // #1538 — escolha de fluxo da traducao: posicao atual ou episodio inteiro.
-// Falha enquanto o planejador so olha para a frente; passa quando o modo
-// "episodio inteiro" traduz o que ficou para tras depois do trecho a frente.
+// O modo episodio tem de pedir fala passada sem traducao mesmo com fala
+// futura ainda pendente. Marcar o futuro como traduzido esconde o defeito:
+// retomando em 30:00, voltar a 10:00 nao achava nada.
 #include "../src/ialegenda.c"
 #include "../src/ialegtrad.c"
 #include "ialegtrad_base.h"
@@ -25,6 +26,11 @@ static void montar(IaLegTradLote *lote) {
   assert(lote->n == 4);
 }
 
+static int contem(const int *indices, int n, int alvo) {
+  for (int i = 0; i < n; i++) if (indices[i] == alvo) return 1;
+  return 0;
+}
+
 int main(void) {
   IaLegTradLote lote;
   IaLegFala falas[IALEG_MAX_FALAS];
@@ -35,23 +41,29 @@ int main(void) {
   int n = ialegtrad_planejar(&lote, 150.0, falas, indices);
   assert(n == 2);
   assert(indices[0] == 2 && indices[1] == 3);
-  lote.traduzido[2] = 1;
-  lote.traduzido[3] = 2;
-  n = ialegtrad_planejar(&lote, 150.0, falas, indices);
-  assert(n == 0);
+  assert(!contem(indices, n, 0) && !contem(indices, n, 1));
   puts("PASS: posicao atual nao pede falas que ja passaram");
 
+  // Futuro continua sem traducao: o episodio inteiro mesmo assim pede o passado.
   ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_EPISODIO);
   assert(ialegtrad_fluxo() == IALEGTRAD_FLUXO_EPISODIO);
   n = ialegtrad_planejar(&lote, 150.0, falas, indices);
-  assert(n == 2);
-  assert(indices[0] == 0 && indices[1] == 1);
-  assert(!strcmp(falas[0].texto, "Hello early A"));
-  puts("PASS: episodio inteiro pede o que ficou para tras depois da frente");
+  assert(contem(indices, n, 2) && contem(indices, n, 3));
+  assert(contem(indices, n, 0) && contem(indices, n, 1));
+  assert(n == 4);
+  puts("PASS: episodio inteiro pede o passado com o futuro ainda pendente");
+
+  // Retomada em 2:30 e volta a 0:10: o passado ja entrou na busca anterior.
+  for (int i = 0; i < n; i++) lote.traduzido[indices[i]] = (unsigned short)(i + 1);
+  n = ialegtrad_planejar(&lote, 10.0, falas, indices);
+  assert(n == 0);
+  puts("PASS: voltar ao trecho anterior encontra o que ja foi pedido");
 
   ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_POSICAO);
+  montar(&lote);
   n = ialegtrad_planejar(&lote, 150.0, falas, indices);
-  assert(n == 0);
+  assert(n == 2);
+  assert(!contem(indices, n, 0) && !contem(indices, n, 1));
   puts("PASS: voltar a posicao atual deixa o trecho anterior de fora");
 
   ialegtrad_liberar_lote(&lote);
