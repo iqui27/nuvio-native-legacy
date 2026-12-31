@@ -236,8 +236,6 @@ void layout_insets_definir(float e, float t, float d, float b);
 // laterais. Medido nas fotos de referencia: bate com 90.
 // Safe area OFICIAL do tvOS: 80px nas laterais, 60px em cima e embaixo (HIG
 // Layout). O valor 90 que estava aqui era chute meu.
-#define NV_MARGEM_X      80.0f
-#define NV_MARGEM_Y      60.0f
 
 // No layout moderno legacy a arte ocupa a faixa superior (72% da largura e
 // ~650px de altura); o viewport de fileiras permanece fixo nos 52% inferiores.
