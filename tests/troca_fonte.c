@@ -385,6 +385,119 @@ static void recusarListaAntiga(void) {
   assert(!stream_troca_sem_perda(nova, 2, 0));
 }
 
+// Nomes de montagem em português e espanhol, com espaço, ponto, traço e
+// sublinhado. A frase solta não vira corte.
+static void verificarNomesDeCorte(void) {
+  static const struct { const char *frase, *nome; } n[] = {
+    {"Versão do Diretor", "Director's Cut"}, {"VERSÃO DO DIRETOR", "Director's Cut"},
+    {"Versao do Diretor", "Director's Cut"}, {"Corte do Diretor", "Director's Cut"},
+    {"Montagem do Diretor", "Director's Cut"}, {"Versión del Director", "Director's Cut"},
+    {"VERSIÓN DEL DIRECTOR", "Director's Cut"}, {"Version del Director", "Director's Cut"},
+    {"Corte del Director", "Director's Cut"}, {"Montaje del Director", "Director's Cut"},
+    {"Extendida", "Extended"}, {"Extendido", "Extended"}, {"Sin Cortes", "Uncut"},
+    {"Sem Censura", "Uncut"}, {"Versão de Cinema", "Theatrical"},
+    {"VERSÃO DE CINEMA", "Theatrical"}, {"Versao de Cinema", "Theatrical"},
+    // Com selo junto vale o corte, como em "IMAX Director's Cut".
+    {"IMAX Versão do Diretor", "Director's Cut"}, {"Remastered Extendida", "Extended"},
+    {"IMAX Sem Censura", "Uncut"}, {"IMAX Remastered", "IMAX"},
+    {"comentários do diretor", ""}, {"comentarios del director", ""},
+    {"Versão dublada", ""}, {"corte sem diretor", ""}
+  };
+  static const char sep[] = " ._-";
+  for (size_t k = 0; k < sizeof n / sizeof n[0]; k++)
+    for (int j = 0; sep[j]; j++) {
+      Stream s = {0};
+      snprintf(s.arquivo, sizeof s.arquivo, "Obra.%s.1080p.mkv", n[k].frase);
+      for (char *p = s.arquivo; *p; p++) if (*p == ' ') *p = sep[j];
+      const char *ed = stream_edicao(&s);
+      if (strcmp(ed ? ed : "", n[k].nome)) {
+        fprintf(stderr, "corte de '%s': '%s', esperado '%s'\n", s.arquivo, ed ? ed : "", n[k].nome);
+        abort();
+      }
+    }
+  // Contra fonte sem etiqueta: nada de troca antecipada, e após o erro ela
+  // fica por último (outro corte).
+  Stream *l = calloc(3, sizeof *l);
+  assert(l);
+  ling_local_audio("pt");
+  fonte(&l[0], 0, "Versão do Diretor", 1080, 0, "SDR", "pt");
+  fonte(&l[1], 1, "", 1080, 0, "SDR", "pt");
+  fonte(&l[2], 2, "Corte do Diretor", 720, 0, "SDR", "pt");
+  publicar(l, 3);
+  assert(stream_outro_corte(stream_item(0), stream_item(1)));
+  assert(!stream_troca_sem_perda(geracaoTeste, 0, 1));
+  assert(stream_proxima_vod(0) == 2);
+  ling_local_audio("");
+}
+
+// Duas bibliotecas pessoais, nos campos que descreverMidia (plex.c) e
+// descreverFonte (jellyfin.c) preenchem: sem idioma de áudio e sem "SDR".
+static void fontePlex(Stream *s, int i, const char *edicao, const char *hdr) {
+  snprintf(s->url, sizeof s->url, "https://plex.invalid/%d.mkv", i);
+  strcpy(s->provedor, "Plex");
+  strcpy(s->bingeGroup, "plex|DirectPlay");
+  strcpy(s->rotulo, "1080p · Direct play");
+  snprintf(s->descricao, sizeof s->descricao, "%s · v1\nHEVC%s%s · EAC3 5.1 · mkv",
+           *edicao ? edicao : "Plex", *hdr ? " · " : "", hdr);
+  snprintf(s->arquivo, sizeof s->arquivo, "/filmes/obra-%d.mkv", i);
+  s->fileIdx = -1;
+  s->altura = 1080;
+}
+static void fonteJellyfin(Stream *s, int i, const char *versao, const char *hdr) {
+  snprintf(s->url, sizeof s->url, "https://jellyfin.invalid/%d.mkv", i);
+  strcpy(s->provedor, "Sala");
+  strcpy(s->bingeGroup, "jellyfin|DirectPlay");
+  strcpy(s->rotulo, "1080p · Direct play");
+  snprintf(s->descricao, sizeof s->descricao, "%s\nHEVC%s%s · EAC3 5.1 · MKV",
+           *versao ? versao : "Obra", *hdr ? " · " : "", hdr);
+  snprintf(s->arquivo, sizeof s->arquivo, "obra-%d.mkv", i);
+  s->fileIdx = -1;
+  s->altura = 1080;
+}
+static void verificarDuasBibliotecas(void) {
+  // Plex tocando. Jellyfin oferece primeiro a candidata B e depois a C.
+  static const struct { const char *a, *b, *c; int vez, compativeis; } casos[] = {
+    {"Extended", "Extended", "Theatrical", 1, 1 << 1},
+    {"Extended", "Theatrical", "Extended", 2, 1 << 2},
+    {"Extended", "", "Extended", 2, 1 << 2},
+    {"Versão do Diretor", "", "Director's Cut", 2, 1 << 2},
+    {"", "Extended", "", 2, 1 << 2}
+  };
+  static const char *const hdr[] = {"HDR10", ""};
+  for (int pref = 0; pref <= 1; pref++)
+    for (int h = 0; h < 2; h++)
+      for (size_t k = 0; k < sizeof casos / sizeof casos[0]; k++) {
+        ling_local_audio(pref ? "pt" : "*");
+        Stream *l = calloc(3, sizeof *l);
+        assert(l);
+        fontePlex(&l[0], 0, casos[k].a, hdr[h]);
+        fonteJellyfin(&l[1], 1, casos[k].b, hdr[h]);
+        fonteJellyfin(&l[2], 2, casos[k].c, hdr[h]);
+        stream_definir_lista(l, 3);
+        free(l);
+        stream_definir_atual(0);
+        assert(stream_proxima_vod(0) == casos[k].vez);
+        // Sem idioma ou faixa declarados não há evidência para antecipar.
+        int ok = !pref && *hdr[h] ? casos[k].compativeis : 0;
+        for (int i = 1; i < 3; i++)
+          assert(stream_troca_sem_perda(stream_lista_geracao(), 0, i) == !!(ok & (1 << i)));
+        assert(stream_proxima_sem_perda(0) == !!ok);
+        // Com o filme andando a da mesma montagem serve.
+        assert(stream_proxima_mesma(0));
+      }
+  // Só resta outra montagem: não troca o que toca; após erro ela serve.
+  ling_local_audio("*");
+  Stream *u = calloc(2, sizeof *u);
+  assert(u);
+  fontePlex(&u[0], 0, "Extended", "");
+  fonteJellyfin(&u[1], 1, "", "");
+  stream_definir_lista(u, 2);
+  free(u);
+  stream_definir_atual(0);
+  assert(!stream_proxima_mesma(0) && stream_proxima_vod(0) == 1);
+  ling_local_audio("");
+}
+
 int main(int argc, char **argv) {
   alarm(15);
   char *fim;
@@ -392,7 +505,11 @@ int main(int argc, char **argv) {
   long id = strtol(argv[1], &fim, 10);
   assert(fim != argv[1] && !*fim && id >= 0 &&
          id < 96 + (long)(4 * sizeof nomesFila / sizeof nomesFila[0]));
-  if (id == 0) recusarListaAntiga();
+  if (id == 0) {
+    recusarListaAntiga();
+    verificarNomesDeCorte();
+    verificarDuasBibliotecas();
+  }
   if (id < 96) executarCaso((int)id);
   else executarFila((int)id);
   stream_definir_lista(NULL, 0);
