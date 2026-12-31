@@ -7818,11 +7818,13 @@ static void abrirPessoa(const SpotPedido *pp) {
 // CANAL GUARDADO (lembrete, busca, ultimo canal) cujo add-on mudou de endereco
 // enquanto o guia nao tinha lista: espera a lista dizer a base nova. Vale para
 // a tela em que foi pedido; sair dela, trocar de canal ou de perfil cancela.
+// Renovar o token zera o guia (perfilAbrirSessao): o pedido e do mesmo dono,
+// entao a carga e o prazo recomecam.
 #define CANAL_ESPERA_MS 12000u
 static struct {
   int ativo, tela, ficha, player;
   Uint32 desde;
-  uint64_t sessao;
+  uint64_t sessao, guia;   // quem pediu; a sessao do guia que esta carregando
   char id[80], nome[140], base[NV_ADDON_URL_MAX], noAr[80];
 } canalEspera;
 // 1 = `it` pronto para tocar, 0 = nao existe, -1 = esperando a lista.
@@ -7837,6 +7839,7 @@ static int canalGuardado(const char *id, const char *nome, const char *base, Cat
   canalEspera.player = player_aberto();
   canalEspera.desde = SDL_GetTicks();
   canalEspera.sessao = nv_perfil_sessao_ler();
+  canalEspera.guia = perfilSessaoAplicada;
   snprintf(canalEspera.id, sizeof canalEspera.id, "%s", id);
   snprintf(canalEspera.nome, sizeof canalEspera.nome, "%s", nome ? nome : "");
   snprintf(canalEspera.base, sizeof canalEspera.base, "%s", base);
@@ -7849,9 +7852,11 @@ static void canalEsperaPasso(Uint32 agora) {
   if (!canalEspera.ativo) return;
   if (canalEspera.tela != tela || canalEspera.ficha != detail_aberto() ||
       canalEspera.player != player_aberto() || strcmp(canalEspera.noAr, player_id_canal()) ||
-      !nv_perfil_sessao_atual(canalEspera.sessao)) { canalEspera.ativo = 0; return; }
+      !nv_perfil_fonte_atual(canalEspera.sessao)) { canalEspera.ativo = 0; return; }
   if (aguardandoFonte == 2) return;
-  int espera = guia_canal_espera_lista(canalEspera.id, canalEspera.nome, canalEspera.base, 0);
+  int recomecar = canalEspera.guia != perfilSessaoAplicada;
+  if (recomecar) { canalEspera.guia = perfilSessaoAplicada; canalEspera.desde = agora; }
+  int espera = guia_canal_espera_lista(canalEspera.id, canalEspera.nome, canalEspera.base, recomecar);
   if (espera > 0 && (Sint32)(agora - canalEspera.desde) < (Sint32)CANAL_ESPERA_MS) return;
   canalEspera.ativo = 0;
   if (!espera && guia_item_do_canal(canalEspera.id, canalEspera.nome, canalEspera.base, &it) &&
