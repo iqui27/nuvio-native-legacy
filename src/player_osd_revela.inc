@@ -117,7 +117,7 @@ static void osdnInformacao(int id, int n, int esq, float dy, float a) {
   if (acima && id != PLR_PROXIMO) {
     float wa = (float)txt_largura(TXT_V2_LN, l.acao), wv = (float)txt_largura(TXT_PA_GEN, l.valor);
     if (wa + 33.0f + wv <= max) {
-      osdnTexto(TXT_V2_LN, l.acao, x - wv - 33.0f, y, wa, 1, 0.86f * a);
+      osdnTexto(TXT_V2_LN, l.acao, x - wv - 33.0f, y, wa, 1, plrui_apoio(0.86f) * a);
       gfx_cor((GfxRect){x - wv - 17.0f, y - 11.0f, 1, 22}, 0, GFX_TOK_RGB(NV_C_GLASS_FG), 0.37f * a);
       osdnTexto(TXT_PA_GEN, l.valor, x, y, wv, 1, a);
       return;
@@ -125,7 +125,7 @@ static void osdnInformacao(int id, int n, int esq, float dy, float a) {
   }
   // Duas linhas também quando a tradução não cabe na linha do episódio.
   if (acima) y -= 15.0f;
-  osdnTexto(TXT_G22M, l.acao, x, y - 18.0f, max, dir, 0.81f * a);
+  osdnTexto(TXT_G22M, l.acao, x, y - 18.0f, max, dir, plrui_apoio(0.81f) * a);
   osdnTexto(id == PLR_PROXIMO ? TXT_PA_GEN : TXT_VOD_29B, l.valor, x, y + 15.0f, max, dir, a);
 }
 

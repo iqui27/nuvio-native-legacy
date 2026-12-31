@@ -1326,6 +1326,7 @@ void trailer_osd_desenhar(const char *titulo, float a) {
 #else
       const float y = 916.0f;
 #endif
+      plrui_sombra_texto(xr - 8.0f - l1.w, y, l1.w + 8.0f + l2.w, l1.h, a);
       txt_desenhar_alpha(l2, xr, y, a);
       txt_desenhar_alpha(l1, xr - 8.0f - l1.w, y, a);
     } else {

@@ -273,11 +273,18 @@ static void ajustarRegiao(const float bruto[3], float saida[3]) {
 // LOGO (arte com >= 20% de transparencia) nao tem desconto de pele: laranja em
 // logo e marca, nao rosto.
 //
-// CUSTO MEDIDO: ~15 us por arte no Mac, sem alocacao (a grade e fixa, o tamanho
-// quase nao pesa). Na TV roda no fio de decode, em prioridade baixa; o log
-// `[cor] extracao: N us` da a medida do aparelho.
-#define CV_GX 32
-#define CV_GY 18
+// REFERENCIA DE TAMANHO FIXO (30/12/2026): 576 pontos soltos caiam em outro
+// pixel conforme a largura decodificada, e a MESMA arte a 212 e a 640 px trocava
+// a tinta do botao (6 de 453 pares). Agora a foto passa por uma media de area
+// de CV_REF de largura e TODO pixel dela vota; o logo, que tem traco fino demais
+// para media, vota direto numa grade mais densa.
+//
+// CUSTO: ver `[cor] extracao: N us` no log do aparelho. Roda no fio de decode;
+// a leitura e limitada a ~8x8 pontos por celula, qualquer que seja a arte.
+#define CV_REF 96
+#define CV_REF_HMAX 192
+#define CV_GX 192
+#define CV_GY 108
 #define CV_NB 24
 #define CV_NC (CV_NB * 2)
 typedef struct { float w, r, g, b, wc, rc, gc, bc; int n; } Celula;   // *c = sem desconto de pele
@@ -373,8 +380,71 @@ static void recorteTextura(const unsigned char *px, int w, int h, int pitch, Cor
   p->txOk = 1;
 }
 
+// Inicio, fim (8 bits de fracao) e passo de leitura da celula `i` de `n` em `tam`.
+static void celulaRef(int i, int n, int tam, unsigned *a, unsigned *b, unsigned *passo) {
+  *a = (unsigned)((unsigned long long)i * tam * 256 / n);
+  *b = (unsigned)((unsigned long long)(i + 1) * tam * 256 / n);
+  *passo = (*b - *a) / (4 * 256);
+  if (*passo < 1) *passo = 1;
+}
+static unsigned pesoRef(unsigned x, unsigned a, unsigned b, unsigned passo) {
+  unsigned ini = x * 256, fim = ini + 256;
+  if (passo > 1) return 256;
+  return (fim < b ? fim : b) - (ini > a ? ini : a);
+}
+// A foto em CV_REF de largura, por media de area. NULL: ja e pequena, tem 20% ou
+// mais de transparencia (logo) ou faltou memoria — quem chama le os pixels dela.
+static unsigned char *referencia(const unsigned char *px, int w, int h, int pitch, int *rh) {
+  int hh = (int)((long long)h * CV_REF / w), i, j, vazias = 0;
+  unsigned char *ref;
+  if (w <= CV_REF) return NULL;
+  if (hh < 1) hh = 1;
+  if (hh > CV_REF_HMAX) hh = CV_REF_HMAX;
+  if (!(ref = malloc((size_t)CV_REF * 4 * (size_t)hh))) return NULL;
+  for (j = 0; j < hh; j++) {
+    unsigned y0, y1, py;
+    celulaRef(j, hh, h, &y0, &y1, &py);
+    for (i = 0; i < CV_REF; i++) {
+      unsigned x0, x1, sx, x, y, s[3] = { 0, 0, 0 }, W = 0, T = 0;
+      unsigned char *o = ref + ((size_t)j * CV_REF + (size_t)i) * 4;
+      celulaRef(i, CV_REF, w, &x0, &x1, &sx);
+      // Peso ate 256x256 em no maximo 9x9 leituras: 255 x a soma cabe em 32 bits.
+      for (y = y0 >> 8; y * 256 < y1; y += py) {
+        const unsigned char *ln = px + (size_t)y * (size_t)pitch;
+        unsigned wy = pesoRef(y, y0, y1, py);
+        for (x = x0 >> 8; x * 256 < x1; x += sx) {
+          const unsigned char *q = ln + (size_t)x * 4;
+          unsigned k = wy * pesoRef(x, x0, x1, sx);
+          T += k;
+          if (q[3] < 200) continue;
+          s[0] += q[0] * k; s[1] += q[1] * k; s[2] += q[2] * k; W += k;
+        }
+      }
+      if (W * 2 < T || !W) { o[0] = o[1] = o[2] = o[3] = 0; vazias++; continue; }
+      o[0] = (unsigned char)((s[0] + W / 2) / W);
+      o[1] = (unsigned char)((s[1] + W / 2) / W);
+      o[2] = (unsigned char)((s[2] + W / 2) / W);
+      o[3] = 255;
+    }
+  }
+  if (vazias * 5 >= CV_REF * hh) { free(ref); return NULL; }
+  *rh = hh;
+  return ref;
+}
+
+static int extrair(const unsigned char *px, int w, int h, int pitch, CorvivaPaleta *p);
 int corviva_extrair(const unsigned char *px, int w, int h, int pitch,
                     CorvivaPaleta *p) {
+  int rh = 0, ok;
+  unsigned char *ref = NULL;
+  if (px && w > 0 && h > 0 && pitch >= w * 4) ref = referencia(px, w, h, pitch, &rh);
+  if (!ref) return extrair(px, w, h, pitch, p);
+  ok = extrair(ref, CV_REF, rh, CV_REF * 4, p);
+  free(ref);
+  return ok;
+}
+
+static int extrair(const unsigned char *px, int w, int h, int pitch, CorvivaPaleta *p) {
   Celula cel[CV_NC];
   float reg[4][3], regN[4];
   int gx, gy, i, j, total = 0, transp = 0, crom = 0, pele = 0;

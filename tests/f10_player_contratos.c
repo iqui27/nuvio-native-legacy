@@ -1114,6 +1114,8 @@ int main(void) {
 /* =========================================================================
  * MODO 3: src/travaui.c hook P-23 T41 (540,276 . 840x529, 3 acoes 66px, licenca)
  * ========================================================================= */
+float plrui_apoio(float al) { return al; }
+void plrui_sombra_texto(float x, float y, float w, float h, float a) { (void)x; (void)y; (void)w; (void)h; (void)a; }
 void plrui_folha_leitura(GfxRect r, float ra, float a) { (void)r; (void)ra; (void)a; }
 void abrecine_acordou(AbreCine *c, int carregando) { (void)c; (void)carregando; }
 void glem_aviso_curto(const char *t) { (void)t; }

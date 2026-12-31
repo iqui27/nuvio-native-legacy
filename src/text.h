@@ -3,6 +3,7 @@
 // rasterizacao de texto e cara e o conteudo aqui muda pouco.
 #ifndef NV_TEXT_H
 #define NV_TEXT_H
+#include <stdlib.h>
 #include <stddef.h>
 #include "gfx.h"
 #include "nv_tokens.h"
@@ -437,14 +438,19 @@ typedef enum {
   TXT_NFONTES
 } TxtEstilo;
 
+// D11 (decisao do dono, DESLIGADA): ano/duracao sob o cartaz sobe para 20 px
+// com NUVIO_D11_ANO20=1.
+static inline TxtEstilo txt_estilo_ano(TxtEstilo atual) {
+  return getenv("NUVIO_D11_ANO20") ? TXT_ILHA_TEXTO : atual;
+}
+
 // Faixa do tamanho de legenda em % (a mesma que TXT_LEG_50..TXT_LEG_300
 // codifica de 10 em 10). Unica fonte dos limites: quem grava, quem cicla,
 // quem desenha e a segunda legenda clampeiam por aqui.
 #define TXT_LEG_PCT_MIN 50
 #define TXT_LEG_PCT_MAX 300
 
-// w/h em unidades de layout. pw/ph = tamanho da textura em pixels, preenchido
-// so para linhas da camada ampliada (gfx_escala); 0 no caminho normal.
+// w/h em unidades de layout. pw/ph = tamanho da linha rasterizada em pixels.
 // tex indica uma linha valida; o atlas pode devolver um identificador interno.
 // Linha pedida e ainda sem textura (orcamento do quadro): tex 0 com w/h ja certos.
 // corR..corB: a cor pedida, aplicada ao desenhar quando `tinta` (a textura e branca).

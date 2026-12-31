@@ -646,7 +646,7 @@ static void foto(GfxRect r, const char *url, float raio, float a) {
   float k = arte_chega(url, t != 0, SDL_GetTicks());
   if (k < 1) {
     cor(r, raio, NV_C_SOLID_INFO, a);
-    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
+    gfx_luz_canto(r, gfx_raio_px(r, raio), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
   }
   if (t) {
     gfx_tex_aspect_atual = tex_aspecto(url);

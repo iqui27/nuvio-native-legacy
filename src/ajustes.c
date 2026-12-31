@@ -4590,7 +4590,8 @@ float ajustes_tamanho_ui(void) {
   // le como 100% ate a migracao em memoria rodar.
   return tamanhoUi115Versado() ? 1.15f : 1.0f;
 #else
-  (void)tamanhoUiAutomatico; return 1.0f;
+  (void)tamanhoUiAutomatico;
+  return ui_size_d12(getenv("NUVIO_D12_TV"));   // sem a variavel: 1,0 (D12)
 #endif
 }
 static void tamanhoUiTpkMigrar(void) {

@@ -1893,15 +1893,8 @@ static float listaVisivel(void) {
 }
 
 static float molaIlha(float *v, float x, float alvo, float dt) {
-  int k;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = SP_MOLA_W * SP_MOLA_W * (alvo - x) - 2.0f * SP_MOLA_Z * SP_MOLA_W * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
-  return x;
+  return anim_mola_ilha(v, x, alvo, dt, SP_MOLA_W, SP_MOLA_Z);
 }
 
 // A resposta nova pode entrar? Com resultado e com o TMDB (que ordena), ou depois

@@ -486,6 +486,39 @@ int main(void) {
     ok(nv_textura_viva.ok && !nv_textura_viva.fraca,
        "recorte com grao: fica o material da arte"); }
 
+  // [8b] A MESMA arte em larguras diferentes: a cor e a tinta nao podem mudar.
+  // Azul com fios vermelhos de 4 px bem onde caiam os 32 pontos da grade antiga:
+  // a 1280 e 640 ela lia so vermelho; a 212 e 160, a mistura.
+  { static const int L[] = { 1280, 640, 212, 160 };
+    static unsigned char cheia[1280 * 720 * 4], menor[1280 * 720 * 4];
+    CorvivaPaleta ref, pl;
+    CorvivaTokens tr, tl;
+    int i, x, y;
+    for (y = 0; y < 720; y++) for (x = 0; x < 1280; x++) {
+      unsigned char *q = cheia + (y * 1280 + x) * 4;
+      int fio = x % 40 >= 19 && x % 40 < 23;
+      q[0] = fio ? 230 : 40; q[1] = fio ? 40 : 90; q[2] = fio ? 40 : 190; q[3] = 255;
+    }
+    ok(corviva_extrair(cheia, 1280, 720, 1280 * 4, &ref) == 1 && ref.acento[2] > ref.acento[0],
+       "largura: a cor que domina a arte e o azul");
+    corviva_tokens(ref.acento, &tr);
+    for (i = 1; i < 4; i++) {
+      int w = L[i], h = 720 * w / 1280, sx, sy, k;
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+        int x0 = x * 1280 / w, x1 = (x + 1) * 1280 / w, y0 = y * 720 / h, y1 = (y + 1) * 720 / h, n = (x1 - x0) * (y1 - y0);
+        for (k = 0; k < 4; k++) {
+          int s = 0;
+          for (sy = y0; sy < y1; sy++) for (sx = x0; sx < x1; sx++) s += cheia[(sy * 1280 + sx) * 4 + k];
+          menor[(y * w + x) * 4 + k] = (unsigned char)((s + n / 2) / n);
+        }
+      }
+      ok(corviva_extrair(menor, w, h, w * 4, &pl) == 1, "largura: tem cor");
+      corviva_tokens(pl.acento, &tl);
+      snprintf(m, sizeof m, "largura %d contra 1280: mesma tinta, acento %.2f %.2f %.2f (ref. %.2f %.2f %.2f)", w,
+               pl.acento[0], pl.acento[1], pl.acento[2], ref.acento[0], ref.acento[1], ref.acento[2]);
+      ok(tl.tintaBranca == tr.tintaBranca && igual3(pl.acento, ref.acento, 0.03f), m);
+    } }
+
   // [9] corviva.txt: o arranque seguinte ja nasce com a cor da ultima cena.
   corviva_zerar();
   corviva_anotar("https://arte/azul", &azul);
