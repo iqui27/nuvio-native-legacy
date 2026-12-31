@@ -3468,7 +3468,7 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     if (!sense_marca_desenhar(&barraLuz, m, ajustes_animacoes_reduzidas(), a)) marcaSense(m, a);
   }
   else {
-    unsigned tok = washEst == 1 ? NV_C_GREEN : washEst == 2 ? NV_C_STATUS_RED : NV_C_AMBER;
+    unsigned tok = washEst == 1 ? NV_C_PRESSURE_OK : washEst == 2 ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN;
     const char *ico = washEst == 1 ? "aj_check" : washEst == 2 ? "aj_minus" : "aj_undo-2";
     GfxRect aro = { r.x + 8.0f, cy - 17.0f, 34.0f, 34.0f }, selo = { r.x + 26.0f, cy, 20.0f, 20.0f };
     gfx_anel(aro, 0.5f, 2.0f, GFX_TOK_RGB(tok), 0.92f * a);
@@ -4377,7 +4377,7 @@ static unsigned diagCorNo(const SenseBloco *bl, int n, int *estadoOut) {
     if (!strcmp(bl->fatos[f][0], "est") && strlen(bl->fatos[f][1]) > (size_t)(2 * n)) {
       int e = bl->fatos[f][1][2 * n] - '0';
       if (estadoOut) *estadoOut = e == 1 || e == 2 ? e : 0;
-      return e == 1 ? NV_C_GREEN : e == 2 ? NV_C_AMBER : NV_C_GLASS_MUT;
+      return e == 1 ? NV_C_PRESSURE_OK : e == 2 ? NV_C_PRESSURE_WARN : NV_C_GLASS_MUT;
     }
   int temSessaoEstrutural = 0;
   if (bl) {
@@ -4396,7 +4396,7 @@ static unsigned diagCorNo(const SenseBloco *bl, int n, int *estadoOut) {
     if (n == 0 && (strContemCI(det, "online") || strContemCI(det, "conectad") ||
                    strContemCI(det, "mb/s"))) {
       if (estadoOut) *estadoOut = 1;
-      return NV_C_GREEN;
+      return NV_C_PRESSURE_OK;
     }
     if (estadoOut) *estadoOut = 0;
     return NV_C_GLASS_MUT;
@@ -4409,10 +4409,10 @@ static unsigned diagCorNo(const SenseBloco *bl, int n, int *estadoOut) {
       strContemCI(det, "falh") || strContemCI(det, "erro") ||
       strContemCI(det, "timeout") || strContemCI(det, "offline") || n == 2) {
     if (estadoOut) *estadoOut = 2;
-    return NV_C_AMBER;
+    return NV_C_PRESSURE_WARN;
   }
   if (estadoOut) *estadoOut = 1;
-  return NV_C_GREEN;
+  return NV_C_PRESSURE_OK;
 }
 
 // V0kx8c/padeP/wQKcx: cadeia rede → resposta da fonte → reproducao, com o
@@ -4692,7 +4692,7 @@ static void desenharEscutaCompacta(float a) {
     largEm = ag ? ag : 1u; wt = larg; }
   /* 17 ate o fio, 9 ate a vaga da hora; dai em diante, a capsula em repouso */
   w = 50.0f + wt + (rel ? 26.0f + wh + REL_COLA + REL_PAD : 18.0f);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.54f * a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W / gfx_escala(), NV_TELA_H / gfx_escala() }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.54f * a);
   r = (GfxRect){ 0, c.y, c.w + (w - c.w) * u, c.h };
   r.x = c.x + c.w - r.w; yc = r.y + r.h * 0.5f;
   gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 5.0f, 18.0f, corPx(0, 0, 0, 0.25f * a));
@@ -4988,7 +4988,8 @@ void senseui_desenhar(Uint32 agora) {
   ponteiro_camada();
 
   // Escuta compacta (O1-01): a pilula do relogio cresce para a esquerda.
-  if (escutaCompacta()) { desenharEscutaCompacta(a); return; }
+  // Ela mede pelo relogio, que fala na camada da ilha.
+  if (escutaCompacta()) { float ant = gfx_escala_entrar(); desenharEscutaCompacta(a); gfx_escala_sair(ant); return; }
 
   GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
   if (S.daPausa) psFundo(tela, a);
@@ -5000,6 +5001,7 @@ void senseui_desenhar(Uint32 agora) {
   float conteudoA = 1.0f, campoA = 1.0f;
   if (formaP < 0.999f && !daDock) {
     GfxRect il = ilha_relogio_repouso();
+    { const float k = gfx_escala_ui() / gfx_escala(); il.x *= k; il.y *= k; il.w *= k; il.h *= k; }   // da camada da ilha para a daqui
     if (il.w > 1.0f) stage = (GfxRect){ anim_mistura(il.x, stage.x, formaP), anim_mistura(il.y, stage.y, formaP),
                                         anim_mistura(il.w, stage.w, formaP), anim_mistura(il.h, stage.h, formaP) };
     stageW = stage.w; stageH = stage.h;

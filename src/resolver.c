@@ -2293,7 +2293,7 @@ static void etapas(float y, int atual, float a) {
           snprintf(info, sizeof info, i18n("%s respondeu"), fonteDiag.origem);
           detalhe = info;
         }
-        if (ff.addonsMudos) { cor = NV_C_AMBER; icone = TESTE[t].icone; }
+        if (ff.addonsMudos) { cor = NV_C_PRESSURE_WARN; icone = TESTE[t].icone; }
       }
     }
     if (i != 4) sense_cor((GfxRect){ x + 76, y + 267, 194, 2 }, 0, cor, (i < atual ? 0.42f : 0.12f) * a);
@@ -2322,7 +2322,7 @@ static void grafico_rede(float a) {
             (ajustes_vidro() ? 0.7f : 1.0f) * a);
   sense_texto(TXT_PAPEL_CAPTION, i18n("Velocidade nos últimos 2 minutos"), x, r.y + 32, 510, NV_C_GLASS_FG_66, a);
   if (serie.paradas) {
-    sense_cor((GfxRect){ r.x + 743, r.y + 27, 8, 8 }, 0.5f, NV_C_AMBER, a);
+    sense_cor((GfxRect){ r.x + 743, r.y + 27, 8, 8 }, 0.5f, NV_C_PRESSURE_WARN, a);
     sense_texto(TXT_PAPEL_CAPTION, i18n("Pausou para encher o buffer"), r.x + 760, r.y + 32, 232, NV_C_GLASS_FG_66, a);
   }
   if (!medidas) sense_texto(TXT_PAPEL_BODY, i18n("Informação indisponível"), x, r.y + 107, 935, NV_C_GLASS_FG_66, a);
@@ -2331,7 +2331,7 @@ static void grafico_rede(float a) {
     if (!serie.mbps[i] && !serie.pausas[i]) continue;
     float h = fmaxf(4, 98.0f * serie.mbps[i] / maximo);
     sense_cor((GfxRect){ x + 40 * i, base - h, 31, h }, fminf(0.5f, 4 / h),
-              serie.pausas[i] ? NV_C_AMBER : NV_C_SENSE_BLUE, a);
+              serie.pausas[i] ? NV_C_PRESSURE_WARN : NV_C_SENSE_BLUE, a);
   }
   if (ff.fonteMbps > 0) {
     char meta[96];
@@ -2370,7 +2370,7 @@ static void causa_rede(float a) {
     float x = ox + 264 + i * 480;
     int t = i == 1 ? RES_T_FONTE : RES_T_TV;
     int medido = i == 1 ? fonteDiag.latencia > 0 : fonteDiag.quadrosPerdidos == 0;
-    unsigned cor = !i ? NV_C_AMBER : medido || res.estado[t] == RES_OK ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_45;
+    unsigned cor = !i ? NV_C_PRESSURE_WARN : medido || res.estado[t] == RES_OK ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_45;
     if (i != 2) sense_cor((GfxRect){ x + 76, oy + 601, 395, 1 }, 0, NV_C_GLASS_DIVIDER, a);
     no_etapa(x, oy + 569, icones[i], cor, NV_C_GLASS_FG, a);
     sense_texto(TXT_PAPEL_BODY_L_STRONG, nomes[i], x, oy + 659, 420, NV_C_GLASS_FG, a);
@@ -2429,7 +2429,7 @@ static void veredito_curto(float a) {
   const char *valores[] = { rede, fontes, fatos.tvMotivo[0] ? fatos.tvMotivo : i18n(FT_NAO_TESTADO) };
   for (int i = 0; i < 3; i++) {
     float x = ox + 264 + 348 * i;
-    unsigned cor = i == 1 ? NV_C_STATUS_RED : i == 0 ? NV_C_GREEN : NV_C_GLASS_FG_45;
+    unsigned cor = i == 1 ? NV_C_PRESSURE_CRIT : i == 0 ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_45;
     sense_cor((GfxRect){ x, oy + 541, 10, 10 }, 0.5f, cor, a);
     TxtLinha l = txt_linha_corta(TXT_G18M, nomes[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 130);
     txt_desenhar_alpha(l, x + 22, oy + 546 - l.h * 0.5f, 0.66f * a);
@@ -2647,6 +2647,6 @@ void resolver_desenhar(Uint32 agora) {
     if (sai > 0.002f && cena_repete(velha.fase)) desenhar_velha(a * sai, agora);
     desenhar_fase(a * entra, agora);
   }
-  if (folhaVoz) companionui_busca_desenhar(agora, a);
   gfx_escala_sair(escAnt);
+  if (folhaVoz) companionui_busca_desenhar(agora, a);   // mede em px reais, como no Explorar
 }

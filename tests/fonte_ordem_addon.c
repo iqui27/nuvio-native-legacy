@@ -152,6 +152,7 @@ void debrid_dica_fonte(const char *h, int i, const char *a, const char *f) { (vo
 int p2p_ativo(void) { return 0; }
 const char *ajustes_p2p_url(void) { return ""; }
 float gfx_escala_ui(void) { return 1; }
+float gfx_escala_txt(void) { return 1.0f; }
 // GCC mantém os medidores da folha nesta unidade mesmo sem abrir o desenho.
 float gfx_escala(void) { return 1; }
 float gfx_escala_entrar(void) { return 1; }

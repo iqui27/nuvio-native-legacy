@@ -1,12 +1,12 @@
 /* Fluxo 05 · Gerenciar fontes (S-15), Remover (J-07), dados da fonte (J-06),
  * Categorias visiveis (S-21) e Guia XMLTV (S-17 a S-19): linhas a esquerda e, na vitrine, do que a fonte e feita. As acoes
  * sao as de sources_activate (guiasetup.inc). Incluido por guiav5ui.c. */
-#define FN_X 56.0f
-#define FN_W 728.0f
-#define FN_VIS 3          /* fontes a vista; as outras rolam */
+#define FN_X PR_X
+#define FN_W PR_W
+#define FN_VIS (gfx_escala_txt()<1?4:3)          /* fontes a vista; as outras rolam */
 #define FN_CATS 205       /* linha «Categorias visiveis» */
-#define FN_CAT 60         /* 60..67: linhas da folha de categorias */
-#define FN_CAT_VIS 8
+#define FN_CAT 60         /* 60..68: linhas da folha de categorias */
+#define FN_CAT_VIS (gfx_escala_txt()<1?9:8)
 
 static int fn_pagina(void){
   if(!g5p_ativo())return 0;
@@ -87,7 +87,7 @@ static void fn_gerenciar(void){
   if(fn_fonte_foco()>=nf)focus=nf?100:0;
   int sel=fn_fonte_foco();
   pr_topo(i18n("Gerenciar fontes"));
-  float y=232;static float abre[FN_VIS];static unsigned visto;int novo=g5_quadro_seq-visto>2||gv_reduzir_movimento();visto=g5_quadro_seq;
+  float y=232+PR_DY;static float abre[4];static unsigned visto;int novo=g5_quadro_seq-visto>2||gv_reduzir_movimento();visto=g5_quadro_seq;
   gd_tx(GD_PAPEL(16,600),i18n("Fontes"),NV_C_GLASS_FG_66,FN_X,y,FN_W);
   if(nf>FN_VIS){snprintf(v,sizeof v,i18n("%d–%d de %d"),sources_offset+1,sources_offset+FN_VIS,nf);gd_tx(GD_PAPEL(16,600),v,NV_C_GLASS_FG_66,FN_X+FN_W-gd_larg(GD_PAPEL(16,600),v),y,200);}
   y+=27;
@@ -117,7 +117,7 @@ static void fn_gerenciar(void){
   int tot,ocu=fn_ocultas(&tot);char a1[24];snprintf(a1,sizeof a1,"%s",gd_int(tot-ocu));
   snprintf(v,sizeof v,i18n("%s de %s"),a1,gd_int(tot));
   gf_linha(FN_CATS,"aj_folder",i18n("Categorias visíveis"),NULL,v,GF_SETA,FN_X,y,FN_W);
-  if(message[0])gd_tx(GD_PAPEL(20,500),message,NV_C_STATUS_RED,FN_X,y+76,FN_W);
+  if(message[0])gd_tx(GD_PAPEL(20,500),message,NV_C_PRESSURE_CRIT,FN_X,y+76,FN_W);
 
   static int f0;if(!sem_foco)f0=focus;
   const char *chave="";float claro=1;t[0]=e[0]=0;
@@ -138,7 +138,7 @@ static void fn_gerenciar(void){
     snprintf(t,sizeof t,"%s",i18n(tt));snprintf(e,sizeof e,"%s",i18n(te));
   }
   static float cl=1;cl=gv_reduzir_movimento()?claro:cl+(claro-cl)*(1-expf(-gv_dt*14));
-  fn_vitrine((GfxRect){PR_VX,232,1040,585},chave,NULL,cl);
+  fn_vitrine(PR_VIT,chave,NULL,cl);
   pr_legenda(t,e,0);
 }
 
@@ -160,7 +160,7 @@ static void fn_categorias(void){
   gfx_opacidade_grupo=og*anim_clamp((t-.2f)/.8f,0,1);
   if(tot){
     GuiaCategoria *c=&sources_categories[fc_sel];int n=fc_canais(c);char e[240];
-    fn_vitrine((GfxRect){96,150,1040,585},"",c->nome,1);
+    fn_vitrine(GV_VIT,"",c->nome,1);
     if(c->oculta)snprintf(e,sizeof e,"%s",i18n("Escondida da grade, dos Cartões e da busca."));
     else if(n>1)snprintf(e,sizeof e,i18n("%s canais aparecem na grade, nos Cartões e na busca."),gd_int(n));
     else snprintf(e,sizeof e,"%s",i18n("Aparece na grade, nos Cartões e na busca."));
@@ -170,19 +170,19 @@ static void fn_categorias(void){
   GfxRecorteAnt clip=pr_folha(t,147+72.0f*(float)(vis?vis:1)-8+28-31,i18n("Categorias visíveis"),&og);
   int reg=gv_reg;if(t<.6f)gv_reg=0;
   snprintf(a1,sizeof a1,"%s",gd_int(tot-ocu));snprintf(b,sizeof b,i18n("%s de %s visíveis"),a1,gd_int(tot));
-  gd_tx(GD_PAPEL(16,600),b,NV_C_GLASS_FG_66,1260,120,400);
-  if(tot>vis){snprintf(b,sizeof b,"%d–%d",fc_top+1,fc_top+vis);gd_tx(GD_PAPEL(16,600),b,NV_C_GLASS_FG_66,1844-gd_larg(GD_PAPEL(16,600),b),120,200);}
+  gd_tx(GD_PAPEL(16,600),b,NV_C_GLASS_FG_66,PR_FX+28,120,400);
+  if(tot>vis){snprintf(b,sizeof b,"%d–%d",fc_top+1,fc_top+vis);gd_tx(GD_PAPEL(16,600),b,NV_C_GLASS_FG_66,PR_DIR-28-gd_larg(GD_PAPEL(16,600),b),120,200);}
   if(gv_reduzir_movimento()){fc_rol=(float)fc_top;fc_rol_v=0;}else fc_rol=gd_rolar(&fc_rol_v,fc_rol,(float)fc_top);
   int anda=fabsf(fc_rol-(float)fc_top)>.002f,rg=gv_reg;GfxRecorteAnt cl={0};
-  if(anda)cl=gfx_recorte_dentro(1240,143,624,72*FN_CAT_VIS);
+  if(anda)cl=gfx_recorte_dentro(PR_FX+8,143,624,72*FN_CAT_VIS);
   for(int i=(int)floorf(fmaxf(0,fc_rol));i<tot&&i<(int)ceilf(fc_rol)+FN_CAT_VIS;i++){
     GuiaCategoria *c=&sources_categories[i];int j=i-fc_top,dentro=j>=0&&j<FN_CAT_VIS,n=fc_canais(c);
     if(n==1)snprintf(b,sizeof b,"%s",i18n("1 canal"));else if(n)snprintf(b,sizeof b,i18n("%s canais"),gd_int(n));else snprintf(b,sizeof b,"%s",c->conta);
     gv_reg=rg&&dentro;
-    gf_linha(dentro?FN_CAT+j:0,"aj_folder",group_label(c->nome),b,NULL,c->oculta?GF_DESLIGA:GF_LIGA,1260,147+((float)i-fc_rol)*72,584);
+    gf_linha(dentro?FN_CAT+j:0,"aj_folder",group_label(c->nome),b,NULL,c->oculta?GF_DESLIGA:GF_LIGA,PR_FX+28,147+((float)i-fc_rol)*72,584);
   }
   gv_reg=rg;if(anda)gfx_recorte_voltar(cl);
-  if(!tot)gd_tx(GD_BODYL,i18n("Nenhuma categoria"),NV_C_GLASS_FG_66,1260,163,584);
+  if(!tot)gd_tx(GD_BODYL,i18n("Nenhuma categoria"),NV_C_GLASS_FG_66,PR_FX+28,163,584);
   gv_reg=reg;gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
 }
 
@@ -202,27 +202,28 @@ static void fn_xmltv_passo(void){
   fx.estado=epg_fim_url(draft.xmltv)>0?2:3;focus=50;gv_snap_force=1;
 }
 static void fn_xmltv(void){
+  float dy=PR_DY;
   fn_xmltv_passo();
   pr_topo(i18n("Adicionar guia XMLTV"));
   int com,tot;fn_cobertura(&com,&tot);char t[200],e[260],c0[24];int est=fx.estado,pct=tot?(int)(100.0f*(float)com/(float)tot+.5f):0;
-  gd_tx(GD_PAPEL(18,500),i18n("Link do guia"),NV_C_GLASS_FG_88,FN_X,232,FN_W);
-  gd_cor((GfxRect){FN_X,262,FN_W,60},16,NV_C_GLASS_KEY,1);
+  gd_tx(GD_PAPEL(18,500),i18n("Link do guia"),NV_C_GLASS_FG_88,FN_X,232+dy,FN_W);
+  gd_cor((GfxRect){FN_X,262+dy,FN_W,60},16,NV_C_GLASS_KEY,1);
   {const char *s=draft.xmltv;TxtEstilo es=GD_PAPEL(22,500);   /* link comprido mostra o fim */
    if(s[0])while(*s&&gd_larg(es,s)>FN_W-40){s++;while(((unsigned char)*s&0xC0)==0x80)s++;}
-   gd_tx(es,s[0]?s:i18n("Nenhum link ainda"),s[0]?NV_C_GLASS_FG:NV_C_GLASS_FG_66,FN_X+20,279,FN_W-40);}
+   gd_tx(es,s[0]?s:i18n("Nenhum link ainda"),s[0]?NV_C_GLASS_FG:NV_C_GLASS_FG_66,FN_X+20,279+dy,FN_W-40);}
   const char *ti=est==1?"Verificando o guia…":est==2?"Guia adicionado":est==3?"Não foi possível ler o guia":draft.xmltv[0]?"Guia em uso":"Sem guia extra";
   const char *te=est==1?"Lendo os horários e comparando com seus canais.":est==2?"Ele será atualizado junto com suas fontes.":est==3?"Confira o link e tente de novo.":draft.xmltv[0]?"Atualiza junto com suas fontes.":"Cole o link que o seu provedor enviou.";
   gd_cor((GfxRect){FN_X,342,56,56},17,NV_C_GLASS_SEG,1);
   if(est==1)plrui_anel_solto(FN_X+28,370,13,SDL_GetTicks(),.9f);
-  else gd_icone(est==3?"aj_triangle-alert":est==2||draft.xmltv[0]?"aj_check":"aj_calendar",FN_X+14,356,28,est==3?NV_C_HOME21_C_F3C27A:est==2?NV_C_MINT:NV_C_GLASS_FG);
+  else gd_icone(est==3?"aj_triangle-alert":est==2||draft.xmltv[0]?"aj_check":"aj_calendar",FN_X+14,356,28,est==3?NV_C_HOME21_C_F3C27A:est==2?NV_C_PRESSURE_OK:NV_C_GLASS_FG);
   gd_tx(GD_PAPEL(24,700),i18n(ti),NV_C_TEXT_PRIMARY,FN_X+74,342,FN_W-74);
   gd_tx(GD_PAPEL(20,400),i18n(te),NV_C_GLASS_FG_88,FN_X+74,375,FN_W-74);
   float x=FN_X;
-  if(est==1)gf_pilula(50,"aj_x",i18n("Cancelar"),x,423);
-  else if(est==2)gf_pilula(50,"aj_check",i18n("Concluir"),x,423);
-  else if(est==3){x+=gf_pilula(50,"aj_rotate-cw",i18n("Tentar novamente"),x,423);gf_pilula(51,"aj_pencil",i18n("Editar link"),x,423);}
-  else{x+=gf_pilula(50,"aj_pencil",i18n(draft.xmltv[0]?"Editar link":"Colar o link"),x,423);if(draft.xmltv[0])gf_pilula(52,"aj_rotate-cw",i18n("Verificar agora"),x,423);}
-  fn_vitrine((GfxRect){PR_VX,232,1040,585},"",NULL,1);
+  if(est==1)gf_pilula(50,"aj_x",i18n("Cancelar"),x,423+dy);
+  else if(est==2)gf_pilula(50,"aj_check",i18n("Concluir"),x,423+dy);
+  else if(est==3){x+=gf_pilula(50,"aj_rotate-cw",i18n("Tentar novamente"),x,423+dy);gf_pilula(51,"aj_pencil",i18n("Editar link"),x,423+dy);}
+  else{x+=gf_pilula(50,"aj_pencil",i18n(draft.xmltv[0]?"Editar link":"Colar o link"),x,423+dy);if(draft.xmltv[0])gf_pilula(52,"aj_rotate-cw",i18n("Verificar agora"),x,423+dy);}
+  fn_vitrine(PR_VIT,"",NULL,1);
   if(est==1){snprintf(t,sizeof t,"%s",i18n("Procurando seus canais"));snprintf(e,sizeof e,i18n("%d%% já têm horários. O novo guia completa o que falta."),pct);}
   else if(est==2){
     snprintf(c0,sizeof c0,"%s",gd_int(fx.com0));
@@ -344,7 +345,7 @@ static void fn_folha_da_fonte(void){
   if(i>=0){
     static float cl=1;float claro=remover&&focus==FA_ID+1?.35f:1;
     cl=gv_reduzir_movimento()?claro:cl+(claro-cl)*(1-expf(-gv_dt*14));
-    fn_vitrine((GfxRect){96,150,1040,585},f.chave,NULL,cl);
+    fn_vitrine(GV_VIT,f.chave,NULL,cl);
     if(remover){
       snprintf(tt,sizeof tt,i18n("Remover %s?"),f.nome);
       snprintf(e,sizeof e,i18n("%s canais saem desta TV. As outras fontes continuam."),gd_int(f.canais));
@@ -358,13 +359,13 @@ static void fn_folha_da_fonte(void){
   GfxRecorteAnt clip=pr_folha(t,120+72.0f*(float)n-8+28-31,i18n(remover?"Remover":"Editar"),&og);
   int reg=gv_reg;if(t<.6f)gv_reg=0;
   if(remover){
-    gf_linha(FA_ID,"aj_undo-2",i18n("Manter a fonte"),NULL,NULL,GF_NADA,1260,120,584);
-    gf_linha(FA_ID+1,"aj_trash-2",i18n("Remover desta TV"),NULL,NULL,GF_NADA,1260,192,584);
+    gf_linha(FA_ID,"aj_undo-2",i18n("Manter a fonte"),NULL,NULL,GF_NADA,PR_FX+28,120,584);
+    gf_linha(FA_ID+1,"aj_trash-2",i18n("Remover desta TV"),NULL,NULL,GF_NADA,PR_FX+28,192,584);
   }else for(int l=0;l<n;l++){
     int c=fe_campo(l);float y=120+72.0f*(float)l;
-    if(c<0)gf_linha(FA_ID+l,"aj_check",i18n("Salvar"),NULL,NULL,GF_NADA,1260,y,584);
+    if(c<0)gf_linha(FA_ID+l,"aj_check",i18n("Salvar"),NULL,NULL,GF_NADA,PR_FX+28,y,584);
     else gf_linha(FA_ID+l,c==FE_NOME?"aj_pencil":c==FE_SEGREDO?"aj_key-round":c==FE_ENDERECO?(fe.tipo==FE_XTREAM||fe.tipo==FE_STALKER?"aj_server":"aj_link"):fe.tipo==FE_M3U?"aj_calendar":"aj_user-round",
-      i18n(fe_rotulo(c)),fe_mostra(c,b,sizeof b),NULL,GF_SETA,1260,y,584);
+      i18n(fe_rotulo(c)),fe_mostra(c,b,sizeof b),NULL,GF_SETA,PR_FX+28,y,584);
   }
   gv_reg=reg;gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
 }

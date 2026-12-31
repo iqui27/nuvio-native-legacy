@@ -1,4 +1,6 @@
 // Studio de avatares v1 (OPa2d · 1920x1080): editor 6 indices + rodape.
+#define NV_TXT_TELA   // antes dos headers: NV_TELA_W/H medem a tela virtual
+#include "escala.h"
 #include "avatar_studio.h"
 #include "avatar_kit.h"
 #include "avatar_store.h"
@@ -812,8 +814,8 @@ static void desenharMobile(float a) {
   if (erroSalvar) {
     TxtLinha err = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG,
                                          i18n("Não foi possível salvar o avatar."),
-                                         GFX_TOK_BYTES(NV_C_STATUS_RED), 255, colW);
-    txt_desenhar_alpha(err, cx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_STATUS_RED));
+                                         GFX_TOK_BYTES(NV_C_PRESSURE_CRIT), 255, colW);
+    txt_desenhar_alpha(err, cx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_PRESSURE_CRIT));
     ny += (float)err.h + 12.0f;
   }
 
@@ -914,8 +916,7 @@ static void desenharMobile(float a) {
   }
 }
 
-void avatar_studio_desenhar(Uint32 agora) {
-  (void)agora;
+static void desenharStudio(void) {
   if (aberto && modo3D) { desenharStudio3D(); return; }
   if (!aberto || animEntrada < 0.004f) return;
 
@@ -928,6 +929,8 @@ void avatar_studio_desenhar(Uint32 agora) {
     return;
   }
 
+  float oxReal = NV_LAYOUT_REAL_W > NV_TELA_BASE_W ? (NV_LAYOUT_REAL_W - NV_TELA_BASE_W) * 0.5f : 0.0f;
+  float oyReal = NV_LAYOUT_REAL_H > NV_TELA_BASE_H ? (NV_LAYOUT_REAL_H - NV_TELA_BASE_H) * 0.5f : 0.0f;
   float ox = NV_TELA_W > NV_TELA_BASE_W ? (NV_TELA_W - NV_TELA_BASE_W) * 0.5f : 0.0f;
   float oy = NV_TELA_H > NV_TELA_BASE_H ? (NV_TELA_H - NV_TELA_BASE_H) * 0.5f : 0.0f;
 
@@ -943,7 +946,7 @@ void avatar_studio_desenhar(Uint32 agora) {
   }
 
   // Logo Nuvio em (64, 52, 64, 64).
-  logoapp_marca((GfxRect){ ox + ST_LOGO_X, oy + ST_LOGO_Y, ST_LOGO_LADO, ST_LOGO_LADO }, a);
+  logoapp_marca((GfxRect){ ANC(oxReal + ST_LOGO_X), ANC(oyReal + ST_LOGO_Y), ST_LOGO_LADO, ST_LOGO_LADO }, a);
 
   // --- Coluna esquerda (x=120, y=218, w=700) ---
   float esqX = ox + ST_ESQ_X;
@@ -984,8 +987,8 @@ void avatar_studio_desenhar(Uint32 agora) {
   if (erroSalvar) {
     TxtLinha err = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG,
                                          i18n("Não foi possível salvar o avatar."),
-                                         GFX_TOK_BYTES(NV_C_STATUS_RED), 255, ST_ESQ_W - 24.0f);
-    txt_desenhar_alpha(err, esqCx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_STATUS_RED));
+                                         GFX_TOK_BYTES(NV_C_PRESSURE_CRIT), 255, ST_ESQ_W - 24.0f);
+    txt_desenhar_alpha(err, esqCx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_PRESSURE_CRIT));
   }
 
   // --- Coluna direita (x=946, y=99, w=860) ---
@@ -1076,6 +1079,17 @@ void avatar_studio_desenhar(Uint32 agora) {
     desenharBotaoRodape(i, btn, acoes[i], a, 0);
     x += btn.w + ST_RODAPE_GAP;
   }
+}
+
+// Interface abaixo de 100%: o Studio inteiro encolhe. So o desenho mede a tela (evento e
+// atualizacao andam por linha e coluna). No toque e acima de 100% fica como era.
+void avatar_studio_desenhar(Uint32 agora) {
+  (void)agora;
+  float ant = gfx_escala(), k = gfx_escala_txt();
+  gfx_escala_sair(1.0f);
+  if (k < 1.0f && !studioEhMobile()) gfx_escala_sair(k);
+  desenharStudio();
+  gfx_escala_sair(ant);
 }
 
 #include "avatar_studio_3d.inc"

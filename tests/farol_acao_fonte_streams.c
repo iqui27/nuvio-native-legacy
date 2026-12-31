@@ -77,6 +77,7 @@ const char *i18n(const char *s) { return s; }
 unsigned player_recarregar_contexto(void) { return 0; }
 int player_recarregar_fonte(unsigned c) { (void)c; return 0; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
 int partes_disponivel(void) { return 0; }
 
 int debrid_ativo(void) { return 1; }

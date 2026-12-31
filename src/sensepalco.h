@@ -106,7 +106,7 @@ static inline void sense_palco_arte(GfxRect r, const char *pergunta, const char 
     centro = NV_C_SENSE_VIOLET;
     direita = NV_C_SENSE_MAGENTA;
   } else if (estado == SENSE_ERRO) {
-    esquerda = direita = NV_C_STATUS_RED;
+    esquerda = direita = NV_C_PRESSURE_CRIT;
     centro = NV_C_SENSE_VIOLET;
   }
   unsigned meio = estado == SENSE_ERRO ? NV_C_SENSE_VIOLET : NV_C_SENSE_BLUE;
@@ -144,7 +144,7 @@ static inline void sense_palco_arte(GfxRect r, const char *pergunta, const char 
     gfx_opacidade_grupo = ant;
   } else sense_cor(glifo, 0.5f, NV_C_SENSE_CYAN, a);
   if (estado == SENSE_ERRO || estado == SENSE_TESTANDO) {
-    unsigned tinta = estado == SENSE_ERRO ? NV_C_STATUS_RED : NV_C_SENSE_CYAN;
+    unsigned tinta = estado == SENSE_ERRO ? NV_C_PRESSURE_CRIT : NV_C_SENSE_CYAN;
     gfx_anel((GfxRect){ x + 15, cy - 16, 32, 32 }, 0.5f, 2, GFX_TOK_RGB(tinta), a);
     if (estado == SENSE_ERRO) {
       sense_cor(glifo, 0.5f, NV_C_GLASS_BG, a);

@@ -56,6 +56,7 @@ void lab_saida_filme(void) {
 #define player_fonte_url lab_url
 #define video_erro_texto lab_erro
 #define stream_folha_recarregar lab_recarregar
+#define player_inicio_motivo lab_motivo
 #include "../src/app.c"
 #undef addons_estado
 #undef stream_folha_aberta
@@ -65,6 +66,8 @@ AddEstado addons_estado(void);
 int stream_folha_aberta(void);
 
 static const char *filme = "tt7000001";
+static PlayMotivo motivoPlay;
+void lab_motivo(PlayMotivo m) { motivoPlay = m; }
 static int pedir, tocando, pronto, falhou, chamadas;
 static double retomada = -1;
 static unsigned parado;
@@ -438,6 +441,7 @@ int main(int argc, char **argv) {
     fonteFalhaPos = 120;
     vigiarFonteGuardada();
     assert(aguardandoFonte == 1 && !voltaAtiva && retomada == 120);
+    assert(motivoPlay == PM_FALHA);   // a carga seguinte diz por que veio
     assert(!fontevolta_pegar(filme, lab_conta(), lab_perfil(), SDL_GetTicks(), NULL));
     assert((fontesmortas_idade(&fontes[1]) >= 0) == (token && falhou));
     falhou = 0;

@@ -1,6 +1,9 @@
 // Fluxo 07 · O DIARIO (pranchas p0JDW, ZIiBV, BKDtz, W0UWj, jbsIz e RW7XS).
 // Incluido por src/diarioui.c, que guarda as regras (nota, tags, data, sono,
 // envio, cofre). Aqui moram a fita do mes e as tres paginas que saem do cartaz.
+// A pagina desenha na camada de texto (Interface a 90%); o fundo e a cena nao.
+#define NV_TXT_TELA
+#include "escala.h"
 #include "f07_fita.h"
 #include "notasfilmes.h"
 
@@ -14,7 +17,7 @@ __attribute__((weak)) const NotaFicha *nota_filme_ficha(const char *imdb) { (voi
 #define DF_BTN_H      PN_ACAO_H
 #define DF_BTN_N       4
 #define DF_CHIPS  (DF_N + 1)              // os filtros e a Sincronizacao
-#define DF_NOTA_X    531.0f
+#define DF_NOTA_X    (FITA_X + 435.0f)
 #define DF_CARTAZ_W  360.0f
 #define DF_CARTAZ_Y  226.0f
 
@@ -294,6 +297,7 @@ static void dfPasso(float dt, int red) {
   float riscos[31], rol;
   int nr;
   D.dt = dt;
+  TXT_INI();                              // a fita mede a mesma tela do desenho
   if (!D.texto.w) { D.texto = nv_mola(1, NV_MV_TEXTO); D.folha = nv_mola(0, NV_MV_CHEGAR); D.limite = nv_mola(0, NV_MV_LIMITE); }
   if (D.f.n) {
     rol = fita_diario(&D.f, D.fora, D.sel, alvo, riscos, &nr);
@@ -338,6 +342,7 @@ static void dfPasso(float dt, int red) {
     snprintf(D.cenaId, sizeof D.cenaId, "%s", D.f.v[D.vis].e.id);
     f07_cena_achar(D.cenaId, D.f.v[D.vis].poster, D.cenaUrl, sizeof D.cenaUrl, D.logo, sizeof D.logo);
   } else if (!D.f.n) D.cenaUrl[0] = D.logo[0] = 0;
+  TXT_FIM();
 }
 
 // -------------------------------------------------------------------- desenho
@@ -427,11 +432,11 @@ static void dfTexto(float a) {
   float cx = x;
   if (dur[0]) cx += escreverTokBruta(papelBodyL(), dur, NV_C_GLASS_FG_88, cx, y, 400.0f, a) + 20.0f;
   if (t->nota) {
-    gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_star", GFX_TOK_RGB(NV_C_STATUS_YELLOW), a);
+    gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_star", GFX_TOK_RGB(NV_C_PRESSURE_WARN), a);
     snprintf(s, sizeof s, "%s: %d", i18n("Sua nota"), t->nota);
-    cx += 34.0f + escreverTokBruta(papelBodyL(), s, NV_C_STATUS_YELLOW, cx + 34.0f, y, 400.0f, a) + 20.0f;
+    cx += 34.0f + escreverTokBruta(papelBodyL(), s, NV_C_PRESSURE_WARN, cx + 34.0f, y, 400.0f, a) + 20.0f;
   }
-  if (t->flags & DIARIO_F_CORACAO) gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_heart", GFX_TOK_RGB(NV_C_STATUS_RED), a);
+  if (t->flags & DIARIO_F_CORACAO) gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_heart", GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
 
   const NotaFicha *c = nota_filme_ficha(t->e.id);
   s[0] = 0;
@@ -551,7 +556,7 @@ static void dfNota(float v, float a, int ptr) {
     GfxRect r = { x + 84.0f * (float)n, 472.0f - h, 72.0f, h };
     float raio = 12.0f / r.h;
     if (raio > .5f) raio = .5f;
-    if (n < topo || (n && n == topo && S.notaLinha)) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_STATUS_YELLOW), (.42f + .05f * (float)n) * k * (1 - f));
+    if (n < topo || (n && n == topo && S.notaLinha)) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_PRESSURE_WARN), (.42f + .05f * (float)n) * k * (1 - f));
     else corTok(r, raio, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, k * (1 - f));
     pn_foco(r, PN_CARTAZ_R, k * pn_luz(f));
     if (n == topo || em || !n || n == 10) {
@@ -647,7 +652,7 @@ static void dfAcoes(float v, float a, int ptr) {
     if (f > .005f) {
       pn_foco(r, PN_CARTAO_R, ks * pn_luz(f));
     }
-    uint32_t tc = apagar ? NV_C_STATUS_RED : NV_C_GLASS_FG;
+    uint32_t tc = apagar ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG;
     float ir, ig, ib, ia, t2 = (float)pn_tinta255() / 255.0f, tx = r.x + 76.0f, ty = desc[0] && !curta ? r.y + 11.0f : r.y + (r.h - 33.0f) * .5f;
     tokRgba(tc, &ir, &ig, &ib, &ia);
     gfx_icone((GfxRect){ r.x + 24.0f, r.y + (r.h - 28.0f) * .5f, 28.0f, 28.0f }, ico,
@@ -696,7 +701,7 @@ static void dfSync(float v, float a, int ptr) {
   for (int i = 0; i < 3; i++, y += 140.0f) {
     GfxRect r = { x, y, 1130.0f, 124.0f };
     float ks = dfK(v, 1 + i) * a, f = !i ? pn_vivo(&S.syncFoco, 0, !semConta && !off && st.disponivel && (semConn || S.syncFoco == 1)) : 0;
-    unsigned cor = err[i] ? NV_C_STATUS_YELLOW : ligado[i] ? NV_C_STATUS_GREEN : NV_C_GLASS_FG_45;
+    unsigned cor = err[i] ? NV_C_PRESSURE_WARN : ligado[i] ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_45;
     const char *est = i18n(err[i] ? "Esperando" : ligado[i] ? "Ligado" : "Desligado");
     pn_placa(r, PN_CARTAO_R, 0, f, ks);
     float ti = anim_mistura(243.0f, (float)pn_tinta255(), f) / 255.0f;
@@ -709,10 +714,10 @@ static void dfSync(float v, float a, int ptr) {
     if (ptr && !i && st.disponivel && !semConta && !off) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, clickCofreSwitch, 0, 0);
   }
   k = dfK(v, 3) * a;
-  escreverTokBruta(papelTitle(), i18n("O que o Cofre guarda"), NV_C_GLASS_FG, 1320.0f, 290.0f, 504.0f, k);
+  escreverTokBruta(papelTitle(), i18n("O que o Cofre guarda"), NV_C_GLASS_FG, FITA_X + FITA_W - 504.0f, 290.0f, 504.0f, k);
   txt_bloco_corta_bruto(papelBodyL(), i18n("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima."),
-                        GFX_TOK_BYTES(NV_C_GLASS_FG), 1320.0f, 336.0f, 504.0f, 32.0f, k * GFX_TOK_A(NV_C_GLASS_FG_66), 5);
-  if (off) corpoSemRede(1320.0f, 520.0f, 504.0f, k);
+                        GFX_TOK_BYTES(NV_C_GLASS_FG), FITA_X + FITA_W - 504.0f, 336.0f, 504.0f, 32.0f, k * GFX_TOK_A(NV_C_GLASS_FG_66), 5);
+  if (off) corpoSemRede(FITA_X + FITA_W - 504.0f, 520.0f, 504.0f, k);
 
   const char *rot = i18n(off ? "Fechar" : semConta ? "Entrar" : "Sincronizar agora");
   const char *ico = off ? NULL : semConta ? "aj_log-in" : "aj_refresh-cw";
@@ -749,7 +754,7 @@ static void ptrDfDia(int z, int d) { (void)z; if (D.dia == d) dfDiasAbrir(d); el
 static void dfDias(float v, float a, int ptr) {
   int sem, idi = ajustes_idioma(), i = dfDoDia(D.dia), qtd = 0, eps = 0, seg = 0;
   char s[240], e[64];
-  float k = dfK(v, 0) * a, x = 1320.0f;
+  float k = dfK(v, 0) * a, x = FITA_X + FITA_W - 504.0f;
   diaSemanaEpoch(S.ano, S.mes, 1, &sem);
   escreverTokBruta(papelDisplay(), i18n("Diário"), NV_C_GLASS_FG_66, FITA_X, 58.0f, 600.0f, k);
   s[0] = 0;                               // so datas aproximadas: nenhum dia a contar
@@ -837,6 +842,7 @@ static void dfDesenhar(float a, int ptr) {
   f07_social_fundo_hub(a);
   // Na pagina a cena continua, mais escura: o titulo e o mesmo.
   f07_cena_desenhar(&D.cena, (S.folhaVisivel == FOLHA_SYNC || S.folhaVisivel == FOLHA_DIAS) && v > .3f ? "" : D.cenaUrl, 1.0f + .35f * v, D.dt, a);
+  TXT_INI();
   if (resto > .002f) {
     dfTopo(resto, ptr);
     if (D.f.n) { dfTexto(resto); dfBotoes(resto, ptr); }
@@ -849,4 +855,5 @@ static void dfDesenhar(float a, int ptr) {
     if (v > .002f) gfx_sem_transformar();
   }
   dfPagina(a);
+  TXT_FIM();
 }

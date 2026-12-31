@@ -39,7 +39,8 @@ static inline void fr_cor(GfxRect r, float raio, unsigned cor, float alfa) {
 
 static inline void fr_veu(float alfa) {
   unsigned cor = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-  fr_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, cor, alfa);
+  // A tela inteira na camada de quem chama (o Resolver liga a escala).
+  fr_cor((GfxRect){ 0, 0, NV_TELA_W / gfx_escala(), NV_TELA_H / gfx_escala() }, 0, cor, alfa);
 }
 
 static inline void fr_painel(GfxRect r, int folha, float alfa) {

@@ -62,6 +62,7 @@ const char *dethero_primario_rotulo(void) { return ""; }
 float dethero_primario_w(void) { return 0; }
 float dethero_sala_dy(int comProg) { return 0; }
 float dethero_sala_dy_atual(void) { return 0; }
+float dethero_acoes_y(void) { return 0; }
 void dethero_veus(float a) {  }
 int gfx_piso_copiar(void) { return 0; }
 unsigned gfx_piso_geracao(void) { return 0; }
@@ -151,6 +152,7 @@ float gfx_escala(void) { return 1.0f; }
 float gfx_escala_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float e) { (void)e; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
 void gfx_transformar(float x, float y, float s, float dx, float dy) { (void)x; (void)y; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; GfxRecorteAnt r = {0}; return r; }

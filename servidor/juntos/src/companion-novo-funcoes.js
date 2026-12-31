@@ -284,8 +284,8 @@ async function nCarregaTvsConta(forcar = false, pintar = true) {
 }
 function nStatusTvAtual() {
   const online = nAtivo() && st.wsStatus === "online" && st.snap?.tvOnline !== 0;
-  if (online) return { online: true, cls: "ok", rotulo: N.tvAtiva, detalhe: N.controlandoAgora };
   const info = statusCabecalho();
+  if (online) return { online: true, cls: "ok", rotulo: N.tvAtiva, detalhe: [info.txt, N.controlandoAgora].filter(Boolean).join(" · ") };
   let detalhe = info.txt || T.statusReconectando;
   if (!st.snap) detalhe = T.statusReconectando;
   else if (st.wsStatus === "substituido") detalhe = T.statusOutraAba;
@@ -302,8 +302,8 @@ function nTvsLocaisHtml() {
       const perfil = nAtivo() ? st.snap?.perfilNome : "";
       const detalhe = status.detalhe + (perfil ? " · " + fmt(N.perfilTv, { n: perfil }) : "");
       return '<div class="li nTvAtiva">' + ph("television-simple") +
-      '<div><b>' + esc(nome) + '</b><small>' + esc(detalhe) + '</small></div>' +
-        '<span class="nTag ' + status.cls + '">' + esc(status.rotulo) + '</span></div>';
+        '<div><b>' + esc(nome) + '</b><small id="nTvStatusAtual">' + esc(detalhe) + '</small></div>' +
+        '<span class="nTag ' + status.cls + '" id="nTvStatusTag">' + esc(status.rotulo) + '</span></div>';
     }
     const detalhe = N.salvaNesteCelular + (t.perfilNome ? " · " + fmt(N.perfilTv, { n: t.perfilNome }) : "");
     return '<div class="li">' + ph("television-simple") +

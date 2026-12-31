@@ -46,5 +46,32 @@ int main(void) {
   playinicio_fechar(&p, 75500, 0);
   playinicio_dialogo(&p, 75501, "pergunta");
   assert(!p.ativo && !playinicio_quadro(&p, 75600));
+
+  // Erro desmentido: o quadro volta a contar e o fim nao e por erro.
+  playinicio_abrir(&p, 80000, 1, 1);
+  assert(playinicio_falha(&p, 80001) == -1);   // antes de haver fonte
+  playinicio_desmentir(&p, 80002);
+  assert(p.desmentido);
+  playinicio_carga(&p, 80010);
+  assert(!p.desmentido && playinicio_falha(&p, 80020) == 1 && !playinicio_falha(&p, 80021));
+  playinicio_desmentir(&p, 80030);
+  playinicio_desmentir(&p, 80031);
+  assert(!p.falha && playinicio_quadro(&p, 80040));
+  assert(p.primeiro && !p.visto);   // quem decide pelo inicio nao muda
+  // Um so 'fundo' e uma so 'sala' por carga; a folha nao mexe no sinal.
+  playinicio_fundo(&p, 80050);
+  playinicio_fundo(&p, 80051);
+  playinicio_sala(&p, 80052);
+  playinicio_sala(&p, 80053);
+  playinicio_marca(&p, 80054, "folha");
+  playinicio_marca(&p, 80055, playmotivo_evento(PM_INTERNET));
+  // Vale a primeira saida; uma troca a descarta.
+  p.saida = PS_EXTERNO;
+  playinicio_fechar(&p, 80060, 1);
+  assert(p.saida == PS_NENHUMA);
+  p.saida = PS_VOLTAR;
+  playinicio_fechar(&p, 80070, 0);
+  playinicio_abrir(&p, 90000, 1, 1);
+  playinicio_fechar(&p, 90001, 0);
   return 0;
 }

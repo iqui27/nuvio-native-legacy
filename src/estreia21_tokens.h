@@ -12,7 +12,7 @@
 #define NV_E21_ICONE          NV_C_FLOW00_E21_ICONE
 #define NV_E21_SETA           NV_C_FLOW00_E21_SETA
 #define NV_E21_DIVISAO        NV_C_FLOW00_E21_DIVISAO
-#define NV_E21_OK             NV_C_FLOW00_E21_OK
+#define NV_E21_OK             NV_C_PRESSURE_OK
 #define NV_E21_ALERTA         NV_C_FLOW00_E21_ALERTA
 #define NV_E21_NEUTRO         NV_C_FLOW00_E21_NEUTRO
 #define NV_E21_SELO           NV_C_FLOW00_E21_SELO

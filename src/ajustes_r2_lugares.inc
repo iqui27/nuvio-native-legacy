@@ -312,7 +312,7 @@ static void lgFoto(int op, GfxRect r, float foco, float a) {   // a imagem, o te
   lgFotoDes(k, (GfxRect){ r.x, r.y, r.w, h }, 13, a);
   snprintf(s, sizeof s, "%d:%02d", (int)lgFotoT(k) / 60, (int)lgFotoT(k) % 60);
   l = txt_linha_bruta(AJ_TEXTO(TXT_AJ_18), s, AJ_TX);
-  if (k == certa) gfx_icone((GfxRect){ r.x + r.w * 0.5f - l.w * 0.5f - 28.0f, r.y + h + 13.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(NV_C_V3_OK), a);
+  if (k == certa) gfx_icone((GfxRect){ r.x + r.w * 0.5f - l.w * 0.5f - 28.0f, r.y + h + 13.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
   txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + h + 23.0f - l.h * 0.5f, (k == certa ? 1.0f : 0.62f) * a);
 }
 // --- SEM ADD-ONS ---------------------------------------------------------------------------

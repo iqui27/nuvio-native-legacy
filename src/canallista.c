@@ -38,11 +38,15 @@ enum { PZ_NADA, PZ_ESPIAR, PZ_SAIR };
 #define CL_VISTO_MS   10000u  // no ar por isto, entra nos recentes
 #define CL_ATRASO_S   10      // atras do ao vivo por isto, a imagem nao acompanha
 #define CL_REC_MAX    5
-#define CL_NLIN       10      // linhas inteiras na folha
+// Quanto a tela virtual (escala.h) passa da real: o que encosta na direita e
+// embaixo anda isto. Zero em 100%.
+#define CL_DX         (NV_VTELA_W - NV_LAYOUT_REAL_W)
+#define CL_DY         (NV_VTELA_H - NV_LAYOUT_REAL_H)
+#define CL_NLIN       (10 + (int)floorf(CL_DY / CL_LIN))      // linhas inteiras na folha
 #define CL_LIN        78.0f
 #define CL_CRESCE     54.0f
 #define CL_Y0         123.0f
-#define CL_FUNDO      1032.0f
+#define CL_FUNDO      (1032.0f + CL_DY)
 
 static int modo, categorias, curta;        // `curta` = aberta pelo CH+/-
 static float vis;                          // 0..1, a superficie entrando ou saindo
@@ -594,7 +598,7 @@ void canallista_passo(float dt, Uint32 agora) {
   focoT = red ? 1.0f : anim_rampa(focoT, 1.0f, dt, 240.0f);
   catT = red ? (float)categorias : anim_mola(catT, (float)categorias, dt, NV_MOLA_FOCO);
   { float alvo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
-    float ac = fmaxf(0.0f, fminf((float)cat - 6.0f, (float)(nCatsTela() - 13))) * 66.0f;
+    float ac = fmaxf(0.0f, fminf((float)cat - 6.0f, (float)(nCatsTela() - 13 - (int)floorf(CL_DY / 66.0f)))) * 66.0f;
     rolo = red || fabsf(alvo - rolo) > 8.0f * CL_LIN ? alvo : anim_mola(rolo, alvo, dt, 16.0f);
     roloCat = red ? ac : anim_mola(roloCat, ac, dt, 16.0f); }
   avisoA = red ? (aviso ? 1.0f : 0.0f) : anim_rampa(avisoA, aviso ? 1.0f : 0.0f, dt, 180.0f);
@@ -745,8 +749,8 @@ static void listaDesenhar(float a) {
   int i, pri = (int)(rolo / CL_LIN) - 1;
   float ff = 1.0f - catT, fa = 1.0f - focoT, cr = cresce(foco, t), ca = focoAnt >= 0 ? cresce(focoAnt, t) : 0.0f, xh;
   char s[96], n[24];
-  folha((GfxRect){ x, 31.0f, w, 1001.0f }, e);
-  gfx_recorte(x, 31.0f, w, 1001.0f);
+  folha((GfxRect){ x, 31.0f, w, CL_FUNDO - 31.0f }, e);
+  gfx_recorte(x, 31.0f, w, CL_FUNDO - 31.0f);
   xh = x + 28.0f;
   xh += tx(txt_papel_vod(28, 700), i18n("Canais"), NV_C_TEXT_PRIMARY, xh, 56.0f, 300.0f, e) + 14.0f;
   numeroPontos(n, sizeof n, nLista);
@@ -794,11 +798,11 @@ static void listaDesenhar(float a) {
   if (avisoA > 0.01f && avisoIcone) {
     float b = e * avisoA, xa = x + w + 48.0f, wt = (float)txt_largura(txt_papel_vod(21, 500), avisoTxt);
     float wf = avisoForte ? (float)txt_largura(txt_papel_vod(21, 700), avisoForte) + 12.0f : 0.0f;
-    GfxRect r = { xa, 960.0f, 26.0f + 34.0f + wt + wf + 26.0f, 60.0f };
+    GfxRect r = { xa, 960.0f + CL_DY, 26.0f + 34.0f + wt + wf + 26.0f, 60.0f };
     gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_TINTA), 0.9f * b);
-    gfx_icone((GfxRect){ xa + 26.0f, 979.0f, 22.0f, 22.0f }, avisoIcone, COR(NV_C_GLASS_FG) * b);
-    tx(txt_papel_vod(21, 500), avisoTxt, NV_C_GLASS_FG, xa + 60.0f, 978.0f, 1000.0f, b);
-    if (avisoForte) tx(txt_papel_vod(21, 700), avisoForte, NV_C_GLASS_FG, xa + 72.0f + wt, 978.0f, 600.0f, b);
+    gfx_icone((GfxRect){ xa + 26.0f, 979.0f + CL_DY, 22.0f, 22.0f }, avisoIcone, COR(NV_C_GLASS_FG) * b);
+    tx(txt_papel_vod(21, 500), avisoTxt, NV_C_GLASS_FG, xa + 60.0f, 978.0f + CL_DY, 1000.0f, b);
+    if (avisoForte) tx(txt_papel_vod(21, 700), avisoForte, NV_C_GLASS_FG, xa + 72.0f + wt, 978.0f + CL_DY, 600.0f, b);
   }
   if (rep > 5 && nLista) {
     GuiaListaCanal c;
@@ -819,24 +823,24 @@ static void quando(char *b, size_t n, time_t t) {
 }
 static void cabecalhoDir(const char *titulo, float a) {
   char h[16];
-  float x;
+  float x, dx = CL_DX;
   plrilha_hora_atual(h, sizeof h);
-  x = rel_desenhar(1872.0f - REL_PAD, REL_YC, h, a);
-  tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f, 46.0f, x - 1280.0f, a);
-  gfx_cor((GfxRect){ 1232.0f, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
+  x = rel_desenhar(1872.0f + dx - REL_PAD, REL_YC, h, a);
+  tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a);
+  gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
 }
 static void linhaDir(int k, float f, const GuiaListaCanal *c, const char *icone, const char *t1, const char *t2, int pino, float a) {
   float y = 115.0f + 92.0f * (float)k, k1 = f > 0.5f ? tinta() : 0.95f;
-  GfxRect r = { 1260.0f, y, 584.0f, 84.0f };
+  GfxRect r = { 1260.0f + CL_DX, y, 584.0f, 84.0f };
   fundoLinha(r, 18.0f, 0.06f, f, a);
-  if (c) placa(c, 1274.0f, y + 16.0f, f, a);
+  if (c) placa(c, 1274.0f + CL_DX, y + 16.0f, f, a);
   else {
-    gfx_cor((GfxRect){ 1274.0f, y + 16.0f, 52.0f, 52.0f }, 14.0f / 52.0f, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, (f > 0.5f ? 1.0f : 0.08f) * a);
-    { float ic = f > 0.5f ? 1.0f - k1 : 1.0f; gfx_icone((GfxRect){ 1288.0f, y + 30.0f, 24.0f, 24.0f }, icone, ic, ic, ic, a); }
+    gfx_cor((GfxRect){ 1274.0f + CL_DX, y + 16.0f, 52.0f, 52.0f }, 14.0f / 52.0f, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, (f > 0.5f ? 1.0f : 0.08f) * a);
+    { float ic = f > 0.5f ? 1.0f - k1 : 1.0f; gfx_icone((GfxRect){ 1288.0f + CL_DX, y + 30.0f, 24.0f, 24.0f }, icone, ic, ic, ic, a); }
   }
-  txFoco(txt_papel_vod(24, f > 0.5f ? 700 : 600), t1, f, 0.98f, 1346.0f, y + 15.0f, pino ? 430.0f : 480.0f, a);
-  txFoco(txt_papel_vod(18, 500), t2, f, 0.88f, 1346.0f, y + 47.0f, pino ? 430.0f : 480.0f, a);
-  if (pino) gfx_icone((GfxRect){ 1796.0f, y + 30.0f, 24.0f, 24.0f }, "aj_pin", k1, k1, k1, a);
+  txFoco(txt_papel_vod(24, f > 0.5f ? 700 : 600), t1, f, 0.98f, 1346.0f + CL_DX, y + 15.0f, pino ? 430.0f : 480.0f, a);
+  txFoco(txt_papel_vod(18, 500), t2, f, 0.88f, 1346.0f + CL_DX, y + 47.0f, pino ? 430.0f : 480.0f, a);
+  if (pino) gfx_icone((GfxRect){ 1796.0f + CL_DX, y + 30.0f, 24.0f, 24.0f }, "aj_pin", k1, k1, k1, a);
 }
 // Recentes e as opcoes de um deles: a folha que cresce da capsula do relogio.
 static void direitaDesenhar(int m, float a) {
@@ -846,8 +850,8 @@ static void direitaDesenhar(int m, float a) {
   h = m == M_OPCOES ? 288.0f : nRec ? 92.0f * (float)nRec + 138.0f : 279.0f;
   hc = anim_mistura(REL_H, h, e);
   { float w = anim_mistura(REL_W, 640.0f, e);
-    GfxRect r = { 1872.0f - w, 31.0f, w, hc };
-    gfx_veu_css((GfxRect){ 960.0f, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
+    GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, hc };
+    gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
     folha(r, 1.0f - (1.0f - e) * (1.0f - e));
     gfx_recorte(r.x, r.y, r.w, r.h); }
   if (m == M_OPCOES) {
@@ -873,14 +877,14 @@ static void direitaDesenhar(int m, float a) {
     else quando(q, sizeof q, guia_recente_quando(c.id));
     if (tem) snprintf(s, sizeof s, "%s \xc2\xb7 %s", c.nome, q); else snprintf(s, sizeof s, "%s", q);
     linhaDir(i, i == focoRec, &c, NULL, tem ? p.titulo : c.nome, s, guia_recente_fixo(c.id), e);
-    ponteiro_alvo(1260.0f, 115.0f + 92.0f * (float)i, 584.0f, 84.0f, focarRec, ativarRec, i, 0);
+    ponteiro_alvo(1260.0f + CL_DX, 115.0f + 92.0f * (float)i, 584.0f, 84.0f, focarRec, ativarRec, i, 0);
   }
-  if (nRec) tx(txt_papel_vod(18, 500), i18n("Segure OK para fixar ou tirar um canal"), NV_C_GLASS_FG_88, 1260.0f, 123.0f + 92.0f * (float)nRec, 584.0f, e);
+  if (nRec) tx(txt_papel_vod(18, 500), i18n("Segure OK para fixar ou tirar um canal"), NV_C_GLASS_FG_88, 1260.0f + CL_DX, 123.0f + 92.0f * (float)nRec, 584.0f, e);
   else {
-    tx(txt_papel_vod(28, 700), i18n("Nenhum canal recente"), NV_C_TEXT_PRIMARY, 1264.0f, 123.0f, 576.0f, e);
-    tx(txt_papel_vod(21, 500), i18n("O que você assistir por mais de 10 s fica aqui."), NV_C_GLASS_FG_88, 1264.0f, 170.0f, 576.0f, e);
-    plrui_botao(1264.0f, 218.0f, i18n("Ver canais"), "aj_list", 1.0f, e);
-    ponteiro_alvo(1264.0f, 218.0f, 200.0f, 56.0f, NULL, ativarRec, 0, 0);
+    tx(txt_papel_vod(28, 700), i18n("Nenhum canal recente"), NV_C_TEXT_PRIMARY, 1264.0f + CL_DX, 123.0f, 576.0f, e);
+    tx(txt_papel_vod(21, 500), i18n("O que você assistir por mais de 10 s fica aqui."), NV_C_GLASS_FG_88, 1264.0f + CL_DX, 170.0f, 576.0f, e);
+    plrui_botao(1264.0f + CL_DX, 218.0f, i18n("Ver canais"), "aj_list", 1.0f, e);
+    ponteiro_alvo(1264.0f + CL_DX, 218.0f, 200.0f, 56.0f, NULL, ativarRec, 0, 0);
   }
   gfx_sem_recorte();
 }
@@ -904,41 +908,41 @@ static void pinDesenhar(float a) {
   GfxRect r;
   if (!nLista || !guia_lista_canal(lista[foco], &c)) return;
   { float w = anim_mistura(REL_W, 640.0f, e);
-    r = (GfxRect){ 1872.0f - w, 31.0f, w, anim_mistura(REL_H, 716.0f, e) }; }
+    r = (GfxRect){ 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, 716.0f, e) }; }
   folha(r, 1.0f - (1.0f - e) * (1.0f - e));
   gfx_recorte(r.x, r.y, r.w, r.h);
   cabecalhoDir(i18n("PIN do perfil"), e);
   snprintf(s, sizeof s, i18n("Liberar %s"), c.nome);
-  tx(txt_papel_vod(28, 700), s, NV_C_TEXT_PRIMARY, 1260.0f, 120.0f, 584.0f, e);
+  tx(txt_papel_vod(28, 700), s, NV_C_TEXT_PRIMARY, 1260.0f + CL_DX, 120.0f, 584.0f, e);
   tx(txt_papel_vod(21, 400), pinErro == 1 ? i18n("PIN incorreto") : pinErro ? i18n("Não foi possível verificar o PIN")
      : pinEspera ? i18n("Verificando…") : i18n("Use o mesmo PIN do perfil."),
-     pinErro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, 1260.0f, 161.0f, 584.0f, e);
+     pinErro ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_88, 1260.0f, 161.0f, 584.0f, e);
   for (i = 0; i < 4; i++) {
-    GfxRect q = { 1368.0f + 96.0f * (float)i, 205.0f, 80.0f, 72.0f };
+    GfxRect q = { 1368.0f + CL_DX + 96.0f * (float)i, 205.0f, 80.0f, 72.0f };
     gfx_cor(q, 16.0f / 72.0f, 1, 1, 1, 0.07f * e);
     if (i == n) gfx_anel(q, 16.0f / 72.0f, 2.0f, 1, 1, 1, e);
     if (i < n) gfx_cor((GfxRect){ q.x + 33.0f, q.y + 29.0f, 14.0f, 14.0f }, 0.5f, 1, 1, 1, e);
   }
   for (i = 0; i < 12; i++) {
-    GfxRect q = { 1260.0f + 198.0f * (float)(i % 3), 297.0f + 68.0f * (float)(i / 3), 188.0f, 58.0f };
+    GfxRect q = { 1260.0f + CL_DX + 198.0f * (float)(i % 3), 297.0f + 68.0f * (float)(i / 3), 188.0f, 58.0f };
     if (i < 9) snprintf(s, sizeof s, "%d", i + 1);
     else snprintf(s, sizeof s, "%s", i == 9 ? i18n("Limpar") : i == 10 ? "0" : i18n("Apagar"));
     pinTecla(i, q, NULL, s, i < 9 || i == 10 ? 26 : 20, e);
     pinAlvo(i, q);
   }
-  { GfxRect q = { 1260.0f, 579.0f, 584.0f, 64.0f };
+  { GfxRect q = { 1260.0f + CL_DX, 579.0f, 584.0f, 64.0f };
     float f = pinFoco == 12 ? 1.0f : 0.0f, t = f > 0.5f ? tinta() : 0.95f;
     fundoLinha(q, 16.0f, 0.0f, f, e);
-    gfx_cor((GfxRect){ 1272.0f, 589.0f, 44.0f, 44.0f }, 13.0f / 44.0f, t, t, t, 0.1f * e);
-    gfx_icone((GfxRect){ 1283.0f, 600.0f, 23.0f, 23.0f }, "aj_clock-3", t, t, t, e);
-    txFoco(txt_papel_vod(22, f > 0.5f ? 700 : 500), i18n("Manter liberado"), f, 0.98f, 1332.0f, 597.0f, 340.0f, e);
+    gfx_cor((GfxRect){ 1272.0f + CL_DX, 589.0f, 44.0f, 44.0f }, 13.0f / 44.0f, t, t, t, 0.1f * e);
+    gfx_icone((GfxRect){ 1283.0f + CL_DX, 600.0f, 23.0f, 23.0f }, "aj_clock-3", t, t, t, e);
+    txFoco(txt_papel_vod(22, f > 0.5f ? 700 : 500), i18n("Manter liberado"), f, 0.98f, 1332.0f + CL_DX, 597.0f, 340.0f, e);
     if (pinHoras == 1) snprintf(s, sizeof s, "%s", i18n("1 hora")); else snprintf(s, sizeof s, i18n("%d horas"), pinHoras);
-    txFoco(txt_papel_vod(18, 500), s, f, 0.88f, 1788.0f - (float)txt_largura(txt_papel_vod(18, 500), s), 600.0f, 200.0f, e);
-    gfx_icone((GfxRect){ 1804.0f, 601.0f, 20.0f, 20.0f }, "aj_chevron-right", t, t, t, 0.66f * e);
+    txFoco(txt_papel_vod(18, 500), s, f, 0.88f, 1788.0f + CL_DX - (float)txt_largura(txt_papel_vod(18, 500), s), 600.0f, 200.0f, e);
+    gfx_icone((GfxRect){ 1804.0f + CL_DX, 601.0f, 20.0f, 20.0f }, "aj_chevron-right", t, t, t, 0.66f * e);
     pinAlvo(12, q); }
   { const char *ok = i18n("Confirmar"), *nao = i18n("Cancelar");
     float w1 = (float)txt_largura(txt_papel_vod(22, 700), ok) + 59.0f, w2 = (float)txt_largura(txt_papel_vod(22, 700), nao) + 59.0f;
-    GfxRect q1 = { 1260.0f, 663.0f, w1, 56.0f }, q2 = { 1272.0f + w1, 663.0f, w2, 56.0f };
+    GfxRect q1 = { 1260.0f + CL_DX, 663.0f, w1, 56.0f }, q2 = { 1272.0f + CL_DX + w1, 663.0f, w2, 56.0f };
     pinTecla(PIN_CONFIRMAR, q1, "aj_check", ok, 22, e); pinAlvo(PIN_CONFIRMAR, q1);
     pinTecla(14, q2, "aj_x", nao, 22, e); pinAlvo(14, q2); }
   gfx_sem_recorte();
@@ -948,7 +952,7 @@ static void faixaDesenhar(float a) {
   GuiaListaCanal c;
   EpgProg p;
   char s[240];
-  float e = anim_saida(a), x = 224.0f, y = 12.0f * (1.0f - e);
+  float e = anim_saida(a), x = 224.0f, y = 12.0f * (1.0f - e) + CL_DY;
   time_t t = time(NULL);
   int i;
   static int idx = -1; static char idxId[80], idxBase[NV_ADDON_URL_MAX]; static unsigned rev;
@@ -959,19 +963,19 @@ static void faixaDesenhar(float a) {
     for (i = 0; i < guia_lista_total(); i++) if (guia_lista_canal(i, &c) && mesmoCanal(c.id, c.base, idxId, idxBase)) { idx = i; break; }
   }
   if (idx < 0 || !guia_lista_canal(idx, &c)) return;
-  gfx_veu_css((GfxRect){ 0, 700.0f, NV_VTELA_W, 380.0f }, 0, 0.0f, 1.0f, 0.7f * e);
+  gfx_veu_css((GfxRect){ 0, 700.0f + CL_DY, NV_VTELA_W, 380.0f }, 0, 0.0f, 1.0f, 0.7f * e);
   guia_logo_placa(c.logo, c.nome, (GfxRect){ 96.0f, 892.0f + y, 104.0f, 104.0f }, 28.0f, 0.0f, 0.0f, e);
   if (c.numero > 0) {
     snprintf(s, sizeof s, "%d", c.numero);
     x += tx(TXT_PAPEL_T44, s, NV_C_GLASS_FG_88, x, 900.0f + y, 300.0f, e) + 14.0f;
   }
-  tx(TXT_VOD_44B, c.nome, NV_C_TEXT_PRIMARY, x, 900.0f + y, 1728.0f - x, e);
+  tx(TXT_VOD_44B, c.nome, NV_C_TEXT_PRIMARY, x, 900.0f + y, 1728.0f + CL_DX - x, e);
   if (player_carregando() && SDL_GetTicks() - faixaDesde > 3000u) snprintf(s, sizeof s, "%s", i18n("Sintonizando…"));
   else if (guia_programa_agora(c.id, t, &p) && p.titulo) {
     int k = snprintf(s, sizeof s, "%s \xc2\xb7 ", p.titulo);
     if (k > 0 && k < (int)sizeof s) snprintf(s + k, sizeof s - (size_t)k, i18n("faltam %d min"), (int)((p.fim - t + 59) / 60));
   } else snprintf(s, sizeof s, "%s", i18n("Sem programação"));
-  tx(TXT_VOD_24M, s, NV_C_GLASS_FG_88, 224.0f, 958.0f + y, 1500.0f, e);
+  tx(TXT_VOD_24M, s, NV_C_GLASS_FG_88, 224.0f, 958.0f + y, 1500.0f + CL_DX, e);
 }
 static void meio(const char *s, TxtEstilo e, unsigned tok, float x, float y, int alinha, float a) {
   TxtLinha l = txt_linha(e, s, GFX_TOK_BYTES(tok), 255);
@@ -984,22 +988,22 @@ static void atalhosDesenhar(float a) {
     { "Guia", "o que passa agora e depois", "aj_chevron-down", 960, 702, 940, 608, 0 },
     { "Canais", "a imagem acompanha a lista", "aj_chevron-left", 760, 482, 832, 500, -1 },
     { "Recentes", "os canais que você viu", "aj_chevron-right", 1160, 482, 1048, 500, 1 } };
-  float e = anim_saida(a);
+  float e = anim_saida(a), mx = CL_DX * 0.5f, my = CL_DY * 0.5f;
   int i, troca = canallista_setas_canal();
   gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, 0, 0, 0, 0.78f * e);
-  gfx_cor((GfxRect){ 810.0f, 370.0f, 300.0f, 300.0f }, 0.5f, COR(NV_C_HOME21_C_292E38) * e);
-  gfx_cor((GfxRect){ 902.0f, 462.0f, 116.0f, 116.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_TINTA), e);
-  meio("OK", txt_papel_vod(28, 700), NV_C_TEXT_PRIMARY, 960.0f, 503.0f, 0, e);
+  gfx_cor((GfxRect){ 810.0f + mx, 370.0f + my, 300.0f, 300.0f }, 0.5f, COR(NV_C_HOME21_C_292E38) * e);
+  gfx_cor((GfxRect){ 902.0f + mx, 462.0f + my, 116.0f, 116.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_TINTA), e);
+  meio("OK", txt_papel_vod(28, 700), NV_C_TEXT_PRIMARY, 960.0f + mx, 503.0f + my, 0, e);
   for (i = 0; i < 4; i++) {
-    gfx_icone((GfxRect){ P[i].ix, P[i].iy, 40.0f, 40.0f }, P[i].ic, 1, 1, 1, e);
+    gfx_icone((GfxRect){ P[i].ix + mx, P[i].iy + my, 40.0f, 40.0f }, P[i].ic, 1, 1, 1, e);
     const char *nm = !troca || i > 1 ? P[i].n : i ? "Próximo canal" : "Canal anterior";
     const char *ds = !troca || i > 1 ? P[i].d : "na ordem da lista";
-    meio(i18n(nm), txt_papel_vod(36, 700), NV_C_TEXT_PRIMARY, P[i].x, P[i].y, P[i].al, e);
-    meio(i18n(ds), txt_papel_vod(22, 500), NV_C_GLASS_FG_88, P[i].x, P[i].y + 48.0f, P[i].al, e);
+    meio(i18n(nm), txt_papel_vod(36, 700), NV_C_TEXT_PRIMARY, P[i].x + mx, P[i].y + my, P[i].al, e);
+    meio(i18n(ds), txt_papel_vod(22, 500), NV_C_GLASS_FG_88, P[i].x + mx, P[i].y + 48.0f + my, P[i].al, e);
   }
   meio(i18n(troca ? "Segure OK para voltar ao último canal. Voltar abre o Guia."
                   : "Segure OK para voltar ao último canal. Segure para cima ou para baixo para mudar de canal."),
-       txt_papel_vod(22, 500), NV_C_GLASS_FG, 960.0f, 850.0f, 0, e);
+       txt_papel_vod(22, 500), NV_C_GLASS_FG, 960.0f + mx, 850.0f + my, 0, e);
 }
 void canallista_desenhar(Uint32 agora) {
   int m = modo ? modo : saiModo;

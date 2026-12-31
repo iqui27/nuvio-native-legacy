@@ -24,9 +24,13 @@ static F05Ilha mv_slot_ilha;
 static Uint32 mv_slot_ilha_ms;
 static int mv_slot_ilha_ativo;
 
+/* As caixas dos quadros ficam em px REAIS: sao as mesmas do video e dos
+ * decodificadores extras. So o desenho passa pela camada (mv_camada). */
+#define MV_VAO (24.0f*gfx_escala_txt())
+static GfxRect mv_camada(GfxRect r){return (GfxRect){ANC(r.x),ANC(r.y),ANC(r.w),ANC(r.h)};}
 static GfxRect mv_rect(int i){
   G5MvRect rs[4];
-  g5_mv_layout(mode,48.0f,MV_AREA_Y,1824.0f,MV_AREA_H,24.0f,rs);
+  g5_mv_layout(mode,48.0f,MV_AREA_Y,1824.0f,MV_AREA_H,MV_VAO,rs);
   return i>=0&&i<4?(GfxRect){rs[i].x,rs[i].y,rs[i].w,rs[i].h}:(GfxRect){0,0,0,0};
 }
 
@@ -35,7 +39,7 @@ static GfxRect mv_rect(int i){
  * overlays e hitboxes. */
 static void mv_boxes_step(Uint32 agora){
   G5MvRect target[4];
-  int m=g5_mv_layout(mode,48.0f,MV_AREA_Y,1824.0f,MV_AREA_H,24.0f,target);
+  int m=g5_mv_layout(mode,48.0f,MV_AREA_Y,1824.0f,MV_AREA_H,MV_VAO,target);
   int red=gv_reduzir_movimento();
   double dt_ms=0.0;
   if(mv_box_ms&&agora>mv_box_ms)dt_ms=(double)(agora-mv_box_ms);
@@ -53,7 +57,7 @@ static void mv_boxes_step(Uint32 agora){
        * dele, e os dois encolhem juntos ate a pose final. */
       if(!red&&m==3&&i==2&&mv_box[1].ok&&fabs(f05_trecho_valor_B(&mv_box[1].w)-mv_box[1].w.alvo)>0.5){
         de=(GfxRect){(float)f05_trecho_valor_B(&mv_box[1].x),
-                     (float)(f05_trecho_valor_B(&mv_box[1].y)+f05_trecho_valor_B(&mv_box[1].h))-24.0f,
+                     (float)(f05_trecho_valor_B(&mv_box[1].y)+f05_trecho_valor_B(&mv_box[1].h))-MV_VAO,
                      (float)f05_trecho_valor_B(&mv_box[1].w),(float)f05_trecho_valor_B(&mv_box[1].h)};
         dur=F05_DUR_MULTIVIEW_MS;
       }
@@ -226,7 +230,7 @@ static void mv_slot_placar(const EspEvento *e,G5Item *it,GfxRect r,float f){
 }
 /* Control row (M-01..M-05): Multiview + layout pills (2, 1+2, 2x2) + Limits + Back. */
 static void mv_topo(void){
-  float y=MV_CTRL_Y,x=48.0f;
+  float y=ANC(MV_CTRL_Y),x=ANC(48.0f);
   x+=gd_tx(GD_TITLE,i18n(mv_tem_jogo()?"Jogos ao vivo":"Multiview"),NV_C_GLASS_FG,x,y+(56.0f-gd_caixa(GD_TITLE))*0.5f,220.0f)+40.0f;
   static const char *const m_ico[3]={"aj_columns-2","aj_layout-panel-left","aj_layout-grid"};
   static const char *const m_lbl[3]={"2","1 + 2","2 × 2"};
@@ -327,20 +331,21 @@ static void mv_slot_arte(G5Item *it,GfxRect r,float a){
 }
 static void mv_slot_vazio(GfxRect r,float f){
   /* M-05: vaga vazia com o cartao claro em foco; nenhum decodificador aberto. */
-  GfxRect card={r.x+(r.w-360.0f)*0.5f,r.y+(r.h-180.0f)*0.5f,360.0f,180.0f};
+  const char *add=i18n("Adicionar canal");
+  char cap_txt[128];int dec=video_mv_max()+1;
+  if(dec>1)snprintf(cap_txt,sizeof cap_txt,i18n("Até %d canais nesta TV"),dec);
+  else mv_txt_decoders(dec,cap_txt,sizeof cap_txt);
+  /* O cartao cresce com a frase (a letra arredonda para cima a 90%), dentro do quadro. */
+  float aw=gd_larg(GD_BODYL,add),sw=gd_larg(GD_APOIO,cap_txt);
+  float w=fmaxf(360.0f,fminf(r.w-24.0f,fmaxf(aw,sw)+34.0f)),util=w-32.0f;
+  GfxRect card={r.x+(r.w-w)*0.5f,r.y+(r.h-180.0f)*0.5f,w,180.0f};
   if(f>0)gd_sombra(card,NV_R_CONTAINER,.65f*f);
   if(f<1)gd_cor(card,NV_R_CONTAINER,NV_C_GLASS_KEY,1);
   gd_cor(card,NV_R_CONTAINER,GD_PAPEL_COR,f);
   unsigned ink=gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,gv_ff_tinta(f));
-  gd_icone("aj_plus",card.x+156.0f,card.y+30.0f,48.0f,ink);
-  const char *add=i18n("Adicionar canal");
-  float aw=fminf(328.0f,gd_larg(GD_BODYL,add));
-  gd_tx(GD_BODYL,add,ink,card.x+(card.w-aw)*0.5f,card.y+90.0f,328.0f);
-  char cap_txt[128];int dec=video_mv_max()+1;
-  if(dec>1)snprintf(cap_txt,sizeof cap_txt,i18n("Até %d canais nesta TV"),dec);
-  else mv_txt_decoders(dec,cap_txt,sizeof cap_txt);
-  float sw=fminf(328.0f,gd_larg(GD_APOIO,cap_txt));
-  gd_tx(GD_APOIO,cap_txt,gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,gv_ff_tinta(f)),card.x+(card.w-sw)*0.5f,card.y+129.0f,328.0f);
+  gd_icone("aj_plus",card.x+(w-48.0f)*0.5f,card.y+30.0f,48.0f,ink);
+  gd_tx(GD_BODYL,add,ink,card.x+(w-fminf(util,aw))*0.5f,card.y+90.0f,util);
+  gd_tx(GD_APOIO,cap_txt,gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,gv_ff_tinta(f)),card.x+(w-fminf(util,sw))*0.5f,card.y+129.0f,util);
 }
 /* Pose parada de um quadro que esta saindo: nao toca em video nem decodificador. */
 static void mv_slot_saindo(int i,GfxRect r){
@@ -363,7 +368,7 @@ static void mv_slot_aviso(GfxRect r,const char *icone,const char *tit,const char
   if(apoio)gd_tx(ea,apoio,gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v),cx-fminf(gd_larg(ea,apoio),w-32.0f)*0.5f,c.y+105.0f,w-32.0f);
 }
 static void mv_slot(int i){
-  GfxRect r=mv_rect_anim(i);
+  GfxRect r=mv_camada(mv_rect_anim(i));
   G5Item *it=mv_items[i].id[0]?&mv_items[i]:NULL;
   static char dono,donoAudio;
   float f=gv_ff_de(&dono,i,nav<0&&focus==i&&!sem_foco),v=gv_ff_tinta(f),audio=gv_ff_de(&donoAudio,i,i==mv_main);
@@ -437,7 +442,7 @@ static void mv_slot(int i){
     if(audio>0)mv_slot_audio(r);
     gfx_opacidade_grupo=os;
   }
-  if(live&&!player_janela_animando(NULL,NULL,NULL,NULL))player_mini_no_guia(r.x,r.y,r.w,r.h);
+  if(live&&!player_janela_animando(NULL,NULL,NULL,NULL)){GfxRect v=mv_frame_rect[i];player_mini_no_guia(v.x,v.y,v.w,v.h);}
   if(f>0&&ajustes_vidro_contorno()&&r.h>0)gfx_anel_fora(r,MV_SLOT_R/r.h,4,2.5f,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),0.9f*f);
   if(!sem_foco){
     ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,i,0);
@@ -459,7 +464,7 @@ static void multiview_screen(void){
   if(sai>0){
     static int de;if(n>mode)de=n;
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*sai;
-    for(int i=mode;i<de;i++)mv_slot_saindo(i,mv_frame_rect[i]);
+    for(int i=mode;i<de;i++)mv_slot_saindo(i,mv_camada(mv_frame_rect[i]));
     gfx_opacidade_grupo=og;sai-=gv_dt*1000/80;
   }
   n=mode;
@@ -467,10 +472,12 @@ static void multiview_screen(void){
 }
 /* O Multiview que sai: a mesma pose, sem tocar em video nem em decodificador. */
 static void mv_fantasma(void){
+  TXT_INI();
   float pos[2]={0,1};unsigned cor[2]={NV_C_HOME21_C_171B23,NV_C_BG_NEUTRAL};
   gfx_degrade((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,2,pos,cor);
   mv_topo();
-  for(int i=0;i<mode;i++)mv_slot_saindo(i,mv_rect(i));
+  for(int i=0;i<mode;i++)mv_slot_saindo(i,mv_camada(mv_rect(i)));
+  TXT_FIM();
 }
 /* Channel name without case and quality tags, so "Globo HD" and "globo"
  * from two sources are the same channel for Change-source. */
@@ -715,7 +722,7 @@ static void mv_txt_uso(const MvPick *p,char *buf,size_t n){
 }
 #define MV_ESC_GRUPO 27.0f
 #define MV_ESC_LINHA 72.0f
-#define MV_ESC_AREA 414.0f
+#define MV_ESC_AREA (gfx_escala_txt()<1?486.0f:414.0f)
 static void mv_escolher_folha(void){
   /* M-07: busca em cima e os canais agrupados por fonte. Uma fonte no limite de
    * conexoes mantem as linhas: OK troca o quadro que ja usa essa fonte. */
@@ -776,7 +783,7 @@ static void mv_escolher_folha(void){
 static void mv_fonte_folha(void){
   /* M-08: o mesmo canal por outra fonte; a que esta em uso vem marcada, sem foco. */
   static int off;static float rol,rol_v;static unsigned visto;
-  int vis=mv_nalt>6?6:(mv_nalt>0?mv_nalt:1);
+  int max=gfx_escala_txt()<1?7:6,vis=mv_nalt>max?max:(mv_nalt>0?mv_nalt:1);
   if(focus>=860&&focus<860+mv_nalt)off=gd_topo(off,focus-860,vis,mv_nalt,1);
   else if(focus<860)off=0;
   if(off>mv_nalt-vis)off=mv_nalt>vis?mv_nalt-vis:0;

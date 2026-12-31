@@ -77,6 +77,7 @@ void selospacote_colorido(int ligado) { (void)ligado; }
 int selospacote_embutidos_ok(void) { return 0; }
 const char *i18n(const char *s) { return s; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
 Uint32 SDL_GetTicks(void) { return (Uint32)fakeNow; }
 
 int perfis_ativo(void) { return 1; }

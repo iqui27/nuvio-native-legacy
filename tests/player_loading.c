@@ -77,6 +77,9 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float px, float py, float
   if (t == 1 && r.w > 1900.0f) { arte++; arteModo = m; }
   if (!t && m == GFX_VEU_BAIXO) { veus++; rVeu = r; }
 }
+float gfx_escala_txt(void) { return 1.0f; }
+float gfx_escala_txt_entrar(void) { return 1.0f; }
+void gfx_escala_sair(float a) { (void)a; }
 void gfx_cor(GfxRect r, float rad, float cr, float cg, float cb, float ca) {
   if (rad == .5f && cr == 1 && cg == 1 && cb == 1 && ca > 0) { brancos++; rBranco = r; }
 }

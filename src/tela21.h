@@ -11,8 +11,8 @@
 // Real-pixel anchors. Components and text scale; these edges do not.
 #define T21_SAFE_L ajustes_conteudo_x()
 #define T21_SAFE_R (NV_LAYOUT_REAL_W - NV_LEGACY_CONTENT_RIGHT)
-#define T21_SAFE_T NV_MARGEM_Y
-#define T21_SAFE_B (NV_LAYOUT_REAL_H - NV_MARGEM_Y)
+#define T21_SAFE_T 60.0f
+#define T21_SAFE_B (NV_LAYOUT_REAL_H - 60.0f)
 #define T21_SHEET_MARGIN NV_FOLHA_MARGEM
 #define T21_SHEET_PAD NV_FOLHA_PAD
 #define T21_GAP_CARD NV_CARD_GAP
@@ -103,9 +103,11 @@ static inline void t21_ilha_folha(GfxRect r, float raioPx, float a) {
 }
 
 // Text in approved fixed panel geometry still follows the user's text scale.
+// Neutral (1) when the active layer already is the text scale.
+static inline float t21_texto_k(void) { return gfx_escala_txt() / gfx_escala_tela_txt(); }
 static inline TxtLinha t21_texto_linha(TxtEstilo estilo, const char *s,
                                       int r, int g, int b, int a, float max) {
-  float scale = gfx_escala_txt();
+  float scale = t21_texto_k();
   TXT_INI();
   TxtLinha l = txt_linha_corta(estilo, s, r, g, b, a, max / scale);
   TXT_FIM();
@@ -113,7 +115,7 @@ static inline TxtLinha t21_texto_linha(TxtEstilo estilo, const char *s,
   return l;
 }
 static inline void t21_texto_desenhar(TxtLinha l, float x, float y, float a) {
-  float scale = gfx_escala_txt();
+  float scale = t21_texto_k();
   l.w /= scale; l.h /= scale;
   TXT_INI();
   txt_desenhar_alpha(l, x / scale, y / scale, a);
