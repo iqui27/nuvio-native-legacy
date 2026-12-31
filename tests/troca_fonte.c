@@ -394,14 +394,17 @@ static void verificarNomesDeCorte(void) {
     {"Montagem do Diretor", "Director's Cut"}, {"Versión del Director", "Director's Cut"},
     {"VERSIÓN DEL DIRECTOR", "Director's Cut"}, {"Version del Director", "Director's Cut"},
     {"Corte del Director", "Director's Cut"}, {"Montaje del Director", "Director's Cut"},
-    {"Extendida", "Extended"}, {"Extendido", "Extended"}, {"Sin Cortes", "Uncut"},
+    {"Extendida", "Extended"}, {"Extendido", "Extended"}, {"Versión sin Cortes", "Uncut"},
+    {"VERSIÓN SIN CORTES", "Uncut"}, {"Version sin Cortes", "Uncut"}, {"Sin Censura", "Uncut"},
+    {"Versão do Realizador", "Director's Cut"}, {"VERSÃO DO REALIZADOR", "Director's Cut"},
+    {"Versao do Realizador", "Director's Cut"}, {"Montagem do Realizador", "Director's Cut"},
     {"Sem Censura", "Uncut"}, {"Versão de Cinema", "Theatrical"},
     {"VERSÃO DE CINEMA", "Theatrical"}, {"Versao de Cinema", "Theatrical"},
     // Com selo junto vale o corte, como em "IMAX Director's Cut".
     {"IMAX Versão do Diretor", "Director's Cut"}, {"Remastered Extendida", "Extended"},
     {"IMAX Sem Censura", "Uncut"}, {"IMAX Remastered", "IMAX"},
     {"comentários do diretor", ""}, {"comentarios del director", ""},
-    {"Versão dublada", ""}, {"corte sem diretor", ""}
+    {"Reproducción sin cortes", ""}, {"Versão dublada", ""}, {"corte sem diretor", ""}
   };
   static const char sep[] = " ._-";
   for (size_t k = 0; k < sizeof n / sizeof n[0]; k++)

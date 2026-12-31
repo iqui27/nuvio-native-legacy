@@ -6695,11 +6695,16 @@ static const struct { const char *a, *b, *nome; int corte; } EDICOES[] = {
   { "versão", "do diretor", "Director's Cut", 1 }, { "versÃo", "do diretor", "Director's Cut", 1 },
   { "versao", "do diretor", "Director's Cut", 1 }, { "corte", "do diretor", "Director's Cut", 1 },
   { "montagem", "do diretor", "Director's Cut", 1 },
+  { "versão", "do realizador", "Director's Cut", 1 }, { "versÃo", "do realizador", "Director's Cut", 1 },
+  { "versao", "do realizador", "Director's Cut", 1 }, { "montagem", "do realizador", "Director's Cut", 1 },
   { "versión", "del director", "Director's Cut", 1 }, { "versiÓn", "del director", "Director's Cut", 1 },
   { "version", "del director", "Director's Cut", 1 }, { "corte", "del director", "Director's Cut", 1 },
   { "montaje", "del director", "Director's Cut", 1 },
   { "extendida", NULL, "Extended", 1 }, { "extendido", NULL, "Extended", 1 },
-  { "sin", "cortes", "Uncut", 1 }, { "sem", "censura", "Uncut", 1 },
+  // Só com "versión": "Reproducción sin cortes" fala da rede, não do filme.
+  { "versión", "sin cortes", "Uncut", 1 }, { "versiÓn", "sin cortes", "Uncut", 1 },
+  { "version", "sin cortes", "Uncut", 1 },
+  { "sin", "censura", "Uncut", 1 }, { "sem", "censura", "Uncut", 1 },
   { "versão", "de cinema", "Theatrical", 1 }, { "versÃo", "de cinema", "Theatrical", 1 },
   { "versao", "de cinema", "Theatrical", 1 },
   // Selos por último: "IMAX Versão do Diretor" é o corte, não o selo.
