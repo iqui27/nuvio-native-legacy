@@ -469,7 +469,7 @@ static float bibCartaoGap(void);
 #define BIB_CARD_GAP     bibCartaoGap()
 #define BIB_TIT_GAP       10.0f
 #define BIB_LINHA_PASSO  (BIB_POSTER_H * (1.0f + BIB_FOCO_ESCALA * 0.5f) + BIB_COLA + 2.8f)
-#define BIB_FOCO_ESCALA    0.08f
+#define BIB_FOCO_ESCALA    FOCO_ZOOM
 // Caption tail under a poster: gap + title lines (phone: 8+20+17+8 pt).
 // F06 L1 (B1-01/B1-03): o passo reserva o titulo focado em ate 2 linhas de
 // Body L, a meta em Caption e 24 px antes da fileira seguinte; Em andamento
