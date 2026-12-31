@@ -2238,7 +2238,7 @@ static int temRotulo(TipoFileira t) {
          (t == FILEIRA_NORMAL && !ajustes_posteres_deitados()));
 }
 // O gap comum é 24px. Cards editoriais grandes precisam de 40px porque crescem
-// 6% quando focados e, com o gap menor, quase encostam no vizinho.
+// 8% quando focados e, com o gap menor, quase encostam no vizinho.
 static float gapDe(TipoFileira t) {
   // Espaco entre titulos (Ajustes): so o vao medido escala, nunca o xOffTipo. Os
   // cards grandes crescem 6% no foco, entao o vao deles nao desce de 24.
@@ -2415,17 +2415,17 @@ static void desenhaFaixaAberta(const CatItem *ci, int r, float px, float py,
 // ser o tamanho. Pedido do dono: "vamos deixar ele crescer ao focar quando
 // tirar o contorno". As duas coisas nunca acontecem juntas.
 //
-// 6%, e o teto vem da medida que ja estava escrita aqui: o titulo da fileira
+// 8%, e o teto vem da medida que ja estava escrita aqui: o titulo da fileira
 // fica 15 px acima dos cards, o crescimento e simetrico em torno do centro, e
-// um poster de 322 px sobe metade de 322*0,06 = 9,7 px. Os 9% do tvOS subiam
+// um poster de 322 px sobe metade de 322*0,08 = 12,9 px. Os 9% do tvOS subiam
 // 14,5 px e era isso que encostava no titulo.
 static float escalaDe(TipoFileira t) {
-  if (m6_ativo()) return NV_FOCUS_SCALE - 1.0f;   // $focus-scale, todos os estilos
+  if (m6_ativo()) return FOCO_ZOOM;   // todos os estilos
   // O cartão Herói já é a fileira inteira: crescer no foco o tiraria da
   // tela. Quem diz que ele está em foco é o anel, como no redondo.
   if (t == FILEIRA_HEROI || t == FILEIRA_FICHA) return 0.0f;
-  // 7 % da prancha (MM6l2, p4v0gL; dono, 14/12/2026); a 2.0.8 usava 6 %.
-  return layout_desktop_ativo() ? .025f : foco_d1(0.07f);
+  // 8 % em todo cartaz (D1, dono, 30/12/2026); a prancha MM6l2 dizia 7 %.
+  return layout_desktop_ativo() ? .025f : FOCO_ZOOM;
 }
 // --- MEDIDA POR FILEIRA, e nao por tipo -------------------------------------
 //
@@ -2751,7 +2751,7 @@ static float dinRolagemTopo(int r, float off) {
 //
 // As tres parcelas, nas mesmas contas que o desenho faz la embaixo:
 //
-//   ESCALA   lw*(esc-1)/2. Sao os 6% de escalaDe: num cartaz de 322 px, 9,7 px
+//   ESCALA   lw*(esc-1)/2. Sao os 8% de escalaDe: num cartaz de 322 px, 12,9 px
 //            de cada lado. VALE ZERO com a borda de foco ligada — la o foco se
 //            marca pelo anel e o card nao cresce (ver escalaDe).
 //

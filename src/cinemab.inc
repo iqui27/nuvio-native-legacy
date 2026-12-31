@@ -2611,7 +2611,7 @@ static void cbListaSaga(float a0) {
       gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
     } else {
       float f = foco_vivo(cbLsCampoUrl, i, i == colListaFoco), ac = a * (cbLequeRect(i, &ini) ? 1.0f : e);
-      BtAntes ant = bt_ergue(r, (float)NV_R_CARD, f, MOVF_BOTAO, ac);
+      BtAntes ant = bt_ergue(r, (float)NV_R_CARD, f, MOVF_CARTAZ, ac);
       cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, ac);
       bt_fio(r, (float)NV_R_CARD, f, ac);
       bt_fim(ant);

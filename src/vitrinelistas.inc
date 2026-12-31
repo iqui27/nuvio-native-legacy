@@ -112,7 +112,7 @@ static void cbVitPessoa(int i, GfxRect c, float f, int total, float a) {
   BtAntes ant;
   if (!cbFoElPessoa(i, &p, sub, sizeof sub)) return;
   { char *s = strstr(sub, "  \xc2\xb7  "); if (s) *s = 0; else if (!cbFoAba && p.eps > 0 && strstr(sub, "epis")) sub[0] = 0; }
-  ant = bt_ergue(r, 16.0f, f, MOVF_BOTAO, a);
+  ant = bt_ergue(r, 16.0f, f, MOVF_CARTAZ, a);
   cbRetrato(p.foto, r, 16.0f, a);
   if (!p.foto[0]) gfx_icone((GfxRect){ r.x + 51.0f, r.y + 66.0f, 60.0f, 60.0f }, "aj_user", GFX_TOK_RGB(NV_C_GLASS_FG), a * anim_mistura(0.45f, 0.9f, k));
   v[0] = movfoco_cor(GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.0f); v[1] = movfoco_cor(GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.95f * a);
@@ -154,7 +154,7 @@ static void cbVitCartaz(int i, GfxRect c, float f, float a) {
   GfxRect r = { c.x, c.y + 4.0f, 162.0f, 243.0f };
   float k = anim_clamp(f, 0, 1), cor[3];
   int nota = extras_relacionado_nota(i);
-  BtAntes ant = bt_ergue(r, 12.0f, f, MOVF_BOTAO, a);
+  BtAntes ant = bt_ergue(r, 12.0f, f, MOVF_CARTAZ, a);
   cbRetrato(extras_relacionado_poster(i), r, 12.0f, a);
   if (nota > 0) {
     char n[16];

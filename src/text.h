@@ -438,11 +438,8 @@ typedef enum {
   TXT_NFONTES
 } TxtEstilo;
 
-// D11 (decisao do dono, DESLIGADA): ano/duracao sob o cartaz sobe para 20 px
-// com NUVIO_D11_ANO20=1.
-static inline TxtEstilo txt_estilo_ano(TxtEstilo atual) {
-  return getenv("NUVIO_D11_ANO20") ? TXT_ILHA_TEXTO : atual;
-}
+// D11 (dono, 30/12/2026): ano e capitulo sob o cartaz em 20 px, nao em 15.
+#define TXT_ANO_CARTAZ TXT_ILHA_TEXTO
 
 // Faixa do tamanho de legenda em % (a mesma que TXT_LEG_50..TXT_LEG_300
 // codifica de 10 em 10). Unica fonte dos limites: quem grava, quem cicla,

@@ -4374,11 +4374,9 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
                         float ac, Uint32 agora, int sel) {
   float f = vtFocoCartao(i, sel);
   if (lay == VT_LAY_GRADE) {
-    // A GRADE DE SEMPRE, pixel por pixel: o mesmo raio e o mesmo foco de antes.
     GfxRect r0 = { cx, cy, w, h }, r = r0;
-    // D5 (decisao do dono, DESLIGADA): NUVIO_D5_CANTO=1 faz o canto pela altura.
-    float raio = getenv("NUVIO_D5_CANTO") ? gfx_raio_px(r, ajustes_raio_poster_px())
-                                          : ajustes_raio_poster_px() / VT_CARD_W;
+    // D5 (dono, 30/12/2026): o canto pedido em Ajustes, medido pela altura.
+    float raio = gfx_raio_px(r, ajustes_raio_poster_px());
     float aArte;
     const char *arteCard = artePoster(it);
     GLuint t;
@@ -4465,14 +4463,14 @@ static void sagaCard(int i, const CatItem *it, float cx, float cy, float w, floa
     if (visto) badges_check_cartao(r, 0, ac);
     else if (it->progresso > 0) badges_progresso(r, it->progresso / 100.0f, ac); }
   snprintf(cap, sizeof cap, i18n("Capítulo %d"), i + 1);
-  { TxtLinha e = txt_linha(TXT_MINI, cap, 170, 176, 188, 255);
+  { TxtLinha e = txt_linha(TXT_ANO_CARTAZ, cap, 170, 176, 188, 255);
     TxtLinha t = txt_linha_corta(TXT_CW_TITULO, it->titulo, 255, 255, 255, 255, w);
     char ano[16]; int y = yearOf(it);
     txt_desenhar_alpha(e, cx, cy + h + 12.0f, ac * 0.9f);
     vtTexto(t, cx, cy + h + 12.0f + e.h + 4.0f, anim_mistura(226, 255, vtFocoCartao(i, sel)) / 255.0f, ac);
     if (y != 9999) {
       TxtLinha a; snprintf(ano, sizeof ano, "%d", y);
-      a = txt_linha(txt_estilo_ano(TXT_MINI), ano, 170, 176, 188, 255);
+      a = txt_linha(TXT_ANO_CARTAZ, ano, 170, 176, 188, 255);
       txt_desenhar_alpha(a, cx + w - a.w, cy + h + 12.0f, ac * 0.9f);
     } }
 }

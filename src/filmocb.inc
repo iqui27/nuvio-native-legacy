@@ -832,7 +832,7 @@ static void fcGrade(const FdFicha *d, float a) {
       px = (i > fcCol ? 8.0f : -8.0f) * gv; g = foco_vivo(fcFocoGr, i, 0);
     }
     r = (GfxRect){ 120.0f + FC_GR_PASSO_X * (float)cl + px, yy, FC_GR_W, FC_GR_H };
-    ant = bt_ergue(r, 18.0f, g, MOVF_BOTAO, ag);
+    ant = bt_ergue(r, 18.0f, g, MOVF_CARTAZ, ag);
     fcCartaz(c, r, 18.0f, ag);
     fcEstadoCartaz(c, s, r, ag);
     bt_fio(r, 18.0f, g, ag);

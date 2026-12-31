@@ -11,27 +11,16 @@
 #include "ajustes.h"
 #include "layout.h"
 #include "ponteiro.h"
-#include <stdlib.h>
 
-#define FOCO_ZOOM 0.06f   // o mesmo 6 % da Home com o anel desligado
-
-// D1 (decisao do dono, DESLIGADA): um fator so para o cartaz. Sem a variavel
-// NUVIO_D1_FOCO=6|7|8 cada tela segue com o `atual` dela.
-static inline float foco_d1(float atual) {
-  static int pct = -1;
-  if (pct < 0) {
-    const char *s = getenv("NUVIO_D1_FOCO");
-    int v = s ? atoi(s) : 0;
-    pct = v >= 6 && v <= 8 ? v : 0;
-  }
-  return pct ? pct / 100.0f : atual;
-}
+// D1 (dono, 30/12/2026): um crescimento so para todo cartaz em foco, o 1,08
+// do DESIGN.md. Antes: 5 % no Farol, 6 % no Detalhe e na Busca, 7 % na Home.
+#define FOCO_ZOOM 0.08f
 
 // Caixa do cartao em foco: cresce em volta do centro; a elevacao e o foco.
 static inline GfxRect foco_zoom(GfxRect r, float f) {
   float s;
   if (f <= 0.0f) return r;
-  s = (layout_desktop_ativo() ? .025f : foco_d1(FOCO_ZOOM)) * f;
+  s = (layout_desktop_ativo() ? .025f : FOCO_ZOOM) * f;
   return (GfxRect){ r.x - r.w * s * 0.5f, r.y - r.h * s * 0.5f,
                     r.w * (1.0f + s), r.h * (1.0f + s) };
 }

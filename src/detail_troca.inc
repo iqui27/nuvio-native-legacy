@@ -223,8 +223,8 @@ static inline void bt_pose(GfxRect r, const BtMola *m, float s, float k) {
   gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, bt_setaV ? 0.0f : l, anim_politica_reduzida ? 0.0f : (bt_setaV ? l : 0.0f) - MOVF_SOBE_PX * m->x);
 }
 // O FOCO DE UMA IMAGEM (cartaz, cena, rosto, marca): a mesma pose e a mesma sombra do botao.
-// Desenhe a imagem entre bt_ergue e bt_fio, e feche com bt_fim. `escala`: MOVF_BOTAO para
-// cartaz e cena, MOVF_FOCO_ROSTO para rosto.
+// Desenhe a imagem entre bt_ergue e bt_fio, e feche com bt_fim. `escala`: MOVF_CARTAZ para
+// cartaz em pe, MOVF_BOTAO para cena, MOVF_FOCO_ROSTO para rosto.
 static inline BtAntes bt_ergue(GfxRect r, float raio, float f, float escala, float a) {
   const BtMola *m = bt_mola(f);
   BtAntes ant = { gfx_transforma_ler(), gfx_cascata_grupo(r.y) };
