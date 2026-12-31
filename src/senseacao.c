@@ -946,6 +946,12 @@ static int tituloTodoDito(const char *nt, char tokens[][32], int nTok) {
   }
   return n > 0;
 }
+// Filme começado só precisa do que falta. A partir de 90% ele conta como visto.
+static int minutosParaTerminar(const CatItem *ci) {
+  if (!ci) return 0;
+  if (!tipoSerie(ci->tipo) && ci->progresso > 0 && ci->progresso < 90 && ci->restanteMin > 0) return ci->restanteMin;
+  return farolacha_minutos_meta ? farolacha_minutos_meta(ci->meta) : 0;
+}
 static int ehPedidoVago(const char *norm);
 static void canonFraseBusca(const char *in, char *out, size_t cap);
 static int buscarNoCatalogoModo(const char *consulta, int maxTitulos, int soTipoFilme,
@@ -1091,7 +1097,7 @@ static int buscarNoCatalogoModo(const char *consulta, int maxTitulos, int soTipo
       score += sensepolitica_bonus(&pSnap.pol, ci);
 
     if (buscaLimiteMin > 0) {
-      int mins = farolacha_minutos_meta ? farolacha_minutos_meta(ci->meta) : 0;
+      int mins = minutosParaTerminar(ci);
       if (mins > buscaLimiteMin) continue;
       if (mins > 0) score += 40;
     }
@@ -3248,7 +3254,7 @@ static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseRespo
   buscaLimiteMin = 0;
   for (int i = 0; i < n; i++) {
     const CatItem *ci = b->titulos[i].catIndice >= 0 ? cat_item(b->titulos[i].catIndice) : NULL;
-    int min = minutosDoItem(ci);
+    int min = minutosParaTerminar(ci);
     struct tm tt;
     if (min > 0 && min <= jan && horaLocal(agora + (time_t)min * 60, &tt)) {
       char f[16];
@@ -3257,7 +3263,7 @@ static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseRespo
       snprintf(mv.motivo, sizeof mv.motivo, txtLoc("%d min · termina às %s"), min, f);
       if (tipoSerie(mv.tipo)) soFilmes = 0;
       { int p = nc++;   /* HIAFt: do que termina antes para o que termina depois */
-        while (p > 0 && minutosDoItem(cat_item(b->titulos[p - 1].catIndice)) > min) p--;
+        while (p > 0 && minutosParaTerminar(cat_item(b->titulos[p - 1].catIndice)) > min) p--;
         memmove(&b->titulos[p + 1], &b->titulos[p], sizeof mv * (size_t)(i - p));
         b->titulos[p] = mv; }
     } else copiarTxt(b->titulos[i].motivo, sizeof b->titulos[i].motivo, txtLoc("Sem duração"));

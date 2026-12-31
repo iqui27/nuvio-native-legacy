@@ -836,6 +836,18 @@ static void testar_cenas_do_palco(void) {
     assert(b->tipo == SENSE_B_TITULOS && b->nTitulos == 2 && !strcmp(r.fala, "1 filme que termina até 23h30"));
     assert(!strcmp(b->titulos[0].motivo, "95 min · termina às 23h15") && !strcmp(b->titulos[1].motivo, "Sem duração"));
     assert(strstr(b->corpo, "21h40") && strstr(b->corpo, "110 minutos"));
+    /* filme começado conta o que falta, na janela e na ordem */
+    mockCat[0].progresso = 73; mockCat[0].restanteMin = 40;
+    assert(senseacao_pedir("O que dá tempo de ver até 23h30?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+    assert(b->nTitulos == 3 && !strcmp(b->titulos[0].titulo, "Duna"));
+    assert(!strcmp(b->titulos[0].motivo, "40 min · termina às 22h20") && !strcmp(b->titulos[1].motivo, "95 min · termina às 23h15"));
+    /* fora da janela de horário vale a duração inteira */
+    senseacao_resolver_local("abrir Duna", &r);
+    assert(!strcmp(r.intencao, "obra") && strstr(b->corpo, "2 h 35 min"));
+    /* a partir de 90% o ponto guardado não encurta o filme */
+    mockCat[0].progresso = 95; mockCat[0].restanteMin = 8;
+    assert(senseacao_pedir("O que dá tempo de ver até 23h30?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+    assert(b->nTitulos == 2 && !strcmp(b->titulos[0].titulo, "Matrix"));
     assert(senseacao_pedir("O que dá tempo de ver até 22h?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
     popularCatalogo();
     assert(senseacao_pedir("O que dá tempo de ver até 22h?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
