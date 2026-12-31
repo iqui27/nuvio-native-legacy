@@ -849,8 +849,10 @@ function contextoCompanion(script, serviceWorker, opcoes = {}) {
   };
   if (opcoes.w) Object.assign(ctx.window, {
     innerWidth: opcoes.w, innerHeight: opcoes.h,
-    matchMedia: (s) => ({ matches: s === "(pointer: coarse)" }),
+    matchMedia: (s) => ({ matches: opcoes.coarse === false ? false : s === "(pointer: coarse)" }),
   });
+  if (opcoes.pontos !== undefined) ctx.navigator.maxTouchPoints = opcoes.pontos;
+  if (opcoes.userAgent) ctx.navigator.userAgent = opcoes.userAgent;
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
   return ctx;
@@ -872,7 +874,7 @@ async function companion21(opcoes = {}) {
 }
 
 test("2.1 • o guia inicia nas três posturas e libera o código só com seis dígitos", async () => {
-  for (const [w, h, pose] of [[960, 624, "aberto"], [654, 842, "mesa"], [462, 664, "fechado"]]) {
+  for (const [w, h, pose] of [[951, 669, "aberto"], [654, 842, "mesa"], [466, 678, "fechado"]]) {
     const { executar } = await companion21({ w, h });
     assert.equal(executar("nPose"), pose);
     assert.equal(executar("nPrimeira().k"), "boas-vindas");
@@ -881,6 +883,28 @@ test("2.1 • o guia inicia nas três posturas e libera o código só com seis d
     assert.match(executar("nVerParear().html"), /Entrar na votação/);
     assert.equal(executar('nDigitarQr(); nQr.manual'), true);
   }
+});
+
+test("2.1 • Duo com ponteiro fine usa os pontos de toque para abrir o layout lateral", async () => {
+  const apple = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+  const { executar } = await companion21({ w: 466, h: 678, coarse: false, pontos: 5, userAgent: apple });
+  assert.equal(executar("nPose"), "fechado");
+  assert.equal(executar("document.documentElement.dataset.duo"), "fechado");
+  for (const [w, h] of [[390, 844], [390, 645], [414, 628], [411, 659]]) {
+    const comum = await companion21({ w, h, coarse: true, pontos: 5, userAgent: apple });
+    assert.equal(comum.executar("nPose"), "", w + "x" + h + " e celular comum, nao Duo");
+  }
+  const toque = await companion21({ w: 1366, h: 650, coarse: false, pontos: 10, userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+  assert.equal(toque.executar("nPose"), "", "notebook com toque nao vira Duo");
+  const desktop = await companion21({ w: 1440, h: 900, coarse: false, pontos: 0 });
+  assert.equal(desktop.executar("nPose"), "");
+});
+
+test("Companion UI: bloqueio no Duo usa o painel principal e nao deixa coluna vazia", () => {
+  const { rodar } = contextoUiTvs();
+  const v = rodar('st.snap = { status: "restrito", tvOnline: 1, tela: "home", estado: { tela: "home" } }; nBloqueio(st.snap)');
+  assert.equal(v.esq, "");
+  assert.match(v.html, /Escolha de perfil/);
 });
 
 test("2.1 • a identidade instalada tem tamanhos reais, ícone recortável e de uma cor", async () => {
@@ -2414,8 +2438,12 @@ test("Companion UI multi-TV: revogacao remota so anuncia o controle depois de re
 test("Companion UI: Liquid Glass fica restrito ao menu de abas e ao menu lateral do Duo", () => {
   const pagina = paginaCompanion();
   assert.match(pagina, /#abas\{isolation:isolate;background:linear-gradient/);
-  assert.match(pagina, /:is\(\[data-duo=fechado\],\[data-duo=aberto\]\) #abas\{/);
+  assert.match(pagina, /:is\(\[data-duo=fechado\],\[data-duo=aberto\]\) #abas\{[^}]*width:52px/);
+  assert.match(pagina, /:is\(\[data-duo=fechado\],\[data-duo=aberto\]\) #abas button\{[^}]*font-size:0/);
   assert.match(pagina, /prefers-reduced-transparency:reduce\)\{\s*#abas\{background:var\(--barra\)/);
+  assert.match(pagina, /\[data-duo=mesa\] #esq:has\(>\.padrao:empty\)\+#palco\{grid-column:1\/-1\}/);
+  assert.doesNotMatch(pagina, /clamp\(40px,13dvh,48px\)/);
+  assert.match(pagina, /aria-label="' \+ esc\(N\[a\[0\]\]\)/);
   assert.doesNotMatch(pagina, /N_VIDRO|nVidroPonto|nToque|folhaVidro/);
   assert.doesNotMatch(pagina, /:is\(#abas,\.folha/);
   assert.doesNotMatch(pagina, /\.folha\{[^}]*backdrop-filter/);
