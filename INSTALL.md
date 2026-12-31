@@ -1,5 +1,77 @@
 # Installing on another TV
 
+## Which Nuvio version should you use on your TV?
+
+Check the system and version in the TV settings. The available version depends
+on the platform. The latest stable version is **2.0.8** for Samsung, LG and
+Android TV; opening the VIDAA browser loads 2.0.0. Version 2.1.0 was published
+by mistake before it was finished — its Tizen 6+ TPKs do not include the engine
+library — and must not be installed. The corrected 2.1 will be announced when
+the packages are republished.
+
+The `/tv/` address opens the VIDAA app on TVs and projectors, including from
+shortcuts. Keep that direct opening.
+
+### Samsung · Tizen
+
+Use the native **TPK** package from version **2.0.8**. The WGT format is discontinued,
+even if it still appears in older instructions or downloads. Choose by the Tizen
+version installed on the TV.
+
+| Tizen version | File in version 2.0.8 |
+| --- | --- |
+| 3.0 or earlier | No compatible package |
+| 4.0, 5.0 or 5.5 | `Nuvio-2.0.8-NuvioTpk40.tpk` |
+| 6.0 | `Nuvio-2.0.8-NuvioTpk60.tpk` |
+| 6.5 or 7.0 | `Nuvio-2.0.8-NuvioTpk65.tpk` |
+| 8.0, 9.0 or 10 | `Nuvio-2.0.8-NuvioTpk.tpk` |
+
+Download only the matching `.tpk` file. The app uses the `.so` files for
+automatic updates.
+
+**How to install.** Tizen does not accept a TPK without a recognized signature.
+The home path is **Apps2Samsung** (or Tizen Studio with your own certificate):
+it signs the `.tpk` with a developer certificate and installs it over the
+network, with the TV in developer mode. Follow the steps of the tool you choose.
+
+[See Samsung 2.0.8 packages](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
+
+### LG · webOS
+
+Use the standard **IPK** (`space.nuvio.native.legacy_2.0.8_arm.ipk`) on webOS 3
+or later. The `arm-highcache.ipk` variant increases the image cache and needs
+at least 2 GB of RAM. Version 2.1 is not yet available for LG.
+
+**How to install.** On webOS, the home path is the **Homebrew Channel** with
+the TV in Developer Mode. Inside Homebrew Channel, open the repository settings
+and add
+`https://github.com/iqui27/nuvio-native-legacy/releases/latest/download/repo.json`;
+Nuvio then appears in the alternative store list. The `.ipk` can also be
+installed with `webosbrew`/Device Manager. Follow the steps of the tool you
+choose.
+
+[See LG 2.0.8 packages](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
+
+### Android TV and Google TV
+
+On ARM devices, choose the **APK** `Nuvio-2.0.8-android.apk`, which includes 32-
+and 64-bit. If you prefer the Lite APK, choose `lite-armv7` for 32-bit Android
+or `lite-arm64` for 64-bit Android. Lite does not include the P2P engine
+(torrent search is left out); prefer the full APK when the device has space.
+Version 2.1 for Android TV is not yet available.
+
+[See Android 2.0.8 packages](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
+
+### Hisense · VIDAA experimental
+
+Open Nuvio in the TV or projector browser. Save the address below in bookmarks
+to follow updates. If you already use a shortcut to that address, keep using it.
+The hosted version is 2.0.0 and is updated separately from the install packages.
+
+[Open Nuvio on VIDAA](https://nuvio-tv.henriquef29.workers.dev/tv/)
+
+---
+
 Download the `.ipk` (**~47 MB**) from the
 [releases page](https://github.com/iqui27/nuvio-native-legacy/releases/latest),
 or build it yourself:
