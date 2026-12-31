@@ -127,12 +127,65 @@ static void scanProfundidade(const char *raiz) {
   assert(idx.n == 0);
 }
 
+static int achouCaminho(const UsbMediaItem *out, size_t n, const char *trecho) {
+  size_t i;
+  for (i = 0; i < n; i++)
+    if (strstr(out[i].caminho, trecho)) return 1;
+  return 0;
+}
+
+// Casamento titulo↔arquivo: catalogo exige chave igual; busca aceita tokens
+// inteiros. Ano so filtra quando os dois lados o conhecem.
+static void casarFixture(const char *raiz) {
+  UsbMediaItem itens[8], out[8];
+  UsbMediaIndex idx;
+  size_t n;
+  usbmedia_index_iniciar(&idx, itens, 8);
+  assert(usbmedia_varrer(raiz, &idx, 10000));
+  assert(idx.n == 4);
+
+  n = usbmedia_casar(&idx, "Movie Name", 2023, out, 8);
+  assert(n == 1 && achouCaminho(out, n, "Movie.Name.2023"));
+  n = usbmedia_casar(&idx, "movie.name", 0, out, 8);
+  assert(n == 1 && achouCaminho(out, n, "Movie.Name.2023"));
+  n = usbmedia_casar(&idx, "Movie Name", 2019, out, 8);
+  assert(n == 0);
+  n = usbmedia_casar(&idx, "Movie", 0, out, 8);
+  assert(n == 0);
+  n = usbmedia_casar(&idx, "Show Name", 0, out, 8);
+  assert(n == 2);
+  assert(achouCaminho(out, n, "Show.Name.S01E02"));
+  assert(achouCaminho(out, n, "video.mkv"));
+  n = usbmedia_casar(&idx, "Am\303\251lie", 2001, out, 8);
+  assert(n == 1 && achouCaminho(out, n, "Am\303\251lie"));
+  n = usbmedia_casar(&idx, "", 0, out, 8);
+  assert(n == 0);
+  n = usbmedia_casar(NULL, "Movie Name", 0, out, 8);
+  assert(n == 0);
+
+  n = usbmedia_buscar(&idx, "Movie", out, 8);
+  assert(n == 1 && achouCaminho(out, n, "Movie.Name.2023"));
+  n = usbmedia_buscar(&idx, "name", out, 8);
+  assert(n == 3);
+  n = usbmedia_buscar(&idx, "Show", out, 8);
+  assert(n == 2);
+  n = usbmedia_buscar(&idx, "mov", out, 8);
+  assert(n == 0);
+  n = usbmedia_buscar(&idx, "", out, 8);
+  assert(n == 0);
+  n = usbmedia_buscar(&idx, "xyz", out, 8);
+  assert(n == 0);
+  n = usbmedia_buscar(NULL, "Movie", out, 8);
+  assert(n == 0);
+}
+
 int main(int argc, char **argv) {
   assert(argc == 3);
   parseBasico();
   scanFixture(argv[1]);
   scanLimites(argv[1]);
   scanProfundidade(argv[2]);
+  casarFixture(argv[1]);
   puts("usbmedia ok");
   return 0;
 }
