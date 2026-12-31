@@ -583,7 +583,9 @@ static int acharMontagem(const char *base, int fundo, char *out, size_t n) {
     char filho[USBMEDIA_CAMINHO];
     if (nomeIgnoradoDescoberta(e->d_name)) continue;
     if (snprintf(filho, sizeof filho, "%s/%s", base, e->d_name) >= (int)sizeof filho) continue;
-    if (volumeServe(filho, 1) && copiarRaiz(filho, out, n)) {
+    // Filho com nome de contentor (um /mnt/media_rw da vida) tambem nunca e
+    // volume: a regra do basename vale em qualquer profundidade da varredura.
+    if (volumeServe(filho, 1) && !usbmedia_nome_contentor(filho) && copiarRaiz(filho, out, n)) {
       closedir(d);
       return 1;
     }
