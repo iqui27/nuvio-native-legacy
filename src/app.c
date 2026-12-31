@@ -1698,6 +1698,8 @@ static int abrirFarolPedido(const FarolAchaPedido *p) {
   return 0;
 }
 
+#include "buscafala.inc"
+
 // Consume the panel request through the same title route as other screens.
 // Titulo aberto pelo painel ou pelo aviso: se um amigo mandou uma cena dele,
 // o Play abre naquele instante (cenas.h), como pelo cartao.
@@ -8934,6 +8936,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
           return;
         } }
       if (retomarSala) juntos_retomar_player(0);
+      if (doPlayer) falaAoReabrirFonte(alvo, titulo);
       // START OVER sobrevive a escolha de fonte: a intencao da sessao (mesmo
       // id/tipo, episodio e ciclo) e reaplicada ANTES do episodio, para
       // player_definir_episodio nao carregar o ponto salvo.
@@ -8953,7 +8956,9 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         inicioSessaoSoltar("[outra identidade na troca de fonte]");
       }
       player_definir_episodio(t,e);
-      if (inicioRetomar > 0.0) player_definir_retomada_fonte(inicioRetomar);
+      // Enquanto a busca da fala ainda esta ativa, o salto para a cena ainda
+      // nao aconteceu: enfileirar o ponto antigo desfaria esse salto.
+      if (inicioRetomar > 0.0 && !buscaFala.texto[0]) player_definir_retomada_fonte(inicioRetomar);
       if (farolReabrir && farolPos >= 0.0) player_definir_retomada_fonte(farolPos);
       if (!manual && !farolReabrir && juntos_no_player()) {
         player_do_inicio(); // The room clock restores position after load.
@@ -10297,6 +10302,7 @@ static void rotearDetalhe(void) {
     // player_definir_episodio.
     int doInicio = detail_pediu_do_inicio();
     int pedidoUsuario = detail_pedido_usuario_pendente();
+    const char *falaPedido = detail_fala_pendente();
     int querTocar = detail_pediu_reproduzir() || doInicio;
     if (pedidoUsuario) tocarInicio = 0;
     if (querTocar && tocarInicio) { doInicio = 1; tocarInicio = 0; }
@@ -10521,10 +10527,17 @@ static void rotearDetalhe(void) {
         player_recomecar(); cenas_armar(NULL, 0, 0, 0, 0);
         player_episodio_atual(&sT, &sE);
         inicioSessaoArmar(ci, sT, sE);
+      } else if (!abrindoPassivo && falaPedido) {
+        // Ver a cena: a busca salta e termina; a intencao precisa sobreviver
+        // a reabertura do Sense/Farol e a troca manual de fonte.
+        int sT = 0, sE = 0;
+        player_episodio_atual(&sT, &sE);
+        inicioSessaoArmar(ci, sT, sE);
       } else {
         inicioSessaoSoltar("[outro pedido]");   // outro pedido: outra intencao
-        if (!abrindoPassivo) cenas_aplicar_ao_abrir();
+        if (!abrindoPassivo && !falaPedido) cenas_aplicar_ao_abrir();
       }
+      falaAoAbrir(!abrindoPassivo && !doInicio ? falaPedido : NULL, ci && ci->imdb[0]);
       mnAoAbrirPlayer(abrindoPassivo);
       // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
       // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado
@@ -13598,6 +13611,7 @@ void app_atualizar(float dt, Uint32 agora) {
       player_pausar(1);
   }
   cenas_atualizar();
+  atualizarBuscaFala();
   if (senseTentar) {
     senseTentar = 0;
     if (aguardandoFonte != 2 && player_aberto()) senseTentarAberto();
