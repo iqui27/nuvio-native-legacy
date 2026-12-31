@@ -11,7 +11,7 @@
 // O texto e a previa do inspetor, o editor e as acoes que abrem nele sao os de
 // ajustes_tri_pagina.inc e ajustes_tri_painel.inc (pgMontarR2 monta a linha).
 #define R2_VAO       24.0f
-#define R2_LN_PASSO  66.0f
+#define R2_LN_PASSO  64.0f
 #define R2_LN_H      64.0f
 #define R2_LN_INI    94.0f
 #define R2_ESPERA    0.74f
@@ -274,7 +274,7 @@ static void r2Atualizar(float dt, int red) {
   psAtualizar(dt, red, !e.nivel || (r2GeoViva() && r2GeoRaiz && r2Geo < 0.2f) || r2Chega < 0.2f);
 }
 static void r2PlacaDesenhar(GfxRect r, float a) {
-  if (a > 0.004f && ajustes_foco_branco()) foco_papel(r, 16, a);
+  if (a > 0.004f && ajustes_foco_branco()) foco_papel(r, PN_CARTAO_R, a);
 }
 
 // --- TEXTO -----------------------------------------------------------------------

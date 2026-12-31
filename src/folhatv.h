@@ -32,7 +32,7 @@
 #define TF_PERGUNTA 840.0f
 #define TF_LADO      32.0f   // recuo do conteudo
 #define TF_CORPO     84.0f   // onde o conteudo comeca
-#define TF_R_LINHA   16.0f
+#define TF_R_LINHA   24.0f
 #define TF_BOTAO_H   60.0f
 
 enum { TF_CMD = 420, TF_POOL = 14000, TF_LUZES = 6 };

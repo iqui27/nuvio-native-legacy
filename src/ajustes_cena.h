@@ -9,9 +9,9 @@
 
 #define AC_PAD   40.0f
 #define AC_Y    151.0f    // onde o corpo comeca
-#define AC_R     26.0f
-#define AC_LN    80.0f
-#define AC_LP    92.0f
+#define AC_R     24.0f
+#define AC_LN    84.0f
+#define AC_LP    84.0f
 #define AC_BT    56.0f
 #define AC_FG    NV_C_GLASS_FG
 #define AC_88    NV_C_GLASS_FG_88
@@ -71,8 +71,8 @@ static inline void acCartaoDes(GfxRect r, int p, float a) {
   acCorFunda(r, raio, AC_MARCAS[p & 63].cor, forte ? 1.0f : 0.0f, a);
 }
 static inline void acCartao(TfCena *c, GfxRect r, int marca, int forte) { tfLivre(c, acCartaoDes, r, marca | (forte ? 64 : 0)); }
-static inline void acLinhaDes(GfxRect r, int p, float a) { (void)p; acNeutraFunda(r, 20.0f / r.h, a); }
-static inline void acFundoDes(GfxRect r, int p, float a) { gfx_cor(r, 20.0f / r.h, 1, 1, 1, (float)p * 0.001f * a); }
+static inline void acLinhaDes(GfxRect r, int p, float a) { (void)p; acNeutraFunda(r, AC_R / r.h, a); }
+static inline void acFundoDes(GfxRect r, int p, float a) { gfx_cor(r, AC_R / r.h, 1, 1, 1, (float)p * 0.001f * a); }
 static inline void acFimFundo(TfCena *c) { c->base = c->n; }   // o que veio ate aqui fica atras do foco
 
 static inline void acCabeca(TfCena *c, int marca, const char *tit, const char *res) {
@@ -85,7 +85,7 @@ static inline void acCabeca(TfCena *c, int marca, const char *tit, const char *r
 static inline void acLinha(TfCena *c, GfxRect r, const char *ic, const char *rot, const char *det, int foco, PonteiroFn focar, PonteiroFn agir, int i) {
   float yc = r.y + r.h * 0.5f;
   if (!foco) tfLivre(c, acLinhaDes, r, 0);
-  if (foco) tfFoco(c, TFF_PLACA, r, 20);
+  if (foco) tfFoco(c, TFF_PLACA, r, AC_R);
   tfIcone(c, ic, r.x + 38, yc, 28, AC_FG);
   if (det && det[0]) {
     tfTexto(c, TXT_G23B, rot, r.x + 70, yc - 14, r.w - 130, AC_FG, TF_ESQ);
