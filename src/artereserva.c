@@ -770,6 +770,7 @@ typedef struct {
   char fonte[10], tamanho[12], id[40];
   char tipoTmdb;          // 'm' filme, 't' serie, 0 = nao veio
   long tmdbId;
+  char idioma[4];         // tmdb*: "/pt", "/ja"...; "" = ingles
   int serie, ano;
   char titulo[200];
 } ArfPedido;
@@ -831,8 +832,15 @@ static int lerPedido(const char *url, ArfPedido *p) {
     if (!strcmp(p->fonte, "fanart")) {
       if (*s == 'm' || *s == 's') { p->serie = *s == 's'; s++; if (*s == '/') s++; }
       if (*s >= '0' && *s <= '9') { p->tmdbId = atol(s); p->tipoTmdb = p->serie ? 't' : 'm'; }
-    } else if ((*s == 'm' || *s == 't') && s[1] >= '0' && s[1] <= '9') {
-      p->tipoTmdb = *s; p->tmdbId = atol(s + 1); p->serie = *s == 't';
+    } else {
+      if ((*s == 'm' || *s == 't') && s[1] >= '0' && s[1] <= '9') {
+        p->tipoTmdb = *s; p->tmdbId = atol(s + 1); p->serie = *s == 't';
+        b = strchr(s, '/'); s = b ? b + 1 : s + strlen(s);
+      }
+      // O IDIOMA DO PEDIDO E O DA URL, e nao o dos Ajustes agora: trocar no
+      // meio gravaria a arte do idioma novo sob a chave do antigo.
+      if (s[0] >= 'a' && s[0] <= 'z' && s[1] >= 'a' && s[1] <= 'z' && !s[2])
+        snprintf(p->idioma, sizeof p->idioma, "/%.2s", s);
     }
   } else if (!strcmp(p->fonte, "apple") || !strcmp(p->fonte, "anime")) {
     if (*s == 'm' || *s == 's') { p->serie = *s == 's'; s++; }
@@ -879,10 +887,9 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
   char *resp;
   char tipo = p->tipoTmdb;
   long id = p->tmdbId;
-  char base[3] = "";
-  if (!chave[0]) return -2;
   // So o idioma que nao e o ingles entra na lista (o ingles ja esta nela).
-  if (strncmp(desc_tmdb_idioma(), "en", 2)) snprintf(base, sizeof base, "%.2s", desc_tmdb_idioma());
+  const char *base = p->idioma[0] ? p->idioma + 1 : "";
+  if (!chave[0]) return -2;
   snprintf(chaveMem, sizeof chaveMem, "tmdbid/%s", p->id);
   if (id <= 0 && arfLer(chaveMem, tid, sizeof tid) > 0 && (tid[0] == 'm' || tid[0] == 't')) {
     tipo = tid[0]; id = atol(tid + 1);
@@ -907,7 +914,7 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
       arfGravar(chaveMem, tid);
       id = achado;
     }
-    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s", p->id);
+    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s%s", p->id, p->idioma);
     arfGravar(chaveMem, padrao[0] == '/' ? padrao : NULL);
     if (!alt) {
       if (padrao[0] != '/') return -1;
@@ -917,7 +924,7 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
     if (id <= 0) {
       // O TMDB nao conhece o titulo: a negativa vale para o outro tambem
       // (arte_fonte_resolver nao grava as celulas do tmdb por conta propria).
-      snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s", p->id);
+      snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s%s", p->id, p->idioma);
       arfGravar(chaveMem, NULL);
       return -1;
     }
@@ -953,10 +960,10 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
     } else padrao[0] = 0; }
   free(resp);
   if (padrao[0] == '/') {
-    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s", p->id);
+    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s%s", p->id, p->idioma);
     arfGravar(chaveMem, padrao);
   }
-  snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s", p->id);
+  snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s%s", p->id, p->idioma);
   arfGravar(chaveMem, outro[0] == '/' ? outro : NULL);
   { const char *r = alt ? outro : padrao;
     if (r[0] != '/') return -1;
@@ -1126,7 +1133,7 @@ static int montarFinal(const ArfPedido *p, const char *valor, char *saida, size_
 static void chavePedido(const ArfPedido *p, char *chave, size_t n) {
   if (!strcmp(p->fonte, "apple"))
     snprintf(chave, n, "%s/%s/%c/%d", p->fonte, p->id, p->serie ? 's' : 'm', p->ano);
-  else snprintf(chave, n, "%s/%s", p->fonte, p->id);
+  else snprintf(chave, n, "%s/%s%s", p->fonte, p->id, p->idioma);
 }
 
 // STILL COM ENDERECO MAIOR QUE O CAMPO (ver arte_longa_apelido em artereserva.h).

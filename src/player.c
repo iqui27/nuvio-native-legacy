@@ -637,6 +637,10 @@ int player_shot_retomar_perguntado(void) { return retomarPerguntado; }
 #endif
 static double retomarPergPos = 0.0, retomarPergDur = 0.0;
 static int contribDialogo = 0, contribBotao = 1;
+enum { CONTRIB_MODO_ENVIO = 0, CONTRIB_MODO_VOTO = 1 };
+static int contribModo = CONTRIB_MODO_ENVIO;
+static int contribPerfilVoto;
+static uint64_t contribIdentidadeVoto;
 static IntroContribEnvio contribPend;
 static IntroAlvoAni contribAlvo;
 #define CONTRIB_PRAZO_MS 12000u
@@ -1597,6 +1601,7 @@ static void contribAoPular(int tipo, double fim, int manual) {
   contribPend.durMs = durEnvio > 1.0 ? (int)(durEnvio * 1000.0) : 0;
   if (!intro_contrib_pode(&contribPend)) return;
   contribAlvo = usarMarcador ? alvoAni : (IntroAlvoAni){0};
+  contribModo = CONTRIB_MODO_ENVIO;
   contribDialogo = 1;
   contribBotao = 1;   // a resposta segura e o foco inicial: nao enviar por acidente
   contribDesde = SDL_GetTicks();
@@ -1606,12 +1611,27 @@ static void contribAoPular(int tipo, double fim, int manual) {
 // de marcador nunca deve transferir a autorizacao ao novo vencedor.
 static void contribResponder(int enviar) {
   if (!contribDialogo) return;
+  int modo = contribModo;
   contribDialogo = 0;
   if (!enviar) return;
   int ok = -1;
   if (ajustes_intro_envio() && SDL_GetTicks() - contribDesde <= CONTRIB_PRAZO_MS &&
-      (!contribAlvo.skipId[0] || intro_confirmar_aniskip(&contribAlvo)))
-    ok = intro_contrib_enviar(&contribPend);
+      (modo != CONTRIB_MODO_VOTO || (contribPerfilVoto == perfis_ativo() &&
+                                    contribIdentidadeVoto == perfis_identidade_geracao())) &&
+      (!contribAlvo.skipId[0] || intro_confirmar_aniskip(&contribAlvo))) {
+    if (modo == CONTRIB_MODO_VOTO)
+      ok = intro_voto_aniskip_enviar(&contribAlvo, contribPerfilVoto, INTRO_VOTO_NEGATIVO);
+    else
+      ok = intro_contrib_enviar(&contribPend);
+  }
+  if (modo == CONTRIB_MODO_VOTO) {
+    player_toast_ex(i18n(ok > 0 ? "Obrigado pelo voto" :
+                      ok == 0 ? "Este marcador já está na fila" :
+                      "Não foi possível agora. Tente novamente."), 2600,
+                    ok > 0 ? "aj_check" : ok == 0 ? "aj_info" : "aj_triangle-alert",
+                    ok > 0 ? PLR_TOM_FEITO : ok == 0 ? PLR_TOM_INFO : PLR_TOM_FALHA);
+    return;
+  }
   player_toast_ex(i18n(ok > 0 ? "Marcador na fila de envio" :
                     ok == 0 ? "Este marcador já está na fila" :
                     "Não foi possível agora. Tente novamente."), 2600,
@@ -5942,7 +5962,8 @@ void player_ciclo_evento(Uint32 tipo) {
       if (isfinite(p) && p >= 0) posSeg = (float)p;
       gravarProgressoParcial(1, "background");
     }
-    if (aberto && juntos_no_player()) player_encerrar();
+    // Pouca memoria chega com o app na frente: a sessao da sala fica aberta.
+    if (tipo != SDL_APP_LOWMEMORY && aberto && juntos_no_player()) player_encerrar();
 #ifdef NV_TPK
     if (tipo == SDL_APP_LOWMEMORY) mkvfix_memoria_soltar("low memory");
 #endif
@@ -8070,7 +8091,9 @@ static void cancelarSalto(void) {
   scrubInicio = 0.0;
 }
 
-static void terminarSalto(void) {
+// `capitulo`: OK on a chapter. Its start is the point asked for: no thumbnail
+// alignment, no "back at the start", no 10 s grid, no lead, no landing hold.
+static void terminarSaltoEm(int capitulo) {
   if (!scrubbing) return;
   // The landing follows the shown thumbnail (#1044): once the preview moved the
   // target to its frame, the 10 s grid and its lead do not move it again.
@@ -8078,7 +8101,8 @@ static void terminarSalto(void) {
 #ifdef NV_ANDROID
   double cursorTarget = posSeg;
   if (!seekr_provedor_e(miniatura_provedor()) || !miniatura_direto()) seekPreviewAudit.direct = 0;
-  double pictureTarget = seekpreview_confirmar(&seekPreviewAudit, cursorTarget, duracaoSeg,
+  double pictureTarget = capitulo ? cursorTarget :
+                         seekpreview_confirmar(&seekPreviewAudit, cursorTarget, duracaoSeg,
                                                fonteAcaoGeracao, SDL_GetTicks());
   if (pictureTarget != cursorTarget) {
     posSeg = (float)pictureTarget;
@@ -8122,7 +8146,7 @@ static void terminarSalto(void) {
          scrubInicio, (double)posSeg);
   fflush(stdout);
   seekgesto_zerar(&gesto);   // the memory lives until the commit
-  if (comVideo && !saltoOutraParte(posSeg) && scrubParado(posSeg)) {
+  if (comVideo && !capitulo && !saltoOutraParte(posSeg) && scrubParado(posSeg)) {
     // Back where it started (back then forward): no seek, no reload (owner 28/11, log 4).
     printf("[seek] landing: none (back at the start %.2f s, raw %.1f)\n", scrubInicio, (double)posSeg);
     fflush(stdout);
@@ -8135,7 +8159,7 @@ static void terminarSalto(void) {
   if (comVideo && noQuadro && !saltoOutraParte(posSeg)) {
     printf("[seek] landing: %.2f s (thumbnail frame, exact, start %.2f)\n", (double)posSeg, scrubInicio);
     fflush(stdout);
-  } else if (comVideo && !saltoOutraParte(posSeg)) {
+  } else if (comVideo && !capitulo && !saltoOutraParte(posSeg)) {
     double cru = posSeg;
     int intro;
     intro = scrubIntro(posSeg);
@@ -8175,6 +8199,7 @@ static void terminarSalto(void) {
   }
   scrubToque = 0; scrubInicio = 0.0;
 }
+static void terminarSalto(void) { terminarSaltoEm(0); }
 
 static int ativarBotao(int i, int repetiu) {
   if (!aberto || saindo || !transporteHabilitado(i)) return 0;
@@ -12148,6 +12173,10 @@ static void contribTextoCorpo(char *dst, size_t cap) {
   char aStr[24], bStr[24];
   plrui_tempo(aStr, sizeof aStr, contribPend.iniMs / 1000.0f);
   plrui_tempo(bStr, sizeof bStr, contribPend.fimMs / 1000.0f);
+  if (contribModo == CONTRIB_MODO_VOTO) {
+    snprintf(dst, cap, i18n("Se este marcador estiver errado, o Nuvio registra um voto negativo no AniSkip para o trecho de %s a %s deste episódio. Nenhum tempo novo é enviado."), aStr, bStr);
+    return;
+  }
   snprintf(dst, cap, i18n("Enviar o trecho de %s a %s para melhorar os marcadores de outros espectadores? Os tempos e o episódio podem ir ao TheIntroDB e, em anime, ao AniSkip."), aStr, bStr);
 }
 static float alturaContrib(void) {
@@ -12175,18 +12204,18 @@ static void corpoContrib(GfxRect r, float a, void *u) {
         w = r.w - 2.0f * PERGUNTA_W1WJJ_PAD,
         y = r.y + PERGUNTA_W1WJJ_PAD;
   char msg[360];
-  static const char *const ROT[2] = { "Enviar", "Agora não" };
+  const char *rot0 = contribModo == CONTRIB_MODO_VOTO ? "Confirmar" : "Enviar";
   float gap = PERGUNTA_W1WJJ_BUTTON_GAP, bw = (w - gap) * 0.5f;
   (void)u;
   contribTextoCorpo(msg, sizeof msg);
-  perguntaCabecalhoW1WJJ(r, "Enviar este marcador?", a, &y);
+  perguntaCabecalhoW1WJJ(r, contribModo == CONTRIB_MODO_VOTO ? "Marcador errado" : "Enviar este marcador?", a, &y);
   y += txt_bloco_corta(TXT_PAPEL_BODY, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w,
                        PERGUNTA_W1WJJ_BODY_LEAD,
                        a * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)), 3);
   y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
   for (int i = 0; i < 2; i++) {
     GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
-    perguntaBotaoW1WJJ(b, ROT[i], NULL, foco_vivo(&contribBotao, i, contribBotao == i), a);
+    perguntaBotaoW1WJJ(b, i ? "Agora não" : rot0, NULL, foco_vivo(&contribBotao, i, contribBotao == i), a);
     if (a > 0.99f && contribDialogo && !ehCanal())
       ponteiro_alvo(b.x, b.y, b.w, b.h, contribPonteiroFocar, contribPonteiroAcao, i, 0);
   }
@@ -13761,10 +13790,10 @@ static void capituloPular(const MkvCap *c, int i) {
   double de = posSeg, alvo = c[i].inicio;
   posSeg = (float)alvo;
   if (scrubbing) {
-    // The scrub ends AT the chapter: terminarSalto makes the only seek (two in
+    // The scrub ends AT the chapter: terminarSaltoEm makes the only seek (two in
     // a row are what webOS refuses with "seek Failure", #246).
     if (!scrubToque) recuarAutomatico(scrubInicio, alvo);
-    terminarSalto();
+    terminarSaltoEm(1);
   } else {
     recuarAutomatico(de, alvo);
     if (comVideo) {
@@ -13803,7 +13832,7 @@ static void ponteiroAbrirCapitulos(int a, int b) {
 
 // --- FOLHA OPCOES (Fluxo 11 P1b + Fluxo 10 P-13/P-18 Sua sala, Modal21P5 + #1032) ---
 enum {
-  OP_PROPORCAO = 0, OP_COMECAR, OP_NESTE, OP_PERDI,
+  OP_PROPORCAO = 0, OP_COMECAR, OP_NESTE, OP_PERDI, OP_CORRIGIR_MARCADOR,
   OP_MARCAR, OP_CENAS, OP_ESTAT, OP_PLAYINFO, OP_MAIS,
 #ifdef NV_PLAYER_DEBUG
   OP_T_BOTOES, OP_T_VEU, OP_T_FOCO,
@@ -13820,6 +13849,7 @@ static const OpItemDef OP_DEFS[OP_N] = {
   { OP_COMECAR,            OP_SEC_VIDEO, "pl_rotate-ccw",         "Assistir do começo" },
   { OP_NESTE,              OP_SEC_VIDEO, "pl_users",              "Neste episódio" },
   { OP_PERDI,              OP_SEC_VIDEO, "aj_sparkles",           "O que eu perdi?" },
+  { OP_CORRIGIR_MARCADOR,  OP_SEC_VIDEO, "aj_flag",               "Marcador errado" },
   { OP_MARCAR,             OP_SEC_CENAS, "pl_star",               "Marcar cena" },
   { OP_CENAS,              OP_SEC_CENAS, "pl_bookmark",           "Cenas marcadas" },
   { OP_ESTAT,              OP_SEC_TEC,   "aj_activity",           "Estatísticas na tela" },
@@ -13844,6 +13874,7 @@ static struct {
   OkGesto gesto;
   int foco;
   int focoId;
+  int mostrarCorrecao;
   int n05Ativo;
   char n05Nome[64];
   float voltarT;
@@ -13877,6 +13908,36 @@ static void opcoesFecharAgora(void) {
   opcoes.focoId = -1;
 }
 
+static int corrMarcadorAtivo(IntroAlvoAni *alvo, double *fimExibido) {
+  double ini = 0.0, fim = 0.0, fimBruto = 0.0, fimMostrar = 0.0;
+  int tipo = 0, arquivo = 0, fimArquivo = 0;
+  IntroAlvoAni a;
+  if (ehCanal() || !ajustes_intro_envio()) return 0;
+  if (!intro_ativo_contrib(posSeg, &ini, &fim, &tipo, &arquivo, &fimArquivo, &fimBruto, &a) ||
+      !a.skipId[0]) return 0;
+  fimMostrar = a.fim > a.inicio ? a.fim : a.fimPulo > a.inicio ? a.fimPulo : duracaoSeg;
+  if (!(fimMostrar > a.inicio)) return 0;
+  if (alvo) *alvo = a;
+  if (fimExibido) *fimExibido = fimMostrar;
+  return 1;
+}
+static void corrMarcadorAbrir(void) {
+  IntroAlvoAni a;
+  double fimMostrar = 0.0;
+  if (!corrMarcadorAtivo(&a, &fimMostrar) || contribDialogo) return;
+  memset(&contribPend, 0, sizeof contribPend);
+  contribPend.tipo = a.tipo;
+  contribPend.iniMs = (int)(a.inicio * 1000.0);
+  contribPend.fimMs = (int)(fimMostrar * 1000.0);
+  contribAlvo = a;
+  contribModo = CONTRIB_MODO_VOTO;
+  contribPerfilVoto = perfis_ativo();
+  contribIdentidadeVoto = perfis_identidade_geracao();
+  contribDialogo = 1;
+  contribBotao = 1;   // cancelar continua sendo o foco seguro
+  contribDesde = SDL_GetTicks();
+}
+
 static int opcoesItensVisiveis(int out[OP_N]) {
   int n = 0;
   int serie = transporteSerie();
@@ -13900,6 +13961,8 @@ static int opcoesItensVisiveis(int out[OP_N]) {
     if (id == OP_NESTE && !serie) continue;
     if (id == OP_PERDI && (ehCanal() || !ajustes_perdi())) continue;
     if ((id == OP_MARCAR || id == OP_CENAS) && (ehCanal() || !ajustes_marcar_cena())) continue;
+    if (id == OP_CORRIGIR_MARCADOR &&
+        !(osdNovo() && opcoesAberta() ? opcoes.mostrarCorrecao : corrMarcadorAtivo(NULL, NULL))) continue;
     out[n++] = id;
   }
   return n;
@@ -14018,7 +14081,8 @@ static int opcoesSincronizarItens(int itens[OP_N]) {
       memset(&fi[i], 0, sizeof fi[i]);
       fi[i].kind = F10_FK_ACTION;
       fi[i].action_id = itens[i];
-      fi[i].enabled = !tv || opnHabilitado(itens[i]);
+      fi[i].enabled = !tv || (itens[i] == OP_CORRIGIR_MARCADOR && opcoes.focoId == itens[i]) ||
+                      opnHabilitado(itens[i]);
       fi[i].destructive = 0;
     }
     resolvido = f10_focus_resolve(fi, n, &want, OP_JUNTOS_REAGIR);
@@ -14046,6 +14110,8 @@ static int opcoesComecarHabilitado(void) {
 }
 
 static void opcoesAbrir(int viaOk, int focoItem) {
+  // A linha pertence à folha aberta. Só a habilitação acompanha a reprodução.
+  opcoes.mostrarCorrecao = corrMarcadorAtivo(NULL, NULL);
   int itens[OP_N], n = opcoesItensVisiveis(itens);
   GfxRect dest = opcoesDestinoRect(itens, n);
   GfxRect orig;
@@ -14131,6 +14197,10 @@ static void opcoesExecutarItem(int id) {
       modal21_p5_fechar(&opcoes.p5);
       if (aberto && !saindo) ativarAcaoInterna(PLR_PERDI, 0);
       if (perdiAberto) mtv.origem = id + 1;
+      break;
+    case OP_CORRIGIR_MARCADOR:
+      opcoesFecharAgora();
+      corrMarcadorAbrir();
       break;
     case OP_MARCAR:
       modal21_p5_fechar(&opcoes.p5);

@@ -483,6 +483,13 @@ TxtFamilia txt_fonte_interface(void);
 // que voltam a existir sob demanda. So o fio de desenho chama.
 void txt_aliviar(void);
 // CORPO E PESO de um estilo, para teste e diagnostico (o desenho nao usa).
+// DEGRAU DE TEXTO (ui_size_degrau, uisizing.h): 1 = tamanho da prancha; 1,15 e 1,3
+// engordam so a letra pequena, em corpo inteiro. O desenho em volta nao e ampliado.
+void txt_degrau_definir(float k);
+float txt_degrau(void);
+// Quanto subir uma linha posta em altura fixa para o texto maior continuar no
+// centro do lugar da prancha (metade do que a caixa da linha cresceu). 0 a 100%.
+float txt_degrau_sobe(TxtEstilo estilo);
 void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso);
 // O estilo de um papel do Pencil pelo corpo e peso do token (NV_TXT_*_SIZE,
 // NV_TXT_*_WEIGHT). Par que nao e papel: TXT_PAPEL_BODY.

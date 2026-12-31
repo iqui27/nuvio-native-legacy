@@ -13,9 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #ifdef _WIN32
 #define lstat stat
+#define R_OK 4
+#define X_OK 1
 #endif
 
 #define USBMEDIA_PROFUNDIDADE_MAX 8
@@ -507,4 +510,211 @@ int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs) {
   } else return 0;
   if (idx->n > 1) qsort(idx->itens, idx->n, sizeof idx->itens[0], compararItens);
   return 1;
+}
+
+#define USBMEDIA_BASES_MAX 16
+#define USBMEDIA_DESCOBERTA_FUNDO 2
+
+static int pastaLegivel(const char *path) {
+  struct stat st;
+  if (!path || !path[0] || lstat(path, &st) != 0) return 0;
+#ifdef S_ISLNK
+  if (S_ISLNK(st.st_mode)) return 0;
+#endif
+  if (!S_ISDIR(st.st_mode)) return 0;
+  return access(path, R_OK | X_OK) == 0;
+}
+
+static int ehMontagem(const char *path) {
+  struct stat a, b;
+  char pai[USBMEDIA_CAMINHO];
+  if (stat(path, &a) != 0) return 0;
+  if (snprintf(pai, sizeof pai, "%s/..", path) >= (int)sizeof pai) return 0;
+  if (stat(pai, &b) != 0) return 0;
+  return a.st_dev != b.st_dev;
+}
+
+static int copiarRaiz(const char *path, char *out, size_t n) {
+  size_t len = strlen(path);
+  while (len > 1 && path[len - 1] == '/') len--;
+  if (!len || len >= n) return 0;
+  memcpy(out, path, len);
+  out[len] = 0;
+  return 1;
+}
+
+static int nomeIgnoradoDescoberta(const char *nome) {
+  if (!nome || !nome[0] || nome[0] == '.') return 1;
+  if (!strcmp(nome, "emulated") || !strcmp(nome, "self")) return 1;
+  return pastaIgnorada(nome);
+}
+
+static int volumeServe(const char *path, int exigirMontagem) {
+  if (!pastaLegivel(path)) return 0;
+  if (exigirMontagem && !ehMontagem(path)) return 0;
+  return 1;
+}
+
+static int primeiroFilhoPasta(const char *base, char *out, size_t n) {
+  DIR *d;
+  struct dirent *e;
+  d = opendir(base);
+  if (!d) return 0;
+  while ((e = readdir(d))) {
+    char filho[USBMEDIA_CAMINHO];
+    if (nomeIgnoradoDescoberta(e->d_name)) continue;
+    if (snprintf(filho, sizeof filho, "%s/%s", base, e->d_name) >= (int)sizeof filho) continue;
+    if (!pastaLegivel(filho)) continue;
+    closedir(d);
+    return copiarRaiz(filho, out, n);
+  }
+  closedir(d);
+  return 0;
+}
+
+static int acharMontagem(const char *base, int fundo, char *out, size_t n) {
+  DIR *d;
+  struct dirent *e;
+  if (volumeServe(base, 1) && !usbmedia_nome_contentor(base)) return copiarRaiz(base, out, n);
+  if (fundo > USBMEDIA_DESCOBERTA_FUNDO || !pastaLegivel(base)) return 0;
+  d = opendir(base);
+  if (!d) return 0;
+  while ((e = readdir(d))) {
+    char filho[USBMEDIA_CAMINHO];
+    if (nomeIgnoradoDescoberta(e->d_name)) continue;
+    if (snprintf(filho, sizeof filho, "%s/%s", base, e->d_name) >= (int)sizeof filho) continue;
+    if (volumeServe(filho, 1) && copiarRaiz(filho, out, n)) {
+      closedir(d);
+      return 1;
+    }
+    if (pastaLegivel(filho) && !ehMontagem(filho) &&
+        acharMontagem(filho, fundo + 1, out, n)) {
+      closedir(d);
+      return 1;
+    }
+  }
+  closedir(d);
+  return 0;
+}
+
+
+
+int usbmedia_volume_em(const char *const *bases, unsigned nbases, char *out, size_t n) {
+  unsigned i;
+  if (!out || !n) return 0;
+  out[0] = 0;
+  if (!bases) return 0;
+  for (i = 0; i < nbases; i++) {
+    const char *base = bases[i];
+    if (!base || !base[0] || !pastaLegivel(base)) continue;
+    // Contentor conhecido: o volume e o filho. Pasta comum e a propria raiz,
+    // mesmo que tenha Movies/ ou Series/ dentro.
+    if (usbmedia_nome_contentor(base) && primeiroFilhoPasta(base, out, n)) return 1;
+    if (copiarRaiz(base, out, n)) return 1;
+  }
+  return 0;
+}
+
+static unsigned basesPadrao(char dest[][USBMEDIA_CAMINHO], unsigned max) {
+  static const char *const fixas[] = {
+    "/tmp/usb", "/media/usb", "/mnt/media_rw", "/opt/storage/usb", "/storage", NULL
+  };
+  unsigned n = 0, i;
+  DIR *d;
+  struct dirent *e;
+  for (i = 0; fixas[i] && n < max; i++)
+    snprintf(dest[n++], USBMEDIA_CAMINHO, "%s", fixas[i]);
+  if (n < max && (d = opendir("/opt/media"))) {
+    while ((e = readdir(d)) && n < max) {
+      if (!strncmp(e->d_name, "USBDrive", 8) &&
+          snprintf(dest[n], USBMEDIA_CAMINHO, "/opt/media/%s", e->d_name) < USBMEDIA_CAMINHO)
+        n++;
+    }
+    closedir(d);
+  }
+  return n;
+}
+
+int usbmedia_volume(char *out, size_t n) {
+  const char *inj;
+  char buf[USBMEDIA_CAMINHO * 4];
+  const char *bases[USBMEDIA_BASES_MAX];
+  char padrao[USBMEDIA_BASES_MAX][USBMEDIA_CAMINHO];
+  unsigned nb = 0, i;
+  if (!out || !n) return 0;
+  out[0] = 0;
+  inj = getenv("NUVIO_USB_BASES");
+  if (inj) {
+    char *p, *fim;
+    if (!inj[0]) return 0;
+    snprintf(buf, sizeof buf, "%s", inj);
+    for (p = buf; p && nb < USBMEDIA_BASES_MAX; p = fim ? fim + 1 : NULL) {
+      fim = strchr(p, ':');
+      if (fim) *fim = 0;
+      if (*p) bases[nb++] = p;
+    }
+    return usbmedia_volume_em(bases, nb, out, n);
+  }
+  nb = basesPadrao(padrao, USBMEDIA_BASES_MAX);
+  for (i = 0; i < nb; i++)
+    if (acharMontagem(padrao[i], 0, out, n)) return 1;
+  return 0;
+}
+
+static int tokenNaChave(const char *chave, const char *tok, size_t n) {
+  const char *p = chave;
+  if (!chave || !tok || !n) return 0;
+  while (*p) {
+    const char *sp = strchr(p, ' ');
+    size_t len = sp ? (size_t)(sp - p) : strlen(p);
+    if (len == n && !memcmp(p, tok, n)) return 1;
+    if (!sp) break;
+    p = sp + 1;
+  }
+  return 0;
+}
+
+static int tokensTodos(const char *consulta, const char *chave) {
+  const char *p = consulta;
+  if (!consulta || !consulta[0] || !chave) return 0;
+  while (*p) {
+    const char *sp = strchr(p, ' ');
+    size_t n = sp ? (size_t)(sp - p) : strlen(p);
+    if (!n || !tokenNaChave(chave, p, n)) return 0;
+    if (!sp) break;
+    p = sp + 1;
+  }
+  return 1;
+}
+
+static size_t copiarCasados(const UsbMediaIndex *idx, UsbMediaItem *out, size_t max,
+                            const char *chave, int ano, int tokens) {
+  size_t i, n = 0;
+  if (!idx || !idx->itens || !chave || !chave[0] || !out || !max) return 0;
+  for (i = 0; i < idx->n && n < max; i++) {
+    const UsbMediaItem *it = &idx->itens[i];
+    if (!it->nome.chave[0]) continue;
+    if (tokens) {
+      if (!tokensTodos(chave, it->nome.chave)) continue;
+    } else if (strcmp(it->nome.chave, chave)) continue;
+    if (ano && it->nome.ano && it->nome.ano != ano) continue;
+    out[n++] = *it;
+  }
+  return n;
+}
+
+size_t usbmedia_casar(const UsbMediaIndex *idx, const char *titulo, int ano,
+                      UsbMediaItem *out, size_t max) {
+  char chave[USBMEDIA_CHAVE];
+  if (!titulo) return 0;
+  chaveNormal(titulo, chave, sizeof chave);
+  return copiarCasados(idx, out, max, chave, ano, 0);
+}
+
+size_t usbmedia_buscar(const UsbMediaIndex *idx, const char *consulta,
+                       UsbMediaItem *out, size_t max) {
+  char chave[USBMEDIA_CHAVE];
+  if (!consulta) return 0;
+  chaveNormal(consulta, chave, sizeof chave);
+  return copiarCasados(idx, out, max, chave, 0, 1);
 }

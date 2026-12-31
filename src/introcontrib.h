@@ -52,12 +52,18 @@ int introcontrib_payload_introdb(char *dst, size_t n, const IntroContribEnvio *p
 int introcontrib_payload_introdb_map(char *dst, size_t n, const IntroContribEnvio *p);
 int introcontrib_payload_aniskip(char *dst, size_t n, const IntroContribEnvio *p,
                                  const char *submitter, const char **skipType);
+// Voto em um marcador ja existente. A API v2 aceita upvote/downvote sem chave;
+// a correcao da #494 usa somente o voto negativo explicito.
+enum { INTRO_VOTO_NEGATIVO = -1, INTRO_VOTO_POSITIVO = 1 };
+int introcontrib_payload_aniskip_voto(char *dst, size_t n, int voto);
 // POST real. `retryAfter` recebe Retry-After quando a rede o expoe. Devolve 1
 // quando houve resposta HTTP (mesmo 4xx/5xx) e grava status; 0 em transporte.
 int introcontrib_post_introdb(const char *url, const char *chave, const char *corpo,
                               int *status, int *retryAfter);
 int introcontrib_post_aniskip(long mal, int episodio, const char *corpo,
                               int *status, int *retryAfter);
+int introcontrib_post_aniskip_voto(const char *skipId, int voto,
+                                   int *status, int *retryAfter);
 
 // Bancada host: substitui o transporte; NULL volta ao rede_pedir real.
 typedef int (*IntroContribPostFn)(const char *url, const char *auth, const char *corpo,

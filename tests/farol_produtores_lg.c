@@ -86,7 +86,7 @@ static int tocarInternoInicio(const char *url, int dv, double alvo) {
 static int aguardandoFonte, fonteVODAutomatica;
 static Uint32 fonteVODDesde, fonteManualDesde;
 static uint64_t nv_perfil_sessao_ler(void) { return 1; }
-static int nv_perfil_sessao_atual(uint64_t id) { return id == 1; }
+static int nv_perfil_fonte_atual(uint64_t id) { return id == 1; }
 static int player_aberto(void) { return 1; }
 static int player_quer_sair(void) { return 0; }
 static const char *player_id_canal(void) { return ""; }

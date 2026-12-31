@@ -7,12 +7,13 @@
 #include <unistd.h>
 
 static atomic_int chamadas, liberado;
+static int resposta = 1;
 static pthread_t ui;
 int fakeMovieProbe(const AddonsConsulta *c, const char *id, int (*cancelado)(void *), void *ctx) {
   assert(c && id[0] && !pthread_equal(ui, pthread_self()));
   atomic_fetch_add(&chamadas, 1);
   while (!atomic_load(&liberado) && !cancelado(ctx)) usleep(1000);
-  return cancelado(ctx) ? -1 : 1;
+  return cancelado(ctx) ? -1 : resposta;
 }
 static void esperar(atomic_int *v) {
   for (int i = 0; i < 2000 && !atomic_load(v); i++) usleep(1000);
@@ -22,6 +23,12 @@ static int lembreteFonte(const char *id) {
   for (int i = 0; i < nLembretes; i++)
     if (lembretes[i].filme && !strcmp(lembretes[i].imdb, id)) return 1;
   return 0;
+}
+static AgLembrete *filmeArmado(void) {
+  for (int i = 0; i < nLembretes; i++)
+    if (lembretes[i].filme) return &lembretes[i];
+  assert(!"filme armado");
+  return NULL;
 }
 
 int main(void) {
@@ -131,6 +138,26 @@ int main(void) {
   assert(!lembreteFonte("tt33768016"));
   perfis_definir_ativo(1); agenda_iniciar();
   assert(lembreteFonte("tt33768016"));
+  // Falha (-1) volta em 30 min; resposta sem fonte (0) so em 6 h. O prazo tem
+  // de sobreviver a reabrir o app.
+  assert(addons_definir_lista(&addonTeste, 1));
+  for (resposta = -1; resposta <= 0; resposta++) {
+    filmeArmado()->ultima = 0;
+    agenda_filmes_atualizar(); assert(filmesVivo);
+    esperar(&filmesBusca.pronto);
+    agenda_filmes_atualizar(); assert(!filmesVivo);
+    long long feita = filmesBusca.agora;
+    perfilCarregado = -1; agenda_iniciar();
+    l = filmeArmado();
+    assert(!l->disponivel);
+    assert(!filmeVenceu(l, feita + 29 * 60));
+    if (resposta == -1) assert(filmeVenceu(l, feita + 31 * 60));
+    else {
+      assert(!filmeVenceu(l, feita + 31 * 60));
+      assert(!filmeVenceu(l, feita + 6 * 60 * 60 - 1));
+      assert(filmeVenceu(l, feita + 6 * 60 * 60));
+    }
+  }
   puts("PASS: eligibility, persistence, transition, throttle, worker, cancel/rearm, profile isolation");
   return 0;
 }

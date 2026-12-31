@@ -58,10 +58,11 @@
 // Paginacao de `sync_pull_library`, como o web faz: paginas de CONTALIB_PAGINA
 // ate uma vir incompleta. So assim da para saber quais sao os mais recentes
 // quando a conta tem mais que o teto — o servidor nao promete ordem. Ate
-// CONTALIB_PAGINAS paginas (2000 linhas, ~2 MB de corpo transitorio no fio do
-// sync); o que passar disso nao e baixado, e o log diz.
+// CONTALIB_PAGINAS paginas (10000 linhas, ~10 MB de corpo transitorio no fio do
+// sync). Passou disso, o conjunto incompleto e DESCARTADO e o log diz; por isso
+// o teto e folgado: com 4 paginas, 2000 salvos ja ficavam sem biblioteca.
 #define CONTALIB_PAGINA     500
-#define CONTALIB_PAGINAS    4
+#define CONTALIB_PAGINAS    20
 // Vistos custam 48 bytes cada; o teto aqui pode ser folgado.
 #define CONTALIB_VISTO_MAX  2700
 // Paginacao de `sync_pull_watched_items`, como o web (pullRemoteWatchedItems,

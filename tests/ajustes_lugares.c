@@ -11,12 +11,21 @@ static void aguardarVideos(void) {
 
 static void testarVideos(const char *dir) {
   char arq[600], resumo[120];
+  char usb[] = "/tmp/nuvio-aj-usb.XXXXXX";
   unsetenv("NUVIO_USB_MEDIA");
+  assert(setenv("NUVIO_USB_BASES", "/nao/existe/nuvio-usb-bases", 1) == 0);
   triIniciar();
   psLink = 0;
   focarOpcao(AJ_ARMAZENAMENTO);
   assert(psQuer() && psEvento(SDLK_DOWN) && psLink == LG_USB);
   assert(psEvento(SDLK_RETURN) && !lgVideos.aberta);
+  assert(mkdtemp(usb));
+  assert(setenv("NUVIO_USB_BASES", usb, 1) == 0);
+  assert(psEvento(SDLK_RETURN) && lgVideos.aberta);
+  aguardarVideos();
+  assert(lgVideos.ok && !strcmp(lgVideos.raiz, usb));
+  assert(psEvento(SDLK_ESCAPE) && !lgVideos.aberta);
+  unsetenv("NUVIO_USB_BASES");
   assert(setenv("NUVIO_USB_MEDIA", dir, 1) == 0);
   lgLugares();
   assert(!lgVideos.aberta && !atomic_load(&lgVideos.lendo));
@@ -49,7 +58,13 @@ int main(void) {
   const PsPagina *p;
   char b[80];
   char dir[] = "/tmp/nuvio-aj-lug.XXXXXX";
+  char ajustes[600];
+  FILE *aj;
   assert(mkdtemp(dir)); assert(setenv("NUVIO_DADOS", dir, 1) == 0); unsetenv("NUVIO_LUG");
+  snprintf(ajustes, sizeof ajustes, "%s/ajustes.txt", dir);
+  aj = fopen(ajustes, "w");
+  assert(aj);
+  fclose(aj);
   dados_iniciar(dir); player_dir(dir); ajustes_dir(dir); layout_modo_definir(0); ajustes_iniciar(); montarTela();
   assert(!strcmp(CHAVE[AJ_ARMAZENAMENTO], "-armazenamento") && AJ_ARMAZENAMENTO == AJ_CEL_CONECTAR + 1 && AJ_COPIA_TRAZER == AJ_ARMAZENAMENTO + 4 && psItemDe(AJ_ARMAZENAMENTO) >= 0);
   assert(!strcmp(TELA[triDono(psItemDe(AJ_P2P_DESTINO))].peca, "armusos"));   // mudaram de casa com a mesma chave

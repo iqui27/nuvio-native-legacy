@@ -52,6 +52,7 @@ float plrui_botao_video(float x, float y, const char *rotulo, const char *icone,
   (void)x; (void)y; (void)rotulo; (void)icone; (void)foco; (void)a; return 120.0f;
 }
 int plrui_tinta(void) { return 22; }
+int plrui_tinta_video(void) { return 22; }
 void plrui_decimal(char *s) { (void)s; }
 float plrui_dicas_video(const char *const *teclas, const char *const *rotulos, int n,
                         float x, float y, int direita, float a) {

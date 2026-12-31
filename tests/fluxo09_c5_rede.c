@@ -26,9 +26,9 @@ static void avanca(uint32_t ms) {
 
 static void velocidade(void) {
   SenseRede r;
-  const int lenta[] = {0, 0, 7500, 12000, 25000};
-  const int rapida[] = {12000, 12000, 12000, 12000, 12000};
-  const int zero[] = {0, 0, 0, 0, 0};
+  const int lenta[] = {0, 0, 7500, 12000, 25000, 0, 0, 7500, 12000, 25000};
+  const int rapida[] = {12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000};
+  const int zero[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};  // passiva pede 10
   const char *host = "https://midia.invalid/filme.mkv";
 
   mono = 2000000;
@@ -39,10 +39,10 @@ static void velocidade(void) {
   for (int i = 0; i < 24; i++) assert(r.mbps[i] == 0);
 
   avanca(5000);
-  assert(streamfit_passiva(1, host, lenta, 5, parede - 1) == 5);
+  assert(streamfit_passiva(1, host, lenta, 10, parede - 1) == 10);
   sense_rede_passo();
   avanca(15000);
-  assert(streamfit_passiva(1, host, rapida, 5, parede - 2000) == 5);
+  assert(streamfit_passiva(1, host, rapida, 10, parede - 2000) == 10);
   assert(streamfit_diagnostico(1, "https://outra.invalid/probe.mkv", lenta, 5, parede - 6000) == 5);
   sense_rede_ler(&r);
   assert(r.mbps[20] == 8 && r.mbps[21] == 0);
@@ -50,7 +50,7 @@ static void velocidade(void) {
   assert(r.paradas == 0 && r.primeiroMs == -1);
 
   avanca(5000);
-  assert(streamfit_passiva(1, host, zero, 5, parede - 100) == 5);
+  assert(streamfit_passiva(1, host, zero, 10, parede - 100) == 10);
   sense_rede_ler(&r);
   assert(r.mbps[22] == 12 && r.mbps[23] == 0);
   avanca(5000);
@@ -65,7 +65,7 @@ static void velocidade(void) {
   for (int i = 0; i < 24; i++) assert(r.mbps[i] == 0);
 
   avanca(5000);
-  assert(streamfit_passiva(1, host, rapida, 5, parede) == 5);
+  assert(streamfit_passiva(1, host, rapida, 10, parede) == 10);
   sense_rede_ler(&r);
   assert(r.mbps[23] == 12);
   avanca(5000);
@@ -74,7 +74,7 @@ static void velocidade(void) {
   for (int i = 0; i < 24; i++) assert(r.mbps[i] == 0);
 
   avanca(5000);
-  assert(streamfit_passiva(2, host, rapida, 5, parede) == 5);
+  assert(streamfit_passiva(2, host, rapida, 10, parede) == 10);
   sense_rede_ler(&r);
   assert(r.mbps[23] == 12);
   avanca(5000);

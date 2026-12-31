@@ -106,7 +106,7 @@ static inline float cbTextoVivo(CbTxt *v, TxtEstilo est, const char *s, unsigned
     TxtLinha l;
     if (!v->s[k][0] || (k && ak <= 0.002f)) continue;
     l = linhaTinta(est, v->s[k], cor, larg);
-    if (ak > 0.002f) linhaPintar(l, cor, dir ? x - (float)l.w : x, y, ak);
+    if (ak > 0.002f) linhaPintar(l, cor, dir ? x - (float)l.w : x, y - txt_degrau_sobe(est), ak);
     if (!k) w = (float)l.w;
   }
   return w;
@@ -293,8 +293,8 @@ static inline float bt(float x, float y, float h, const char *ico, const char *r
     float th = g ? 27.0f : 24.0f;
     tx = x + (ico ? (g ? 54.0f : 43.0f) : g ? 26.0f : 18.0f);
     if (v) cbTextoVivo(v, bt_estilo(h), rot, tinta, tx, y + (h - th) * 0.5f, 0.0f, 0, a);
-    else linhaPintar(linhaTinta(bt_estilo(h), rot, tinta, 0.0f), tinta, tx, y + (h - th) * 0.5f, a);
-    if (cont && cont[0]) linhaPintar(linhaTinta(TXT_CB_19M, cont, tinta, 0.0f), tinta, x + w - (g ? 26.0f : 18.0f) - (float)txt_largura(TXT_CB_19M, cont), y + (h - 23.0f) * 0.5f + 0.5f, a * 0.62f);
+    else linhaPintar(linhaTinta(bt_estilo(h), rot, tinta, 0.0f), tinta, tx, y + (h - th) * 0.5f - txt_degrau_sobe(bt_estilo(h)), a);
+    if (cont && cont[0]) linhaPintar(linhaTinta(TXT_CB_19M, cont, tinta, 0.0f), tinta, x + w - (g ? 26.0f : 18.0f) - (float)txt_largura(TXT_CB_19M, cont), y + (h - 23.0f) * 0.5f + 0.5f - txt_degrau_sobe(TXT_CB_19M), a * 0.62f);
   }
   bt_fim(ant);
   return w;
@@ -307,7 +307,7 @@ static inline float btSeta(float x, float y, const char *rot, float f, float a) 
   BtAntes ant;
   if (a <= 0.002f) return w;
   ant = bt_fundo((GfxRect){ x, y, w, BT_ACAO }, BT_ACAO * 0.5f, 0, f, BT_PAGINA, a);
-  linhaPintar(linhaTinta(TXT_CB_22B, rot, t, 0.0f), t, x + 26.0f, y + 14.5f, a);
+  linhaPintar(linhaTinta(TXT_CB_22B, rot, t, 0.0f), t, x + 26.0f, y + 14.5f - txt_degrau_sobe(TXT_CB_22B), a);
   gfx_icone((GfxRect){ x + w - 40.0f, y + 17.0f, 22.0f, 22.0f }, "aj_chevron-right", GFX_TOK_RGB(t), GFX_TOK_A(t) * a);
   bt_fim(ant);
   return w;

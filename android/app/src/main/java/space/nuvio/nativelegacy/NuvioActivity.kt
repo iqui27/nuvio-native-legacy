@@ -1015,7 +1015,11 @@ class NuvioActivity : SDLActivity() {
             val metrics = android.util.DisplayMetrics()
             @Suppress("DEPRECATION")
             windowManager.defaultDisplay.getRealMetrics(metrics)
-            if (metrics.xdpi > 0 && metrics.ydpi > 0)
+            // Muita TV repete aqui a densidade do Android (160, 213, 240, 320, 640) em vez da
+            // medida do painel: 160 em 4K daria 27 polegadas numa TV de 65. Isso nao conta.
+            val densidade = metrics.xdpi == metrics.ydpi &&
+                (metrics.xdpi == metrics.densityDpi.toFloat() || metrics.xdpi.toInt() in setOf(120, 160, 213, 240, 320, 480, 640))
+            if (metrics.xdpi > 0 && metrics.ydpi > 0 && !densidade)
                 kotlin.math.hypot((metrics.widthPixels / metrics.xdpi).toDouble(),
                     (metrics.heightPixels / metrics.ydpi).toDouble())
             else 0.0

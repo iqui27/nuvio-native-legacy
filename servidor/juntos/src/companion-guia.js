@@ -29,7 +29,7 @@ const G = {
   permitir: nLocal("Permitir", "Allow", "Permitir"),
   prazo: nLocal("Tempo para responder na TV", "Time to respond on TV", "Tiempo para responder en la TV"),
   nova: nLocal("Conectar à nova TV", "Connect to the new TV", "Conectar a la nueva TV"),
-  novaSub: nLocal("A TV atual continua conectada até você confirmar na nova.", "Your current TV stays paired until you confirm on the new one.", "Tu TV actual seguirá vinculada hasta que confirmes en la nueva."),
+  novaSub: nLocal("A TV atual continua salva depois de adicionar a nova.", "Your current TV stays saved after you add the new one.", "Tu TV actual seguirá guardada después de añadir la nueva."),
   atual: nLocal("Conectada agora", "Connected now", "Conectada ahora"),
   lido: nLocal("Código da nova TV", "New TV code", "Código de la nueva TV"),
   ajuda: nLocal("Como usar", "How to use", "Cómo se usa"),

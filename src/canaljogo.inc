@@ -575,12 +575,12 @@ static void jogoDesenhar(float a) {
       gfx_cor((GfxRect){ JG_X + w + 6.0f, y + 38.0f, JG_W - 6.0f - w, 8.0f }, 0.5f, COR(cb) * e);
     }
   } else if (jgAba == JA_TABELA) {
-    int n = jgNTab, gols = !strcmp(jgEv.modalidade, "soccer"), top = 0, v = n > 9 ? 9 : n, meu = 0;
+    int n = jgNTab, gols = !strcmp(jgEv.modalidade, "soccer"), top = 0, v = n > 9 ? 9 : n, meu = 0, nums = jgOculto() ? 0 : 3;   // placar oculto: so posicao e clube
     for (i = 0; i < n; i++) { const EspClassif *c = esportes_classificacao_item(jgTab[i]); if (!strcmp(c->id, A->id) || !strcmp(c->id, B->id)) { meu = i; break; } }
     top = meu > 4 ? meu - 4 : 0; if (top > n - v) top = n - v;
     tx(txt_papel_vod(17, 600), jgEv.liga, NV_C_GLASS_FG_88, JG_X + 92.0f, 190.0f, 300.0f, e);
     { static const char *const C[2][3] = { { "J", "V", "D" }, { "J", "SG", "Pts" } }; const float cx[3] = { 1700.0f, 1764.0f, 1828.0f };
-      for (i = 0; i < 3; i++) { TxtLinha l = txt_linha_bruta(txt_papel_vod(17, 600), i18n(C[gols][i]), 255, 255, 255, 255); txt_desenhar_alpha(l, cx[i] - (float)l.w, 190.0f, e * 0.88f); }
+      for (i = 0; i < nums; i++) { TxtLinha l = txt_linha_bruta(txt_papel_vod(17, 600), i18n(C[gols][i]), 255, 255, 255, 255); txt_desenhar_alpha(l, cx[i] - (float)l.w, 190.0f, e * 0.88f); }
       for (i = 0; i < v; i++) {
         const EspClassif *c = esportes_classificacao_item(jgTab[top + i]); float y = 224.0f + 70.0f * (float)i; char num[3][16]; EspParticipante p;
         if (!strcmp(c->id, A->id) || !strcmp(c->id, B->id)) gfx_cor((GfxRect){ JG_X, y, JG_W, 62.0f }, 16.0f / 62.0f, 1, 1, 1, 0.12f * e);
@@ -592,7 +592,7 @@ static void jogoDesenhar(float a) {
         snprintf(num[0], 16, "%d", c->jogos);
         if (!gols) { snprintf(num[1], 16, "%d", c->vitorias); snprintf(num[2], 16, "%d", c->derrotas); }
         else { snprintf(num[1], 16, "%s%d", c->saldo > 0 ? "+" : c->saldo < 0 ? "\xe2\x88\x92" : "", abs(c->saldo)); snprintf(num[2], 16, "%d", c->pontos); }
-        for (int k = 0; k < 3; k++) { TxtLinha l = txt_linha(txt_papel_vod(k == 2 ? 21 : 20, k == 2 ? 700 : 500), num[k], 255, 255, 255, 255); txt_desenhar_alpha(l, cx[k] - (float)l.w, y + (62.0f - (float)l.h) * 0.5f, e * (k == 2 ? 1.0f : 0.88f)); }
+        for (int k = 0; k < nums; k++) { TxtLinha l = txt_linha(txt_papel_vod(k == 2 ? 21 : 20, k == 2 ? 700 : 500), num[k], 255, 255, 255, 255); txt_desenhar_alpha(l, cx[k] - (float)l.w, y + (62.0f - (float)l.h) * 0.5f, e * (k == 2 ? 1.0f : 0.88f)); }
       } }
   } else if (jgAba == JA_OUTROS) {
     int v = jgNOutros > 5 ? 5 : jgNOutros, juntos = jtQuantos();
