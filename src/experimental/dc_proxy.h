@@ -12,6 +12,7 @@ typedef struct {
   DcPrefixo prefixo;
   int fd;
   int ouvir;
+  int cliente;
   int porta;
   int parar;
   int64_t tamanho;
@@ -20,15 +21,18 @@ typedef struct {
   void *ctx;
   pthread_t aceitar, produzir;
   pthread_mutex_t trava;
+  pthread_mutex_t buscaTrava;
   pthread_cond_t mudou;
   unsigned cacheHits, origemHits;
-  char url[80];
+  char token[17];
+  char url[96];
   int vivo;
 } DcProxy;
 
 // Experimento host (#764). Serve o arquivo em 127.0.0.1 enquanto o
 // produtor alimenta o prefixo. Pedido fora do prefixo cai para a origem.
-// O dono mantém o fd aberto até dc_proxy_parar.
+// Falha do cache também cai para a origem. O dono mantém o fd aberto
+// até dc_proxy_parar.
 int dc_proxy_iniciar(DcProxy *p, int fd, int64_t tamanho,
                      DcProxyBuscar buscar, void *ctx);
 void dc_proxy_teto(DcProxy *p, int64_t teto);
