@@ -132,6 +132,8 @@ void avisos_teste_queda(const char *texto);
 #include <stddef.h>
 #define AVISOS_LINHA_H 164.0f
 int   avisos_lista_n(void);
+// Revisao do conteudo (itens e marcas de lido): a chave da folha da Dock.
+unsigned avisos_revisao(void);
 // Fluxo 04: a aba Avisos da Dock pede o desenho da prancha; colX = foco no X.
 void  avisos_lista_estilo_dock(int on, int colX);
 void  avisos_lista_confirmar(int estado);   // D5-07: 0 fechada, 1 Cancelar, 2 Dispensar todos

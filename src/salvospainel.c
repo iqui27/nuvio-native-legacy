@@ -911,7 +911,10 @@ static int sensePrecisaCalibrar(void) {
   return roteiro_perfil_frio() || farolrec_nivel(&m) == 0;
 }
 
+// Definida aqui em cima porque as reconstrucoes do Sense tambem a sobem.
+static unsigned spConteudoRev;
 static void reconstruirSenseSaude(void) {
+  spConteudoRev++;
   senseSaudeN = sensesaude_listar(senseSaude, SPSENSE_SAUDE_MAX, &senseSaudeRev);
   if (senseSaudeN < 0) senseSaudeN = 0;
   if (senseSaudeN > SPSENSE_SAUDE_MAX) senseSaudeN = SPSENSE_SAUDE_MAX;
@@ -963,6 +966,7 @@ static int senseSaudeVizinho(int de, int d) {
 }
 
 static void reconstruirSense(void) {
+  spConteudoRev++;
   FarolAchaTipo t = senseChip == SPSENSE_CH_CURTO ? FA_CURTO
                   : senseChip == SPSENSE_CH_NAO_VI ? FA_NAO_VI
                   : FA_SURPRESA;
@@ -2007,6 +2011,12 @@ static int ehSerie(const char *tipo, int nTemporadas) {
 // que mostrar de diferente (tests/salvospainel.sh conta quantas vezes).
 static unsigned marcaRevCat, marcaRevSalvos, marcaRevOrg, marcaRevRet;
 static int reconstrucoes, fundosPintados, marcaFonte = -1;
+// REVISAO UNICA DE CONTEUDO DA FOLHA: sobe em toda reconstrucao de linhas ou
+// texto do painel (salvos, social, atividade, agenda, sense). Em vez de a
+// chave da folha listar campo a campo dos gatilhos — impossivel de lembrar —
+// ela compara este contador: se o painel remontou qualquer coisa, a folha
+// velha nao serve. Os gatilhos externos continuam vigiados em spainel_atualizar;
+// aqui so se colhe o efeito.
 int spainel_n_reconstrucoes(void) { return reconstrucoes; }
 int spainel_n_fundos(void) { return fundosPintados; }
 static int listaVelha(void) {
@@ -2102,6 +2112,7 @@ static void reconstruir(void) {
   unsigned revCat = cat_revisao_itens(), revSalvos = salvos_revisao();
   int catN = cat_n();
   reconstrucoes++;
+  spConteudoRev++;
   nLinhas = 0;
   n = salvos_n() + cat_n();
   if (n > SP_MAX) n = SP_MAX;
@@ -2851,6 +2862,7 @@ static int pedidosMudaram(void) {
 }
 
 static void reconstruirSocial(void) {
+  spConteudoRev++;
   int i;
   nRecs = 0;
   nSugs = 0;
@@ -3118,6 +3130,7 @@ void spainel_voltar_grupo(void) {
 }
 
 static void reconstruirAtividade(void) {
+  spConteudoRev++;
   int i;
   atvRev = socialvis_revisao();
   nAtv = socialvis_n_eventos();
@@ -3184,6 +3197,7 @@ static float agAntes(int i) {
 }
 
 static void reconstruirAgenda(void) {
+  spConteudoRev++;
   agenda_montar();
   nAg = agJuntar(agIdx, SPAG_MAX, 0);
   agFilmes = 0;
@@ -8151,6 +8165,17 @@ static unsigned folhaCtx;
 static unsigned folhaRev, folhaTecla;
 static unsigned folhaRevSalvos, folhaRevCatItens, folhaRevOrg, folhaRevRet, folhaAgendaVer;
 static int folhaCatN, folhaFonte;
+// A parte central da chave de conteudo: a revisao unica do painel cobre tudo o
+// que remonta linhas/texto; avisos (modulo proprio), idioma e aparencia do
+// vidro entram separados porque mudam o que se ve sem reconstrucao. Tempos
+// relativos ("ha 5 min") envelhecem parados: nas abas que os mostram a chave
+// carrega o minuto, e a folha reprepara no virar de cada um.
+static unsigned folhaConteudoRev, folhaRevAvisos;
+static int folhaIdioma, folhaFosco, folhaContorno, folhaTempoBalde;
+static float folhaOpacidade;
+static int folhaTempoBaldeAgora(void) {
+  return (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL || aba == SP_ABA_AVISOS) ? (int)(time(NULL) / 60) : 0;
+}
 static int folhaFoco;
 static float folhaScroll;
 static Uint32 folhaQuando;
@@ -10009,7 +10034,11 @@ static int folhaMesma(void) {
          folhaRevSalvos == salvos_revisao() && folhaRevCatItens == cat_revisao_itens() &&
          folhaRevOrg == sorg_revisao() && folhaRevRet == cw_retido_rev() &&
          folhaCatN == cat_n() && folhaFonte == ajustes_fonte_biblioteca() &&
-         folhaAgendaVer == agenda_versao();
+         folhaAgendaVer == agenda_versao() &&
+         folhaConteudoRev == spConteudoRev && folhaRevAvisos == avisos_revisao() &&
+         folhaIdioma == ajustes_idioma() && fabsf(folhaOpacidade - ajustes_vidro_opacidade()) < 0.001f &&
+         folhaFosco == ajustes_vidro_fosco() && folhaContorno == ajustes_vidro_contorno() &&
+         folhaTempoBalde == folhaTempoBaldeAgora();
 }
 int spainel_folha_valida(void) { return folhaOk && folhaMesma(); }   // testes: cache atualmente reutilizavel
 static int folhaServe(void) { return folhaOk && folhaMesma() && folhaCabe(); }
@@ -10078,6 +10107,10 @@ static void folhaPreparar(Uint32 agora, int vid) {
   folhaRevOrg = sorg_revisao(); folhaRevRet = cw_retido_rev();
   folhaCatN = cat_n(); folhaFonte = ajustes_fonte_biblioteca();
   folhaAgendaVer = agenda_versao();
+  folhaConteudoRev = spConteudoRev; folhaRevAvisos = avisos_revisao();
+  folhaIdioma = ajustes_idioma(); folhaOpacidade = ajustes_vidro_opacidade();
+  folhaFosco = ajustes_vidro_fosco(); folhaContorno = ajustes_vidro_contorno();
+  folhaTempoBalde = folhaTempoBaldeAgora();
   folhaQuando = SDL_GetTicks();
   folhasUsadas++;
   spPreparou = 1;

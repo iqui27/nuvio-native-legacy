@@ -100,6 +100,10 @@ typedef struct {
 } Aviso;
 
 static Aviso itens[AV_MAX];
+// REVISAO DO CONTEUDO DA LISTA: sobe em qualquer mutacao de itens/visto.
+// A folha da Dock usa na chave — um aviso trocado com a mesma contagem nao
+// pode sair com titulo/texto antigos.
+static unsigned avRev;
 static int   n;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
@@ -254,11 +258,13 @@ static int por(const char *id, int tipo, const char *titulo, const char *texto, 
   if (tipo == AV_UPDATE && !ajustes_update_notifications()) return 0;
   if (avisodisp_tem(id)) return 0;
   for (i = 0; i < n; i++) if (!strcmp(itens[i].id, id)) {
+    avRev++;
     snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s", titulo);
     snprintf(itens[i].texto, sizeof itens[i].texto, "%s", texto);
     return 0;
   }
   if (n >= AV_MAX) { memmove(&itens[0], &itens[1], sizeof itens[0] * (AV_MAX - 1)); n = AV_MAX - 1; }
+  avRev++;
   memset(&itens[n], 0, sizeof itens[n]);
   snprintf(itens[n].id, sizeof itens[n].id, "%s", id);
   itens[n].tipo = tipo;
@@ -309,6 +315,7 @@ void avisos_modo_seguro(const char *id, const char *titulo, const char *texto) {
   toast(novo);
 }
 
+unsigned avisos_revisao(void) { return avRev; }
 int avisos_n_novos(void) {
   int i, k = 0;
   for (i = 0; i < n; i++) if (!itens[i].visto) k++;
@@ -965,7 +972,7 @@ static void cartaoFechar(void) {
 #endif
   pthread_mutex_lock(&trava);
   marcarVisto(cartaoId);
-  { int i; for (i = 0; i < n; i++) if (!strcmp(itens[i].id, cartaoId)) itens[i].visto = 1; }
+  { int i; for (i = 0; i < n; i++) if (!strcmp(itens[i].id, cartaoId)) itens[i].visto = 1; avRev++; }
   pthread_mutex_unlock(&trava);
   vistosSujos = 1;
 }
@@ -2042,6 +2049,7 @@ void avisos_marcar_visto(const char *id) {
   if (!id || !id[0]) return;
   pthread_mutex_lock(&trava);
   for (i = 0; i < n; i++) if (!strcmp(itens[i].id, id)) itens[i].visto = 1;
+  avRev++;
   marcarVisto(id);
   pthread_mutex_unlock(&trava);
 }
@@ -2051,6 +2059,7 @@ void avisos_marcar_lidos(void) {
   int i;
   pthread_mutex_lock(&trava);
   for (i = 0; i < n; i++) { itens[i].visto = 1; marcarVisto(itens[i].id); }
+  avRev++;
   pthread_mutex_unlock(&trava);
 }
 
