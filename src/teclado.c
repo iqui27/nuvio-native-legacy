@@ -319,6 +319,7 @@ static int   nativo, nativoPend;   // NSAlert sheet pending / on screen
 static char  tituloAtual[96], dicaAtual[160];
 static int   celRecebido;
 static const TecladoCel *folhaCel;   // tecladocel.c, quando ligado
+static Folha teCelFolha;             // modal flutuante do celular quando o teclado abre fora de Folha (Biblioteca / F06)
 static int   celFocoPend;            // campo novo: o foco comeca no celular, se ele puder
 void teclado_ligar_celular(const TecladoCel *c) { folhaCel = c; }
 static int   aberturas;    // numero da abertura atual (teclado_campo_id)
@@ -854,6 +855,12 @@ void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
     f06TravaAtiva = 1;
     anim = 0.0f;
   }
+  tfSumir(&teCelFolha);
+  if (layout_tv_ativo() && folhaCel && folhaCel->conectado && folhaCel->conectado() &&
+      ajustes_busca_celular() != 2) {
+    if (folhaCel->abrir(i18n("Biblioteca"), tituloAtual[0] ? i18n(tituloAtual) : "", ehSenha || mascarar))
+      f06TravaAtiva = 0;
+  }
 }
 
 void teclado_limite_caracteres(int maxChars) {
@@ -969,6 +976,8 @@ void teclado_fechar_imediato(void) {
   modoF06 = 0;
   maxCharsN = 0;
   f06TravaAtiva = 0;
+  if (folhaCel) folhaCel->fechou();
+  tfSumir(&teCelFolha);
   f06RelogioF = 0.0f;
   f06Relogio = 0u;
   f06TravaAte = 0u;
@@ -1316,6 +1325,8 @@ static void fecharF06(int r) {
   }
   aberto = 0;
   f06TravaAtiva = 0;
+  if (folhaCel) folhaCel->fechou();
+  tfSumir(&teCelFolha);
   pendIme = imeCredencial = 0;
   celb_fechar_dono(CELB_TECLADO);
   resultado = r;
@@ -1535,7 +1546,10 @@ int teclado_campo_receber(int id, const char *t, int pronto) {
   celb_fechar_dono(CELB_TECLADO);
   definirDoSistema(t);
   celRecebido = 1;
-  if (folhaTv && folhaCel && folhaCel->recebeu()) { fileira = nFileiras - 1; coluna = colunaPronto(); return 1; }   // a pessoa confere na TV
+  if ((folhaTv || modoF06) && folhaCel && folhaCel->recebeu()) {
+    if (!modoF06) { fileira = nFileiras - 1; coluna = colunaPronto(); }
+    return 1;
+  }   // a pessoa confere na TV
   if (!modoF06) { fileira = nFileiras - 1; coluna = colunaPronto(); }
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme()) tePhoneFoco = TE_P_PRONTO;
@@ -2425,12 +2439,13 @@ static void tePhoneDesenhar(Uint32 agora) {
 void teclado_evento(const SDL_Event *e) {
   if (teNativo()) return;
   if (e->type == SDL_KEYDOWN) celFocoPend = 0;
-  if (folhaTv && aberto && folhaCel && folhaCel->evento(e)) return;
+  if ((folhaTv || modoF06) && aberto && folhaCel && folhaCel->evento(e)) return;
   TXT_INI(); teclado_evento_(e); TXT_FIM();
 }
 void teclado_atualizar(float dt, Uint32 agora) {
   if (teNativo()) return;
   if (folhaCel) folhaCel->atualizar(dt);
+  if (modoF06 && tfVisivel(&teCelFolha)) tfAtualizar(&teCelFolha, dt);
   if (celFocoPend) {   // o tipo do campo (senha, e-mail) chega logo depois da abertura
     celFocoPend = 0;
     if (aberto && folhaTv && !tePin() && !n && fileira == 0 && !coluna && folhaCel && celOk() && folhaCel->pode()) { fileira = -1; coluna = TE_B_CEL; }
@@ -2907,6 +2922,11 @@ static void teSpecDesenhar(void) {
 
 static void teF06Desenhar(Uint32 agora) {
   if (!aberto && !fechandoF06) return;
+  if (aberto && folhaCel && folhaCel->montar(&teCelFolha, 9600)) {
+    tfDesenhar(&teCelFolha);
+    return;
+  }
+  if (tfVisivel(&teCelFolha)) tfSumir(&teCelFolha);
   int red = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
   float p = valor06(f06Faixa, f06Relogio);
   float baseA = aberto ? 1.0f : p;
