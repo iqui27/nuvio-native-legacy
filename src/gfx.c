@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "encaixe.h"
 #include "tex_cache.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -294,12 +295,12 @@ void gfx_tamanho_tela(int *w, int *h) { *w = telaRealW; *h = telaRealH; }
 // As passadas internas de tela cheia (luz assada, snapshot, desfoques) desligam
 // o fator: elas falam em tela real, nao em layout de camada.
 static float escUi = 1.0f, escTxt = 1.0f, escAtiva = 1.0f, miniEscAnt = 1.0f;
-static int escUiFixa;   // NUVIO_TAMANHO_UI (capturas): Ajustes nao sobrescreve
+static int escUiFixa, escTxtFixa;   // NUVIO_TAMANHO_UI e NUVIO_ESCALA_TELA (capturas): Ajustes nao sobrescreve
 // ESCALA DE TEXTO E COMPONENTES (gfx.h): multiplica o que o "Tamanho da
 // interface" nao cobre. As camadas ampliadas usam o produto (gfx_escala_ui);
 // home, detalhe e biblioteca ligam so ela (gfx_escala_txt_entrar).
 void gfx_escala_ui_definir(float s) { if (!escUiFixa) escUi = (s >= 0.8f && s <= 2.0f) ? s : 1.0f; }
-void gfx_escala_txt_definir(float s) { escTxt = (s >= 0.8f && s <= 1.5f) ? s : 1.0f; }
+void gfx_escala_txt_definir(float s) { if (!escTxtFixa) escTxt = (s >= 0.8f && s <= 1.5f) ? s : 1.0f; }
 float gfx_escala_ui(void) { return escUi * escTxt; }
 float gfx_escala_ui_base(void) { return escUi; }
 float gfx_escala_txt(void) { return escTxt; }
@@ -3250,6 +3251,7 @@ int gfx_iniciar(void) {
   // Capturas (tests/*_shot): NUVIO_TAMANHO_UI=1.2 liga o "Tamanho da
   // interface" sem passar por Ajustes. No app quem define e ajustes.c.
   { const char *t = getenv("NUVIO_TAMANHO_UI"); if (t && *t) { gfx_escala_ui_definir((float)atof(t)); escUiFixa = 1; } }
+  { const char *t = getenv("NUVIO_ESCALA_TELA"); if (t && *t) { gfx_escala_txt_definir((float)atof(t)); escTxtFixa = 1; } }
   for (int m = 0; m < GFX_NMODOS; m++) {
     if (m == GFX_VIDRO || m >= GFX_COPIA_EASU) continue;   // sob demanda   // sob demanda: progMontar em gfx_rect
     if (m == GFX_VIDRO || m >= GFX_COPIA_EASU) continue;   // sob demanda: progMontar em gfx_rect
@@ -4775,6 +4777,56 @@ static void azulLigar(int fase) {
   } else glBindTexture(GL_TEXTURE_2D, azulTex[fase]);
   glActiveTexture(GL_TEXTURE0);
 }
+// ENCAIXE EM REPOUSO. A 100% o layout ja fala em pixels inteiros; com a escala da
+// camada (115%, 130%) toda borda cairia em fracao de pixel, e a suavizacao de 1 px
+// do SDF a espalharia por dois: era o serrilhado que tirou a escala em 14/12/2026.
+// Aqui a peca PARADA vai ao pixel do alvo; andando, segue a fracao, para a mola nao
+// virar degrau. "Parada" = o mesmo retangulo no quadro anterior: a correcao, de ate
+// meio pixel, entra ao longo de ENC_QUADROS. O texto tem a propria grade (text.c).
+#define ENC_N 2048u   // potencia de 2
+#define ENC_QUADROS 6u
+static struct { Uint32 chave; unsigned quadro, conta; } encTab[ENC_N];
+static float encRepouso(GfxRect r, int modo) {
+  Uint32 b[4], h = 2166136261u ^ (Uint32)modo;
+  memcpy(b, &r, sizeof b);
+  for (int i = 0; i < 4; i++) { h = (h ^ b[i]) * 16777619u; h ^= h >> 15; }
+  if (!h) h = 1;
+  unsigned vaga = h & (ENC_N - 1u);
+  for (unsigned i = 0; i < 4; i++) {
+    unsigned k = (h + i) & (ENC_N - 1u);
+    if (encTab[k].chave == h) {
+      unsigned d = gfx_quadro_n - encTab[k].quadro;
+      if (d > 1) encTab[k].conta = 0;
+      else if (d == 1 && encTab[k].conta < ENC_QUADROS) encTab[k].conta++;
+      encTab[k].quadro = gfx_quadro_n;
+      return (float)encTab[k].conta / (float)ENC_QUADROS;
+    }
+    if (gfx_quadro_n - encTab[k].quadro > gfx_quadro_n - encTab[vaga].quadro) vaga = k;
+  }
+  encTab[vaga].chave = h; encTab[vaga].quadro = gfx_quadro_n; encTab[vaga].conta = 0;
+  return 0.0f;
+}
+// r ja em coordenadas de tela (depois da escala da camada).
+static GfxRect encaixarParado(GfxRect r, GfxModo modo) {
+  static int ligado = -1;   // NUVIO_OPT_OFF=encaixe: a fracao de antes
+  if (ligado < 0) ligado = !gfx_opt_fora("encaixe");
+  if (!ligado || escAtiva == 1.0f || gfxTr.on || giroOn || miniAtiva || snapAtivo ||
+      telaW != telaRealW || telaH != telaRealH || r.w <= 0.0f || r.h <= 0.0f ||
+      (r.w >= NV_TELA_W && r.h >= NV_TELA_H) ||
+      modo == GFX_TEXTO || modo == GFX_SOMBRA || modo == GFX_SOMBRA_CX || modo == GFX_BRILHO || modo == GFX_LUZ)
+    return r;
+  float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;
+  float t = encRepouso(r, (int)modo);
+  if (t <= 0.0f) return r;
+  GfxRect a;
+  gfx_encaixar_borda(r.x, r.w, ex, &a.x, &a.w);
+  gfx_encaixar_borda(r.y, r.h, ey, &a.y, &a.h);
+  // Disco e icone continuam quadrados: a altura segue a largura.
+  if (fabsf(r.w - r.h) < 0.01f && ex == ey) a.h = a.w;
+  r.x += (a.x - r.x) * t; r.y += (a.y - r.y) * t;
+  r.w += (a.w - r.w) * t; r.h += (a.h - r.h) * t;
+  return r;
+}
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio,
               float cr, float cg, float cb, float ca) {
@@ -4824,7 +4876,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   else if (gfx_hdr_ui < 0.999f && (!tex || modo == GFX_MARCA))
     esmaecer_cor_hdr(gfx_hdr_ui, &cr, &cg, &cb, &ca);
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
-  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
+  if (escAtiva != 1.0f) {
+    r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva;
+    r = encaixarParado(r, modo);
+  }
   if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(r, subAtual) == 0.0) return;
   if (furoAtivo && !giroOn && !miniAtiva && !snapAtivo &&
       telaW == telaRealW && telaH == telaRealH) {

@@ -43,10 +43,18 @@ static inline float ui_size_recomendada(float inches, float metros) {
   float k = (metros / 2.5f) * (55.0f / inches);
   return k < 1.075f ? 1.0f : k < 1.225f ? 1.15f : 1.3f;
 }
-// D12 (decisao do dono, DESLIGADA): "polegadas:metros", ex. "43:2.5".
-static inline float ui_size_d12(const char *s) {
-  float pol, m;
-  return s && sscanf(s, "%f:%f", &pol, &m) == 2 ? ui_size_recomendada(pol, m) : 1.0f;
+// DEGRAU DE TEXTO (TV pequena ou longe): o desenho NAO e ampliado; so o corpo da letra
+// troca de medida, sempre inteira. Cartao, botao e fio seguem no pixel de 100%.
+// O texto pequeno e o que perde leitura com a distancia: ate 30 px cresce `k`
+// inteiro; dai em diante o ganho em px diminui e some em 80 (titulo ja se le de
+// longe). Corpo abaixo de 14 e miniatura desenhada, nao leitura: fica.
+static inline float ui_size_degrau(float corpo, float k) {
+  float mais;
+  if (!(k > 1.0f) || corpo < 14.0f || corpo >= 80.0f) return corpo;
+  if (k > 1.3f) k = 1.3f;
+  mais = corpo * (k - 1.0f);
+  if (corpo > 30.0f) mais = 30.0f * (k - 1.0f) * (80.0f - corpo) / 50.0f;
+  return floorf(corpo + mais + 0.5f);
 }
 static inline float ui_size_text(float body, float scale) {
   return scale < 1 && body * scale < 18 ? 18 / scale : body;

@@ -1106,8 +1106,13 @@ void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
 }
 
 // One base per style, shared by measuring and rasterizing. Legacy 100% stays exact.
+// Uma camada que ja nasce ampliada (Agenda 120%, Spotlight 130%) so recebe o que
+// falta para o degrau. A legenda tem o tamanho que a pessoa escolheu.
+static float degrauTxt = 1.0f;
 static float corpoAtual(int style) {
   float size=pisoCam[camada] ? ui_size_text(ESTILOS[style].corpo, escCam) : ESTILOS[style].corpo;
+  if (degrauTxt > 1.0f && !(style >= TXT_LEG_50 && style <= TXT_LEG_300))
+    size = ui_size_degrau(size, camada && escCam > 1.0f ? degrauTxt / escCam : degrauTxt);
 #ifdef NV_DESKTOP_UI
   // 22.5 layout units at the 1.5 desktop scale are 15 window points.
   if(layout_desktop_ativo() && (style==TXT_HERO_META || style==TXT_CW_META || style==TXT_DET_META2 || style==TXT_CALLOUT))
@@ -2082,6 +2087,7 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   c3AtualizarArq();
   if (escala < 0.5f) escala = 1.0f;
   escalaTxt = escala;
+  { const char *t = getenv("NUVIO_DEGRAU_TEXTO"); if (t && *t) degrauTxt = (float)atof(t); }
   ctxTxt = gfx_ctx_geracao();
   if (TTF_Init() != 0) { printf("TTF_Init: %s\n", TTF_GetError()); return 0; }
   // The SDL_ttf linked at run time (the firmware's on the LG) decides whether
@@ -2254,6 +2260,36 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   marco("fontes: nenhuma carregou");
   TTF_Quit();
   return 0;
+}
+
+// O degrau mudou em Ajustes: toda fonte aberta esta no corpo antigo. Os arquivos
+// continuam em memoria; cada estilo reabre no proximo uso, ja no corpo novo.
+void txt_degrau_definir(float k) {
+  static int fixo = -1;   // NUVIO_DEGRAU_TEXTO (capturas): Ajustes nao sobrescreve
+  if (fixo < 0) { const char *t = getenv("NUVIO_DEGRAU_TEXTO"); fixo = t && *t; }
+  if (fixo || !(k >= 1.0f && k <= 1.3f) || k == degrauTxt) return;
+  degrauTxt = k;
+  addonLayoutFechar();
+  for (int c = 0; c < TXT_NCAM; c++) importadasFechar(c);
+  importadasRevisao = 0;
+  arabeBoldFechar();
+  limparCacheTexto();
+  for (int c = 0; c < TXT_NCAM; c++)
+    for (int f = 0; f < TXT_FAMILIA_N; f++) { fecharNegrito(c, f); fecharEstilos(c, f); }
+  for (int c = 1; c < TXT_NCAM; c++) fecharCamadaAmpliada(c);
+  for (int e = 0; e < ESC_N; e++)
+    for (int c = 0; c < RES_CAND; c++)
+      for (int i = 0; i < TXT_NFONTES; i++)
+        if (reservasCam[0][e][c][i]) { TTF_CloseFont(reservasCam[0][e][c][i]); reservasCam[0][e][c][i] = NULL; }
+  memset(reservaFalhouCam[0], 0, sizeof reservaFalhouCam[0]);
+  atlasLimparSlots();
+  fdEsquecer();
+}
+float txt_degrau(void) { return degrauTxt; }
+float txt_degrau_sobe(TxtEstilo estilo) {
+  if (degrauTxt <= 1.0f || estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+  camadaAtualizar();
+  return floorf((corpoAtual(estilo) - (float)ESTILOS[estilo].corpo) * 1.21f * 0.5f + 0.5f);
 }
 
 void txt_encerrar(void) {

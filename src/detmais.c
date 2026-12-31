@@ -277,7 +277,7 @@ GfxRect detmais_caixa(GfxRect anc) {
   float h = alturaMenu();
   if (estiloCb) {
     // CB-22: presa embaixo a esquerda no "...", cresce para cima e para a direita.
-    r.w = DM_CB_W; r.h = h;
+    r.w = floorf(DM_CB_W * txt_degrau() + 0.5f); r.h = h;   // a letra maior nao corta o rotulo
     r.x = anc.x;
     if (r.x + r.w > NV_TELA_W - DM_BORDA) r.x = NV_TELA_W - DM_BORDA - r.w;
     r.y = anc.y + anc.h - h;
