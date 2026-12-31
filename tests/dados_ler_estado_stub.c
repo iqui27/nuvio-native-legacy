@@ -77,3 +77,6 @@ __attribute__((weak)) int dados_gravar_lote(const DadosGravacao *gravacoes, int 
     if (!dados_gravar(gravacoes[i].nome, gravacoes[i].conteudo)) return 0;
   return 1;
 }
+
+__attribute__((weak)) int dados_persistente(void) { return 1; }
+__attribute__((weak)) void dados_sincronizar_logo(void) {}

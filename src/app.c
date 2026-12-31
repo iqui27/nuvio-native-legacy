@@ -5016,14 +5016,14 @@ static void vigiarPartes(void) {
   alvoPlayer(alvo, sizeof alvo);
   // O ponto para o Retomar, a cada 60 s tocando, de QUALQUER arquivo aberto
   // pela lista (episodio solto tambem); a saida grava o ultimo.
-  // START OVER: o MESMO guarda do progresso geral (player_recomeco_ativo, o
+  // START OVER: o MESMO guarda do progresso geral (player_guarda_arquivo, o
   // recomecoSegura da sessao, na posicao virtual do filme em partes). Antes do
   // ponto antigo o ponto do arquivo nao desce — senao o Retomar abriria o
   // arquivo no ponto baixo, por cima do progresso que o guarda protegeu.
   { PartesPonto pt;
     double pos = video_pos();
     if (video_pronto() && pos > 1 && SDL_GetTicks() - parteGuardouEm > 60000u &&
-        partes_arquivo_de(alvo, &pt) && !player_recomeco_ativo()) {
+        partes_arquivo_de(alvo, &pt) && !player_guarda_arquivo()) {
       pt.pos = pos;
       partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
       parteGuardouEm = SDL_GetTicks();

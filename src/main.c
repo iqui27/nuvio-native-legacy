@@ -65,6 +65,12 @@
 #include "player_pacing.h"
 #include "guia.h"
 #include "perftv.h"
+#ifndef NV_LAB_QUADRO_TV
+#define NV_LAB_QUADRO_TV 0
+#endif
+#if NV_LAB_QUADRO_TV
+#include "quadrotv.h"
+#endif
 #include "vertudo.h"
 #include "ctxmenu.h"
 #include "menu.h"
@@ -2223,6 +2229,12 @@ int main(int argc, char **argv) {
   int sourceLoadingVsyncFailed = 0;   // only the webOS source-wait pacing reads it
 #endif
   SwapInt swapInt = {0};   // intervalo real entre swaps (swapint.h)
+#if NV_LAB_QUADRO_TV
+  static Qtv trilha;
+  trilha.quadros = trilha.teclas = 0;
+  trilha.suspenso = 0;
+  trilha.sessao = SDL_GetPerformanceCounter();
+#endif
 
   // TELEMETRIA POR FASE. O quadro pior custava 22ms num alvo de 20ms e nao
   // havia como saber ONDE. Os relogios sao de CPU (SDL_GetPerformanceCounter)
@@ -2271,6 +2283,9 @@ int main(int argc, char **argv) {
     SDL_Event e;
     Uint32 frameStarted = SDL_GetTicks();
     Uint64 tEv = NV_T0();
+#if NV_LAB_QUADRO_TV
+    QtvQuadro *amostraTv = qtv_iniciar(&trilha, tEv);
+#endif
     // VIRADA DE QUADRO DO CATALOGO, antes de qualquer tela tocar em cat_item():
     // aqui nenhum ponteiro de item do quadro anterior esta mais na mao, entao
     // os blocos trocados fora durante ele podem morrer. Ver cat_quadro.
@@ -2294,6 +2309,9 @@ int main(int argc, char **argv) {
     NV_PASSO("eventos");
     roteiro_quadro();
     while (roteiro_evento(&e) || SDL_PollEvent(&e)) {
+#if NV_LAB_QUADRO_TV
+      qtv_evento(&trilha, amostraTv, &e);
+#endif
       NV_PASSO("evento (tecla/janela)");
 #if defined(NV_ANDROID) && defined(NV_TOUCH_UI)
       if (android_toque_cancelado(&e)) {
@@ -2536,6 +2554,9 @@ int main(int argc, char **argv) {
           e.key.keysym.scancode == NV_SCANCODE_BACK) {
         e.key.keysym.sym = SDLK_AC_BACK;
       }
+#if NV_LAB_QUADRO_TV
+      if (e.type == SDL_KEYDOWN) qtv_tecla(&trilha, amostraTv, NV_T0());
+#endif
       app_evento(&e);
     }
     central_tecla_quadro(SDL_GetTicks(), entregarCh);
@@ -2566,6 +2587,9 @@ int main(int argc, char **argv) {
     // varios segundos e uma animacao daria um salto. Piso nao existe mais —
     // quadro curto tem de ser um dt curto.
     Uint64 cQuadro = SDL_GetPerformanceCounter();
+#if NV_LAB_QUADRO_TV
+    if (quadroRel.zerar) amostraTv->flags |= QTV_CORTE;
+#endif
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
     perfTvFrame(agora, dtms);
@@ -2707,6 +2731,9 @@ int main(int argc, char **argv) {
     queda_vigiar();             // .tpk: our SIGSEGV handler stays on top (one syscall; queda.h)
 #endif
     NV_PASSO("tex_bombear");
+#if NV_LAB_QUADRO_TV
+    amostraTv->antesBomba = NV_DT(t0); // inclui a espera de fila do .tpk
+#endif
     tex_bombear(3);
     fBomb = NV_DT(t0);
     fUplN = tex_upl_n; fUplB = tex_upl_bytes;
@@ -2878,12 +2905,37 @@ int main(int argc, char **argv) {
     if (player_skip_present(player_aberto(), playerUi, ultimoNu, gfx_furo_assin, ultimoFuro)) {
       quadrosPulados++;
       swapInt.ult = 0.0;   // the next swap after a skipped run is not an interval
+#if NV_LAB_QUADRO_TV
+      amostraTv->flags |= QTV_PULOU;
+      Uint64 pausaTv = NV_T0();
+      amostraTv->preTroca = pausaTv - t0;
+#endif
       SDL_Delay(16);
+#if NV_LAB_QUADRO_TV
+      qtv_esperou(amostraTv, pausaTv, NV_T0());
+#endif
     } else
 #endif
     {
       roteiro_antes_swap(win);
+#if NV_LAB_QUADRO_TV
+      amostraTv->flags |= QTV_SWAP;
+      amostraTv->entrou = NV_T0();
+#endif
       SDL_GL_SwapWindow(win);
+#if NV_LAB_QUADRO_TV
+      amostraTv->saiu = NV_T0();
+      amostraTv->preTroca = amostraTv->entrou - t0;
+#ifdef __ANDROID__
+      // O contador SDL pode usar MONOTONIC_RAW. A camada Android publica
+      // tempos monotonicos. Medir o instante e o custo de ler o outro relogio.
+      struct timespec monoTv;
+      if (clock_gettime(CLOCK_MONOTONIC, &monoTv) == 0) {
+        amostraTv->janela = NV_T0() - amostraTv->saiu;
+        amostraTv->monoNs = (Uint64)monoTv.tv_sec * 1000000000u + (Uint64)monoTv.tv_nsec;
+      }
+#endif
+#endif
 #ifdef NV_DESKTOP_MPV
       video_desktop_swap();
 #endif
@@ -2920,7 +2972,15 @@ int main(int argc, char **argv) {
           }
         }
 #endif
-        if (wait) SDL_Delay(wait); }
+        if (wait) {
+#if NV_LAB_QUADRO_TV
+          Uint64 pausaTv = NV_T0();
+#endif
+          SDL_Delay(wait);
+#if NV_LAB_QUADRO_TV
+          qtv_esperou(amostraTv, pausaTv, NV_T0());
+#endif
+        } }
 #else
       (void)frameStarted;
 #endif
@@ -2931,7 +2991,13 @@ int main(int argc, char **argv) {
 #endif
     }
 #ifdef NV_ANDROID
+#if NV_LAB_QUADRO_TV
+    Uint64 antesVigia = NV_T0();
+#endif
     android_quadro();   // todo quadro apresentado, de qualquer tela (vigia #266)
+#if NV_LAB_QUADRO_TV
+    amostraTv->vigia = NV_T0() - antesVigia;
+#endif
 #endif
 #ifdef __EMSCRIPTEN__
     { Uint64 c0 = SDL_GetPerformanceCounter();
@@ -2962,6 +3028,17 @@ int main(int argc, char **argv) {
     dados_sincronizar();
 #endif
     fSwap = NV_DT(t0);
+#if NV_LAB_QUADRO_TV
+    amostraTv->fim = NV_T0();
+    amostraTv->tela = fTela;
+    amostraTv->contexto = gfx_ctx_geracao();
+    amostraTv->w = dw; amostraTv->h = dh;
+    amostraTv->eventos = fEv; amostraTv->bomba = fBomb - amostraTv->antesBomba;
+    amostraTv->atualiza = fUpd; amostraTv->prepara = fClr;
+    amostraTv->limpa = fGlClr; amostraTv->desenho = fDes;
+    amostraTv->auxiliar = fAux; amostraTv->uploads = fUplN;
+    amostraTv->bytes = fUplB; amostraTv->pendentes = txt_pendentes;
+#endif
     // PRIMEIRO PIXEL. E o numero que responde "quanto tempo ate a TV mostrar
     // alguma coisa", que nenhuma metrica de quadro dava.
     //
@@ -3321,6 +3398,9 @@ int main(int argc, char **argv) {
   sync_parar_fundo();
 #endif
   if (perftv_enabled) perftv_flush_emit(&perfTv, perfTvEmit, NULL);
+#if NV_LAB_QUADRO_TV
+  qtv_publicar(&trilha, (Uint64)perFreq);
+#endif
   gfx_borrao_encerrar();
   gfx_snap_encerrar();
   app_encerrar();

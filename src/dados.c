@@ -512,7 +512,7 @@ static void loteSair(void) {
 // A revisão 2.1 confirma o espelho da TV e a cópia do perfil juntos.
 // Não aceitar os demais arquivos ajustes-* (por exemplo a fila de sync).
 static int ajustesDeLote(const char *nome) {
-  if (!strcmp(nome, "ajustes.txt") || !strcmp(nome, "ajustes-escopo.txt") ||
+  if (!strcmp(nome, "ajustes.txt") || !strcmp(nome, DADOS_CALIBRACAO) || !strcmp(nome, "ajustes-escopo.txt") ||
       !strcmp(nome, "ajustes.txt.pre21") || !strcmp(nome, "contorno-21.txt")) return 1;
   if (strncmp(nome, "ajustes-p", sizeof "ajustes-p" - 1)) return 0;
   const char *p = nome + sizeof "ajustes-p" - 1;

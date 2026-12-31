@@ -14,7 +14,12 @@ Object.assign(PECA,{
  c_TAMANHO_UI:(v,x)=>tamanhoS(pcTam(parseInt(x('TAMANHO_UI'))),x('TAMANHO_UI')),
  c_TAMANHO_AJUSTES:(v,x)=>tamanhoS(pcTam(parseInt(x('TAMANHO_AJUSTES'))),x('TAMANHO_AJUSTES')),
  c_LAYOUT_AJUSTES:v=>ab(v('LAYOUT_AJUSTES')>.5,(X,o)=>[R(X+10,32,20,92,5,L,o*.14),R(X+34,32,42,92,5,L,o*.14),R(X+80,32,42,92,5,L,o*.14),R(X+84,37,34,26,4,AZ,o*.8),[0,1,2,3].map(i=>R(X+39,42+i*16,30,5,2.500,L,o*(i?.4:1)))],(X,o)=>[0,1,2,3,4].map(i=>[R(X+18,32+i*19,96,15,4,L,o*(i==1?.3:.1)),R(X+26,37+i*19,[50,64,40,58,46][i],5,2.500,L,o*(i==1?1:.5))]),'Painel','Lista'),
- c_PAGINA_ESTILO:(v,x)=>[telaG(escolheE(x('PAGINA_ESTILO')=='Vitrine'?3:x('PAGINA_ESTILO')=='Abas'?1:x('PAGINA_ESTILO')=='Palco'?2:0,[[I(40,18,240,136,8,0,.75),O(160,86,46,L,1.500,.4),[0,1,2,3].map(i=>C(160+46*Math.sin(i*1.571+.785),86-46*Math.cos(i*1.571+.785),11,L,.9))],[I(40,18,240,64,8,0),[0,1,2].map(i=>R(56+i*58,92,46,12,6,L,i?.14:1)),filaC(114,4,48,32,1,54)],[I(40,18,240,136,8,0),R(40,104,240,50,0,K,.7),R(56,114,96,10,4,L),R(56,132,60,8,4,L,.6)],[R(54,34,70,104,8,L,.08),I(58,38,62,82,6,1),R(138,42,110,10,4,L),[0,1,2].map(i=>R(138,62+i*12,[124,110,80][i],4,2,L,.5)),R(138,108,60,16,8,L)]])),roda(x('PAGINA_ESTILO'))],
+ // Fluxo reúne Sobre e Elenco na mesma tela. Vitrine os separa.
+ c_PAGINA_ESTILO:(v,x)=>[telaG(escolheE(x('PAGINA_ESTILO')=='Fluxo'?1:0,[
+   [R(54,34,70,104,8,L,.08),I(58,38,62,82,6,1),R(138,42,110,10,4,L),[0,1,2].map(i=>R(138,62+i*12,[124,110,80][i],4,2,L,.5)),R(138,108,60,16,8,L)],
+   [R(56,32,68,9,4,L),seq(3).map(i=>R(56,52+i*10,[200,184,148][i],4,2,L,.55)),
+    R(56,93,54,8,4,L),seq(5).map(i=>[C(72+i*43,124,14,L,i?.45:1),C(72+i*43,121,4,K,.7),R(65+i*43,127,14,6,3,K,.7)])]
+ ])),roda(x('PAGINA_ESTILO'))],
  c_DET_PROG_TRILHA:v=>ab(v('DET_PROG_TRILHA')>.5,(X,o)=>[0,1,2].map(i=>[R(X+16,44+i*24,100,8,4,L,o*.15),R(X+16,44+i*24,[100,62,0][i],8,4,MAG,o)]),(X,o)=>[P(`M${X+24} 74H${X+108}`,L,2.400,o*.3),P(`M${X+24} 74H${X+66}`,MAG,2.400,o),[0,1,2,3].map(i=>i<3?C(X+24+i*21,74,i<2.5?7:7,i<2.5?MAG:L,o):O(X+24+i*28,74,6,L,2,o*.5))],'Barras','Trilha'),
  c_LOGO_APP:v=>ab(v('LOGO_APP')>.5,(X,o)=>({k:'m',x:X+36,y:38,z:60,n:0,o}),(X,o)=>({k:'m',x:X+36,y:38,z:60,n:1,o}),'Novo','Clássico'),
  c_TECLADO_ANDROID:(v,x)=>tresT(v('TECLADO_ANDROID'),['Automático','Do app','Do Android'],(k,X,o)=>k<.5?g('wand-sparkles',X+28,62,36,o):seq(12).map(i=>R(X+10+(i%4)*19,46+Math.floor(i/4)*22,k<1.500?16:18,k<1.500?18:14,k<1.500?6:2,L,o*(i==5?1:.22)))),

@@ -1151,6 +1151,9 @@ static PlrRecuperacao recuperacao;
 int player_shot_retomada_pct(void) { return retomarPct; }
 #endif
 static double retomarFonteSeg = -1.0;
+// O ponto salvo passou do fim da fonte atual, que por isso tocou do inicio.
+// Vale ate uma fonte aplicar a retomada ou a sessao acabar.
+static int pontoRecusado;
 #ifdef NV_SHOT_HOOKS
 // Capturas: o ponto (s) do arquivo que a fonte desta abertura vai buscar (-1 = nenhum).
 double player_shot_retomada_fonte(void) { return retomarFonteSeg; }
@@ -2728,6 +2731,17 @@ static int recomecoSegura(double pos, double dur) {
   if (!recomeco.ativo || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
   if ((serie ? epT : 0) != recomeco.t || (serie ? epE : 0) != recomeco.e) return 0;
+  // FONTE CURTA: o ponto passou do fim dela, e a mesma fracao chega muito
+  // antes. Aqui valem os segundos, tambem na fonte que assumir a posicao.
+  if (pontoRecusado) {
+    double alvo = recomeco.pos > 0.0 ? recomeco.pos : retomarSeg;
+    if (pos <= alvo) return 1;
+    printf("[player] fonte curta: passou do ponto salvo (%.0f s), a posicao real vale\n", alvo);
+    fflush(stdout);
+    pontoRecusado = 0;
+    if (!recomecoPedido) recomeco.ativo = 0;
+    return 0;
+  }
   // Fracao contra fracao: a duracao do arquivo novo pode diferir da gravada.
   // O ponto so do catalogo (sem segundos) so compara com a duracao REAL.
   if (dur > 1.0 && (recomeco.dur > 1.0 || duracaoReal) && recomeco.frac > 0.0 && pos / dur > recomeco.frac) {
@@ -2782,7 +2796,7 @@ void player_pedir_posicao(const char *imdb, int t, int e, double seg) {
 
 // Abrir sem retomar: o comum da API legada e do Start over.
 static void semRetomar(void) {
-  retomarFonteSeg = -1.0;
+  retomarFonteSeg = -1.0; pontoRecusado = 0;
   semRetomada = 1; retomarPct = 0; baseTocou = 0;
   retomarSeg = 0.0;
 }
@@ -2821,7 +2835,7 @@ static int recomecoRewatchPct(void) {
 static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   const CatItem *c;
   int serie;
-  if (!recomecoPedido) return 0;
+  if (!recomecoPedido && !pontoRecusado) return 0;
   if (sessaoRewatch) {
     int rp = recomecoRewatchPct();
     return rp > 0 && (!temPos || !(vd > 1.0) || (int)(vp * 100.0 / vd) < rp);
@@ -2833,14 +2847,17 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   serie = !strcmp(c->tipo, "series");
   return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
 }
-int player_recomeco_ativo(void) {
+// O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
+// ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
+int player_guarda_arquivo(void) {
   int temPos;
   double vp = posSeg, vd = duracaoSeg;
-  if ((!aberto && !mini) || !recomecoPedido) return 0;
+  if (!aberto && !mini) return 0;
   temPos = comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f && duracaoSeg > 1.0f;
   if (temPos) partesVirt(&vp, &vd, NULL);
   return recomecoGuardaArquivo(vp, vd, temPos);
 }
+int player_recomeco_ativo(void) { return recomecoPedido && player_guarda_arquivo(); }
 // START OVER QUE MANTEVE O PONTO DO ARQUIVO (app.c, tocarParteGuardada: o
 // guarda armado, a escolha normal abriu OUTRA fonte) : enquanto o guarda vale,
 // o ponto do arquivo fica para o Retomar. Passou do ponto antigo (ou concluiu),
@@ -2922,7 +2939,7 @@ void player_definir_episodio(int t, int e) {
     if (!abrindoSessao) farolTentativaIniciar();
     perdiResetarSessao();
     recuperacao = (PlrRecuperacao){0};
-    retomarFonteSeg = -1.0;
+    retomarFonteSeg = -1.0; pontoRecusado = 0;
     memset(&scrobbleAlvo, 0, sizeof scrobbleAlvo); scrobbleAlvoPronto = 0;
     scrobbleTvdbCapturado = 0;
   }
@@ -3892,7 +3909,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   zapEst.pend = 0; bannerAV = 0.0f; botaoAV = 0; infoAV = 0; pedRecarregar = 0; pedUltimo = 0; pedNumero = 0; ltv_dig_limpar(&digitosCanal);
   avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0;
   confirmacaoTransporteRetida = 0;
-  retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; baseT = baseE = -1;
+  retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; pontoRecusado = 0; baseT = baseE = -1;
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
   // fonte o rearma por player_recomecar, que app.c repete com a intencao).
   memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
@@ -4483,6 +4500,8 @@ static void dvTelaAtualizar(float dt, Uint32 agora) {
 // plano de hardware, e furar a superficie cedo trocava a arte por um retangulo
 // PRETO enquanto o fluxo abria — que era o "clica em reproduzir e fica preto".
 void player_definir_retomada_fonte(double segundos) {
+  // Uma fonte curta que cai logo no comeco nao troca o ponto salvo pelo comeco.
+  if (pontoRecusado && segundos < 30.0) return;
   if ((aberto || mini) && !ehCanal() && isfinite(segundos) && segundos >= 0.0)
     retomarFonteSeg = segundos;
 }
@@ -9493,7 +9512,39 @@ void player_atualizar(float dt, Uint32 agora) {
         (video_tocando() || (!video_iniciando() && (int)(agora - prontoDesde) >= 2500))
 #endif
         ) {
-      if (retomarFonteSeg < 0.0 && !retomarPerguntado && !ehCanal()) {
+      // O ponto salvo podia caber no filme anterior e cair depois do fim
+      // desta fonte. A pergunta P8 ja o recusa. O caminho automatico tambem
+      // precisa recusar, inclusive quando Continuar assistindo pulou a pergunta.
+      int foraDaFonte = retomarSeg >= d && retomarFonteSeg < 0.0 &&
+                        !posPedida.usada && !ehCanal() && !partesAtiva();
+      if (!foraDaFonte && pontoRecusado && retomarFonteSeg < 0.0) {
+        // Esta fonte comporta o ponto: a guarda da fonte curta acabou.
+        pontoRecusado = 0;
+        if (!recomecoPedido) recomeco.ativo = 0;
+      }
+      if (foraDaFonte) {
+        int estado = -1;
+#if defined(NV_ANDROID) || defined(NV_TPK)
+        if (retomadaNaPreparacao) estado = video_retomada_inicial_estado();
+#elif defined(NV_WEBOS)
+        if (retomadaNaPreparacao && video_pos() > 1.0) estado = 1;
+#endif
+        // Se o host ja abriu no fim, volta uma vez. Enquanto a abertura
+        // estiver pendente, o proximo quadro consulta a confirmacao.
+        if (estado != 0) {
+          if (estado > 0 && comVideo) {
+            buscarConfirmado(0.0);
+            // A barra e os observadores deste quadro ja leem a origem.
+            if (!scrubbing) { posSeg = 0.0f; posVisSolto = 0; }
+          }
+          // A recusa vale so para esta fonte. Outra candidata do mesmo
+          // filme pode comportar o ponto original sem redefinir o episodio.
+          retomadaAplicada = 1;
+          // Sair cedo desta fonte nao pode apagar o ponto salvo.
+          pontoRecusado = 1;
+          recomecoArmar();
+        }
+      } else if (retomarFonteSeg < 0.0 && !retomarPerguntado && !ehCanal()) {
         double alvoP8 = retomarSeg > 0.0 ? retomarSeg : (retomarPct > 0 ? d * retomarPct / 100.0 : 0.0);
         if (player_regra_perguntar_retomar(alvoP8, d, retomarPct, ajustes_cw_concluido(),
                                            semRetomada, sessaoPassiva, partesAtiva(), juntos_no_player())) {
@@ -9525,14 +9576,16 @@ void player_atualizar(float dt, Uint32 agora) {
           // responde "sem ponto" (-1): ja esta em 0:00. So volta se ele abriu
           // adiante (a duracao dele e outra e o ponto passou de 2:00 la).
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(NV_NATIVE_SEEK_TEST)
-          if (retomadaNaPreparacao && comVideo && retomadaPreparada(alvoP8)) buscarConfirmado(0.0);
+          if (retomadaNaPreparacao && comVideo && retomadaPreparada(alvoP8)) {
+            buscarConfirmado(0.0);
+            if (!scrubbing) { posSeg = 0.0f; posVisSolto = 0; }
+          }
 #endif
-          retomarPct = 0;
-          retomarSeg = 0.0;
+          // O percentual pode ultrapassar o piso na proxima candidata.
           retomadaAplicada = 1;
         }
       }
-      if (!retomadaAplicada && !retomarDialogo) {
+      if (!foraDaFonte && !retomadaAplicada && !retomarDialogo) {
 #ifdef NV_ANDROID
       // O ack chega antes do prepare. Se a ponte/Media3 recusou a posicao,
       // recua ao seek de sempre; pendente nunca vira um segundo seek.
@@ -11877,7 +11930,11 @@ static void corpoDurFonte(GfxRect r, float a, void *u) {
     char t[64];
     int falta = (int)(durFonteSkipEm - SDL_GetTicks());
     snprintf(t, sizeof t, i18n("Outra fonte em %d s"), falta > 0 ? (falta + 999) / 1000 : 0);
-    txt_bloco_corta(TXT_ILHA_TEXTO, t, 158, 157, 155, x + w + 20, y + 16, r.w - (x - r.x) - w - 48, 30.0f, a, 1);
+    // O prazo da troca automatica fica sobre a ilha de video. No vidro da TV
+    // ele usa a tinta de leitura, com o mesmo alfa de entrada e saida.
+    static const int cores[][3] = { { 158, 157, 155 }, { GFX_TOK_BYTES(NV_C_GLASS_FG) } };
+    const int *cor = cores[layout_tv_ativo() && ajustes_vidro()];
+    txt_bloco_corta(TXT_ILHA_TEXTO, t, cor[0], cor[1], cor[2], x + w + 20, y + 16, r.w - (x - r.x) - w - 48, 30.0f, a, 1);
   }
   if (a > .9f && durFonteAcaoAte && durFonteAcaoAte == toastAte)
     ponteiro_alvo(x, y, w, 60, NULL, durFonteTentar, 0, 0);

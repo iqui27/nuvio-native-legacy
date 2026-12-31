@@ -16,6 +16,9 @@
 
 #include <stddef.h>
 
+// A marca da calibracao e local da TV. Ao confirmar, acompanha ajustes.txt no mesmo lote.
+#define DADOS_CALIBRACAO "calibracao.txt"
+
 // Escolhe a pasta. `dirArte` entra como ULTIMO recurso (e o comportamento de
 // hoje, e e melhor que nao gravar nada). Chamar uma vez, no arranque.
 void dados_iniciar(const char *dirArte);
