@@ -173,6 +173,35 @@ static void animes(void) {
   assert(estado("tt31", "movie") == -1);
 }
 
+// Two IMDb ids, one show on TMDB (Sword Art Online).
+static void animeDividido(void) {
+#define TEMP(est, v, ids, prox) "{\"status\":\"" est "\",\"last_watched_at\":\"2025-06-01T00:00:00Z\",\"anime_type\":\"tv\",\"watched_episodes_count\":" #v \
+  ",\"total_episodes_count\":12,\"not_aired_episodes_count\":0,\"next_to_watch\":" prox ",\"show\":{\"title\":\"S\",\"year\":2012,\"ids\":{" ids "}}}"
+  static const struct { const char *outra; int visto; } c[] = {
+    { TEMP("watching", 3, "\"imdb\":\"tt71\",\"tmdb\":\"900\"", "\"E4\""), 0 },
+    { TEMP("plantowatch", 0, "\"imdb\":\"tt71\",\"tmdb\":900", "\"E1\""), 0 },
+    { TEMP("watching", 3, "\"imdb\":\"tt71\",\"tmdb\":5,\"tmdbtv\":\"900\"", "\"E4\""), 0 },
+    { TEMP("completed", 12, "\"imdb\":\"tt71\",\"tmdb\":\"900\"", "null"), 1 },
+    { TEMP("watching", 3, "\"imdb\":\"tt71\",\"tmdb\":\"901\"", "\"E4\""), 1 },
+    { TEMP("watching", 3, "\"imdb\":\"tt71\"", "\"E4\""), 1 } };
+  for (size_t i = 0; i < sizeof c / sizeof *c; i++) {
+    limpar();
+    entrada(2, TEMP("completed", 12, "\"imdb\":\"tt70\",\"tmdb\":\"900\"", "null"));
+    entrada(2, c[i].outra);
+    publicar();
+    assert(estado("tt70", "series") == (c[i].visto ? 1 : -1));
+  }
+  // An anime with its title and ids in the entry itself. Not a show of the other list.
+#define PLANO(id) "{\"status\":\"completed\",\"title\":\"Flat\",\"year\":2011,\"ids\":{\"imdb\":\"" id "\"},\"last_watched_at\":\"2025-06-01T00:00:00Z\",\"watched_episodes_count\":12,\"total_episodes_count\":12}"
+  limpar();
+  entrada(2, PLANO("tt72")); entrada(1, PLANO("tt73"));
+  publicar();
+  int n;
+  SimklTitulo *v = simkltit_vistos(&n);
+  assert(n == 1 && !strcmp(v[0].imdb, "tt72") && !strcmp(v[0].titulo, "Flat") && !strcmp(v[0].ano, "2011"));
+  free(v);
+}
+
 static void noApp(void) {
   // Watched on Simkl on 2025-06-13.
   limpar();
@@ -198,6 +227,16 @@ static void noApp(void) {
   gesto.ms = js_ms_iso("2025-01-01T00:00:00Z");
   publicar();
   assert(quantos() == 1 && estadoCom("tt40", "series", 0, NULL) == 1);
+  // Taken off, and then an OVA of it watched (on the 28th): still off.
+  limpar();
+  serie(2, "tt43", "tv", "Show", 2019, "completed", 12, 12, 0, NULL, NULL);
+  serie(2, "tt43", "ova", "Show OVA", 2020, "completed", 27, 27, 0, NULL, NULL);
+  gesto.id = "tt43"; gesto.tipo = "series"; gesto.op = 0; gesto.ms = js_ms_iso("2025-06-20T00:00:00Z");
+  publicar();
+  assert(!quantos());
+  limpar();
+  serie(1, "tt41", NULL, "New episode", 2010, "watching", 12, 13, 0, "S02E01", "2025-12-01T00:00:00Z");
+  gesto.tipo = "series";
   gesto.id = "tt41"; gesto.op = 1; gesto.ms = js_ms_iso("2025-07-01T00:00:00Z");
   publicar();
   assert(estadoCom("tt41", "series", 1, NULL) == -1);
@@ -257,6 +296,7 @@ int main(void) {
   mesmoId();
   series();
   animes();
+  animeDividido();
   noApp();
   deNovo();
   revisoes();

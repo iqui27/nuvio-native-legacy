@@ -5,7 +5,8 @@
 // A film is watched when it is completed. A show, when every episode that is out
 // was watched, in all its seasons. An anime has one Simkl entry per season and
 // one card here, so its entries are read together, by IMDb id: a later season
-// that is out and was not watched counts, planned or only linked (simklnova.h).
+// that is out and was not watched counts, planned or only linked (simklnova.h), and
+// under another IMDb id when the two share TMDB's.
 // Its films, OVAs and specials do not, unless they are all there is.
 #ifndef NV_SIMKLTIT_H
 #define NV_SIMKLTIT_H

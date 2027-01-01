@@ -1947,12 +1947,23 @@ static int bibOrdenarVistosFora(const void *a, const void *b) {
   long long ma = bibVistoFiltro(ia)->quandoMs, mb = bibVistoFiltro(ib)->quandoMs;
   return ma != mb ? (ma > mb ? -1 : 1) : ib - ia;
 }
+// Has the catalogue a card that stands for it? A film and a show can share the id:
+// the show's card stands for the film only when it is the film (an anime film that
+// a list calls a series), and then it says watched by itself.
+static int bibVistoNoCatalogo(const TraktVisto *v) {
+  unsigned t = bibIds[bibIdSlot(v->imdb)].id[0] ? bibIds[bibIdSlot(v->imdb)].tipos : 0;
+  if (v->serie) return (t & 6) != 0;
+  if (t & 1) return 1;
+  return t && !bibVistoAchar(v->imdb, 1) &&
+         (((t & 2) && cat_historico_estado_id(v->imdb, "series") == 1) ||
+          ((t & 4) && cat_historico_estado_id(v->imdb, "anime") == 1));
+}
 static void bibFiltrarVistosFora(int anoAtual) {
   nBibVistosFiltrados = nBibVistosFora = 0;
   memset(nBibVistosOrig, 0, sizeof nBibVistosOrig);
   for (int i = 0; i < nBibVistos; i++) {
     const TraktVisto *v = &bibVistos[i];
-    if (bibIdNoCatalogo(v->imdb)) continue;
+    if (bibVistoNoCatalogo(v)) continue;
     if (cat_historico_estado_id(v->imdb, v->serie ? "series" : "movie") != 1) continue;
     int bits = bibVistoBits(v), daqui = serverFilter < 0 && origem < BIB_N_ORIG && daOrigem(bits);
     nBibVistosFora += daqui;
@@ -3289,7 +3300,9 @@ static int indiceDaCelula(int i) {
     ci = itemFiltro(filtro[i], &it);
     if (!ci || !ci->imdb[0]) return -1;
   }
-  idx = cat_indice_por_imdb(ci->imdb);
+  // Of the watched list: the film, not the show with its id.
+  idx = estado() != EST_ITENS && filtro[i] < -SALVOS_MAX ? cat_indice_por_imdb_tipo(ci->imdb, ci->tipo)
+                                                         : cat_indice_por_imdb(ci->imdb);
   if (idx < 0) idx = cat_acrescentar(ci);
   return idx;
 }

@@ -515,22 +515,31 @@ static int (*reserva)(const char *, const char *, int, long long *);
 void cat_historico_reserva(int (*f)(const char *, const char *, int, long long *)) { reserva = f; }
 void cat_historico_reserva_mudou(void) { mudou(); }
 
-static int historico_proprio(const char *imdb, const char *tipo, long long *ms) {
+// *soFoto: not watched, and only because a tracker's undated answer said so.
+static int historico_proprio(const char *imdb, const char *tipo, long long *ms, int *soFoto) {
   int p, estado;
+  if (soFoto) *soFoto = 0;
   *ms = 0;
   if (!imdb || !imdb[0]) return -1;
   pthread_mutex_lock(&histTrava);
   p = historico_pos(imdb, tipo ? tipo : "movie", 0);
   estado = p >= 0 && historico[p].conhecido ? historico[p].visto : -1;
   if (estado >= 0) *ms = historico[p].ms;
+  if (soFoto) *soFoto = !estado && historico[p].presumido == 2;
   pthread_mutex_unlock(&histTrava);
   return contapend_estado ? contapend_estado(imdb, tipo, 0, 0, 0, estado) : estado;
 }
 
 int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms) {
   long long quando;
-  int estado = historico_proprio(imdb, tipo, &quando);
-  if (reserva && imdb && imdb[0]) estado = reserva(imdb, tipo, estado, &quando);
+  int foto, estado = historico_proprio(imdb, tipo, &quando, &foto);
+  if (reserva && imdb && imdb[0]) {
+    // The date of that answer is when it was read, not when something changed: it
+    // does not stand against a service that says watched.
+    foto = foto && !estado;
+    int r = reserva(imdb, tipo, foto ? -1 : estado, &quando);
+    if (r >= 0 || !foto) estado = r;
+  }
   if (ms) *ms = quando;
   return estado;
 }
@@ -561,12 +570,15 @@ static void historico_definir(const char *imdb, const char *tipo, int visto, lon
   if (ms <= 0) {
     presumido = ms < 0 ? 2 : 1;
     // Snapshot repetido conserva a data; um jornal fornece a data original.
-    if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0)) return;
+    // Except what the person takes off here (ms 0) over a tracker's answer: it is theirs now.
+    if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) &&
+        (visto || ms < 0 || historico[p].presumido != 2)) return;
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ms = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
   }
-  if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) && historico[p].ms == ms) return;
+  if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) && historico[p].ms == ms &&
+      historico[p].presumido == presumido) return;
   historico[p].ms = ms;
   historico[p].presumido = presumido;
   historico[p].visto = visto ? 1 : 0;
@@ -621,11 +633,11 @@ int cat_visto(const CatItem *c) {
 }
 int cat_historico_estado_proprio(const char *imdb, const char *tipo) {
   long long ms;
-  return historico_proprio(imdb, tipo, &ms);
+  return historico_proprio(imdb, tipo, &ms, NULL);
 }
 int cat_visto_proprio(const CatItem *c) {
   long long ms;
-  return c ? vistoCom(c, historico_proprio(c->imdb, c->tipo, &ms)) : 0;
+  return c ? vistoCom(c, historico_proprio(c->imdb, c->tipo, &ms, NULL)) : 0;
 }
 
 // Compatibilidade para chamadores antigos que so conhecem o IMDb. A serie e

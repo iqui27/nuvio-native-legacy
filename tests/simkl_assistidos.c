@@ -165,6 +165,36 @@ int main(void) {
     assert(nFiltro == 4 && contaOrigem[ORIG_NUVIO] == 2);
   }
 
+  // Trakt knows only a part of the show: its answer has no date, and is no newer
+  // word than Simkl's. What the person takes off is, also after that answer.
+  simkl(LIB); publicar(NULL, 0);
+  cat_historico_contexto("fixture", 2); cat_historico_contexto("fixture", 1);
+  assert(cat_historico_definir_se_geracao("tt3000003", "series", 0, cat_historico_geracao()));
+  assert(cat_historico_estado_id("tt3000003", "series") == 1 && cat_historico_estado_proprio("tt3000003", "series") == 0);
+  assert(cat_historico_definir_se_geracao("tt3000005", "series", 0, cat_historico_geracao()) && !cat_historico_estado_id("tt3000005", "series"));
+  refazer(MODO_ASSISTIDOS, ORIG_TODAS); assert(nFiltro == 4 && tem("tt3000003"));
+  cat_historico_definir_id("tt3000003", "series", 0);
+  refazer(MODO_ASSISTIDOS, ORIG_TODAS); assert(nFiltro == 3 && !tem("tt3000003"));
+  puts("an undated answer of Trakt: ok");
+
+  // An anime film and its show under one id, the show not finished, and only the
+  // show has a card, under either type: the film is there, and opens as the film.
+  simkl("{\"anime\":[" ANIMEF ",{\"status\":\"watching\",\"anime_type\":\"tv\",\"watched_episodes_count\":3,\"total_episodes_count\":12,"
+        "\"show\":{\"title\":\"Its show\",\"year\":2002,\"ids\":{\"imdb\":\"tt3000004\"}}}]}");
+  for (int i = 0; i < 2; i++) {
+    CatItem s = item("tt3000004", i ? "anime" : "series", "Its show");
+    publicar(&s, 1);
+    refazer(MODO_ASSISTIDOS, ORIG_TODAS);
+    assert(nFiltro == 1 && !strcmp(na(0)->titulo, "Anime film") && !strcmp(na(0)->tipo, "movie"));
+    nCelulas = nFiltro;
+    int idx = indiceDaCelula(0);
+    assert(idx > 0 && !strcmp(cat_item(idx)->tipo, "movie") && !strcmp(cat_item(idx)->titulo, "Anime film"));
+    refazer(MODO_ASSISTIDOS, ORIG_TODAS); assert(nFiltro == 1 && filtro[0] == idx);   // its own card now
+  }
+  puts("a film and a show under one id: ok");
+  simkl(LIB); publicar(NULL, 0);
+  cat_historico_contexto("fixture", 2); cat_historico_contexto("fixture", 1);
+
   // Marked not watched in the app: gone at once.
   publicar(NULL, 0);
   cat_historico_definir_id("tt3000001", "movie", 0);

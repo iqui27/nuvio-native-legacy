@@ -19,6 +19,7 @@ typedef struct {
   int comecada;
   int falta;        // an episode that is out was not watched
   int ano;
+  long tmdb;        // an anime's seasons share it when IMDb split the show. 0 = none
 } Entrada;
 
 // 0 = not an entry with an IMDb id.
@@ -29,7 +30,10 @@ static int entradaLer(const char *p, const char *f, const char *lista, long long
   int filme = !strcmp(lista, "movies"), anime = !strcmp(lista, "anime");
   memset(e, 0, sizeof *e);
   for (int i = 0; i < 3 && !(o && *o == '{'); i++) o = js_valor_raiz_em(p, f, obras[i]);
-  if (!o || *o != '{') return 0;
+  if (!o || *o != '{') {
+    if (!anime) return 0;
+    o = p;   // an anime can come flat (obraDeAssistindo in simkl.c)
+  }
   const char *of = js_fim(o);
   ids = js_valor_raiz_em(o, of, "ids");
   if (!ids || *ids != '{') return 0;
@@ -52,6 +56,10 @@ static int entradaLer(const char *p, const char *f, const char *lista, long long
   int noAr = js_int(p, f, "total_episodes_count", 0) - js_int(p, f, "not_aired_episodes_count", 0);
   e->principal = !tipo[0] || !strcmp(tipo, "tv") || !strcmp(tipo, "ona");
   e->comecada = vistos > 0 || completa;
+  if (anime && e->principal) {   // "tmdbtv" is there when "tmdb" is a film's
+    e->tmdb = (long)js_num(ids, js_fim(ids), "tmdbtv", 0);
+    if (e->tmdb <= 0) e->tmdb = (long)js_num(ids, js_fim(ids), "tmdb", 0);
+  }
   // Simkl fills next_to_watch when an episode comes out; the counts can be old.
   // Without news in it: a planned season always has its first, and so do some
   // completed anime.
@@ -75,8 +83,9 @@ static int porId(const void *a, const void *b) {
   return c ? c : x->serie - y->serie;
 }
 
-// The entries e[0..n) are one title. 0 = nothing to say about it.
-static int juntar(const Entrada *e, int n, int comSerie, const SimklNova *prox, int nProx, long long agora, SimklTitulo *t) {
+// The entries e[0..n) are one title. `outras`: every season with an episode out and
+// not watched, for the shows IMDb has under two ids. 0 = nothing to say about it.
+static int juntar(const Entrada *e, int n, int comSerie, const Entrada *const *outras, int nOutras, const SimklNova *prox, int nProx, long long agora, SimklTitulo *t) {
   int principal = 0, comecada = 0, falta = 0;
   const Entrada *nome = NULL;
   // Not begun and with nothing out yet: as if it was not there.
@@ -86,11 +95,16 @@ static int juntar(const Entrada *e, int n, int comSerie, const SimklNova *prox, 
   t->comSerie = comSerie;
   for (int i = 0; i < n; i++) {
     const Entrada *x = &e[i];
+    if (x->principal != principal) continue;   // an OVA's date is not the show's either
     if (x->t.quandoMs > t->quandoMs) t->quandoMs = x->t.quandoMs;
-    if (x->principal != principal) continue;
     comecada |= x->comecada;
     falta |= x->falta;
     if (x->t.faltaMs > t->faltaMs) t->faltaMs = x->t.faltaMs;
+    for (int k = 0; x->tmdb > 0 && k < nOutras; k++)
+      if (outras[k]->tmdb == x->tmdb) {
+        falta = 1;
+        if (outras[k]->t.faltaMs > t->faltaMs) t->faltaMs = outras[k]->t.faltaMs;
+      }
     // Named after its first season.
     if (x->comecada && x->t.titulo[0] && (!nome || (x->ano > 0 && (!nome->ano || x->ano < nome->ano)))) nome = x;
   }
@@ -131,16 +145,20 @@ void *simkltit_montar(const char *lib, const SimklNova *prox, int nProx) {
       n += entradaLer(p, f, listas[k], agora, &e[n]);
     }
   Lista *l = calloc(1, sizeof *l + (size_t)n * sizeof l->v[0]);
+  const Entrada **outras = l && n ? malloc((size_t)n * sizeof *outras) : NULL;
+  if (l && n && !outras) { free(l); l = NULL; }
   if (l && n) {
+    int nOutras = 0;
     qsort(e, (size_t)n, sizeof *e, porId);
+    for (int i = 0; i < n; i++) if (e[i].tmdb > 0 && e[i].falta) outras[nOutras++] = &e[i];
     for (int i = 0, j; i < n; i = j) {
       for (j = i + 1; j < n && !porId(&e[i], &e[j]); j++) ;
       SimklTitulo t;
       int comSerie = !e[i].t.serie && j < n && !strcmp(e[i].t.imdb, e[j].t.imdb);
-      if (juntar(e + i, j - i, comSerie, prox, nProx, agora, &t)) l->v[l->n++] = t;
+      if (juntar(e + i, j - i, comSerie, outras, nOutras, prox, nProx, agora, &t)) l->v[l->n++] = t;
     }
   }
-  free(e);
+  free(outras); free(e);
   return l;
 }
 
