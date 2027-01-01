@@ -2039,6 +2039,9 @@ static void gd_ilha_sync_est(void){
   gd_ilha_k=(float)f05_ilha_caixa_frac(&gd_ilha_est);
   gd_ilha_forma_a=(float)f05_ilha_forma_alfa(&gd_ilha_est);
   gd_ilha_a=(float)f05_ilha_conteudo_alfa_atual(&gd_ilha_est);
+  /* Fechando, o texto sai (90 ms, como na T6) antes de a caixa o cortar. */
+  if(gd_ilha_est.ativa&&!gd_ilha_est.abrindo&&!gd_ilha_est.reduzido)
+    gd_ilha_a=fminf(gd_ilha_a,(float)f05_ilha_t6_fechar_conteudo_alfa(gd_ilha_est.origem_conteudo,gd_ilha_est.t_ms));
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
