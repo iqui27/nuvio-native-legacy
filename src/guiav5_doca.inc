@@ -1417,6 +1417,13 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     if(!some&&f<=0&&gd_cel_parada(d,p)<24&&(gd_px(d,p->ini)<gx||gd_px(d,p->fim)>ge))lasca=anim_clamp((r-l-24)/24,0,1);
     if(lasca<=0)continue;
     resto*=lasca;
+    /* Fora da TV, um programa cortado pela borda e estreito demais para tres
+     * letras fica so com a caixa: o titulo virava «J…». Some junto com o corte. */
+    float sobra=1;
+    if(!some&&f<=0){
+      float fora=fmaxf(0,gx-gd_px(d,p->ini))+fmaxf(0,gd_px(d,p->fim)-ge-10);
+      sobra=fmaxf(anim_clamp((r-l-76)/8,0,1),1-anim_clamp(fora/16,0,1));
+    }
     gd_cor((GfxRect){l,y+(h-hb)*.5f,r-l,hb},14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,(1-f)*(1-faixa)*resto);
     gd_papel_foco(gv_ff_ceder((GfxRect){l,y+(h-hb)*.5f,r-l,hb},f),16,f);
     float x=l+gv_edge_x*f,by=y+gv_edge_y*f;
@@ -1433,7 +1440,7 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
      * quem termina parado sem texto (< 104) zera antes; os outros, no fim. */
     float og0=gfx_opacidade_grupo;
     if(d.w>1200&&gd_sangra())gfx_opacidade_grupo=og0*anim_clamp((r-l-(gd_cel_parada(d,p)>=104?64.0f:104.0f))/40.0f,0,1);
-    else gfx_opacidade_grupo=og0*lasca;
+    else gfx_opacidade_grupo=og0*lasca*sobra;
     if(vista<60){
       /* Em retrato um programa curto pode nao caber no formato titulo+hora.
        * Ainda assim o slot precisa aparecer: titulo compacto, cortado pela
