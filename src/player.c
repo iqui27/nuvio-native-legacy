@@ -5399,6 +5399,7 @@ int  player_pediu_faixas(void) { int v = pedFaixas; pedFaixas = 0; return v; }
 int  player_com_video(void) { return comVideo && !retido && video_pronto(); }
 // Para o Discord (discord.c), que so le: pausado, duracao e se e canal ao vivo.
 int   player_pausado(void) { return !tocando; }
+int   player_vai_tocar(void) { return tocando || pfSegurando; }
 // Pausa DA PESSOA (tecla/botao), nunca o `tocando` espelhado do backend: no
 // quadro, `tocando = video_tocando()` vira 0 quando o provedor fecha o fluxo
 // (PlaybackCompleted) e o vigia do canal (livestall.h) lia isso como pausa (#302).

@@ -10611,7 +10611,7 @@ static void companionPublicarEstado(void) {
       int la = faixas_legenda_ativa();
       int nEmb = video_n_legenda();
       int aa = video_audio_atual();
-      st.tocando = player_pausado() ? 0 : 1;
+      st.tocando = player_vai_tocar() ? 1 : 0;   // na espera da fonte nova o celular oferece Pausar
       if (legenda2_estado() == LEG2_ATIVA)
         st.segundaLegenda = !legenda2_traduzida() ? 1 :
           (ialegtrad_cobre(player_posicao_legenda_efetiva()) ? 2 : 0);
@@ -10793,7 +10793,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
           ev.type = SDL_KEYDOWN;
           ev.key.keysym.sym = SDLK_PAUSE;
           player_evento(&ev);
-        }
+        } else if (cmd->tipo == COMP_CMD_PAUSA) player_pausar(1);   // parado so na espera da fonte nova: nao volta sozinho
       }
       break;
     case COMP_CMD_SEEK_REL:

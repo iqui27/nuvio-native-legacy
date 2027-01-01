@@ -320,6 +320,7 @@ double player_posicao_filme_seg(void);
 // e atraso do usuario ja aplicados. Nao somar offsets novamente.
 double player_posicao_legenda_efetiva(void);
 int   player_pausado(void);
+int   player_vai_tocar(void);   // tocando, ou parado so ate a fonte nova responder (volta sozinho)
 // Rever um trecho do canal, `atrasS` segundos atras, no que a TV guardou; 0 = ao vivo.
 // Devolve 0 quando nao ha gravacao que chegue la.
 int   player_canal_rever(int atrasS);
