@@ -329,7 +329,7 @@ static void gk_desenhar(float t){
 /* As setas dentro da pagina. 1 = tratou. */
 static int gk_seta(SDL_Keycode k){
   if(!gk_pagina()||gv_overlay()||gv_side_open||!gv_arrow(k))return 0;
-  if(gv_zone==5&&focus>=1100&&focus<=1103&&k==SDLK_DOWN){gv_zone=5;focus=1104;return 1;}
+  if(gv_zone==5&&focus>=1100&&focus<=1103&&k==SDLK_DOWN){gv_zone=6;focus=-1;gd_cart_lado=gv_match>0;return 1;}
   if(gv_zone!=6)return 0;
   int nt=gd_tile_count(),sobe=0;
   if(gd_cart_lado){
@@ -344,7 +344,7 @@ static int gk_seta(SDL_Keycode k){
     else if(gv_match>0)gd_cart_lado=1;
     if(!sobe)gd_cart_revelar();
   }
-  if(sobe){gv_zone=5;focus=1104;gv_return_focus=0;}
+  if(sobe){gv_zone=5;focus=1101;gv_return_focus=0;}
   return 1;
 }
 /* Voltar: limpa o filtro, depois sobe para as abas, depois sai do Guia. */

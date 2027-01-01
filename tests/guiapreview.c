@@ -141,14 +141,12 @@ g5ui_open("grade");quadro();
         key(SDLK_DOWN);CHECK(gv_zone==zone,"category row Down returns to view");
       }else{
         /* Cadeia vertical da aba Cartoes no desenho de 4b4a1f60b: o conteudo e
-         * o proprio navegador de categorias, sem fileiras intermediarias, e a
-         * cadeia vai conteudo <-> acoes da pagina <-> abas. As acoes
-         * (1104-1107) precisam ser alcancaveis por D-pad — 4b4a1f60b as pulou
-         * no gk_seta e o conserto do app vem nesta PR. */
-        key(SDLK_UP);CHECK(gv_zone==5&&focus>=1104,"cards content Up reaches the page actions");
-        key(SDLK_UP);CHECK(gv_zone==5&&focus>=1100&&focus<1104,"cards page actions Up reaches the top tabs");
-        key(SDLK_DOWN);CHECK(gv_zone==5&&focus>=1104,"cards top tabs Down returns to the page actions");
-        key(SDLK_DOWN);CHECK(gv_zone==6,"cards page actions Down returns to the content");
+         * o proprio navegador de categorias e a cadeia vai conteudo <-> abas,
+         * SEM as acoes da pagina — em 4b4a1f60b elas nao sao desenhadas na
+         * aba (gd_pagina_txt retorna antes de gd_controles), entao para ali o
+         * foco tem de ir direto as abas. */
+        key(SDLK_UP);CHECK(gv_zone==5&&focus>=1100&&focus<1104,"cards content Up reaches the top tabs");
+        key(SDLK_DOWN);CHECK(gv_zone==6,"cards tabs Down returns to the content");
       }}
   }
   /* b14840706 redesenhou Gerenciar fontes como pagina cheia: acima da primeira
