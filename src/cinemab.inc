@@ -171,6 +171,36 @@ static int cbAtivo(void) {
 }
 static int cbSecao(void) { return cbAt > 0 && cbAt <= cbN ? cbLista[cbAt] : -1; }
 
+// Has the person watched any episode of this show, by the app's own marks? They
+// come from every source (Simkl, the Nuvio account, this device), while
+// extras_progresso_serie only has an answer after Trakt's. Counted like the
+// section itself (cbProgDados): episodes of the list, without the specials.
+// Asked on every frame, so it is looked up again only when something changed.
+static int cbEpVisto(const CatEp *e);
+static int cbAlgumVisto(void) {
+  static char rId[64];
+  static unsigned rCat, rEps, rVisto, rCiclo;
+  static int rIdx = -1, sim;
+  const CatItem *ci = cat_item(idx);
+  unsigned c = cat_revisao(), e = cat_versao_episodios(), v = vistoep_revisao();
+  int i, n, mesma = rCiclo == ciclo && rId[0] && idbase_mesmo(rId, idxImdb);
+  // The catalog is replaced by another thread, also while this page is being
+  // drawn: until revalidarIdx runs, another title, or none, is in this place.
+  if (!ci || !idxImdb[0] || !idbase_mesmo(ci->imdb, idxImdb)) return mesma && sim;
+  if (mesma && rIdx == idx && rCat == c && rEps == e && rVisto == v) return sim;
+  n = cat_n_episodios(idx);
+  // Continue watching rebuilt with the page open leaves the show without its
+  // episodes for some frames: the answer stays, and so does who is on the section.
+  if (mesma && n < 1) return sim;
+  idbase_copiar(ci->imdb, rId, sizeof rId);
+  rIdx = idx; rCiclo = ciclo; rCat = c; rEps = e; rVisto = v; sim = 0;
+  if (!vistoep_contar(ci->imdb)) return 0;
+  for (i = 0; i < n && !sim; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    sim = ep && ep->temporada > 0 && cbEpVisto(ep);
+  }
+  return sim;
+}
 // Quais secoes tem dado. Pular as vazias e regra do contrato de navegacao.
 static int cbTem(int s) {
   const CatItem *ci = cat_item(idx);
@@ -184,7 +214,7 @@ static int cbTem(int s) {
       if (ehSerie()) {
         int v = 0, t = 0;
         extras_progresso_serie(&v, &t);
-        return (t > 0 && v > 0) || (ci->progresso > 0 && ci->temporada > 0);
+        return (t > 0 && v > 0) || (ci->progresso > 0 && ci->temporada > 0) || cbAlgumVisto();
       }
       return ci->progresso > 0;
     }

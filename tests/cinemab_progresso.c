@@ -1,0 +1,104 @@
+// CINEMA B: the Progress section of a show without Trakt. The watched marks come
+// from Simkl (or the Nuvio account, or this device) and the section used to ask
+// only Trakt's answer: a show on "up next" in Continue watching, with no saved
+// position, never had it. Both page styles. No window, no network.
+#include "nvtmp.h"
+#include "dados.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "../src/detail.c"
+
+static char dir[NVT_MAX];
+static void estilo(int fluxo) {
+  char arq[NVT_MAX + 32];
+  FILE *f;
+  snprintf(arq, sizeof arq, "%s/ajustes.txt", dir);
+  f = fopen(arq, "w"); assert(f);
+  fprintf(f, "idioma 1\npaginaEstilo2Local %d\n", fluxo); fclose(f);
+  ajustes_dir(dir);
+  assert(cbAtivo() && ajustes_pagina_corrida() == fluxo);
+}
+static void simkl(const char *id, const VistoPar *p, int n) {
+  long long ms[8] = {0};
+  assert(vistoep_simkl(id, p, NULL, ms, n, NULL, nv_perfil_sessao_ler()) == n);
+}
+static int naPagina(void) { cbConferirTitulo(); cbMontar(); return cbPosSecao(CB_PROG) > 0; }
+static void espera(const char *caso, int sim) {
+  int v = naPagina();
+  printf("  %s: %d, expected %d\n", caso, v, sim);
+  assert(v == sim);
+}
+
+int main(void) {
+  static CatItem t[2];
+  static CatEp eps[8];
+  const VistoPar especial[] = {{0, 1}}, fora[] = {{9, 9}}, dois[] = {{1, 1}, {1, 2}};
+  int v = 0, n = 0;
+  nvt_set(dir, sizeof dir, "/nuvio-cinemab-prog-XXXXXX");
+  assert(mkdtemp(dir) && setenv("NUVIO_DADOS", dir, 1) == 0);
+  dados_iniciar(dir);
+  for (int i = 0; i < 2; i++) {
+    snprintf(t[i].tipo, sizeof t[i].tipo, "series");
+    snprintf(t[i].titulo, sizeof t[i].titulo, "Show %d", i);
+    for (int k = 0; k < 3; k++) t[i].temporadas[t[i].nTemporadas++] = k;
+  }
+  // The card of Continue watching: the next episode in the id, nothing saved.
+  strcpy(t[0].imdb, "tt0000777:1:3"); t[0].temporada = 1; t[0].episodio = 3;
+  strcpy(t[1].imdb, "tt0000778");
+  for (int i = 0; i < 8; i++) {
+    eps[i].temporada = i ? 1 + (i - 1) / 4 : 0;
+    eps[i].episodio = i ? 1 + (i - 1) % 4 : 1;
+  }
+  for (int fluxo = 0; fluxo < 2; fluxo++) {
+    puts(fluxo ? "Flow" : "Showcase");
+    vistoep_esquecer();
+    estilo(fluxo);
+    ciclo++;                                          // the page is opened again
+    cat_definir_tudo(t, 2, NULL, 0); idx = 0;
+    snprintf(idxImdb, sizeof idxImdb, "%s", t[0].imdb);
+    espera("nothing watched", 0);
+    simkl("tt0000777", dois, 2);
+    espera("marks before the episode list", 0);
+    cat_definir_episodios(0, eps, 8);
+    espera("two episodes watched on Simkl", 1);
+    assert(!extras_progresso_serie(&v, &n));          // Trakt never answered
+    { CbProg p; cbProgDados(&p); assert(p.n == 7 && p.faltaEp == 5 && p.atual == 2 && p.atualPct == 0); }
+    if (fluxo) assert(cbCorProgLer() == 4 && crAtual == 2);
+    simkl("tt0000777", NULL, 0);
+    espera("Simkl has none anymore", 0);
+    simkl("tt0000777", especial, 1);
+    espera("only a special", 0);
+    simkl("tt0000777", fora, 1);
+    espera("an episode outside the list", 0);
+    vistoep_definir("tt0000777", 1, 1, 1);
+    espera("watched on this device", 1);
+    vistoep_definir("tt0000777", 1, 1, 0);
+    espera("marked as not watched", 0);
+    vistoep_definir("tt0000777", 1, 1, 1);
+    espera("watched again", 1);
+    // Continue watching rebuilt with the page open: no episodes for some frames,
+    // and the person stays on the section.
+    cbAt = cbPosSecao(CB_PROG);
+    cat_definir_tudo(t, 2, NULL, 0);
+    assert(!cat_n_episodios(0));
+    espera("list gone for a moment", 1);
+    assert(cbSecao() == CB_PROG);
+    idx = 1;                                          // in the middle of a swap
+    assert(cbTem(CB_PROG)); idx = 0;
+    espera("another show in its place for a moment", 1);
+    assert(cbSecao() == CB_PROG);
+    cat_definir_episodios(0, eps, 8);
+    espera("list back", 1);
+    assert(cbSecao() == CB_PROG);
+    cbAt = 0;
+    // Another show on the same page asks for itself.
+    cat_definir_episodios(1, eps, 8);
+    idx = 1; snprintf(idxImdb, sizeof idxImdb, "%s", t[1].imdb);
+    espera("the other show", 0);
+  }
+  puts("cinemab_progresso ok");
+  fflush(stdout);
+  _exit(0);   // the page's own threads may still be waiting for the network
+}
