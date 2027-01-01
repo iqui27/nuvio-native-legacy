@@ -4043,8 +4043,9 @@ static void gv_screen(void){
   /* Troca de pagina: o conteudo entra subindo, nunca aparece de estalo. */
   float pa=vm5?v21_vm5_entra():g5_entra(gv_pag_t,gv_pag_tarde||g5_sai_ms<1e3f),sobe=g5_sobe(gv_pag_t);
   if(gv_pag_t>=1)g5_sai_ms=1e3f;
-  /* A pagina sai antes de o cartao do canal acender: dois textos nao se cruzam a meio tom. */
-  float vit_sai=1-anim_clamp(gd_vit_k*2,0,1);
+  /* A pagina sai quando o cartao do canal esta comecando a acender: dois textos
+   * nao se cruzam a meio tom, e a tela nao fica vazia no meio da troca. */
+  float vit_sai=1-anim_clamp(gd_vit_k*1.6f,0,1);
   pa*=vit_sai;
   float cab=(g5_sai_ms<1e3f?og*pa:og)*vit_sai;   /* vindo do Multiview o cabecalho entra com a pagina */
   int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
