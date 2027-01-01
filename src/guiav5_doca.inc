@@ -1502,7 +1502,14 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
       float aw=gd_larg(GD_PAPEL(18,600),ac),ow=gd_larg(GD_PAPEL(18,700),"OK"),sw=gd_larg(es,q);
       int cabe=maxw>sw+aw+ow+40;
       gd_tx(es,q,sf,x+20,ay,cabe?maxw-aw-ow-24:maxw);
-      if(cabe){gd_tx(GD_PAPEL(18,600),ac,tc,x+vista-20-aw,ay,aw+4);gd_tx(GD_PAPEL(18,700),"OK",tc,x+vista-28-aw-ow,ay,ow+4);}
+      if(cabe){
+        /* A dica acompanha a borda atual da caixa: pela largura final ela
+         * saltava centenas de pixels no primeiro quadro da rolagem. Com a
+         * caixa ainda estreita, so entra quando ha vao depois do apoio. */
+        float dir=fminf(r,gd_texto_fim(d))+gv_edge_x*f-20;
+        gfx_opacidade_grupo*=anim_clamp((dir-aw-8-ow-(x+20+sw+8))/24,0,1);
+        gd_tx(GD_PAPEL(18,600),ac,tc,dir-aw,ay,aw+4);gd_tx(GD_PAPEL(18,700),"OK",tc,dir-aw-8-ow,ay,ow+4);
+      }
     }
     gfx_opacidade_grupo=og;
     /* OK na celula em foco cria ou desfaz o lembrete ali mesmo: o sino acende e apaga. */
