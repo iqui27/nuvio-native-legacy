@@ -1275,6 +1275,8 @@ static double pontoRecusadoSeg;   // o maior ponto recusado enquanto a guarda va
 // "ponto_legenda" na pasta de dados. Desligado, nada abaixo existe.
 static int pfTroca;      // a fonte nova ainda nao teve o ponto resolvido
 static int pfSegurando;  // o video espera pausado pela resposta
+static int pfDevolver;   // a busca tirou o filme da espera: sem destino, o ponto ainda e devido
+static int pfDevido;     // a espera acabou sem aplicar o ponto: aplicar ja, sem novo prazo
 static void pfAbrir(void);
 static void pfEntrar(const char *url);
 static void pfSair(void);
@@ -4998,7 +5000,7 @@ void player_repor_ponto_recusado(double seg) {
   recomecoArmar();
 }
 double player_retomada_fonte_pendente(void) {
-  return (aberto || mini) && !ehCanal() && !retomadaAplicada ? retomarFonteSeg : -1.0;
+  return (aberto || mini) && !ehCanal() && (!retomadaAplicada || pfDevolver) ? retomarFonteSeg : -1.0;
 }
 
 static int recuperacaoTV(void) {
@@ -5058,6 +5060,7 @@ static PontoFalas *pfalas;
 static int pfLigado;
 static int pfSaiu;           // a fonte saiu e a proxima ainda nao entrou
 static int pfAnterior;       // a que saiu nem usou o ponto: vale o da anterior
+static int pfUsou;           // o arquivo de pfUrl ja tocou a partir do ponto, nesta ou em outra abertura
 static int pfSemCasar;       // nao casou: se o ponto nao couber, avisar
 static double pfDur, pfPontoExterna;
 static double pfPosSaida;    // a posicao em que pfPontoExterna foi medido
@@ -5111,7 +5114,7 @@ static void pfAbrir(void) {
   char *m = dados_ler("ponto_legenda");
   pfLigado = m != NULL && legref_disponivel();
   free(m);
-  pfTroca = pfSegurando = pfSemCasar = pfMesma = 0;
+  pfTroca = pfSegurando = pfSemCasar = pfMesma = pfDevolver = pfDevido = 0;
   if (!pfLigado) { if (pfalas) pfFechar(); return; }
   if (!pfalas) { pfalas = pontofalas_criar(NULL); if (pfalas) atexit(pfDestruir); else pfLigado = 0; }
 }
@@ -5119,7 +5122,7 @@ static void pfFechar(void) {
   if (!pfalas) return;
   pontofalas_limpar(pfalas);
   pfSoltarExterna();
-  pfUrl[0] = pfChave[0] = 0; pfSaiu = pfTroca = pfSemCasar = 0;
+  pfUrl[0] = pfChave[0] = 0; pfSaiu = pfTroca = pfSemCasar = pfUsou = pfDevolver = pfDevido = 0;
 }
 // Antes de parar ou fechar a fonte que sai: a duracao e a legenda dela.
 static void pfSair(void) {
@@ -5128,11 +5131,14 @@ static void pfSair(void) {
   if (!pfUrl[0]) return;
   if (pfSegurando) pontofalas_cancelar(pfalas);
   pontofalas_fechar_fonte(pfalas);
-  pfAnterior = !retomadaAplicada || !duracaoReal || duracaoSeg <= PLR_AVISO_MAX_S ||
-               (pontoRecusado && posSeg < 30.0f);
+  int usou = retomadaAplicada && !pfDevolver && duracaoReal && duracaoSeg > PLR_AVISO_MAX_S &&
+             !(pontoRecusado && posSeg < 30.0f);
+  // Reaberta e caida antes do ponto: ele ja e desta fonte, nao da anterior.
+  if (usou) pfUsou = 1;
+  pfAnterior = !pfUsou; pfDevolver = pfDevido = 0;
   // Reabrir o mesmo arquivo e cair de novo nao apaga a duracao ja conhecida.
   if (duracaoReal && duracaoSeg > PLR_AVISO_MAX_S) pfDur = duracaoSeg;
-  if (!pfAnterior && posSeg >= 1.0f) {
+  if (usou && posSeg >= 1.0f) {
     pfSoltarExterna();
     pfExterna = legsync_externa_aceita();
     if (pfExterna) {
@@ -5147,7 +5153,7 @@ static void pfSair(void) {
 // A fonte nova acabou de ir ao pipeline, ja com os cabecalhos dela.
 static void pfEntrar(const char *url) {
   if (!pfLigado || !url || !*url) return;
-  pfSegurando = 0;   // a espera era da fonte que saiu
+  pfSegurando = pfDevolver = pfDevido = 0;   // a espera era da fonte que saiu
   // Foi para o player externo ou nao abriu: nada a ler nem a comparar.
   if (!comVideo) { pfFechar(); return; }
   pfContexto();
@@ -5170,7 +5176,7 @@ static void pfEntrar(const char *url) {
     pontofalas_ler_nova(pfalas, url, idioma && *idioma && strcasecmp(idioma, "none") ? idioma : NULL, cond);
     pfTroca = 1; pfSemCasar = 0;
   }
-  if (novo) { pfSoltarExterna(); pfDur = 0.0; }
+  if (novo) { pfSoltarExterna(); pfDur = 0.0; pfUsou = 0; }
   pfSaiu = 0;
   snprintf(pfUrl, sizeof pfUrl, "%s", url);
 }
@@ -5234,14 +5240,23 @@ static void pfCancelar(void) {
   if (!pfTroca) return;
   pontofalas_cancelar(pfalas);
   pfTroca = 0;
+  if (pfSegurando) pfSemCasar = 1;   // se o ponto nao couber, a pessoa sabe por que
+}
+// O app pausa (painel, falha de rede): na espera `tocando` ja e 0, mas o filme
+// voltaria sozinho. Aqui ele fica parado, e o ponto entra no mesmo segundo.
+static void alternarTocando(void);
+static void pausarPeloApp(void) {
+  if (pfSegurando) { pfCancelar(); pfSegurando = 0; pfDevido = 1; pausaPessoa = 1; tocando = 0; }
+  else if (tocando) alternarTocando();
 }
 // A pessoa buscou durante a espera: a busca dela vence. Devolve de onde ela
-// parte (o ponto que ia ser aplicado), ou -1 se nao havia espera.
+// parte (o ponto que ia ser aplicado), ou -1 se nao havia espera. Se ela
+// desistir da busca, pfDevolver faz o codigo de sempre aplicar o ponto.
 static double pfIntervir(void) {
   pfCancelar();
-  if (!pfSegurando) return -1.0;
+  if (!pfSegurando && !(pfDevido && !retomadaAplicada)) return -1.0;
   double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
-  retomadaAplicada = 1;
+  retomadaAplicada = pfDevolver = 1; pfDevido = 0;
   if (video_duracao() > 1.0 && ponto > video_duracao() + 5.0) {
     // Nao cabe nesta fonte: o progresso salvo fica protegido, como sempre.
     pontoRecusadoSeg = pontoRecusado ? fmax(pontoRecusadoSeg, ponto) : ponto;
@@ -5251,6 +5266,11 @@ static double pfIntervir(void) {
   }
   pfContinuar();
   return ponto;
+}
+// A busca que saiu da espera acabou sem destino.
+static void pfDesfeita(void) {
+  if (!pfDevolver) return;
+  pfDevolver = 0; retomadaAplicada = 0; pfDevido = 1;
 }
 
 void player_definir_fonte(const char *url) {
@@ -6531,7 +6551,8 @@ void player_ciclo_evento(Uint32 tipo) {
         vooAtivo = 0; vooRetryEm = 0;
         fundoAlvoTela = -1.0;
         tocando = 0;
-        pfCancelar(); pfSegurando = 0;   // volta pausado, como sem a espera
+        pfDesfeita();
+        pfCancelar(); pfSegurando = pfDevido = 0;   // volta pausado, como sem a espera
       }
     }
 #endif
@@ -6583,7 +6604,8 @@ void player_webos_janela(int saiu, const char *porque) {
     // A sessao do video e dona do alvo agora: sem scrub.
     if (scrubbing) { scrubbing = scrubToque = scrubTocava = 0; scrubPassos = 0; scrubInicio = 0.0; }
     tocando = 0;
-    pfCancelar(); pfSegurando = 0;   // volta pausado, como sem a espera
+    pfDesfeita();
+    pfCancelar(); pfSegurando = pfDevido = 0;   // volta pausado, como sem a espera
   }
 }
 // A cada quadro (app.c): os avisos da reabertura.
@@ -7184,7 +7206,7 @@ static void perdiAbrir(void) {
   long s = posSeg > 0 ? (long)posSeg : 0;
   nesteAberto = 0;
   cenasAberto = 0;
-  if (tocando) alternarTocando();
+  pausarPeloApp();
   if (v && n > 0) {
     falasDoc = 0;
     trecho = perdi_trecho(v, n, pos, atraso, PERDI_TRECHO_MAX, &falasDoc);
@@ -8016,8 +8038,9 @@ static void alternarTocando(void) {
     avSinalizarSemUsb();
     return;
   }
-  // Pausa durante a espera: desiste de comparar; o ponto entra no mesmo segundo.
-  if (pfSegurando) { pfCancelar(); pfSegurando = 0; pausaPessoa = 1; tocando = 0; return; }
+  // Na espera o botao mostra "Continuar": desiste de comparar e toca ja, no
+  // mesmo segundo.
+  if (pfSegurando) { pfCancelar(); pfDevido = 1; pausaPessoa = 0; pfContinuar(); return; }
   pfCancelar();
   // WATCH TOGETHER: com a sala aberta, play/pausa e da SALA. Quem pausa o
   // video e o motor (juntos.c), pelo relogio comum; aqui so sai o pedido.
@@ -8535,6 +8558,7 @@ static void recuarAutomatico(double de, double para) {
 // Busca do dono: se substitui uma busca de creditosAuto ainda armada, desarma.
 static void buscarUsuario(double alvo) {
   (void)pfIntervir();
+  pfDevolver = 0;   // ha destino
   if (comVideo && !ehCanal() && !strstr(video_url_atual(), "://127.0.0.1") && !strstr(video_url_atual(), "://localhost"))
     if (!xtream_url_limitada(video_url_atual())) seekprobe_iniciar(video_url_atual(), video_cabecalhos());   // #557: own proxies handle Range
   creditosauto_destino(&creditosAuto, alvo);
@@ -8742,6 +8766,7 @@ static void cancelarSalto(void) {
   }
   scrubTocava = 0;
   scrubInicio = 0.0;
+  pfDesfeita();
 }
 
 // `capitulo`: OK on a chapter. Its start is the point asked for: no thumbnail
@@ -8790,6 +8815,7 @@ static void terminarSaltoEm(int capitulo) {
   // Com a sala aberta o seek e da sala: o motor busca aqui e o play volta pelo
   // relogio comum (play agendado), nao pelo estado de antes do avanco.
   if (comVideo && juntos_ao_buscar(posSeg)) {
+    pfDevolver = 0;
     legTempBusca(scrubInicio, posSeg);
     retomandoSalto = 0;
     return;
@@ -8806,6 +8832,7 @@ static void terminarSaltoEm(int capitulo) {
     posSeg = (float)scrubInicio;
     if (scrubTocava) { video_pausar(0); tocando = 1; }
     scrubToque = 0; scrubInicio = 0.0;
+    pfDesfeita();
     return;
   }
   int pousoGrade = 0;
@@ -8945,7 +8972,8 @@ int player_juntos_preparado(void) {
 }
 void player_pausar(int pausado) {
   if (!aberto || saindo) return;
-  if (pausado ? !tocando : tocando) return;
+  if (pausado) { pausarPeloApp(); return; }
+  if (tocando || pfSegurando) return;   // a espera ja termina tocando
   alternarTocando();
 }
 void player_bloquear_pausa_quadro(void) { bloquearPausaQuadro = 1; }
@@ -9060,7 +9088,7 @@ static void cenasAcaoExecutar(int idx, int acao) {
     if (cenas_enviar_marca(&m[idx])) {
       cenasAberto = 0;
       pausao_dispensar();
-      if (tocando) alternarTocando();
+      pausarPeloApp();
     }
   } else if (acao == 2) {
     cenas_remover(m[idx].id, m[idx].temporada, m[idx].episodio, m[idx].seg);
@@ -9910,6 +9938,7 @@ static int sinalImagemPlay(void) {
 }
 
 void player_atualizar(float dt, Uint32 agora) {
+  if (!scrubbing) pfDesfeita();   // o avanco tambem acaba fora de cancelarSalto
   if (!ajustes_audio_externo() && audioext_tem_marca()) audioext_limpar();
   audioext_preferencias(ajustes_audio_externo_so_audio(), ajustes_audio_externo_serie());
   { // What the other version's audio did, once each (after Matis94's player notices).
@@ -10453,7 +10482,7 @@ void player_atualizar(float dt, Uint32 agora) {
 #elif defined(NV_APPLE_AVPLAYER)
         (!retomadaNaPreparacao || video_retomada_inicial_estado() != 0)
 #else
-        (pfSegurando || video_tocando() || (!video_iniciando() && (int)(agora - prontoDesde) >= 2500))
+        (pfSegurando || pfDevido || video_tocando() || (!video_iniciando() && (int)(agora - prontoDesde) >= 2500))
 #endif
         && pfPontoPronto(d)) {
       // O ponto salvo podia caber no filme anterior e cair depois do fim
