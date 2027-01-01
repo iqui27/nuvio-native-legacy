@@ -1646,6 +1646,10 @@ static void cbProgDados(CbProg *p) {
   for (i = 0; i < n && p->n < CB_PR_MAX; i++) {
     const CatEp *e = cat_episodio(idx, i);
     if (!e || e->temporada <= 0) continue;   // especiais fora da conta
+    // Not aired yet: nothing to watch there, and who is up to date is at 100%.
+    // Watched or started, it counts all the same: the schedule (TMDB) may number
+    // the show in another way.
+    if (epNaoExibido(e) && !cbEpVisto(e) && cbEpPct(e) <= 0) continue;
     p->abs[p->n] = i;
     p->temp[p->n] = e->temporada;
     p->min[p->n] = minutosDe(e->duracao);

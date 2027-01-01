@@ -8,7 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#define extras_agenda_temporada agendaT
+#define extras_agenda_episodio agendaE
 #include "../src/detail.c"
+
+static int agT, agE;   // the next episode to air (0 = not known)
+int agendaT(void) { return agT; }
+int agendaE(void) { return agE; }
 
 static char dir[NVT_MAX];
 static void estilo(int fluxo) {
@@ -29,6 +35,15 @@ static void espera(const char *caso, int sim) {
   int v = naPagina();
   printf("  %s: %d, expected %d\n", caso, v, sim);
   assert(v == sim);
+}
+
+// The episodes the section counts, the ones left, and where the person is.
+static void conta(const char *caso, int n, int falta, int atual) {
+  CbProg p;
+  cbProgDados(&p);
+  printf("  %s: %d episodes, %d left, at %d; expected %d, %d, %d\n", caso,
+         p.n, p.faltaEp, p.atual, n, falta, atual);
+  assert(p.n == n && p.faltaEp == falta && p.atual == atual);
 }
 
 int main(void) {
@@ -93,6 +108,23 @@ int main(void) {
     espera("list back", 1);
     assert(cbSecao() == CB_PROG);
     cbAt = 0;
+    // Season 2 goes on airing: what is still to come is not left to watch.
+    simkl("tt0000777", dois, 2);
+    conta("no date known", 7, 5, 2);
+    agT = 2; agE = 2;
+    conta("S2E2 is the next to air", 5, 3, 2);
+    agT = 1; agE = 3;
+    conta("up to date", 2, 0, -1);
+    espera("up to date", 1);
+    if (fluxo) assert(cbCorProgLer() == 0);           // the Showcase screen, at 100%
+    vistoep_definir("tt0000777", 2, 1, 1);
+    conta("watched one the schedule has as not aired", 3, 0, -1);
+    vistoep_definir("tt0000777", 2, 1, 0);
+    { CatItem meio[2] = { t[0], t[1] };
+      meio[0].progresso = 40; cat_definir_tudo(meio, 2, NULL, 0); cat_definir_episodios(0, eps, 8);
+      conta("started one the schedule has as not aired", 3, 1, 2);
+      cat_definir_tudo(t, 2, NULL, 0); cat_definir_episodios(0, eps, 8); }
+    agT = agE = 0;
     // Another show on the same page asks for itself.
     cat_definir_episodios(1, eps, 8);
     idx = 1; snprintf(idxImdb, sizeof idxImdb, "%s", t[1].imdb);
