@@ -1364,8 +1364,11 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
      * para o titulo (104): caixa vazia parece defeito. Sobra de poucos pixels de
      * programa cortado pela borda some aos poucos. */
     float resto=1;
-    if(!gv_past()&&p->fim<=now)resto=.55f*anim_clamp((r-l-104)/40,0,1);
-    else if(gd_px(d,p->ini)<gx)resto=anim_clamp((r-l-12)/36,0,1);
+    /* So onde o texto curto tambem some (TV): no retrato e no desktop a caixa
+     * fica, senao sobra o texto solto. */
+    int some=d.w>1200&&gd_sangra();
+    if(!gv_past()&&p->fim<=now)resto=.55f*(some?anim_clamp((r-l-104)/40,0,1):1);
+    else if(some&&gd_px(d,p->ini)<gx)resto=anim_clamp((r-l-12)/36,0,1);
     gd_cor((GfxRect){l,y+(h-hb)*.5f,r-l,hb},14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,(1-f)*(1-faixa)*resto);
     gd_papel_foco(gv_ff_ceder((GfxRect){l,y+(h-hb)*.5f,r-l,hb},f),16,f);
     float x=l+gv_edge_x*f,by=y+gv_edge_y*f;
