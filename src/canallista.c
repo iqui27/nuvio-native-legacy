@@ -650,9 +650,10 @@ static void folha(GfxRect r, float a) {
   const float p[2] = { 0.0f, 1.0f };
   const unsigned k = (unsigned)((ajustes_vidro() ? 0.97f : 1.0f) * a * 255.0f + 0.5f);
   const unsigned c[2] = { (NV_C_HOME21_C_1B2029 & ~255u) | k, (NV_C_GLASS_TINTA & ~255u) | k };
-  // A sombra so pesa quando a folha ja e quase opaca: por baixo de uma folha
+  // A sombra so entra quando a folha ja e quase opaca: por baixo de uma folha
   // translucida ela aparecia como mancha no meio da caixa.
-  gfx_rect((GfxRect){ r.x - 30.0f, r.y - 10.0f, r.w + 60.0f, r.h + 60.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.4f * a * a * a);
+  gfx_rect((GfxRect){ r.x - 30.0f, r.y - 10.0f, r.w + 60.0f, r.h + 60.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0,
+           0.4f * anim_clamp((a - 0.85f) / 0.15f, 0.0f, 1.0f));
   gfx_degrade(r, 36.0f, 0, 2, p, c);
 }
 static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a) {
@@ -847,10 +848,10 @@ static void quando(char *b, size_t n, time_t t) {
   else if (d < 172800) snprintf(b, n, "%s", i18n("ontem"));
   else snprintf(b, n, i18n("há %d dias"), (int)(d / 86400));
 }
-// Folhas que crescem da capsula do relogio: o conteudo entra nos ultimos 40%
-// do tempo (docs/ui-direto/MOVIMENTO.md, regra 6), com a caixa ja no tamanho.
+// Folhas que crescem da capsula do relogio: o conteudo acende quando a caixa ja
+// passou de ~80% do tamanho, sem texto cortado na borda (MOVIMENTO.md, regra 6).
 // Fechando, sai primeiro e a caixa encolhe vazia.
-static float folhaEntra(float a) { return anim_clamp((a - 0.6f) / 0.4f, 0.0f, 1.0f); }
+static float folhaEntra(float a) { return anim_clamp((a - 0.4f) / 0.4f, 0.0f, 1.0f); }
 static void cabecalhoDir(const char *titulo, float a, float k) {
   char h[16];
   float x, dx = CL_DX;
