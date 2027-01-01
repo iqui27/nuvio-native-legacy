@@ -1439,7 +1439,13 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     /* Rolando, o bloco que sai pela borda apaga o texto antes de cortar letra:
      * quem termina parado sem texto (< 104) zera antes; os outros, no fim. */
     float og0=gfx_opacidade_grupo;
-    if(d.w>1200&&gd_sangra())gfx_opacidade_grupo=og0*anim_clamp((r-l-(gd_cel_parada(d,p)>=104?64.0f:104.0f))/40.0f,0,1);
+    if(d.w>1200&&gd_sangra()){
+      /* Encerrado, cortado pela esquerda e sem largura para o titulo nem para
+       * meia duzia de letras dele: fica so a caixa («Estú…» nao diz nada). */
+      float parada=gd_cel_parada(d,p),limite=parada>=104?64.0f:104.0f;
+      if(passou&&f<=0&&parada>=104&&parada<160&&p->ini<gd_t_base()+(time_t)gv_tdesl*60&&gd_larg(GD_BODYL,p->titulo)>parada-40)limite=parada;
+      gfx_opacidade_grupo=og0*anim_clamp((r-l-limite)/40.0f,0,1);
+    }
     else gfx_opacidade_grupo=og0*lasca*sobra;
     if(vista<60){
       /* Em retrato um programa curto pode nao caber no formato titulo+hora.
