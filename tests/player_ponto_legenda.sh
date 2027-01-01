@@ -34,9 +34,15 @@ done
 mkdir "$dir/obj"
 printf '%s\n' "${sources[@]}" > "$dir/lista"
 xargs -P4 -I{} bash -c 'saida=$1/obj/$(echo "$2" | tr / _).o; shift 2; cc "$@" -o "$saida"' _ "$dir" {} "${flags[@]}" -ffunction-sections -c {} < "$dir/lista"
-# O ramo do Android e o da LG do mesmo player.c.
-for ramo in ANDROID WEBOS; do
-  cc "${flags[@]}" -DTESTE_$ramo ${extra[@]+"${extra[@]}"} -c tests/player_ponto_legenda.c -o "$dir/teste.o"
+# Os comandos Play e Pausa do celular, como estao em app.c.
+sed -n '/^    case COMP_CMD_PLAY:/,/^      break;/p' "${APP:-src/app.c}" > "$dir/cmd.inc"
+grep -q player_pausado "$dir/cmd.inc"
+# O teste de audio de Ajustes, idem.
+sed -n '/^static int eqPlayerTocando(void) { return player/p; /^static int eqPlayerPausado(void) { return [^0]/p; /^static void eqPlayerPausar(int p) { player/p; /^static void eqModalFechar(/,/^}/p; /^static void eqAbrirTesteModal(/,/^}/p' \
+  "${EQUIP:-src/ajustes_r2_equip.inc}" > "$dir/equip.inc"
+# Os ramos do Android, da LG e da Samsung do mesmo player.c.
+for ramo in ${RAMOS:-ANDROID WEBOS TPK}; do
+  cc "${flags[@]}" -DTESTE_$ramo -I"$dir" ${extra[@]+"${extra[@]}"} -c tests/player_ponto_legenda.c -o "$dir/teste.o"
   cc "${flags[@]}" "$dir"/obj/*.o tests/player_android_coto.c "$dir/teste.o" "$dir/video.o" -o "$dir/test" "${libs[@]}"
   rm -rf "$NUVIO_DADOS"; mkdir -p "$NUVIO_DADOS"
   echo "== $ramo"

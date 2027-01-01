@@ -10793,7 +10793,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
           ev.type = SDL_KEYDOWN;
           ev.key.keysym.sym = SDLK_PAUSE;
           player_evento(&ev);
-        }
+        } else if (cmd->tipo == COMP_CMD_PAUSA) player_pausar(1);   // parado so na espera da fonte nova: nao volta sozinho
       }
       break;
     case COMP_CMD_SEEK_REL:
