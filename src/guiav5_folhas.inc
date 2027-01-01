@@ -500,7 +500,9 @@ static void gv_vit_mini(void){
   if(!viva)gv_cartao(q);
   gv_sombra_base(q);
   /* Sem video, o alto do cartao diz de que canal e o programa. */
-  if(c&&!viva){char nb[160];gv_marca(c->logo,c->nome,128+GV_VX,222+GV_VY,64);
+  if(c&&!viva){char nb[160];
+    /* Sem logo, o disco das iniciais precisa ser mais claro que o cartao. */
+    guia_logo_base=NV_C_HOME21_C_292B33;gv_marca(c->logo,c->nome,128+GV_VX,222+GV_VY,64);guia_logo_base=0;
     gd_tx(GD_PAPEL(22,600),gv_nome_disp(c,nb,sizeof nb),NV_C_GLASS_FG_88,208+GV_VX,240+GV_VY,880);}
   if(c&&guia_programa_agora(c->id,now,&p)&&p.titulo){
     gd_tx(GD_PAPEL(34,700),p.titulo,NV_C_TEXT_PRIMARY,128+GV_VX,326+GV_VY,900);
