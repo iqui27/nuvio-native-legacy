@@ -7612,13 +7612,13 @@ static void dicaComparar(const char *imdb) {
 // Marked as watched or not: its saved position says so too (prog_gesto).
 static void gestoVisto(const char *imdb, const VistoPar *pares, int n, int visto) {
   vistonao_gesto(imdb, pares, n, visto);
-  if (prog_gesto(imdb, pares, n, visto, ajustes_cw_concluido())) sync_sujar_progresso();
+  if (prog_gesto(imdb, pares, n, visto, ajustes_cw_minimo(), ajustes_cw_concluido())) sync_sujar_progresso();
 }
 // The whole show: also the episodes its page has not loaded (vistoep_titulo_gesto).
 static void gestoSerie(const char *imdb, const char *tipo, const VistoPar *pares, int n, int visto) {
   (void)n;
   if (tipo && !strcmp(tipo, "movie")) return;   // it can share its ID with a show
-  if (!pares && prog_gesto(imdb, NULL, 0, visto, ajustes_cw_concluido())) sync_sujar_progresso();
+  if (!pares && prog_gesto(imdb, NULL, 0, visto, ajustes_cw_minimo(), ajustes_cw_concluido())) sync_sujar_progresso();
 }
 
 int app_iniciar(const char *dirArte) {

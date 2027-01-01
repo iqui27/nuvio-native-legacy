@@ -132,7 +132,8 @@ int   arte_reserva_registrar(const char *url, const char *imdb, int poster) {
 static int modoTeste = CWO_PADRAO, naoExibidosTeste = 1;
 int ajustes_cw_ordem(void)                { return modoTeste; }
 static int concluidoTeste = 90;         // Percentual assistido; 90 de fabrica
-int ajustes_cw_minimo(void) { return 1; }
+static int minimoTeste = 1;
+int ajustes_cw_minimo(void) { return minimoTeste; }
 int   ajustes_cw_concluido(void)           { return concluidoTeste; }
 int ajustes_cw_mostrar_nao_exibidos(void) { return naoExibidosTeste; }
 static int proximoTeste = 1;
@@ -291,7 +292,7 @@ int main(void) {
   confere("simkl: T2E10 terminado aqui -> fora da fileira", primeiro() == NULL);
   { VistoPar p = { 2, 10 };
     desmarcar(10, 10);
-    prog_gesto(SILO, &p, 1, 0, 90); }
+    prog_gesto(SILO, &p, 1, 0, minimoTeste, 90); }
   c = primeiro();
   confere("simkl: T2E10 desmarcado -> volta como 'a seguir'", eh(c, 2, 10));
   { CatItem um = c ? *c : (CatItem){0};
@@ -314,7 +315,7 @@ int main(void) {
     if (remoto < 3) skId = o; else { ctId = SILO; ctT = 2; ctE = 9 + remoto % 3; }
     VistoPar p[] = { {2, 9}, {2, 10} };
     desmarcar(9, 9 + dois);
-    prog_gesto(SILO, p, 1 + dois, 0, 90);
+    prog_gesto(SILO, p, 1 + dois, 0, minimoTeste, 90);
     c = primeiro();
     CatItem um = c ? *c : (CatItem){0};
     cat_definir_tudo(&um, 1, NULL, 0);
@@ -335,10 +336,10 @@ int main(void) {
     if (conta) { ctId = SILO; ctT = 2; ctE = 11; } else skId = SILO ":2:11";
     VistoPar p = { 2, (short)(so10 ? 10 : 9) };
     desmarcar(p.episodio, p.episodio);
-    prog_gesto(SILO, &p, 1, 0, 90);
+    prog_gesto(SILO, &p, 1, 0, minimoTeste, 90);
     relogioP += DIA / 2;
     vistonao_gesto(SILO, &p, 1, 1);
-    prog_gesto(SILO, &p, 1, 1, 90);
+    prog_gesto(SILO, &p, 1, 1, minimoTeste, 90);
     c = primeiro();
     CatItem um = c ? *c : (CatItem){0};
     cat_definir_tudo(&um, 1, NULL, 0);
@@ -353,11 +354,11 @@ int main(void) {
   relogioP = relogioNao - DIA;
   prog_gravar_local(SILO, 2, 10, 3000, 3000, 1);
   { VistoPar p = { 2, 10 };
-    relogioP += 60000; prog_gesto(SILO, &p, 1, 0, 90);
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 0, minimoTeste, 90);
     relogioP += 60000; prog_gravar_local(SILO, 2, 9, 1200, 3000, 1);
     c = primeiro();
     confere("conta: T2E10 desmarcado, T2E9 pausado -> T2E9", c && c->episodio == 9 && c->progresso == 40);
-    relogioP += 60000; prog_gesto(SILO, &p, 1, 1, 90); }
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 1, minimoTeste, 90); }
   c = primeiro();
   confere("conta: T2E10 marcado de novo -> T2E9 sai", !c || c->episodio != 9);
   prog_remover(SILO "_s2e9"); prog_remover(SILO "_s2e10");
@@ -370,13 +371,13 @@ int main(void) {
     limpar();
     relogioP = relogioNao - DIA;
     prog_gravar_local(SILO, 2, 8, 3000, 3000, 1);
-    relogioP += 60000; prog_gesto(SILO, &p, 1, 0, 90);
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 0, minimoTeste, 90);
     if (k == 2) { relogioP += 60000; prog_gravar_local(SILO, 2, 7, 600, 3000, 1); }
     relogioP += 60000;
     if (k == 1) { fonteTeste = 2; traktAtivoTeste = 1; tkId = SILO ":2:10"; tkProg = 40; tkMs = relogioP; }
     else prog_gravar_local(SILO, 2, 10, 1200, 3000, 1);
     if (k == 3) { relogioP += 60000; prog_gravar_local(SILO, 2, 7, 600, 3000, 1); }
-    relogioP += 60000; prog_gesto(SILO, &p, 1, 1, 90);
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 1, minimoTeste, 90);
     c = primeiro();
     CatItem um = c ? *c : (CatItem){0};
     cat_definir_tudo(&um, 1, NULL, 0);
@@ -387,6 +388,32 @@ int main(void) {
     fonteTeste = 1; traktAtivoTeste = 0;
     prog_remover(SILO "_s2e7"); prog_remover(SILO "_s2e8"); prog_remover(SILO "_s2e10");
   }
+  // T2E10 left under the minimum of the row is not a pause: T2E8 marked again hides
+  // T2E7, and the next one is the card's. Taken off, T2E8 is next.
+  minimoTeste = 10;
+  for (int k = 0; k < 4; k++) {
+    VistoPar p = { 2, 8 };
+    char q[96];
+    int visto = k & 1, antes = k & 2;
+    limpar();
+    relogioP = relogioNao - DIA;
+    prog_gravar_local(SILO, 2, 8, 3000, 3000, 1);
+    if (visto) { relogioP += 60000; prog_gesto(SILO, &p, 1, 0, minimoTeste, 90); }
+    if (antes) { relogioP += 60000; prog_gravar_local(SILO, 2, 10, 150, 3000, 1); }
+    if (visto) { relogioP += 60000; prog_gravar_local(SILO, 2, 7, 1200, 3000, 1); }
+    if (!antes) { relogioP += 60000; prog_gravar_local(SILO, 2, 10, 150, 3000, 1); }
+    relogioP += 60000;
+    if (!visto) desmarcar(8, 8);
+    prog_gesto(SILO, &p, 1, visto, minimoTeste, 90);
+    ctId = SILO; ctT = 2; ctE = visto ? 9 : 8; ctMs = visto ? relogioP : relogioNao - DIA - 5000;
+    c = primeiro();
+    CatItem um = c ? *c : (CatItem){0};
+    cat_definir_tudo(&um, 1, NULL, 0);
+    snprintf(q, sizeof q, "T2E8 %s, T2E10 a 5%% (minimo 10%%)%s -> T2E%d", visto ? "marcado de novo" : "desmarcado", antes ? " antes" : "", ctE);
+    confere(q, eh(c, 2, ctE) && eh((CatItem *)cat_item(0), 2, ctE));
+    prog_remover(SILO "_s2e7"); prog_remover(SILO "_s2e8"); prog_remover(SILO "_s2e10");
+  }
+  minimoTeste = 1;
   fonteTeste = 3; simklAtivoTeste = 1;
   relogioP = 1000000;
 

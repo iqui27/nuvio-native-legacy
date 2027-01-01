@@ -549,21 +549,26 @@ void prog_marcar_empurrados(const char *const *chaves, int n) {
 static int antesDe(const ProgRegistro *a, const ProgRegistro *b) {
   return a->temporada != b->temporada ? a->temporada < b->temporada : a->episodio < b->episodio;
 }
-// The time of an episode marked as watched again: newer than it was, and than an
-// earlier episode paused meanwhile, which gives way to it. Not "now": a later one
-// paused, here or in a service, is where the person is, and stays ahead of it.
-static long long marcadoMs(const ProgRegistro *r, int pctConcluido) {
+// In the middle, as the row of Continue watching counts it (continuarLocalLer).
+static int emCurso(const ProgRegistro *r, int pctMinimo, int pctConcluido) {
+  return r->posSeg > 0 && r->durSeg >= 60.0 && prog_inicio_continuar(r, pctMinimo) &&
+         r->posSeg * 100.0 < r->durSeg * pctConcluido;
+}
+// The time of an episode marked as watched again: newer than it was, and than one
+// paused meanwhile, which gives way to it. Not when a later one is in the middle:
+// that is where the person is. And not "now": a service can have such a later one.
+static long long marcadoMs(const ProgRegistro *r, int pctMinimo, int pctConcluido) {
   long long ms = r->lastWatchedMs;
   for (int i = 0; i < nRegs; i++) {
     const ProgRegistro *p = &regs[i];
     if (p->perfil != r->perfil || p->episodio < 1 || strcmp(p->contentId, r->contentId) ||
         p->posSeg <= 0 || p->posSeg * 100.0 >= p->durSeg * pctConcluido) continue;
-    if (antesDe(r, p)) return r->lastWatchedMs + 1;
-    if (antesDe(p, r) && p->lastWatchedMs > ms) ms = p->lastWatchedMs;
+    if (antesDe(r, p) && emCurso(p, pctMinimo, pctConcluido)) return r->lastWatchedMs + 1;
+    if (p->lastWatchedMs > ms) ms = p->lastWatchedMs;
   }
   return ms + 1;
 }
-int prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pctConcluido) {
+int prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pctMinimo, int pctConcluido) {
   char id[sizeof regs[0].contentId];
   int i, k, mudou = 0, primeiro = -1, novo = -1, perfil = perfis_ativo();
   prog_content_id(id, sizeof id, imdb, NULL, NULL);
@@ -579,18 +584,18 @@ int prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pc
       r->tocou = -1;
       r->pendente = 1;
       // The other devices only take a newer one.
-      r->lastWatchedMs = visto ? marcadoMs(r, pctConcluido) : r->lastWatchedMs + 1;
+      r->lastWatchedMs = visto ? marcadoMs(r, pctMinimo, pctConcluido) : r->lastWatchedMs + 1;
       mudou++;
       if (!visto && r->temporada > 0 && (primeiro < 0 || antesDe(r, &regs[primeiro]))) primeiro = i;
     }
     if (novo < 0 || r->lastWatchedMs > regs[novo].lastWatchedMs) novo = i;
   }
-  // The latest record of a show says where the person is. Finished, or taken back
-  // as well, it gives way to the first episode not watched; in the middle, it stays.
+  // The latest record of a show says where the person is. Finished, taken back as
+  // well, or barely begun, it gives way to the first one not watched; in the middle, it stays.
   if (primeiro >= 0 && novo != primeiro) {
     const ProgRegistro *r = &regs[novo];
     int fim = r->posSeg * 100.0 >= r->durSeg * pctConcluido;
-    if (fim || (r->posSeg <= 0 && antesDe(&regs[primeiro], r))) regs[primeiro].lastWatchedMs = r->lastWatchedMs + 1;
+    if (fim || (!emCurso(r, pctMinimo, pctConcluido) && antesDe(&regs[primeiro], r))) regs[primeiro].lastWatchedMs = r->lastWatchedMs + 1;
   }
   if (mudou) gravarSoltando(0);
   else DESTRANCAR();

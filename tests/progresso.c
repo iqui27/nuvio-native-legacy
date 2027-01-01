@@ -352,12 +352,12 @@ static void desmarcarVoltaAoComeco(void) {
   agora = 2000; assert(prog_gravar_local("tt5", 1, 2, 240, 600, 1));
   agora = 3000; assert(prog_gravar_local("tt5", 1, 3, 590, 600, 1));
   agora = 9000;
-  assert(prog_gesto("tt5", p, 4, 0, 90) == 2);
+  assert(prog_gesto("tt5", p, 4, 0, 1, 90) == 2);
   assert(prog_por_chave("tt5_s1e1", &r) && r.posSeg == 0 && r.durSeg == 600 && r.lastWatchedMs == 3002 && r.pendente);
   assert(prog_por_chave("tt5_s1e2", &r) && r.posSeg == 240 && r.tocou == 1);
   assert(prog_por_chave("tt5_s1e3", &r) && r.posSeg == 0 && r.lastWatchedMs == 3001);
   assert(!prog_por_chave("tt5_s1e9", &r));
-  assert(!prog_gesto("tt5", p, 4, 0, 90) && !prog_gesto("tt5", NULL, 0, 0, 90) && !prog_gesto("", p, 4, 0, 90));
+  assert(!prog_gesto("tt5", p, 4, 0, 1, 90) && !prog_gesto("tt5", NULL, 0, 0, 1, 90) && !prog_gesto("", p, 4, 0, 1, 90));
   // Here E3 was the latest and finished, and E1 is the first not watched.
   memset(&rem, 0, sizeof rem);
   snprintf(rem.contentId, sizeof rem.contentId, "tt5");
@@ -371,35 +371,35 @@ static void desmarcarVoltaAoComeco(void) {
   for (int e = 1; e <= 4; e++) { agora = e * 1000; assert(prog_gravar_local("tt6", 1, e, 600, 600, 1)); }
   agora = 2500; assert(prog_gravar_local("tt7", 1, 2, 600, 600, 1));   // another show, and a film
   agora = 2600; assert(prog_gravar_local("tt6", 0, 0, 600, 600, 1));
-  assert(prog_gesto("tt6", &e2, 1, 0, 90) == 1 && prog_por_chave("tt6_s1e2", &r) && r.lastWatchedMs == 4001);
-  assert(prog_gesto("tt6", &e3, 1, 0, 90) == 1 && prog_por_chave("tt6_s1e3", &r) && r.lastWatchedMs == 3001);
-  assert(prog_gesto("tt6", &e1, 1, 0, 90) == 1 && prog_por_chave("tt6_s1e1", &r) && r.lastWatchedMs == 4002);
+  assert(prog_gesto("tt6", &e2, 1, 0, 1, 90) == 1 && prog_por_chave("tt6_s1e2", &r) && r.lastWatchedMs == 4001);
+  assert(prog_gesto("tt6", &e3, 1, 0, 1, 90) == 1 && prog_por_chave("tt6_s1e3", &r) && r.lastWatchedMs == 3001);
+  assert(prog_gesto("tt6", &e1, 1, 0, 1, 90) == 1 && prog_por_chave("tt6_s1e1", &r) && r.lastWatchedMs == 4002);
   // The episode the person is in the middle of stays the latest.
   agora = 5000; assert(prog_gravar_local("tt7", 1, 5, 200, 600, 1));
-  assert(prog_gesto("tt7:1:2", &e2, 1, 0, 90) == 1 && prog_por_chave("tt7_s1e2", &r) && !r.posSeg && r.lastWatchedMs == 2501);
+  assert(prog_gesto("tt7:1:2", &e2, 1, 0, 1, 90) == 1 && prog_por_chave("tt7_s1e2", &r) && !r.posSeg && r.lastWatchedMs == 2501);
   // Another TV that knows the finished one at its old time takes the new position.
   agora = 2500; assert(prog_gravar_local("tt8", 1, 1, 600, 600, 1));
   prog_marcar_empurrados((const char *const[]){ "tt8_s1e1" }, 1);
   ProgRegistro noOutro; assert(prog_por_chave("tt8_s1e1", &noOutro));
-  assert(prog_gesto("tt8", &e1, 1, 0, 90) == 1 && prog_por_chave("tt8_s1e1", &rem));
+  assert(prog_gesto("tt8", &e1, 1, 0, 1, 90) == 1 && prog_por_chave("tt8_s1e1", &rem));
   prog_remover("tt8_s1e1");
   assert(prog_aplicar_remoto(&noOutro) == 1 && prog_aplicar_remoto(&rem) == 1);
   assert(prog_por_chave("tt8_s1e1", &r) && !r.posSeg);
   // Marked again: finished, and newer than it was. One in the middle, or never touched, stays.
-  assert(prog_gesto("tt6", &e2, 1, 1, 90) == 1 && prog_por_chave("tt6_s1e2", &r) && r.posSeg == 600 && r.lastWatchedMs == 4002 && r.pendente);
-  assert(!prog_gesto("tt6", &e2, 1, 1, 90) && !prog_gesto("tt7", &(VistoPar){1, 5}, 1, 1, 90));
-  assert(prog_gesto("tt6", NULL, 0, 1, 90) == 2 && prog_por_chave("tt6_s1e3", &r) && r.posSeg == 600 && r.lastWatchedMs == 3002);
+  assert(prog_gesto("tt6", &e2, 1, 1, 1, 90) == 1 && prog_por_chave("tt6_s1e2", &r) && r.posSeg == 600 && r.lastWatchedMs == 4002 && r.pendente);
+  assert(!prog_gesto("tt6", &e2, 1, 1, 1, 90) && !prog_gesto("tt7", &(VistoPar){1, 5}, 1, 1, 1, 90));
+  assert(prog_gesto("tt6", NULL, 0, 1, 1, 90) == 2 && prog_por_chave("tt6_s1e3", &r) && r.posSeg == 600 && r.lastWatchedMs == 3002);
   // An earlier one paused meanwhile gives way to it, unless a later one is paused too.
   VistoPar e4 = {1, 4};
   agora = 9000; assert(prog_gravar_local("tt6", 1, 2, 240, 600, 1));
-  assert(prog_gesto("tt6", &e4, 1, 0, 90) == 1 && prog_gesto("tt6", &e4, 1, 1, 90) == 1);
+  assert(prog_gesto("tt6", &e4, 1, 0, 1, 90) == 1 && prog_gesto("tt6", &e4, 1, 1, 1, 90) == 1);
   assert(prog_por_chave("tt6_s1e4", &r) && r.posSeg == 600 && r.lastWatchedMs == 9001);
   agora = 9500; assert(prog_gravar_local("tt6", 1, 4, 240, 600, 1));
-  assert(prog_gesto("tt6", &e3, 1, 0, 90) == 1 && prog_gesto("tt6", &e3, 1, 1, 90) == 1);
+  assert(prog_gesto("tt6", &e3, 1, 0, 1, 90) == 1 && prog_gesto("tt6", &e3, 1, 1, 1, 90) == 1);
   assert(prog_por_chave("tt6_s1e3", &r) && r.posSeg == 600 && r.lastWatchedMs == 3004);
   agora = 9600; assert(prog_gravar_local("tt6", 1, 2, 600, 600, 1) && prog_gravar_local("tt6", 1, 4, 600, 600, 1));
   // The whole show, and nothing else.
-  assert(prog_gesto("tt6", NULL, 0, 0, 90) == 4 && prog_por_chave("tt6_s1e4", &r) && !r.posSeg);
+  assert(prog_gesto("tt6", NULL, 0, 0, 1, 90) == 4 && prog_por_chave("tt6_s1e4", &r) && !r.posSeg);
   assert(prog_por_chave("tt6", &r) && r.posSeg == 600);
   assert(prog_por_chave("tt7_s1e5", &r) && r.posSeg == 200);
   puts("ok  desmarcar leva o episodio terminado de volta ao comeco, e marcar ao fim");

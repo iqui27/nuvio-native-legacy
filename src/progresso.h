@@ -125,8 +125,9 @@ void prog_remover(const char *chave);
 // one at the start goes to the end. Positions in the middle stay. The time moves by
 // 1 ms, except that the first one not watched comes right after a later episode that
 // is finished (it is the next one), and one watched right after an earlier episode
-// paused meanwhile, with no later one paused. Returns how many changed.
-int  prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pctConcluido);
+// paused meanwhile, with no later one paused. Under `pctMinimo`, as in the row, is
+// not paused. Returns how many changed.
+int  prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pctMinimo, int pctConcluido);
 
 // Enquanto ligado, prog_gravar_local* devolve logo que o registro entra na
 // memoria (toda leitura ja o ve) e o fsync corre noutro fio. So para o ponto do
