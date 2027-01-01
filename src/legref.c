@@ -386,7 +386,10 @@ static LegendaDocumento *montar(const Faixa *f, Evento *ev, int n, uint64_t sess
   if (ass) {
     if (f->priv && f->nPriv > 0) anexar(&b, (const char *)f->priv, strnlen((const char *)f->priv, (size_t)f->nPriv));
     if (!b.s || !strstr(b.s, "[Events]"))
-      anexar(&b, "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n", 88);
+    {
+      static const char eventos[] = "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+      anexar(&b, eventos, sizeof eventos - 1);
+    }
     else anexar(&b, "\n", 1);
   }
   for (i = 0; i < n; i++) {
@@ -1182,7 +1185,7 @@ static LegendaDocumento *coletar(Job *j, LegRefStatus *st) {
   long tam = 0, nTr = 0, oTr = 0, nCu = 0, oCu = 0;
   unsigned char *cab = NULL, *tracks = NULL, *cues = NULL, *bufTr;
   long long segData = -1, posTracks = -1, posCues = -1, posInfo = -1;
-  double escala = 1e-6;   // TimestampScale padrao (1 ms) em segundos
+  double escala = 1e-3;   // TimestampScale padrao (1 ms) em segundos
   Faixa fx[LR_FAIXAS]; int nF = 0, escolhida = -1, i, semRel = 0, nP, cand[LR_FAIXAS], nCand = 0;
   LegRefPonto *pts = NULL; Evento *ev = NULL; int nEv = 0;
   LegendaDocumento *doc = NULL; int ass;

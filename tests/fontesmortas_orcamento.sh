@@ -48,10 +48,12 @@ if [ "${1:-}" = --troca-app ]; then
     src/fontesonda.c src/memlog.c src/stream_parse.c src/dobra.c src/cachemarca.c src/js.c src/perfis.c \
     "${linker[@]}" -o "$dir/teste"
   for rota in vod addons; do
-    for caso in esgotada imagem resposta confirmacao cancelar segunda falha hls_valida hls_imagem; do
+    for caso in esgotada imagem resposta confirmacao cancelar segunda falha hls_valida hls_imagem corte_auto corte_manual corte_voltar; do
       "$dir/teste" "$rota" "$caso"
     done
   done
+  "$dir/teste" vod corte_guardada
+  for caso in corte_parcial_fim corte_parcial_mesmo corte_parcial_cache corte_parcial_primeira corte_parcial_cota; do "$dir/teste" vod "$caso"; done
   exit 0
 fi
 cc "${flags[@]}" -DFONTESMORTAS_ORCAMENTO \

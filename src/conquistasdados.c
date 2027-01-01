@@ -1,4 +1,5 @@
 #include "conquistasdados.h"
+#include "recomenda.h"  // NV_AUT_TAM
 #include "caca.h"
 #include "catalogo.h"
 #include "conquista.h"
@@ -367,7 +368,7 @@ typedef struct {
   char url[320];
   char dono[208];
   char arq[216];
-  char aut[3100], via[64], perfil[64];
+  char aut[NV_AUT_TAM], via[64], perfil[64];
 } SrvJob;
 #endif
 

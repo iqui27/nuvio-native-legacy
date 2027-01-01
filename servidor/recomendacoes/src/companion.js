@@ -457,6 +457,142 @@ const ROTAS_PUBLICAS = new Set([
 // O de escopo 'perfil' (convidado) segue pareando pelo codigo mostrado na TV.
 const veTvsDaConta = (conta, escopo) => escopo === "casa" && String(conta || "").startsWith("nuvio:");
 
+// A sessao Nuvio comprova a conta sem eleger um perfil social. O login nao
+// substitui a autorizacao da TV nem fornece bilhetes para aparelhos existentes.
+export async function rotaCompanionConta(rota, req, env, quem, h, limitar) {
+  if (rota !== "/v1/companion/conta/tvs" && rota !== "/v1/companion/conta/tvs/vincular")
+    return noStore(h.erro("rota desconhecida", 404));
+  const conta = contaDe(quem?.id);
+  if (!/^nuvio:[^:]+$/.test(conta)) return noStore(h.erro("nao autenticado", 401));
+  if (req.method !== "POST") return noStore(h.erro("metodo nao suportado", 405));
+  const end = juntosEnderecos(env);
+  if (!env?.SALA_SEGREDO || !end) return noStore(h.erro("companion indisponivel", 503));
+  const { corpo, falha } = await lerCorpo(req, h, 1024);
+  if (falha) return falha;
+  const ip = req.headers.get("cf-connecting-ip") || "0.0.0.0";
+  try {
+    return await tvsDaConta(env, h, limitar, ip, corpo, end, rota.endsWith("/vincular"), conta);
+  } catch (err) {
+    if (tabelaAusente(err)) return noStore(h.erro("companion indisponivel", 503));
+    throw err;
+  }
+}
+
+// Mesmas cotas e mesma reserva atomica para a conta autenticada e para um
+// celular ja pareado com escopo casa. Nunca le a conta nem o escopo do corpo.
+async function tvsDaConta(env, h, limitar, ip, corpo, end, vincular, conta = "") {
+  const t = h.agora();
+  const cota = vincular ? "comp-tvs-vinc" : "comp-tvs";
+  if (!(await limitar(env, cota + ":" + ip, vincular ? 15 : 60, 600, t))) return noStore(h.erro("limite", 429));
+  let dev;
+  if (!conta) {
+    dev = await autenticarCelular(env, corpo);
+    if (!dev || dev.estado !== "ativo" || dev.tv_inf || !veTvsDaConta(dev.conta, dev.escopo))
+      return noStore(h.erro("nao autorizado", 403));
+    conta = dev.conta;
+  }
+  const origem = dev ? "cel:" + dev.cel_id : "conta:" + conta;
+  if (!vincular) {
+    if (!(await limitar(env, `comp-tvs-${origem}`, 60, 600, t))) return noStore(h.erro("limite", 429));
+    const r = await env.DB.prepare(
+      "SELECT tv.tv_id, tv.nome_tv, tv.perfil_nome, tv.perfil_ativo, tv.inf, tv.atualizado, " +
+      "EXISTS (SELECT 1 FROM companion_codigo c WHERE c.tv_id = tv.tv_id AND c.conta = tv.conta " +
+      "AND c.cel_id IS NULL AND c.expira > ? AND c.perfil_dono = CAST(tv.perfil_ativo AS TEXT)) AS pareamento_aberto " +
+      "FROM companion_tv tv WHERE tv.conta = ? ORDER BY tv.atualizado DESC, tv.tv_id"
+    ).bind(t, conta).all();
+    const tvs = (r.results || []).map((x) => {
+      const perfilAtivo = Number(x.perfil_ativo) || 0;
+      return {
+        tvId: x.tv_id,
+        nomeTv: x.nome_tv || "",
+        perfilNome: x.perfil_nome || "",
+        inf: x.inf ? 1 : 0,
+        atualizado: Number(x.atualizado) || 0,
+        podeVincular: !x.inf && perfilAtivo >= 1 && perfilAtivo <= 32 ? 1 : 0,
+        pareamentoAberto: x.pareamento_aberto ? 1 : 0,
+      };
+    });
+    return noStore(h.json({ ok: 1, tvs }));
+  }
+
+  // O codigo da TV de destino continua obrigatorio. So a propria TV pode
+  // aprovar o pedido e a escolha de perfil/escopo vem do codigo dela.
+  const alvoTvId = typeof corpo?.alvoTvId === "string" ? corpo.alvoTvId : "";
+  const codigo = normalizarCodigo(corpo?.codigo);
+  if (!ID_HEX_32.test(alvoTvId)) return noStore(h.erro("tvId invalido", 400));
+  if (!codigo) return noStore(h.erro("codigo invalido", 400));
+  if (!(await limitar(env, `comp-tvs-vinc-${origem}`, 10, 600, t)) ||
+      !(await limitar(env, `comp-tvs-vinc-alvo:${alvoTvId}`, 10, 600, t))) {
+    return noStore(h.erro("limite", 429));
+  }
+  const alvo = await env.DB.prepare(
+    "SELECT tv_id, conta, nome_tv, perfil_ativo, inf FROM companion_tv WHERE tv_id = ? AND conta = ?"
+  ).bind(alvoTvId, conta).first();
+  if (!alvo) return noStore(h.erro("tv desconhecida", 404));
+  if (alvo.inf || !(Number(alvo.perfil_ativo) >= 1 && Number(alvo.perfil_ativo) <= 32)) {
+    return noStore(h.erro("tv indisponivel", 409));
+  }
+  const nomeCel = limparTextoSimples(corpo?.nomeCel, 48) || dev?.nome || "Celular";
+  const celId = hex(16);
+  const celSegredo = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const segredoHash = await sha256Hex(celSegredo);
+  const [, consulta, insercao] = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE companion_codigo SET cel_id = ? WHERE codigo = ? AND tv_id = ? AND conta = ? " +
+      "AND cel_id IS NULL AND expira > ? " +
+      "AND EXISTS (SELECT 1 FROM companion_tv tv WHERE tv.tv_id = companion_codigo.tv_id " +
+      "AND tv.conta = companion_codigo.conta AND tv.inf = 0 " +
+      "AND CAST(tv.perfil_ativo AS TEXT) = companion_codigo.perfil_dono)"
+    ).bind(celId, codigo, alvoTvId, conta, t),
+    env.DB.prepare(
+      "SELECT tv_id, conta, nome_tv, perfil_dono, escopo, expira, par_req_id " +
+      "FROM companion_codigo WHERE codigo = ? AND cel_id = ?"
+    ).bind(codigo, celId),
+    env.DB.prepare(
+      "INSERT INTO companion_dispositivo " +
+      "(tv_id, cel_id, conta, nome, escopo, perfil_dono, segredo_hash, estado, criado, visto_em, revogado) " +
+      "SELECT tv_id, cel_id, conta, ?, escopo, perfil_dono, ?, 'pendente', ?, ?, 0 " +
+      "FROM companion_codigo c WHERE c.codigo = ? AND c.cel_id = ? " +
+      "AND (SELECT COUNT(*) FROM companion_dispositivo d WHERE d.tv_id = c.tv_id AND d.revogado = 0) < ?"
+    ).bind(nomeCel, segredoHash, t, t, codigo, celId, DISPOSITIVOS_MAX),
+    env.DB.prepare(
+      "DELETE FROM companion_codigo WHERE codigo = ? AND cel_id = ? " +
+      "AND NOT EXISTS (SELECT 1 FROM companion_dispositivo d WHERE d.tv_id = companion_codigo.tv_id AND d.cel_id = ?)"
+    ).bind(codigo, celId, celId),
+  ]);
+  const row = consulta.results?.[0];
+  if (!row || row.tv_id !== alvoTvId) return noStore(h.erro("codigo desconhecido", 404));
+  if (!insercao.meta?.changes) return noStore(h.erro("limite de dispositivos", 429));
+  const perfilDono = Number(row.perfil_dono) || 0;
+  const bilhete = await assinarBilhete(env.SALA_SEGREDO, {
+    tipo: "cel",
+    tvId: row.tv_id,
+    celId,
+    conta: row.conta,
+    escopo: row.escopo,
+    perfilDono,
+    nome: nomeCel,
+    pendente: 1,
+    ...prazoPedido(row),
+    exp: row.expira,
+  });
+  return noStore(h.json({
+    ok: 1,
+    tvId: row.tv_id,
+    celId,
+    celSegredo,
+    nomeTv: row.nome_tv,
+    estado: "pendente",
+    ...prazoPedido(row),
+    escopo: row.escopo,
+    perfilDono,
+    ws: end.ws,
+    bilhete,
+    vapidPublica: vapidPublicaDe(env),
+    ...(veTvsDaConta(row.conta, row.escopo) ? { recursos: ["tvs_conta_v1"] } : {}),
+  }));
+}
+
 export async function rotaCompanionPublica(rota, req, env, h, limitar) {
   if (!ROTAS_PUBLICAS.has(rota)) return null;
   if (req.method !== "POST") return noStore(h.erro("metodo nao suportado", 405));
@@ -612,120 +748,8 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
 
     // Lista somente as TVs da conta comprovada por um vinculo ativo da casa. A conta
     // nunca sai no corpo: ela e derivada do segredo do celular no servidor.
-    if (rota === "/v1/companion/celular/tvs") {
-      const t = h.agora();
-      if (!(await limitar(env, `comp-tvs:${ip}`, 60, 600, t))) return noStore(h.erro("limite", 429));
-      const dev = await autenticarCelular(env, corpo);
-      if (!dev || dev.estado !== "ativo" || dev.tv_inf || !veTvsDaConta(dev.conta, dev.escopo)) {
-        return noStore(h.erro("nao autorizado", 403));
-      }
-      if (!(await limitar(env, `comp-tvs-cel:${dev.cel_id}`, 60, 600, t))) return noStore(h.erro("limite", 429));
-      const r = await env.DB.prepare(
-        "SELECT tv.tv_id, tv.nome_tv, tv.perfil_nome, tv.perfil_ativo, tv.inf, tv.atualizado, " +
-        "EXISTS (SELECT 1 FROM companion_codigo c WHERE c.tv_id = tv.tv_id AND c.conta = tv.conta " +
-        "AND c.cel_id IS NULL AND c.expira > ? AND c.perfil_dono = CAST(tv.perfil_ativo AS TEXT)) AS pareamento_aberto " +
-        "FROM companion_tv tv WHERE tv.conta = ? ORDER BY tv.atualizado DESC, tv.tv_id"
-      ).bind(t, dev.conta).all();
-      const tvs = (r.results || []).map((x) => {
-        const perfilAtivo = Number(x.perfil_ativo) || 0;
-        return {
-          tvId: x.tv_id,
-          nomeTv: x.nome_tv || "",
-          perfilNome: x.perfil_nome || "",
-          inf: x.inf ? 1 : 0,
-          atualizado: Number(x.atualizado) || 0,
-          podeVincular: !x.inf && perfilAtivo >= 1 && perfilAtivo <= 32 ? 1 : 0,
-          pareamentoAberto: x.pareamento_aberto ? 1 : 0,
-        };
-      });
-      return noStore(h.json({ ok: 1, tvs }));
-    }
-
-    // Vinculo adicional iniciado pelo celular. A prova de origem autentica a
-    // conta; os seis digitos abertos na TV de destino comprovam a posse dela.
-    // O resultado ainda e pendente e precisa da aprovacao na TV.
-    if (rota === "/v1/companion/celular/tvs/vincular") {
-      const t = h.agora();
-      if (!(await limitar(env, `comp-tvs-vinc:${ip}`, 15, 600, t))) return noStore(h.erro("limite", 429));
-      const dev = await autenticarCelular(env, corpo);
-      if (!dev || dev.estado !== "ativo" || dev.tv_inf || !veTvsDaConta(dev.conta, dev.escopo)) {
-        return noStore(h.erro("nao autorizado", 403));
-      }
-      const alvoTvId = typeof corpo?.alvoTvId === "string" ? corpo.alvoTvId : "";
-      const codigo = normalizarCodigo(corpo?.codigo);
-      if (!ID_HEX_32.test(alvoTvId)) return noStore(h.erro("tvId invalido", 400));
-      if (!codigo) return noStore(h.erro("codigo invalido", 400));
-      if (!(await limitar(env, `comp-tvs-vinc-cel:${dev.cel_id}`, 10, 600, t)) ||
-          !(await limitar(env, `comp-tvs-vinc-alvo:${alvoTvId}`, 10, 600, t))) {
-        return noStore(h.erro("limite", 429));
-      }
-      const alvo = await env.DB.prepare(
-        "SELECT tv_id, conta, nome_tv, perfil_ativo, inf FROM companion_tv WHERE tv_id = ? AND conta = ?"
-      ).bind(alvoTvId, dev.conta).first();
-      if (!alvo) return noStore(h.erro("tv desconhecida", 404));
-      if (alvo.inf || !(Number(alvo.perfil_ativo) >= 1 && Number(alvo.perfil_ativo) <= 32)) {
-        return noStore(h.erro("tv indisponivel", 409));
-      }
-      const nomeCel = limparTextoSimples(corpo?.nomeCel, 48) || dev.nome || "Celular";
-      const celId = hex(16);
-      const celSegredo = b64url(crypto.getRandomValues(new Uint8Array(32)));
-      const segredoHash = await sha256Hex(celSegredo);
-      const [, consulta, insercao] = await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE companion_codigo SET cel_id = ? WHERE codigo = ? AND tv_id = ? AND conta = ? " +
-          "AND cel_id IS NULL AND expira > ? " +
-          "AND EXISTS (SELECT 1 FROM companion_tv tv WHERE tv.tv_id = companion_codigo.tv_id " +
-          "AND tv.conta = companion_codigo.conta AND tv.inf = 0 " +
-          "AND CAST(tv.perfil_ativo AS TEXT) = companion_codigo.perfil_dono)"
-        ).bind(celId, codigo, alvoTvId, dev.conta, t),
-        env.DB.prepare(
-          "SELECT tv_id, conta, nome_tv, perfil_dono, escopo, expira, par_req_id " +
-          "FROM companion_codigo WHERE codigo = ? AND cel_id = ?"
-        ).bind(codigo, celId),
-        env.DB.prepare(
-          "INSERT INTO companion_dispositivo " +
-          "(tv_id, cel_id, conta, nome, escopo, perfil_dono, segredo_hash, estado, criado, visto_em, revogado) " +
-          "SELECT tv_id, cel_id, conta, ?, escopo, perfil_dono, ?, 'pendente', ?, ?, 0 " +
-          "FROM companion_codigo c WHERE c.codigo = ? AND c.cel_id = ? " +
-          "AND (SELECT COUNT(*) FROM companion_dispositivo d WHERE d.tv_id = c.tv_id AND d.revogado = 0) < ?"
-        ).bind(nomeCel, segredoHash, t, t, codigo, celId, DISPOSITIVOS_MAX),
-        env.DB.prepare(
-          "DELETE FROM companion_codigo WHERE codigo = ? AND cel_id = ? " +
-          "AND NOT EXISTS (SELECT 1 FROM companion_dispositivo d WHERE d.tv_id = companion_codigo.tv_id AND d.cel_id = ?)"
-        ).bind(codigo, celId, celId),
-      ]);
-      const row = consulta.results?.[0];
-      if (!row || row.tv_id !== alvoTvId) return noStore(h.erro("codigo desconhecido", 404));
-      if (!insercao.meta?.changes) return noStore(h.erro("limite de dispositivos", 429));
-      const perfilDono = Number(row.perfil_dono) || 0;
-      const bilhete = await assinarBilhete(env.SALA_SEGREDO, {
-        tipo: "cel",
-        tvId: row.tv_id,
-        celId,
-        conta: row.conta,
-        escopo: row.escopo,
-        perfilDono,
-        nome: nomeCel,
-        pendente: 1,
-        ...prazoPedido(row),
-        exp: row.expira,
-      });
-      return noStore(h.json({
-        ok: 1,
-        tvId: row.tv_id,
-        celId,
-        celSegredo,
-        nomeTv: row.nome_tv,
-        estado: "pendente",
-        ...prazoPedido(row),
-        escopo: row.escopo,
-        perfilDono,
-        ws: end.ws,
-        bilhete,
-        vapidPublica: vapidPublicaDe(env),
-        ...(veTvsDaConta(row.conta, row.escopo) ? { recursos: ["tvs_conta_v1"] } : {}),
-      }));
-    }
+    if (rota === "/v1/companion/celular/tvs" || rota === "/v1/companion/celular/tvs/vincular")
+      return await tvsDaConta(env, h, limitar, ip, corpo, end, rota.endsWith("/vincular"));
 
     // O proprio celular sai: vale tambem para quem ainda espera a confirmacao da TV.
     if (rota === "/v1/companion/celular/desconectar") {

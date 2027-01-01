@@ -246,6 +246,17 @@ int main(void) {
   assert(stream_verificar_indice_sessao(1, nv_perfil_sessao_ler()) == -1);
   assert(pedidos == 2 && stream_fonte_estado(0) == FA_OK && stream_fonte_estado(1) == FA_RUIM);
   puts("PASS: provider fallback stays on B, exhaustion leaves A untouched");
+  // Reabertura pelo Sense (app.c): a guarda da fonte curta atravessa o
+  // player_abrir da mesma fonte; um titulo aberto de novo comeca sem ela.
+  limparFonteVOD();player_encerrar();player_abrir(0,NULL);player_definir_episodio(1,1);
+  { Stream f={0};f.fileIdx=-1;snprintf(f.url,sizeof f.url,"https://fixture.invalid/x/episode-2.mp4");
+    stream_definir_lista(&f,1);stream_definir_atual(0); }
+  player_repor_ponto_recusado(7500);
+  farolReabrirMesmaFonte();
+  assert(player_aberto() && player_ponto_recusado()==7500);
+  player_encerrar();player_abrir(0,NULL);
+  assert(player_ponto_recusado()==0);
+  puts("PASS: short-source guard survives the Sense reopen");
   limparFonteVOD();player_encerrar();intro_desligar();
   puts("PASS: cold Next preserves playing-source intent through search reset; manual Play and disabled group remain manual");
   puts("PASS: Play on the title page right after the end follows the finished episode's source once");

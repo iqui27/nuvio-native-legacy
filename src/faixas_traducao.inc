@@ -37,10 +37,51 @@ static const char *trProgresso(int titulo) {
   return rotulo;
 }
 
+
+// Escolha da faixa-base (#1538): o OK na lista seleciona a faixa e agenda a
+// traducao — as falas ainda nao existem (addon baixando, embutida em
+// extracao) e abrir a folha na hora caia na pagina "escolha em ingles" ou a
+// virada de geracao a fechava sem traduzir. Quando a base passa a valer, a
+// folha abre no fluxo certo — e e sempre a folha: consentimento so nasce na
+// tela "Permitir o envio das falas?", nunca num atalho por fora.
+// O pedido morre junto com o gesto: fechar a folha ou sair da coluna de
+// legendas, escolher outra faixa (ou Desligada) e o estouro da espera
+// cancelam; enquanto espera, o resumo da linha avisa.
+#define TR_BASE_ESPERA_MS 45000
+static int tradBasePendente;
+static Uint32 tradBasePendenteDesde;
+
+static void trAgendarBase(void) { tradBasePendente = 1; tradBasePendenteDesde = SDL_GetTicks(); }
+static void trBasePendenteCancelar(void) { tradBasePendente = 0; }
+static int trBasePendenteVivo(void) { return tradBasePendente; }
+
+static void trBasePendenteQuadro(void) {
+  int disp;
+  if (!tradBasePendente) return;
+  // Sem a folha de legendas aberta nao ha onde mostrar o consentimento:
+  // melhor cancelar do que disparar a traducao minutos depois do gesto.
+  if (!aberta || !modo) { tradBasePendente = 0; return; }
+  if (SDL_GetTicks() - tradBasePendenteDesde > TR_BASE_ESPERA_MS) {
+    tradBasePendente = 0;
+    player_toast_ex(i18n("Não deu para baixar a legenda"), 4000, "aj_triangle-alert", PLR_TOM_FALHA);
+    return;
+  }
+  disp = ialegtrad_disponibilidade();
+  if (disp == IALEGTRAD_SEM_FAIXA) return;
+  // A folha ja aberta pela propria pessoa nao consome o pedido: quando ela
+  // fechar, as falas chegando ainda disparam o fluxo agendado.
+  if (trPagina) return;
+  tradBasePendente = 0;
+  trAbrir();
+}
+
 static const char *trResumo(void) {
   if (player_id_canal()[0]) return NULL;
+  if (tradBasePendente && ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA) return i18n("Aguardando as falas…");
   switch (ialegtrad_disponibilidade()) {
     case IALEGTRAD_BLOQUEADA: return NULL;
+    // Sem faixa a escolha da base esta aberta (#1538): nao e "Indisponivel".
+    case IALEGTRAD_SEM_FAIXA:
     case IALEGTRAD_DISPONIVEL: return i18n("Desativada");
     case IALEGTRAD_OCUPADA: return i18n("Segunda legenda");
     case IALEGTRAD_FALHA: return i18n("Falhou");
@@ -197,6 +238,7 @@ static void trAgir(int id) {
       else trMostrar(0);
       break;
     case TR_PARAR:
+      tradBasePendente = 0;
       if (ialegtrad_permitir(0)) trPagina = 0;
       else trMostrar(TR_ERRO_SALVAR);
       break;
@@ -204,6 +246,7 @@ static void trAgir(int id) {
       trMostrar(TR_REVOGAR);
       break;
     case TR_GERAL_NAO:
+      tradBasePendente = 0;
       // O Farol revoga as falas junto com o consentimento do perfil.
       if (farolconsent_definir(FAROL_CONSENT_SO_TV)) trPagina = 0;
       else trMostrar(TR_ERRO_SALVAR);

@@ -70,6 +70,9 @@ extern __attribute__((weak)) int rede_url_final_curl(void);
 #include "addons.h"
 // Os testes isolados da fila podem não incluir o coletor de add-ons.
 extern __attribute__((weak)) int addons_busca_parcial(void);
+// Nem o ajuste do outro corte nem a sala.
+extern __attribute__((weak)) int ajustes_outro_corte(void);
+extern __attribute__((weak)) int juntos_no_player(void);
 #include "marco.h"
 #include "debrid.h"
 #include "perfisessao.h"
@@ -357,8 +360,18 @@ static int audioHerdado;
 static PlayContinuidade continuidadeDe(const Stream *s, const char *idioma);
 static int avaliarTroca(int origem, int destino);
 static int perdaNaRecuperacao(int origem, int destino);
+// Outro corte nas filas do automatico: como manda o ajuste, sem veto (previas)
+// ou sempre fora (o que sobra do mesmo corte).
+enum { CORTE_AJUSTE, CORTE_SOLTO, CORTE_MESMO };
+static int corteBarrado(int origem, int destino, int corte);
 static int qualidadeDaRecuperacao(int i);
 static int mantemAtual(int destino);
+// Sob verTrava. A perda e contra a original; na rede lenta vale a que toca.
+static int perdaRedeLenta(int perda, int i) {
+  if (perda < 0) return perda;
+  if (mantemAtual(i)) return FONTEFALHA_SEM_PERDA;
+  return perda == FONTEFALHA_SEM_PERDA ? FONTEFALHA_MENOR : perda;
+}
 static int trocaCurtaCompativel(int origem, int destino);
 // Não classificar listas grandes nem cortar a fila da política na UI.
 #define PREVIA_CURTA_MAX 64
@@ -377,6 +390,9 @@ static int recarregarFontePode(void) {
       recarregarFonteContexto == player_recarregar_contexto();
 }
 static char contexto[320];
+// AVISO na linha do contexto: frase inteira, sem nome na frente nem sufixos.
+// 0 nao e; 1 posto; 2 ja aberto (a abertura seguinte o limpa).
+static int folhaAviso;
 // O ALVO DA LISTA — issue #101. Ver a nota longa em streams.h: `alvoPedido` e
 // o carimbo do proximo pedido e `alvoLista` o da lista que esta em memoria.
 // 64 e o mesmo tamanho que app.c usa para montar "tt1234567:99:99" e para os
@@ -969,7 +985,10 @@ int stream_automatico_excluir_irmas(int indice) {
   pthread_mutex_unlock(&verTrava);
   return k;
 }
-void stream_folha_contexto(const char *s) { snprintf(contexto, sizeof contexto, "%s", s ? s : ""); }
+void stream_folha_contexto(const char *s) { folhaAviso = 0; snprintf(contexto, sizeof contexto, "%s", s ? s : ""); }
+static int aberta;
+// Com a folha ja aberta, esta e a abertura do aviso.
+void stream_folha_aviso(const char *s) { stream_folha_contexto(s); folhaAviso = contexto[0] ? 1 + !!aberta : 0; }
 int stream_folha_recarregar(void) { int r = recarregar; recarregar = 0; return r; }
 
 static int aberta = 0, foco = 0, escolha = -1;
@@ -3138,7 +3157,7 @@ int stream_automatico_recusar_arquivo(int indice, int sim) {
   pthread_mutex_unlock(&verTrava);
   return k;
 }
-static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, int origemCurta,
+static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, int origemCurta, int corte,
                                 FonteFalhaCandidata **saida, Stream **fontes, int *quantidade, int *totalFontes) {
   int total, nf = 0, pref = -1, livres = 0;
   int *ordem = NULL, *fila = NULL, *rk = NULL;
@@ -3203,7 +3222,9 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
         // Após erro real a qualidade menor continua na fila, depois das
         // que não perdem nada. Só outro episódio ou outro arquivo sai.
         int perda = perdaNaRecuperacao(atual, i);
-        if (perda < 0) excl[q] = 1; else nivel[q] = (signed char)perda;
+        // -2 = rede lenta: quem nao mantem a que toca vai depois das que mantem.
+        if (origemCurta == -2) perda = perdaRedeLenta(perda, i);
+        if (perda < 0 || corteBarrado(atual, i, corte)) excl[q] = 1; else nivel[q] = (signed char)perda;
       }
     }
     rk[q] = fonteregra_ordem_rank(s->provedor);
@@ -3253,7 +3274,7 @@ fim:
 }
 static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteFalhaCandidata **saida,
                            Stream **fontes, int *quantidade, int *totalFontes) {
-  return falhaCandidatasPedido(geracao, escolhida, primeira, -1, saida, fontes, quantidade, totalFontes);
+  return falhaCandidatasPedido(geracao, escolhida, primeira, -1, CORTE_AJUSTE, saida, fontes, quantidade, totalFontes);
 }
 static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx) {
   int mudou;
@@ -3264,7 +3285,7 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
   return mudou;
 }
 // Preview the same policy without consuming a route or interrupting playback.
-enum { PREVIA_QUALQUER, PREVIA_CURTA, PREVIA_MESMA, PREVIA_SAIDA };
+enum { PREVIA_QUALQUER, PREVIA_CURTA, PREVIA_MESMA, PREVIA_SAIDA, PREVIA_MESMO_CORTE };
 // O sinal de rede lenta fica ligado até o fim da abertura e a tela pergunta a
 // cada quadro. A mesma negativa vale por um segundo. Só o fio de desenho usa.
 static struct { int ha, origem; unsigned geracao; Uint32 quando; } negouMesma;
@@ -3296,8 +3317,9 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int m
   int nc = 0, tem = 0;
   sessaoFiltroTemporario(copia);
   // Um filme que ainda toca nao da lugar a um arquivo que parece outra obra.
-  if (modo != PREVIA_SAIDA) fontefalha_sem_ultimo_recurso(copia, 1);
-  if (falhaCandidatasPedido(geracao, -1, 0, origem, &c, NULL, &nc, NULL)) {
+  if (modo != PREVIA_SAIDA && modo != PREVIA_MESMO_CORTE) fontefalha_sem_ultimo_recurso(copia, 1);
+  int corte = modo == PREVIA_SAIDA ? CORTE_SOLTO : modo == PREVIA_MESMO_CORTE ? CORTE_MESMO : CORTE_AJUSTE;
+  if (falhaCandidatasPedido(geracao, -1, 0, modo == PREVIA_MESMA ? -2 : origem, corte, &c, NULL, &nc, NULL)) {
     // addons_estado() pode publicar uma lista. Na UI, só observar a coleta.
     int completa = !prazoCurto || !addons_busca_parcial || !addons_busca_parcial();
     tem = fontefalha_proxima(copia, c, nc, completa, &rota) == FONTEFALHA_PROXIMA;
@@ -3315,7 +3337,8 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int m
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
   return previaDaFalha(sessao, geracao, PREVIA_QUALQUER);
 }
-// A fonte atual já não serve: o arquivo adiado também conta como saída.
+// A fonte atual já não serve: o arquivo adiado também conta como saída, e outro
+// corte também, porque dali sai a pergunta (stream_resta_outro_corte).
 int stream_falha_tem_saida(const FonteFalhaSessao *sessao, unsigned geracao) {
   return previaDaFalha(sessao, geracao, PREVIA_SAIDA);
 }
@@ -3345,11 +3368,11 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
   if (servico) *servico = FONTEFALHA_DIRETA;
   if (url && tam) url[0] = 0;
   int nfFontes = 0;
-  if (!sessao || !url || !tam || origemCurta < -1 || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
+  if (!sessao || !url || !tam || origemCurta < -2 || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
   if (fontefalha_lista_parcial(sessao) && fontefalha_tentativas(sessao)) return FONTEFALHA_ESPERAR;
   sessaoFiltroTemporario(sessao);
   if (!falhaCandidatasPedido(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
-                             origemCurta, &c, &fontes, &nc, &nfFontes)) return FONTEFALHA_FIM;
+                             origemCurta, CORTE_AJUSTE, &c, &fontes, &nc, &nfFontes)) return FONTEFALHA_FIM;
   // O atalho "1 candidata" vale so para a PRIMEIRA verificacao da escolha a
   // dedo: depois que ela falha, o failover tem de ver a fila inteira —
   // cortar de novo aqui sempre devolvia FIM sem consultar as alternativas.
@@ -4751,7 +4774,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       // anterior. A fonte que falhou continua sendo a referência da troca.
       if (mot == MOT_FICA && retomando) {
         int perda = perdaNaRecuperacao(atual, i);
-        if (perda < 0) mot = MOT_EXCLUIDA; else nivel[q] = (signed char)perda;
+        if (perda < 0 || corteBarrado(atual, i, CORTE_AJUSTE)) mot = MOT_EXCLUIDA; else nivel[q] = (signed char)perda;
       }
       excl[q] = (unsigned char)(mot != MOT_FICA);
       motivos[mot]++;
@@ -5433,8 +5456,8 @@ static int recuperaMelhor(int i, int j) {
   int a = grupoDe(i), b = grupoDe(j);
   return a != b ? a < b : qualidadeDaRecuperacao(i) > qualidadeDaRecuperacao(j);
 }
-static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, int curta) {
-  if (curta && (atualIdx < 0 || atualIdx >= n || atualIdx != atual)) return -1;
+static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, int curta, int corte) {
+  if (curta == 1 && (atualIdx < 0 || atualIdx >= n || atualIdx != atual)) return -1;
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
   // na ordem do addon. Falhas anteriores ja estao excluidas nesta lista.
   // Depois de um erro real, a que mantém a qualidade vem primeiro. Sem ela
@@ -5443,11 +5466,14 @@ static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, in
   for (int k = 0; k < n; k++) {
     int i = ORD(k);
     if (i == atualIdx || foraDoAutoComFiltro(i, filtro) || grupoDe(i) < 0) continue;
-    if (curta) {
+    if (curta == 1) {
       if (trocaCurtaCompativel(atualIdx, i)) return i;
       continue;
     }
+    if (atualIdx == atual && corteBarrado(atual, i, corte)) continue;
     int perda = atualIdx == atual ? perdaNaRecuperacao(atualIdx, i) : FONTEFALHA_SEM_PERDA;
+    // curta 2 = rede lenta: a que mantem a que toca vem antes das outras.
+    if (curta == 2) perda = perdaRedeLenta(perda, i);
     if (perda == FONTEFALHA_SEM_PERDA) return i;
     if (perda < 0 || perda > menorPerda) continue;
     if (perda < menorPerda || recuperaMelhor(i, melhor)) { melhor = i; menorPerda = perda; }
@@ -5460,7 +5486,7 @@ int stream_proxima_sem_perda(int origem) {
   FonteFiltroConfig filtro;
   fontefalha_filtro(&filtro);
   pthread_mutex_lock(&verTrava);
-  int ok = n <= PREVIA_CURTA_MAX && proximaVODComFiltro(origem, &filtro, 1) >= 0;
+  int ok = n <= PREVIA_CURTA_MAX && proximaVODComFiltro(origem, &filtro, 1, CORTE_AJUSTE) >= 0;
   pthread_mutex_unlock(&verTrava);
   return ok;
 }
@@ -5469,7 +5495,7 @@ int stream_proxima_mesma(int origem) {
   pthread_mutex_lock(&verTrava);
   unsigned geracao = listaGeracao;
   if (mesmaNegadaAgora(origem, geracao)) { pthread_mutex_unlock(&verTrava); return 0; }
-  int i = origem == atual ? proximaVODComFiltro(origem, NULL, 0) : -1;
+  int i = origem == atual ? proximaVODComFiltro(origem, NULL, 2, CORTE_AJUSTE) : -1;
   int ok = i >= 0 && mantemAtual(i);
   pthread_mutex_unlock(&verTrava);
   return mesmaResposta(ok, origem, geracao);
@@ -5481,7 +5507,7 @@ int stream_incompativel(int i) {
   pthread_mutex_unlock(&verTrava);
   return r;
 }
-static int proximaVODSemTrava(int atualIdx) { return proximaVODComFiltro(atualIdx, NULL, 0); }
+static int proximaVODSemTrava(int atualIdx) { return proximaVODComFiltro(atualIdx, NULL, 0, CORTE_AJUSTE); }
 // Um link com token muda de URL a cada consulta: vale a identidade do arquivo,
 // a mesma regra de stream_vod_renovar.
 static int mesmoArquivoGuardado(const Stream *g, const Stream *s) {
@@ -5542,6 +5568,30 @@ int stream_proxima_vod(int atualIdx) {
   pthread_mutex_unlock(&verTrava);
   return i;
 }
+// So resta outro corte para a fonte que falhou? Repete a fila real, primeiro so
+// com o mesmo corte e depois sem o veto. Nada e reservado nem conferido.
+static int restaNaFilaComum(unsigned geracao, int atualIdx) {
+  pthread_mutex_lock(&verTrava);
+  int resta = geracao == listaGeracao && proximaVODComFiltro(atualIdx, NULL, 0, CORTE_MESMO) < 0 &&
+              proximaVODComFiltro(atualIdx, NULL, 0, CORTE_SOLTO) >= 0;
+  pthread_mutex_unlock(&verTrava);
+  return resta;
+}
+int stream_resta_outro_corte(const FonteFalhaSessao *sessao, unsigned geracao, int atualIdx) {
+  if (atualIdx < 0 || atualIdx != atual || (addons_busca_parcial && addons_busca_parcial())) return 0;
+  if (sessao) return !previaDaFalha(sessao, geracao, PREVIA_MESMO_CORTE) && previaDaFalha(sessao, geracao, PREVIA_SAIDA);
+  return restaNaFilaComum(geracao, atualIdx);
+}
+int stream_outro_corte_por_ora(unsigned geracao, int atualIdx) {
+  return atualIdx >= 0 && atualIdx == atual && addons_busca_parcial && addons_busca_parcial() &&
+         restaNaFilaComum(geracao, atualIdx);
+}
+int stream_troca_de_corte(int origem, int destino) {
+  pthread_mutex_lock(&verTrava);
+  int r = destino >= 0 && destino < n && corteBarrado(origem, destino, CORTE_MESMO);
+  pthread_mutex_unlock(&verTrava);
+  return r;
+}
 int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas,
                                        uint64_t sessao, unsigned geracao) {
   return stream_verificar_proxima_vod_pedido(atualIdx, tentativas, conferidas, sessao,
@@ -5561,12 +5611,12 @@ int stream_verificar_proxima_vod_pedido(int atualIdx, int tentativas, int *confe
     if (pedidoVODCancelado(&c)) break;
     pthread_mutex_lock(&verTrava);
     if (!nv_perfil_fonte_atual(c.sessao) || listaGeracao != c.geracao) c.abortou = 1;
-    i = c.abortou ? -1 : proximaVODComFiltro(atualIdx, &c.filtro, curta);
+    i = c.abortou ? -1 : proximaVODComFiltro(atualIdx, &c.filtro, curta, CORTE_AJUSTE);
     pthread_mutex_unlock(&verTrava);
     if (i < 0 || pedidoVODCancelado(&c)) break;
     if (conferidas) (*conferidas)++;
     if (verificarOuParar(i, &c)) {
-      if (c.abortou || (curta && !stream_troca_sem_perda(geracao, atualIdx, i)) ||
+      if (c.abortou || (curta == 1 && !stream_troca_sem_perda(geracao, atualIdx, i)) ||
           pedidoVODCancelado(&c)) return -1;
       return i;
     }
@@ -8171,6 +8221,9 @@ void stream_folha_abrir(void) {
   audioDiagEmitido = 0;
   filtroServidor=-1;
   canaisFolha=0;fontescanais_limpar();
+  // O aviso vale uma abertura: reaberta, volta a linha de sempre.
+  if (folhaAviso == 2) stream_folha_contexto("");
+  else if (folhaAviso) folhaAviso = 2;
   // A busca nova pode estar na fila enquanto a lista ainda e do episodio
   // anterior. A folha fica vazia ate chegarem fontes do alvo pedido (#513).
   if (alvoPedido[0] && n > 0 && !stream_lista_do_alvo(alvoPedido))
@@ -10637,7 +10690,8 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
       }
       if (fonTv()) {
         static char tit[420];
-        snprintf(tit, sizeof tit, "%s%s%s", i18n("Fontes"), contexto[0] ? "  \xc2\xb7  " : "", contexto);
+        snprintf(tit, sizeof tit, "%s%s%s", i18n("Fontes"), contexto[0] && !folhaAviso ? "  \xc2\xb7  " : "",
+                 folhaAviso ? "" : contexto);
         p.direita = tit; p.insetEsq = 0; p.semFim = 1;
       }
       p.semSombra = 1;
@@ -11263,7 +11317,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   if (ajuda) ajudaUlt = ajuda;
   float ajF = foco_vivo(&ajudaUlt, 0, ajuda != NULL);
   float ajA = anim * anim_clamp(ajF * 2.0f - 1.0f, 0.0f, 1.0f), ctA = anim * anim_clamp(1.0f - ajF * 2.0f, 0.0f, 1.0f);
-  if (nv) { if (ajuda) ajudaNv = ajuda; }
+  if (nv) ajudaNv = ajuda ? ajuda : folhaAviso ? contexto : NULL;
   else if (polida) {
     // VOD Guia (BUAiF): titulo em y 42, subtitulo em y 92, abas em 129 e controles em 191.
     // F10 sala: titulo em y 45, subtitulo em y 86, abas em 122 e controles em 184.
@@ -11280,13 +11334,13 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       float cr, cg, cb, ca; streamsTok(NV_C_GLASS_FG_66, &cr, &cg, &cb, &ca);
       char linha[420];
       // F11-13: "Severance · T1:E4 · The You You Are"; o contexto do player traz so o episodio.
-      if (vodF11 && nomeFolha[0] && contexto[0] && !strstr(contexto, nomeFolha))
+      if (vodF11 && !folhaAviso && nomeFolha[0] && contexto[0] && !strstr(contexto, nomeFolha))
         snprintf(linha, sizeof linha, "%s \xc2\xb7 %s", nomeFolha, contexto);
       else snprintf(linha, sizeof linha, "%s", contexto[0] ? contexto : vodF11 && nomeFolha[0] ? nomeFolha : i18n("Fontes"));
       TxtLinha lc = txt_linha_corta(TXT_PAPEL_CAPTION, linha,
                                     (int)(cr*255), (int)(cg*255), (int)(cb*255), 255, 696.0f);
       txt_desenhar_alpha(lc, lx, subY, ca * anim);
-      if (complemento[0] && lc.w + 20.0f < 696.0f) {
+      if (complemento[0] && !folhaAviso && lc.w + 20.0f < 696.0f) {
         float px = lx + lc.w + 8.0f, cy = subY + lc.h * 0.5f;
         streamsCorTok((GfxRect){ px, cy - 2.0f, 4.0f, 4.0f }, 0.5f, NV_C_GLASS_FG_38, anim);
         streamsTok(NV_C_GLASS_FG_55, &cr, &cg, &cb, &ca);
@@ -11303,11 +11357,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         if (tit[0] && extrairEpAlvo(&t, &e)) snprintf(sub, sizeof sub, "%s \xc2\xb7 T%d:E%d", tit, t, e);
         else if (tit[0]) snprintf(sub, sizeof sub, "%s", tit);
       }
-      if (f10) {
+      if (f10 && !folhaAviso) {
         size_t sl = strlen(sub);
         snprintf(sub + sl, sizeof sub - sl, "%s%s", sl ? " \xc2\xb7 " : "", i18n("antes de tocar"));
       }
-      if (n > 0 && addons_ocupado()) {
+      if (n > 0 && addons_ocupado() && !folhaAviso) {
         size_t sl = strlen(sub);
         snprintf(sub + sl, sizeof sub - sl, "%s%s", sl ? " \xc2\xb7 " : "", i18n("Buscando mais fontes…"));
       }
@@ -11319,7 +11373,12 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   } else {
     if (ajA > .002f && ajudaUlt) cbTextoVivo(&ajudaTxt, TXT_HERO_META, i18n(ajudaUlt), 0xA0A09EFFu, tx, oy+70, rw-FOLHA_TXT, 0, ajA);
     if (ctA > .002f) { float cw = 0, ch = 0;
-      if (contexto[0] || folhaFone()) {
+      if (folhaAviso) {
+        // Folha classica: em caixa alta o kicker passaria da folha. Duas
+        // linhas no mesmo lugar, parando antes da capsula do relogio.
+        txt_bloco(TXT_PAPEL_CAPTION, contexto, 170,170,168, tx, oy+54, 560.0f, 20.0f, ctA, 2);
+        cw = 560.0f; ch = 18.0f;
+      } else if (contexto[0] || folhaFone()) {
         // Kicker do Glass UI: 15/700 em caixa alta espacada, cinza 45%.
         cw = plrui_kicker(contexto[0] ? contexto : i18n("Fontes"),tx,oy+74,243,242,239,ctA*.45f) + 22.0f; ch = 18.0f;
       }
@@ -12278,6 +12337,26 @@ static int perdaNaRecuperacao(int origem, int destino) {
   return playcontinuidade_mesma_versao(ref, nova) ? FONTEFALHA_MENOR : FONTEFALHA_OUTRA_VERSAO;
 }
 
+// Outro corte pode entrar sozinho? Na sala, "Perguntar" segue como sempre foi: a
+// pergunta de uma pessoa nao segura as outras.
+static int outroCorteLivre(void) {
+  int v = ajustes_outro_corte ? ajustes_outro_corte() : OUTRO_CORTE_AUTOMATICO;
+  return v == OUTRO_CORTE_AUTOMATICO || (v == OUTRO_CORTE_PERGUNTAR && juntos_no_player && juntos_no_player());
+}
+// Sob verTrava. Vale o corte guardado na continuidade. O mesmo arquivo em outro
+// servico e o mesmo corte, e outro idioma nao entra na conta.
+static int corteVetado(int origem, int destino) {
+  if (origem < 0 || origem >= n || destino == origem) return 0;
+  const Stream *a = &lista[origem], *b = &lista[destino];
+  if (a->filtro.naoVod || b->filtro.naoVod) return 0;
+  if (a->infoHash[0] && a->fileIdx >= 0 && a->fileIdx == b->fileIdx && !strcasecmp(a->infoHash, b->infoHash)) return 0;
+  const char *ref = origem == atual ? continuidade.corte : corteDe(a), *novo = corteDe(b);
+  return ref && novo && strcmp(ref, novo);
+}
+static int corteBarrado(int origem, int destino, int corte) {
+  return corte != CORTE_SOLTO && corteVetado(origem, destino) && (corte == CORTE_MESMO || !outroCorteLivre());
+}
+
 // Montagem declarada dos dois lados. IMAX e Remastered são selos, e um corte
 // declarado só de um lado não equivale ao Theatrical implícito de corteDe.
 static int mesmaMontagem(const Stream *a, const Stream *b) {
@@ -12408,7 +12487,8 @@ static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int niv
     l->ok = (unsigned char)farolAlternativa(i);
     // Uma linha inelegível não ocupa o lugar de uma compatível depois do
     // limite do snapshot. O menu manual conserva todas as alternativas.
-    if (nivel >= 0 && !ehAtual && (!l->ok || perdaNaRecuperacao(atual, i) != nivel)) {
+    if (nivel >= 0 && !ehAtual && (!l->ok || perdaNaRecuperacao(atual, i) != nivel ||
+                                    corteBarrado(atual, i, CORTE_AJUSTE))) {
       q--;
       continue;
     }

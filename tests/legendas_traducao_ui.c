@@ -16,7 +16,13 @@ static void (*abrirTrad)(void);
 
 void legendasui_abrir_segunda(void) { lista = 2; }
 void legendasui_abrir_todas(void) { lista = 1; }
-void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void)) { resumir = s; abrirTrad = a; }
+void legendasui_abrir_todas_base(void) { lista = 1; }
+static void (*agendarTrad)(void);
+static void (*cancelarTrad)(void);
+void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void), void (*g)(void), void (*x)(void)) { resumir = s; abrirTrad = a; agendarTrad = g; cancelarTrad = x; }
+// As bases da traducao so existem na bancada quando o teste as liga.
+static int basesOferecidas;
+int legendasui_base_traducao_oferecida(void) { return basesOferecidas; }
 uint64_t legenda2_sessao(void) { return sessao; }
 uint64_t perfis_identidade_geracao(void) { return identidade; }
 static IaLegTradStats progresso;
@@ -138,6 +144,87 @@ int main(void) {
   disponibilidade = IALEGTRAD_OCUPADA;
   entrar(); assert(trPagina == TR_OCUPADA);
   botao(1); assert(!trPagina && lista == 2 && !traducoes && !paradas);
+
+  // Escolha da faixa-base (#1538): agendada na lista, a traducao espera as
+  // falas existirem — nada de pagina "escolha em ingles" nem de geracao
+  // fechando a folha antes da hora.
+  assert(agendarTrad && cancelarTrad);
+  geral = 1; falas = 1; intervalo = 0;
+  disponibilidade = IALEGTRAD_SEM_FAIXA;
+  agendarTrad();
+  { int antes = traducoes;
+    trBasePendenteQuadro();                 // embutida em extracao / addon baixando
+    assert(traducoes == antes && !trPagina);
+    trBasePendenteQuadro();
+    assert(traducoes == antes && !trPagina);
+    disponibilidade = IALEGTRAD_DISPONIVEL; // as falas chegaram
+    trBasePendenteQuadro();
+    // Consentimento nunca nasce fora da tela: o fluxo e o da folha — sessao
+    // ja autorizada traduz de verdade, senao abriria a pagina de permissao.
+    assert(disponibilidade == IALEGTRAD_ATIVA && traducoes == antes + 1);
+    assert(!trBasePendenteVivo()); }
+  // Falas chegam sem consentimento de falas: a folha abre na permissao
+  // (TR_FALAS) e nada traduz — o P1 antigo concederia por fora.
+  disponibilidade = IALEGTRAD_SEM_FAIXA;
+  falas = 0; trPagina = 0;
+  agendarTrad();
+  { int antes = traducoes;
+    disponibilidade = IALEGTRAD_DISPONIVEL;
+    trBasePendenteQuadro();
+    assert(traducoes == antes && trPagina == TR_FALAS && !trBasePendenteVivo());
+    trPagina = 0; falas = 1; disponibilidade = IALEGTRAD_SEM_FAIXA; }
+  // Uma falha da base consome o pedido sem traduzir: abre a pagina de falha.
+  agendarTrad();
+  { int antes = traducoes;
+    trPagina = 0;
+    disponibilidade = IALEGTRAD_FALHA;
+    trBasePendenteQuadro();
+    assert(traducoes == antes && !trBasePendenteVivo() && trPagina == TR_FALHA);
+    trPagina = 0; }
+  // Com a folha de traducao ja aberta o pedido nao se consome.
+  agendarTrad();
+  { int antes = traducoes;
+    trPagina = TR_ORIGINAL;
+    disponibilidade = IALEGTRAD_DISPONIVEL;
+    trBasePendenteQuadro();
+    assert(traducoes == antes && trBasePendenteVivo());
+    trPagina = 0;
+    cancelarTrad(); assert(!trBasePendenteVivo());
+    disponibilidade = IALEGTRAD_SEM_FAIXA; }
+  // Fechar a folha (ou sair da coluna) cancela: nada dispara minutos depois.
+  disponibilidade = IALEGTRAD_SEM_FAIXA;
+  agendarTrad();
+  { int abertaAntes = aberta, modoAntes = modo;
+    aberta = 0;
+    trBasePendenteQuadro();
+    assert(!trBasePendenteVivo());
+    aberta = abertaAntes; modo = modoAntes; }
+  // Estouro da espera tambem cancela.
+  agendarTrad();
+  { Uint32 agora = fakeTicks;
+    fakeTicks = agora + TR_BASE_ESPERA_MS + 1;
+    trBasePendenteQuadro();
+    assert(!trBasePendenteVivo());
+    fakeTicks = agora; }
+  // O OK do hub sem base leva a lista de escolha, nao a pagina vazia.
+  // (O hub e o caminho da TV; na de toque a linha chama o callback direto.)
+#ifndef NV_TOUCH_UI
+  {
+    lista = 0;
+    basesOferecidas = 1;
+    disponibilidade = IALEGTRAD_SEM_FAIXA;
+    trPagina = 0;
+    hubAbrir(1);
+    for (int n = 0; n < HB_MAX && hub.foco != HI_TRAD; n++) tecla(SDLK_DOWN);
+    assert(hub.foco == HI_TRAD);
+    tecla(SDLK_RETURN);
+    assert(!trPagina && lista == 1);
+    basesOferecidas = 0;
+    faixas_abrir_em(1); }
+#endif
+  // Repor o cenario da suite: o pedido da base ja foi consumido nos testes.
+  traducoes = 0; paradas = 0; falas = 0; geral = 0;
+  disponibilidade = IALEGTRAD_OCUPADA;
   assert(disponibilidade == IALEGTRAD_OCUPADA);
 
   disponibilidade = IALEGTRAD_INDISPONIVEL;

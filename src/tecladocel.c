@@ -504,8 +504,12 @@ static int montar(void *folha, int id) {
   tfPronta(f, TC_H);
   return 1;
 }
+static int conectado(void) {
+  char n[COMP_NOME_MAX] = "";
+  return coPode() && coPares(n, sizeof n) > 0;
+}
 void tecladocel_ligar(void) {
-  static const TecladoCel T = { pode, abrir, evento, atualizar, montar, recebeu, soltar };
+  static const TecladoCel T = { pode, abrir, evento, atualizar, montar, recebeu, soltar, conectado };
   teclado_ligar_celular(&T);
 }
 #ifdef NV_TESTE_TECLADOCEL

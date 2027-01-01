@@ -25,6 +25,7 @@ static double retomarPct;
 static int epT, epE, retomarPerguntado, saindo, pediuSair;
 static int durFonteCurta, durFonteForaCache, durFonteManter;
 static int durDivDialogo, durDivBotao, durDivAvaliada;
+static void outroCorteZerar(void) {}
 static Uint32 durFonteSkipEm;
 static struct { int ativo, t, e; } retomarTroca;
 static void farolTentativaIniciar(void) {}
@@ -46,6 +47,9 @@ static int escolherLegendaPrebusca(const char *const *idi, int n) { (void)idi; (
 int mkvass_prebuscar(const char *url, MkvassEscolher escolher, double frac) {
   (void)url; (void)escolher; (void)frac; return 0;
 }
+static char pfUrl[1];   // ponto pela legenda: desligado aqui
+static void pfSair(void) {}
+static void pfEntrar(const char *url) { (void)url; }
 #include "fonte.h"
 static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;

@@ -16,6 +16,7 @@ assert 'playTime.start' in part[:155]
 part=part[:part.index('\n#else\n      retomadaAplicada=1;')]
 path='''
 static void ialegtrad_invalidar(void) { }
+#define playinicio_salto(p) ((void)0)
 '''+func('buscarConfirmado')+'\n'+func('buscarPontoSalvo')+'''
 static void doPlayer(double retomarSeg, int retomadaNaPreparacao) {
   double retomarFonteSeg = -1.0, retomarPct = 0.0, d = 1800.0;

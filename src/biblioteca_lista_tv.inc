@@ -42,36 +42,12 @@ static float bibListaCascata(int degrau, Uint32 agora) {
   return bibListaEaseOut(ms / 450.0f);
 }
 
-static void bibListaDesenharFundoUrl(const char *url, float escala, float a) {
-  if (!url || !url[0] || a <= 0.004f) return;
-  GLuint tex = tex_obter_larg_qualquer(url, 480);
-  if (!tex) return;
-  float w = NV_TELA_W * escala, h = NV_TELA_H * escala;
-  GfxRect r = { (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h };
-  gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect(r, tex, GFX_ARTE_M6, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, a);
-  gfx_tex_aspect_atual = 0.0f;
-}
-
+static void bibGradeFundoTv(Uint32 agora);
 static void bibListaFundoTv(Uint32 agora) {
   CatItem tmp;
   const CatItem *ci = bibListaItemFoco(&tmp);
-  if (!ci) return;
-  bibListaPrevSincronizar(ci, agora);
-  float ms = bibReduzido() ? 1200.0f : (float)(agora - bibLstPrev.trocouEm);
-  float op = bibListaEaseOut(ms / 450.0f);
-  float esc = bibReduzido() ? 1.0f : anim_mistura(1.04f, 1.0f, bibListaEaseOut(ms / 1200.0f));
-  if (bibLstPrev.arteAnt[0] && op < 0.995f)
-    bibListaDesenharFundoUrl(bibLstPrev.arteAnt, 1.0f, (1.0f - op) * 0.65f);
-  bibListaDesenharFundoUrl(bibLstPrev.arte, esc, op * 0.65f);
-  // Véu direcional da prancha: esquerda 94% -> 88% (38%) -> 55% (60%) -> 62% direita + base 70%
-  { static const float posH[4] = { 0.0f, 0.38f, 0.60f, 1.0f };
-    unsigned corH[4] = { bibCorAlpha(NV_C_GLASS_BG, 0.94f), bibCorAlpha(NV_C_GLASS_BG, 0.88f),
-                         bibCorAlpha(NV_C_GLASS_BG, 0.55f), bibCorAlpha(NV_C_GLASS_BG, 0.62f) };
-    gfx_degrade((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 1, 4, posH, corH); }
-  { static const float posV[2] = { 0.60f, 1.0f };
-    unsigned corV[2] = { bibCorAlpha(NV_C_GLASS_BG, 0.0f), bibCorAlpha(NV_C_GLASS_BG, 0.70f) };
-    gfx_degrade((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 2, posV, corV); }
+  if (ci) bibListaPrevSincronizar(ci, agora);
+  bibGradeFundoTv(agora);
 }
 
 static void bibListaTerminaAs(int minRestantes, char *dst, size_t n) {
@@ -185,13 +161,13 @@ static void bibListaPreviaTv(Uint32 agora) {
   if (!ci) return;
   bibListaPrevSincronizar(ci, agora);
 
-  const float px = 936.0f, py = 178.0f, pw = 880.0f;
+  const float px = 936.0f, py = 242.0f, pw = 880.0f;
   float ms = bibReduzido() ? 1200.0f : (float)(agora - bibLstPrev.trocouEm);
 
-  // d=0: Cartaz 312x468 (assenta 1,035 -> 1 em 900 ms) + sessão na borda do cartaz
+  // d=0: Cartaz 268x402 (assenta 1,035 -> 1 em 900 ms) abaixo da barra de filtros + sessão na borda
   { float a0 = bibListaCascata(0, agora);
     float esc = bibReduzido() ? 1.0f : anim_mistura(1.035f, 1.0f, bibListaEaseOut(ms / 900.0f));
-    GfxRect po = { px, py + 8.0f, 312.0f, 468.0f };
+    GfxRect po = { px, py + 4.0f, 268.0f, 402.0f };
     float rp = ajustes_raio_poster_px();
     const char *arte = NULL;
     GLuint tex = bibPoster(ci, 400.0f, &arte);
@@ -228,8 +204,8 @@ static void bibListaPreviaTv(Uint32 agora) {
     }
   }
 
-  // Coluna direita da prévia (x = 936 + 344 = 1280, w = 536)
-  float tx = px + 344.0f, tw = pw - 344.0f, cy = py + 6.0f;
+  // Coluna direita da prévia (x = 936 + 298 = 1234, w = 582)
+  float tx = px + 298.0f, tw = pw - 298.0f, cy = py + 2.0f;
 
   // d=0: Eyebrow (tipo · meta)
   { float a0 = bibListaCascata(0, agora);
@@ -304,9 +280,9 @@ static void bibListaPreviaTv(Uint32 agora) {
         k[nf] = i18n("Fontes"); v[nf] = fnt; nf++;
       } }
     float colW = (tw - 24.0f) * 0.5f;
-    for (int i = 0; i < nf && cy + (float)(i / 2) * 56.0f < py + 476.0f; i++) {
+    for (int i = 0; i < nf && cy + (float)(i / 2) * 52.0f < py + 412.0f; i++) {
       float fx = tx + (float)(i % 2) * (colW + 24.0f);
-      float fy = cy + (float)(i / 2) * 56.0f;
+      float fy = cy + (float)(i / 2) * 52.0f;
       char ku[64];
       idioma_maiusc_em(ajustes_idioma(), ku, sizeof ku, k[i]);
       txt_tracking(TXT_PAPEL_MIN, ku, GFX_TOK_BYTES(NV_C_GLASS_FG_55), fx, fy, 0.65f * a4, 1.0f);
@@ -314,9 +290,9 @@ static void bibListaPreviaTv(Uint32 agora) {
       txt_desenhar_alpha(vl, fx, fy + 20.0f, a4);
     } }
 
-  // d=4: Faixa de sessão abaixo do cartaz (y = 686, fio 12% em cima, sem caixa)
+  // d=4: Faixa de sessão abaixo do cartaz (fio 12% em cima, sem caixa)
   { float a4 = bibListaCascata(4, agora);
-    float sy = py + 508.0f;
+    float sy = py + 428.0f;
     gfx_cor((GfxRect){ px, sy, pw, 1.0f }, 0.0f, 1.0f, 1.0f, 1.0f, 0.12f * a4);
     sy += 24.0f;
 
@@ -369,7 +345,7 @@ static void bibListaPreviaTv(Uint32 agora) {
   // d=5: "Mais da sua lista" (até 5 cartazes reais da lista filtrada atual)
   if (nCelulas > 1) {
     float a5 = bibListaCascata(5, agora);
-    float my = py + 678.0f;
+    float my = py + 558.0f;
     TxtLinha h4 = txt_linha_bruta(TXT_VOD_20B, i18n("Mais da sua lista"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     txt_desenhar_alpha(h4, px, my, a5);
     int focoIdx = celulaEmFoco(), mostrados = 0;

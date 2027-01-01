@@ -376,6 +376,7 @@ static const char *uxSinonimos(int op) {
     case AJ_HERO_TRAILER_ESPERA: return "trailer trailers espera tempo demora atraso";
     case AJ_LEG_FORCADA: return "legenda forcada forcadas forced letreiros placas audio idioma automatica subtitle so os letreiros quando o audio ja e no seu idioma";
     case AJ_LEG_TEMPORARIA: return "legenda temporaria sozinha automatica mudo mutar silenciar sem som voltar segundos o que ele disse rewind mute subtitle";
+    case AJ_OUTRO_CORTE: return "corte versao estendida cinema diretor edicao outra fonte falha perguntar automatico manual cut extended edition";
     case AJ_TRAD_FLUXO: return "traduzir traducao fluxo episodio inteiro posicao atual cota quota gemini legenda ia subtitle translate";
     case AJ_LEG_ASS_PESO: return "legenda ass ssa anime estilo libass styled subtitles karaoke placas efeitos travando lenta pesada texto simples nitidez";
     case AJ_ABRIR_TOCANDO: return "abrir tocando ligou tocou minha noite canal pessoal autoplay iniciar reproduzindo tv linear zapping";
@@ -502,7 +503,7 @@ static const char *uxCaminhoAntigo(int op) {
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS:
     case AJ_DIARIO_NUVEM:
       return "Contas e serviços";
-    case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_PRIORIDADE: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
+    case AJ_OUTRO_CORTE: case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_PRIORIDADE: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
     case AJ_FONTE_GRUPO: case AJ_FONTE_GRUPO_SESSOES:
     case AJ_LINK_REUSAR: case AJ_LINK_PRAZO:
     case AJ_FONTE_HDR: case AJ_FONTE_PRAZO: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_TAM_MAX: case AJ_TAM_MIN:

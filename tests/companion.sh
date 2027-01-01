@@ -147,6 +147,11 @@ echo "[1/6] Pure CompMotor unit tests (no SDL, no network)"
   -o "$TMP/test_motor"
 "$TMP/test_motor"
 
+"$CC" "${CFLAGS[@]}" -DCOMP_MOTOR_PURO -Isrc -I"$TMP" \
+  src/companion.c src/js.c src/jsw.c src/corviva.c tests/companion_acento.c \
+  -lm -o "$TMP/test_acento"
+"$TMP/test_acento"
+
 echo "[2/6] Compile check src/companion.c WITHOUT NV_REC_URL"
 "$CC" "${CFLAGS[@]}" -Isrc -I"$TMP" -c src/companion.c -o "$TMP/comp_no_url.o"
 

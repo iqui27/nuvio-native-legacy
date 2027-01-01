@@ -73,5 +73,107 @@ int main(void) {
   playinicio_fechar(&p, 80070, 0);
   playinicio_abrir(&p, 90000, 1, 1);
   playinicio_fechar(&p, 90001, 0);
+
+  // PRIMEIRO MINUTO (ids 6 a 9). Duas travas curtas e 60 s de avanco.
+  playinicio_abrir(&p, 100000, 1, 1);
+  playinicio_carga(&p, 100100);
+  playinicio_parada(&p, 100150);   // antes do quadro e espera, nao trava
+  assert(!p.travado && !playinicio_observando(&p) && playinicio_quadro(&p, 100200));
+  assert(!playinicio_avanco(&p, 101000, 1));
+  playinicio_parada(&p, 102000);
+  playinicio_parada(&p, 102100);
+  assert(!playinicio_avanco(&p, 102400, 1));
+  playinicio_parada(&p, 103000);
+  for (int i = 1; i <= 57; ++i) assert(!playinicio_avanco(&p, 103200 + i*1000, 1));
+  assert(!p.minutoFeito && playinicio_observando(&p));
+  assert(!playinicio_avanco(&p, 170000, 1) && p.minutoFeito && !p.estavel);
+  playinicio_parada(&p, 171000);
+  assert(!p.travado);
+  playinicio_fechar(&p, 172000, 0);
+  // Estavel aos 30 s, erro aos 45 s e a carga de recuperacao.
+  playinicio_abrir(&p, 200000, 1, 1);
+  playinicio_carga(&p, 200100);
+  assert(playinicio_quadro(&p, 200200));
+  for (int i = 1; i <= 29; ++i) assert(!playinicio_avanco(&p, 200200 + i*1000, 1));
+  assert(playinicio_avanco(&p, 230200, 1));
+  for (int i = 31; i <= 45; ++i) assert(!playinicio_avanco(&p, 200200 + i*1000, 1));
+  assert(!playinicio_falha(&p, 245300) && !playinicio_falha(&p, 245301) && !p.falha);
+  playinicio_carga(&p, 246000);
+  assert(p.tentativa == 1 && p.quadro && p.carga == 200100);
+  playinicio_parada(&p, 247000);   // a espera da nova carga nao e trava
+  assert(!p.travado && !playinicio_avanco(&p, 248000, 1));
+  playinicio_parada(&p, 249000);
+  assert(p.travado && !p.interrompido);
+  assert(!playinicio_avanco(&p, 250000, 1));
+  playinicio_fechar(&p, 251000, 0);
+  // Pausa/salto, dialogo e fundo cortam a trava aberta sem linha de fim.
+  playinicio_abrir(&p, 300000, 1, 1);
+  playinicio_carga(&p, 300100);
+  assert(playinicio_quadro(&p, 300200));
+  playinicio_parada(&p, 301000);
+  playinicio_trava_corte(&p);
+  assert(!playinicio_avanco(&p, 340000, 1));
+  playinicio_parada(&p, 341000);
+  playinicio_dialogo(&p, 342000, "dialogo_duracao");
+  assert(!p.travado);
+  playinicio_parada(&p, 343000);
+  playinicio_fundo(&p, 344000);
+  assert(!p.travado && !playinicio_avanco(&p, 345000, 1));
+  playinicio_fechar(&p, 346000, 0);
+  // Saiu aos 40 s: o minuto fica desconhecido.
+  playinicio_abrir(&p, 400000, 1, 1);
+  playinicio_carga(&p, 400100);
+  assert(playinicio_quadro(&p, 400200));
+  for (int i = 1; i <= 40; ++i) playinicio_avanco(&p, 400200 + i*1000, 1);
+  playinicio_fechar(&p, 440300, 0);
+
+  // Carga nova sem quadro (aviso do provedor) ou com erro nao soma no minuto.
+  playinicio_abrir(&p, 500000, 1, 1);
+  playinicio_carga(&p, 500100);
+  assert(playinicio_quadro(&p, 500200));
+  for (int i = 1; i <= 20; ++i) playinicio_avanco(&p, 500200 + i*1000, 1);
+  playinicio_carga(&p, 521000);
+  for (int i = 1; i <= 60; ++i) assert(!playinicio_avanco(&p, 521000 + i*1000, 1));
+  assert(!p.minutoFeito && p.minuto == 20);
+  playinicio_falha(&p, 582000);
+  assert(!playinicio_avanco(&p, 583000, 1) && p.minuto == 20);
+  playinicio_carga(&p, 584000);
+  assert(playinicio_quadro(&p, 584500));
+  for (int i = 1; i <= 29; ++i) assert(!playinicio_avanco(&p, 584500 + i*1000, 1));
+  assert(playinicio_avanco(&p, 614500, 1));
+  // Rede lenta nao e erro; depois de um erro de verdade o buffer nao e trava.
+  p.lenta = 1;
+  playinicio_falha(&p, 615000);
+  playinicio_falha(&p, 615100);
+  playinicio_parada(&p, 615200);
+  assert(!p.travado && p.erroTardio);
+  // A fonte voltou a andar: a proxima parada conta. A do salto, nao.
+  assert(!playinicio_avanco(&p, 616000, 1) && !p.erroTardio);
+  playinicio_salto(&p);
+  playinicio_parada(&p, 616500);
+  assert(!p.travado && !playinicio_avanco(&p, 617000, 1));
+  playinicio_parada(&p, 617500);
+  assert(p.travado && !playinicio_avanco(&p, 618000, 1));
+  for (int i = 1; i <= 7; ++i) playinicio_avanco(&p, 618000 + i*1000, 1);
+  assert(p.minutoFeito);
+  playinicio_fechar(&p, 626000, 0);
+
+  // Quadro retido pela conferencia do provedor: 'fundo' e 'sala' o descartam,
+  // como o dialogo, e o quadro sai com a data de depois.
+  for (int sala = 0; sala < 2; ++sala) {
+    playinicio_abrir(&p, 700000, 1, 1);
+    playinicio_carga(&p, 700100);
+    p.conferindo = 1;
+    assert(!playinicio_imagem(&p, 700200, 2) && p.sinal == 2);
+    if (sala) playinicio_sala(&p, 700300); else playinicio_fundo(&p, 700300);
+    assert(!p.sinal && !p.sinalEm);
+    // A segunda saida da mesma carga tambem descarta, sem repetir a linha.
+    assert(!playinicio_imagem(&p, 701000, 2) && p.sinal == 2);
+    if (sala) playinicio_sala(&p, 701100); else playinicio_fundo(&p, 701100);
+    assert(!p.sinal && !p.sinalEm);
+    p.conferindo = 0;
+    assert(playinicio_imagem(&p, 705000, 2) && p.sinalEm == 705000);
+    playinicio_fechar(&p, 706000, 0);
+  }
   return 0;
 }

@@ -48,6 +48,9 @@ static int addons_motivo_vazio_dica(char *m, size_t n, const char **dica) {
   return addons_motivo_vazio(m, n) ? vazioTipo : 0;
 }
 static PlayEtapa addons_etapa_vazio(void) { return PE_LIMITE; }
+typedef unsigned Uint32;
+static Uint32 cartaoSemResposta;
+#define SDL_GetTicks() 1u
 #include "recorte.inc"
 
 static void canal(const char *id, const char *nome, int naPrevia) {

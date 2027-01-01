@@ -169,7 +169,7 @@ int atividade_envia(void) { return recomenda_ativo() && permitido > 0; }
 // Os cabecalhos sao os de recomenda.c (recomenda_cabecalhos): Authorization,
 // X-Nuvio-Auth e, num perfil que nao e o principal, X-Nuvio-Perfil — sem este o
 // evento cairia na pessoa do perfil principal. 0 = sem identidade ainda.
-static char fioAut[3200], fioVia[32], fioPerfil[48], fioUrl[600];
+static char fioAut[NV_AUT_TAM], fioVia[32], fioPerfil[48], fioUrl[600];
 static int identidade(const char **cab) {
   return recomenda_cabecalhos(cab, fioAut, sizeof fioAut, fioVia, sizeof fioVia,
                               fioPerfil, sizeof fioPerfil);

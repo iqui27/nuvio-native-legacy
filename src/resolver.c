@@ -560,14 +560,18 @@ static const char *corpo_farol(const FarolRegra *r, int acaoF) {
 
 // O cartao do que o motor decidiu: as duas linhas da regra e os botoes das
 // acoes efetivas.
+extern __attribute__((weak)) void player_farol_frases(const FarolRegra *r, const char **l1, const char **l2);
 static void farol_painel(const FarolRegra *r) {
   pAcheou = 1;
   pFarol = 1;
   snprintf(pMarca, sizeof pMarca, "%s", i18n(FT_A_CAUSA_ENCONTRADA));
-  snprintf(pTitulo, sizeof pTitulo, "%s", i18n(r->l1));
   pPrimF = acao_efetiva(r, &pPrim);
   pSecF = acao_secundaria(r, pPrimF, &pSec);
-  snprintf(pCorpo, sizeof pCorpo, "%s", i18n(corpo_farol(r, pPrimF)));
+  const char *l1 = r->l1, *l2 = corpo_farol(r, pPrimF), *corrigida = l2;
+  if (player_farol_frases) player_farol_frases(r, &l1, &corrigida);
+  if (pPrimF == r->acao) l2 = corrigida;
+  snprintf(pTitulo, sizeof pTitulo, "%s", i18n(l1));
+  snprintf(pCorpo, sizeof pCorpo, "%s", i18n(l2));
 }
 
 // Monta o painel da direita da fase 1 a partir do resultado.

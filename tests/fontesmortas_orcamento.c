@@ -11,6 +11,9 @@
 #define stream_folha_item teste_stream_folha_item
 #include "../src/app.c"
 #include "stub_m3u.h"
+#ifndef TROCA_FONTE_APP
+#include "stub_outro_corte.h"
+#endif
 #include <assert.h>
 #include <unistd.h>
 #include "addonmodo.h"
@@ -31,7 +34,11 @@
 static int falhaReal;
 int player_fonte_falhou(void) { return falhaReal; }
 float player_posicao_seg(void) { return 0; }
+#ifdef TROCA_FONTE_APP
+void player_registrar_erro_farol_silencioso(void) {}   // o Sense olha e nao tem regra
+#else
 void player_registrar_erro_farol_silencioso(void) { foraDoCenario(__func__); }
+#endif
 static int loteParcial, buscaParcial, voltar, vencerAoDecidir;
 static int antecipadaTocou, mudouIdentidade, paradas, conferindo;
 int video_falhou(void) { return 0; }
@@ -104,7 +111,8 @@ void p2pmotor_parar_fundo(void) {}
 
 void prepararOrcamento(int falhas);
 int totalSondas(void);
-int ajustes_fonte_repor(void) { return 2; }
+static int reporVezes = 2;
+int ajustes_fonte_repor(void) { return reporVezes; }
 int ajustes_dolby_atmos(void) { return 0; }
 int ajustes_dolby_vision(void) { return 0; }
 int ajustes_dv_mkv(void) { return 0; }
@@ -123,9 +131,12 @@ StreamfitClasse streamfit_classificar(const StreamfitFoto *f, const char *u,
     uint64_t b, double d, StreamfitResultado *s) {
   (void)f; (void)u; (void)b; (void)d; (void)s; return 0;
 }
+#ifdef TROCA_FONTE_APP
+static int primeiraLista;
+#endif
 int ajustes_fonte_primeira(void) {
 #ifdef TROCA_FONTE_APP
-  return 0; // Mesma política da matriz troca_fonte.
+  return primeiraLista; // Zero: mesma política da matriz troca_fonte.
 #else
   return !loteParcial;
 #endif
@@ -236,7 +247,8 @@ int xtream_e_id(const char *s) { (void)s; return 0; }
 int stalker_e_id(const char *s) { (void)s; return 0; }
 int stalker_resolver(const char *s, char *u, unsigned n) { (void)s; (void)u; (void)n; return 0; }
 int player_indice(void) { return -1; }
-const CatItem *cat_item(int i) { (void)i; return NULL; }
+static const CatItem *filmeTeste;
+const CatItem *cat_item(int i) { (void)i; return filmeTeste; }
 int detail_indice(void) { return -1; }
 #ifndef TROCA_FONTE_APP
 void player_voltar_a_esperar(void) { paradas++; }

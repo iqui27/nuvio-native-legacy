@@ -16,6 +16,9 @@ static double POS = 409.641;
 static int comVideo = 1, pausaPessoa = 0;
 static unsigned SDL_GetTicks(void) { return T; }
 static PlayInicio inicioPlay;
+static int duracaoReal = 1;
+static double duracaoSeg = 1800;
+#include "parada.inc"
 static unsigned loadEm = 1, bufferMs;
 static int scrubbing, retomarDialogo, durDivDialogo, retomadaAplicada = 1;
 static int tocando, buscaAtiva, pausaConfirmada;
@@ -101,7 +104,7 @@ int main(int argc, char **argv) {
   }
 
   // A primeira reserva não pode virar uma parada durante pausa ou diálogo.
-  inicioPlay = (PlayInicio){.ativo = 1, .tentativa = 1, .quadro = 1};
+  inicioPlay = (PlayInicio){.ativo = 1, .tentativa = 1, .quadro = 1, .primeiro = 1};
   bufferMs = 250;
   int *bloqueios[] = { &pausaPessoa, &scrubbing, &retomarDialogo, &durDivDialogo,
                        &buscaAtiva, &pausaConfirmada };
@@ -133,7 +136,14 @@ int main(int argc, char **argv) {
   T += 16;
   quadro();
   fflush(stdout);
-  assert(linhas(cam) == 3); // Só um evento [play-qoe] de parada.
+  // Uma "parada" e uma "trava" (primeiro minuto), uma vez so cada.
+  assert(linhas(cam) == 4 && inicioPlay.travado);
+  // A pausa corta a trava sem linha de fim.
+  pausaPessoa = 1;
+  T += 16;
+  quadro();
+  fflush(stdout);
+  assert(!inicioPlay.travado && linhas(cam) == 4);
   fclose(out);
   return 0;
 }

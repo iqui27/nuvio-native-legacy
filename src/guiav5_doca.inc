@@ -1539,7 +1539,7 @@ static int gd_cart_rolar(const PonteiroRolagem *e){
         int maxoff=gv_match>4?gv_match-4:0,ns=gv_off-passos;
         if(ns<0)ns=0;else if(ns>maxoff)ns=maxoff;
         if(ns==gv_off){gd_cart_wheel=0;return 1;}
-        gv_off=ns;gv_snap_force=1;gv_snapshot();
+        gv_off=ns;gv_snapshot_mover();
       }
       return 1;
     }

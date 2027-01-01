@@ -97,6 +97,7 @@ void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int m
 #define TECLADO_F06_CHARS_MAX 500
 void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
                        const char *alfabeto, const char *inicial);
+void teclado_ancora(GfxRect r);
 // Opt-in apos abrir: impoe teto em codepoints UTF-8 (0 = modo legado em bytes),
 // respeitando sempre o teto fisico de TECLADO_LONGO (2047 bytes).
 void teclado_limite_caracteres(int maxChars);
@@ -200,6 +201,7 @@ typedef struct {
   int  (*montar)(void *folha, int id);
   int  (*recebeu)(void);      // 1 = a folha mostra o que chegou; o teclado nao conclui sozinho
   void (*fechou)(void);
+  int  (*conectado)(void);    // 1 = celular pareado/conectado pronto para abrir direto sem teclado na tela
 } TecladoCel;
 void teclado_ligar_celular(const TecladoCel *c);
 void teclado_folha_salvar(void);   // conclui com o que esta no campo

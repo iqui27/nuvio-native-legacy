@@ -19,18 +19,22 @@ static int scrubToque, scrubTocava, scrubPassos, vooAtivo, tocando, mkvSoltas;
 static double scrubInicio, vooAlvo;
 static Uint32 vooRetryEm, fundoAlvoEm;
 static double fundoAlvoTela = -1.0;
+static int pfSegurando;   // ponto pela legenda: desligado aqui
+static __attribute__((unused)) void pfCancelar(void) {}
 static int ehCanal(void) { return 0; }
 static int video_tpk_fundo(double alvo) { (void)alvo; return 1; }
 static void mkvfix_memoria_soltar(const char *porque) { (void)porque; mkvSoltas++; }
 #endif
 #define playinicio_fundo(m, t) ((void)0)   // medicao do play, fora deste teste
+static int amostras;
+static void inicioEsperaSemQuadro(void) { amostras++; }
 #include "player_ciclo.h"
 
 static void evento(Uint32 tipo, int naSala, int continuaAberto) {
   aberto = comVideo = 1;
   sala = naSala;
   posSeg = 0;
-  duracoes = soltas = canceladas = 0;
+  duracoes = soltas = canceladas = amostras = 0;
 #ifdef NV_TPK
   mkvSoltas = 0;
 #endif
@@ -41,6 +45,7 @@ static void evento(Uint32 tipo, int naSala, int continuaAberto) {
   }
   // Progresso gravado e memoria solta nos dois casos.
   assert(posSeg == 42.0f && duracoes == 1 && soltas == 1 && canceladas == 1);
+  assert(amostras == (tipo != SDL_APP_LOWMEMORY));   // so a saida do app solta a medicao
 #ifdef NV_TPK
   assert(mkvSoltas == (tipo == SDL_APP_LOWMEMORY));
 #endif

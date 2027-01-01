@@ -25,12 +25,13 @@ vod = pegar(app,r'^static void tentarProximaFonteVOD\(void\) \{.*?^\}')
 travada = '\n'.join(pegar(app,r'^static int %s\(void\) \{.*?^\}' % n) for n in ('travadaTemProxima','travadaPedeTroca'))
 prazo = pegar(app,r'^#define VOD_FONTE_BUFFER_MS [^\n]+')
 pump = pegar(video,r'^  \{ Uint32 pend = bufferandoFimPend;.*?^    \} \}')
-qoe = pegar(player,r'^      unsigned agora = SDL_GetTicks\(\), buf = video_bufferando_ms\(\);.*?playinicio_parada\(&inicioPlay, agora\);')
+qoe = pegar(player,r'^      unsigned agora = SDL_GetTicks\(\), buf = video_bufferando_ms\(\);.*?inicioParada\(agora\);')
+parada = pegar(player,r'^static void inicioParada\(Uint32 agora\) \{.*?^\}')
 assert 'ms <= VOD_FONTE_BUFFER_MS' in travada and 'motivo = 3;' in vod
 assert 'BUFFERANDO_SEEK_FOLGA_MS' in pump and 'medirParada' in qoe
 (tmp/"consumidores.inc").write_text(
     prazo+'\n'+travada+'\n'+vod+'\nstatic void bombearFolga(void) {\n'+pump+
-    '\n}\nstatic void marcarEspera(void) {\n'+qoe+'\n}\n')
+    '\n}\n'+parada+'\nstatic void marcarEspera(void) {\n'+qoe+'\n}\n')
 PY
 read -r -a sdl <<< "$(pkg-config --cflags --libs sdl2)"
 flags=()

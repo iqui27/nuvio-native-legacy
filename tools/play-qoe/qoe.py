@@ -27,12 +27,14 @@ COBERTURA = ("dialogos_ativos", "esperas_ativas")
 SINAIS = {"confirmado", "estimado"}
 PREPAROS = {"preparo", "preparando"}
 DECISOES = {"parcial", "coleta"}
+# O que ainda pode sair depois de "estavel", ate o primeiro minuto.
+MINUTO = {"trava", "destrava", "minuto", "erro_tardio", "carga_tardia", "fundo"}
 FINS = {"fim", "fim_curto", "fim_sem_quadro", "fim_erro"}
 EVENTOS = ENTRADAS | PREPAROS | DECISOES | SINAIS | FINS | ALVOS | MOTIVOS | SAIDAS | CLASSES | {
     "esperas_ativas", "erro_desfeito", "fundo", "folha", "sala", "cancelado",
-    "pedido", "dialogos_ativos", "pergunta", "dialogo_duracao",
+    "pedido", "dialogos_ativos", "pergunta", "dialogo_duracao", "dialogo_outro_corte",
     "carga", "quadro", "novo_quadro", "erro", "parada", "estavel"
-}
+} | MINUTO
 META_DIRETA = "imagem_2s_estavel_30s_sem_troca_sem_intervencao"
 
 
@@ -44,6 +46,7 @@ class Pedido:
     dialogos_ativos: bool = False
     pergunta: bool = False
     dialogo_duracao: bool = False
+    dialogo_outro_corte: bool = False
     decisao: Optional[int] = None
     parcial: bool = False
     primeira_carga: Optional[int] = None
@@ -76,10 +79,17 @@ class Pedido:
     motivos: list = field(default_factory=list)
     trocas_ms: list = field(default_factory=list)
     classes: list = field(default_factory=list)
+    minuto: bool = False
+    trava_em: Optional[int] = None
+    travas: int = 0
+    travas_fundo: int = 0
+    travas_ms: list = field(default_factory=list)
+    erros_tardios: int = 0
+    cargas_tardias: int = 0
 
     @property
     def com_intervencao(self):
-        return self.pergunta or self.dialogo_duracao or self.folha or self.sala
+        return self.pergunta or self.dialogo_duracao or self.dialogo_outro_corte or self.folha or self.sala
 
     @property
     def sem_intervencao(self):
@@ -89,16 +99,24 @@ class Pedido:
                 (self.estavel or bool(self.fim)))
 
     @property
+    def minuto_limpo(self):
+        return self.minuto and not self.travas and not self.travas_fundo
+
+    @property
     def coberto(self):
         return all(getattr(self, marca) for marca in COBERTURA)
 
     def evento(self, nome, tentativa, ms, carga_ms):
         # Perder uma carga ou um quadro compromete a atribuição de tempo à fonte.
-        if self.estavel and nome != "fim" and nome not in SAIDAS:
+        if self.estavel and nome != "fim" and nome not in SAIDAS | MINUTO:
             return False
         if ms < self.ultimo_ms or tentativa != self.tentativas + (nome == "carga"):
             return False
         self.ultimo_ms = ms
+        # Carga, erro ou interrupcao da pessoa deixam a trava sem duracao.
+        if nome in ("carga", "carga_tardia", "erro", "erro_tardio", "fundo",
+                    "pergunta", "dialogo_duracao"):
+            self.trava_em = None
         if nome == "carga":
             self.tentativas = tentativa
             self.carga = ms
@@ -133,6 +151,28 @@ class Pedido:
             self.fundo_atual = True
             if self.quadro is None:
                 self.fundo_antes = True
+        elif nome in ("trava", "destrava", "minuto"):
+            if not self.quadro_atual or self.erro_atual or self.minuto:
+                return False
+            if nome == "minuto":
+                self.minuto = True
+            elif nome == "destrava":
+                if self.trava_em is None:
+                    return False
+                if not self.fundo_atual:
+                    self.travas_ms.append(ms - self.trava_em)
+                self.trava_em = None
+            elif self.fundo_atual:
+                self.travas_fundo += 1
+                self.trava_em = ms
+            else:
+                # Outra trava sem "destrava": a anterior foi cortada no player.
+                self.travas += 1
+                self.trava_em = ms
+        elif nome == "erro_tardio":
+            self.erros_tardios += 1
+        elif nome == "carga_tardia":
+            self.cargas_tardias += 1
         elif nome in MOTIVOS:
             self.motivo, self.motivo_ms = nome, ms
         elif nome in SAIDAS:
@@ -143,6 +183,8 @@ class Pedido:
             self.pergunta = True
         elif nome == "dialogo_duracao":
             self.dialogo_duracao = True
+        elif nome == "dialogo_outro_corte":
+            self.dialogo_outro_corte = True
         elif nome in SINAIS and self.quadro is None and tentativa:
             # A marca precede o quadro. Só tem valor se o quadro vier nesta carga.
             self.sinal = nome
@@ -291,8 +333,21 @@ def resumir(pedidos):
         "com_nova_carga": sum(p.tentativas > 1 for p in pedidos),
         "cargas_extras": sum(max(0, p.tentativas - 1) for p in pedidos),
         "com_parada": sum(p.parada for p in pedidos),
+        # Quem saiu antes do minuto sem travar nao entra: nem sucesso nem falha.
+        # Nem quem so travou depois do segundo plano: ali nao prova nada.
+        "minuto_sem_trava": taxa(sum(p.minuto_limpo for p in pedidos),
+                                 sum(p.minuto_limpo or p.travas > 0 for p in pedidos)),
+        "minuto_desconhecido": sum(p.quadro is not None and not p.minuto_limpo and not p.travas
+                                   for p in pedidos),
+        "com_trava": sum(p.travas > 0 for p in pedidos),
+        "travas": sum(p.travas for p in pedidos),
+        "travas_apos_fundo": sum(p.travas_fundo for p in pedidos),
+        "trava_ms": percentis(v for p in pedidos for v in p.travas_ms),
+        "erros_tardios": sum(p.erros_tardios for p in pedidos),
+        "cargas_tardias": sum(p.cargas_tardias for p in pedidos),
         "com_pergunta": sum(p.pergunta for p in pedidos),
         "com_dialogo_duracao": sum(p.dialogo_duracao for p in pedidos),
+        "com_dialogo_outro_corte": sum(p.dialogo_outro_corte for p in pedidos),
         "com_intervencao": com,
         "sem_intervencao": sem,
         "intervencao_desconhecida": len(pedidos) - com - sem,
@@ -364,7 +419,8 @@ def imprimir_resumo(r):
           "após quadro {erro_apos_quadro}, com parada {com_parada}".format(**r))
     print("  Com pergunta {com_pergunta}, primeiros quadros confirmados {quadro_confirmado}, "
           "estimados {quadro_estimado}, sem marca {quadro_sem_marca}".format(**r))
-    print("  Com alerta de duração {com_dialogo_duracao}, com intervenção {com_intervencao}, "
+    print("  Com alerta de duração {com_dialogo_duracao}, pergunta de outro corte {com_dialogo_outro_corte}, "
+          "com intervenção {com_intervencao}, "
           "sem intervenção {sem_intervencao}, desconhecida {intervencao_desconhecida}".format(**r))
     print("  Nova carga em {com_nova_carga} pedidos, cargas extras {cargas_extras}, "
           "decisões parciais {decisoes_parciais}".format(**r))
@@ -372,17 +428,20 @@ def imprimir_resumo(r):
           "cancelados {cancelados}".format(**r))
     print("  Segundo plano antes do quadro {com_fundo_antes_do_quadro}, parada após "
           "fundo {com_parada_apos_fundo}, erros desfeitos {erros_desfeitos}".format(**r))
+    print("  Primeiro minuto: desconhecido {minuto_desconhecido}, com trava {com_trava}, "
+          "travas {travas} (após fundo {travas_apos_fundo}), erros tardios {erros_tardios}, "
+          "cargas tardias {cargas_tardias}".format(**r))
     for rotulo, chave in (("Cargas extras por motivo", "cargas_por_motivo"),
                           ("Erros por classe", "erros_por_classe"), ("Saídas", "saidas")):
         if r[chave]:
             print("  %s: %s" % (rotulo, ", ".join("%s %d" % par for par in r[chave].items())))
-    for chave in ("imagem_2s", "estavel_30s_sem_troca", "imagem_2s_estavel_30s_sem_troca", META_DIRETA):
+    for chave in ("minuto_sem_trava", "imagem_2s", "estavel_30s_sem_troca", "imagem_2s_estavel_30s_sem_troca", META_DIRETA):
         t = r[chave]
         pct = "—" if t["pct"] is None else "%.2f%%" % t["pct"]
         print("  %-32s %d/%d  %s" % (chave, t["n"], t["base"], pct))
     print("  %-21s %7s %7s %7s %7s" % ("Tempos em ms", "n", "p50", "p90", "p95"))
     for chave in ("pedido_decisao_ms", "pedido_carga_ms", "carga_quadro_ms", "pedido_quadro_ms",
-                  "troca_quadro_ms"):
+                  "troca_quadro_ms", "trava_ms"):
         p = r[chave]
         valores = [str(p[k]) if p[k] is not None else "—" for k in ("n", "p50", "p90", "p95")]
         print("  %-21s %7s %7s %7s %7s" % (chave, *valores))

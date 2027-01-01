@@ -275,6 +275,7 @@ int miniatura_tv_capitulo_jpg(int i, unsigned char **jpg, int *n);   // miniatur
 #include "perfis.h"
 #include "sessao.h"
 #include "legref.h"    // cabecalhos da fonte na leitura da referencia
+#include "pontofalas.h" // o ponto pela legenda na troca de fonte
 #include "legsync.h"   // F05 AutoSync: lifecycle + offset (hunks marcados F05)
 #include "progresso.h"
 #include "fontevolta.h"
@@ -712,7 +713,9 @@ static int manterPlay;
 // So medicao: duracao do arquivo que saiu numa troca, para a linha de diferenca.
 // Nova: outra fonte ja foi entregue; Mesma: a reabertura repete o arquivo.
 static double durTrocaSeg;
-static int durTrocaNova, durTrocaMesma;
+// Fonte: indice que saiu; o reparo do som pode reabrir esse mesmo indice.
+static int durTrocaNova, durTrocaMesma, durTrocaReparo, durTrocaFonte = -1;
+static int pfMesma;      // a proxima abertura e a do mesmo arquivo (link renovado)
 static void inicioEntrada(PlrEntrada entrada, Uint32 agora);
 void player_inicio_pedido(Uint32 inicio, PlrEntrada entrada, int preparado, int emCurso) {
   pedidoPlay = (PedidoPlay){ inicio, 1, entrada, preparado, emCurso };
@@ -744,6 +747,9 @@ void player_inicio_folha(void) {
 }
 void player_inicio_motivo(PlayMotivo m) {
   durTrocaMesma = m == PM_REPETE || m == PM_INTERNET;
+  durTrocaReparo = m == PM_REPARO;
+  inicioPlay.lenta = m == PM_LENTA;
+  pfMesma = durTrocaMesma;
   playinicio_marca(&inicioPlay, SDL_GetTicks(), playmotivo_evento(m));
 }
 void player_inicio_conferencia(int conferindo) {
@@ -761,6 +767,10 @@ static void inicioDialogo(const char *evento) {
   // velocidade da rota deve descartar esta carga até a próxima abertura.
   playhistorico_abrir(NULL, NULL);
   playinicio_dialogo(&inicioPlay, SDL_GetTicks(), evento);
+}
+// Fundo e sala antes do quadro: o tempo de espera nao e da rota.
+static void inicioEsperaSemQuadro(void) {
+  if (inicioPlay.ativo && !inicioPlay.quadro) playhistorico_abrir(NULL, NULL);
 }
 static int prontoAnel;        // FE_PRONTO: um por abertura; rearma no FE_ABRIR.
 // MEDIDA DO RETOMAR (05/10): desde player_abrir ate o pronto e ate o primeiro
@@ -1261,6 +1271,18 @@ static double retomarFonteSeg = -1.0;
 // Vale ate uma fonte aplicar a retomada ou a sessao acabar.
 static int pontoRecusado;
 static double pontoRecusadoSeg;   // o maior ponto recusado enquanto a guarda vale
+// PONTO PELA LEGENDA (pontofalas.h): desligado de fabrica, liga so com o arquivo
+// "ponto_legenda" na pasta de dados. Desligado, nada abaixo existe.
+static int pfTroca;      // a fonte nova ainda nao teve o ponto resolvido
+static int pfSegurando;  // o video espera pausado pela resposta
+static void pfAbrir(void);
+static void pfEntrar(const char *url);
+static void pfSair(void);
+static void pfFechar(void);
+static int pfPontoPronto(double d);
+static void pfCancelar(void);
+static double pfIntervir(void);
+static void pfPasso(double folga);
 #ifdef NV_SHOT_HOOKS
 // Capturas: o ponto (s) do arquivo que a fonte desta abertura vai buscar (-1 = nenhum).
 double player_shot_retomada_fonte(void) { return retomarFonteSeg; }
@@ -1532,10 +1554,15 @@ static double credAvisadoEm, credAvisadoDur;
 //   durCurtaAvisado/durPassouAvisado   uma linha de log cada, por reproducao.
 static int duracaoReal, durCurtaAvisado, durPassouAvisado;
 static void inicioAvancou(double segundos) {
-  if (!inicioPlay.ativo || !inicioPlay.quadro || inicioPlay.estavel ||
-      inicioPlay.interrompido || !duracaoReal || duracaoSeg < 120.0) return;
+  if (!playinicio_observando(&inicioPlay) || !duracaoReal || duracaoSeg < 120.0) return;
   if (playinicio_avanco(&inicioPlay, SDL_GetTicks(), segundos) && !inicioPlay.desmentido)
     playhistorico_resultado(1);
+}
+// Sem avanco somado (video curto ou sem duracao) a "destrava" nunca viria: so a
+// linha "parada".
+static void inicioParada(Uint32 agora) {
+  if (duracaoReal && duracaoSeg >= 120.0) playinicio_parada(&inicioPlay, agora);
+  else playinicio_parada_aviso(&inicioPlay, agora);
 }
 static int concluiuAgora(double cred);
 static double duracaoCatalogo(void);
@@ -1936,6 +1963,15 @@ static char durFonteAviso[320];
 static int durDivDialogo, durDivBotao, durDivAvaliada;
 static double durDivReal, durDivEsp, durDivPct;
 
+// "So resta outro corte": a fonte falhou, o video esta parado e a fila so tem
+// outro corte. app.c pede e consome a resposta. Botao 0 Automatico, 1 Manual.
+static int outroCorteDialogo, outroCorteBotao, outroCorteResp;
+static float outroCorteAnim;
+static PlrCurvaAnim outroCorteCurva;
+static void outroCorteZerar(void) {
+  outroCorteDialogo = outroCorteResp = 0; outroCorteAnim = 0.0f; outroCorteCurva = (PlrCurvaAnim){0};
+}
+
 // Auto-failover de variantes ao vivo (4K -> FHD -> HD) com trava anti-loop
 #define AV_VAR_HIST 16
 static char avVarTentadas[AV_VAR_HIST][80];
@@ -2003,12 +2039,22 @@ static int erroTemProxima(void) {
 // qualquer nao basta. E o mesmo crivo do executor.
 static int erroTemFonteDaAcao(int acao) {
   if (!erroTemProxima()) return 0;
-  if ((acao != FAROL_A_FONTE_MENOR && acao != FAROL_A_FONTE_SEM_DV && acao != FAROL_A_FONTE_SEM_DTS) ||
+  if ((acao != FAROL_A_FONTE_MENOR && acao != FAROL_A_FONTE_SEM_DV && acao != FAROL_A_FONTE_SEM_DTS &&
+       acao != FAROL_A_FONTE_OUTRO_FORMATO) ||
       !farolacao_fonte_escolher || !stream_farol_fontes) return 1;
   FarolFonteLinha l[FAROL_FONTE_MAX];
   unsigned ger = 0;
   int n = stream_farol_fontes(l, FAROL_FONTE_MAX, &ger);
-  return farolacao_fonte_escolher(acao, l, n, ger) >= 0;
+  int alvo = farolacao_fonte_escolher(acao, l, n, ger);
+  if (alvo < 0 || acao != FAROL_A_FONTE_OUTRO_FORMATO) return alvo >= 0;
+  // A escolha cai no mesmo formato quando nao ha outro: o cartao nao promete isso.
+  const FarolFonteLinha *a = NULL, *c = NULL;
+  for (int i = 0; i < n; i++) {
+    if (l[i].atual) a = &l[i];
+    if (l[i].indice == alvo) c = &l[i];
+  }
+  return !a || !c || c->dv != a->dv || c->hdr != a->hdr || c->av1 != a->av1 ||
+         c->hevc != a->hevc || c->mkv != a->mkv;
 }
 static int erroBotoesN(void) {
   return (erroTemProxima() ? 1 : 0) + (erroFarolAcao != FAROL_A_NENHUMA ? 1 : 0) + 2;
@@ -2267,6 +2313,29 @@ static int erroInternetProvada(void) {
   return rede_saude_resumo && rede_saude_resumo(&falhas, &hosts, NULL, 0, &ha) &&
          !falhas && ha <= ERRO_REDE_OK_MS;
 }
+// Correcoes de frase que o cartao e a tela do Sense (resolver.c) dividem.
+void player_farol_frases(const FarolRegra *r, const char **l1, const char **l2) {
+  if (r->codigo == FAROL_C_REDE_NAO_CHEGA) {
+    if (!erroInternetProvada()) {
+      *l1 = "Sua conexão não chegou até a fonte.";
+      *l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
+    } else if (!(stream_farol_tem_proxima ? stream_farol_tem_proxima()
+                 : stream_proxima_vod && stream_proxima_vod(stream_atual()) >= 0))
+      *l2 = "Abra Fontes para escolher outra opção ou recarregar.";
+  }
+  // Nao ha retomada sozinha quando a internet volta.
+  if (r->codigo == FAROL_C_REDE_FORA)
+    *l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
+  // uMS 100 (generico) e 202 (midia ausente) nao provam problema de formato.
+  if ((r->codigo == FAROL_C_TV_FORMATO || r->codigo == FAROL_C_TV_FORMATO_REPETE) && temUltimoFarol &&
+      (!strcmp(ultimoFarol.cod, "ums_100") || !strcmp(ultimoFarol.cod, "ums_202")))
+    *l1 = "Não foi possível abrir a fonte";
+}
+static int erroAcaoPedeFonte(int acao) {
+  return acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_MENOR ||
+         acao == FAROL_A_FONTE_OUTRO_FORMATO || acao == FAROL_A_FONTE_SEM_DV ||
+         acao == FAROL_A_FONTE_SEM_DTS;
+}
 static void erroCausaDoPlayer(void) {
   erroDicaGeral = 0;
   // Antes dos retornos: a maioria dos cartoes nao chegava a imprimir nada.
@@ -2311,25 +2380,17 @@ static void erroCausaDoPlayer(void) {
                               : "Abra Fontes para escolher outra opção ou recarregar.";
       }
       // Sem a fonte que a acao pede, o cartao nao a promete nem oferece.
-      if ((acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_MENOR ||
-           acao == FAROL_A_FONTE_OUTRO_FORMATO || acao == FAROL_A_FONTE_SEM_DV ||
-           acao == FAROL_A_FONTE_SEM_DTS) && !erroTemFonteDaAcao(acao)) {
-        acao = FAROL_A_NENHUMA;
-        l2 = erroTemProxima() ? "Tente a próxima fonte ou abra Fontes para escolher outro formato."
+      if (erroAcaoPedeFonte(acao) && !erroTemFonteDaAcao(acao)) {
+        // Antes de ficar sem botao, a alternativa da regra.
+        int alt = v->regra->acaoAlt;
+        const char *rot = erroAcaoExecutavel(alt) && farolregra_acao_texto ? farolregra_acao_texto(alt) : NULL;
+        acao = alt != acao && rot && rot[0] && (!erroAcaoPedeFonte(alt) || erroTemFonteDaAcao(alt))
+                 ? alt : FAROL_A_NENHUMA;
+        l2 = acao == FAROL_A_PLAYER_EXTERNO ? FT_L2_PLAYER_EXTERNO
+           : erroTemProxima() ? "Tente a próxima fonte ou abra Fontes para escolher outro formato."
                               : "Abra Fontes para escolher outra opção ou recarregar.";
       }
-      if (v->regra->codigo == FAROL_C_REDE_NAO_CHEGA && !erroInternetProvada()) {
-        l1 = "Sua conexão não chegou até a fonte.";
-        l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
-      }
-      // Nao ha retomada sozinha quando a internet volta.
-      if (v->regra->codigo == FAROL_C_REDE_FORA)
-        l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
-      // uMS 100 (generico) e 202 (midia ausente) nao provam problema de formato.
-      if ((v->regra->codigo == FAROL_C_TV_FORMATO ||
-           v->regra->codigo == FAROL_C_TV_FORMATO_REPETE) && temUltimoFarol &&
-          (!strcmp(ultimoFarol.cod, "ums_100") || !strcmp(ultimoFarol.cod, "ums_202")))
-        l1 = "Não foi possível abrir a fonte";
+      player_farol_frases(v->regra, &l1, &l2);
       snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n(l1));
       snprintf(erroDica, sizeof erroDica, "%s", i18n(l2));
 #ifndef RESOLVER_TESTE
@@ -2689,6 +2750,7 @@ static void erroFonteSemFailover(void) {
   erroBotao = 0;
   erroAnim = 0.0f; erroCurva = (PlrCurvaAnim){0}; erroAnimAtivo = 0;
   retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0; contribDialogo = 0;
+  outroCorteZerar();
   erroFarolAcao = FAROL_A_NENHUMA;
   pedFarolAcao = 0;
   atomic_fetch_add(&erroSondaGer, 1);
@@ -2760,6 +2822,13 @@ void player_erro_fonte_motivo(const char *titulo, const char *dica) {
   else if (!erroDica[0] && baseDica[0]) snprintf(erroDica, sizeof erroDica, "%s", baseDica);
   // Guarda o ultimo erro para o "Resolver um problema" (resolverregra.h): so
   // memoria, nada vai a lugar nenhum sem a pessoa pedir.
+  resolverregra_falha_registrar(RES_T_FONTE, erroTitulo, erroDica, linhaEp, (long)time(NULL));
+}
+// So troca a causa de um cartao ja na tela: foco, entrada e contagem de erros ficam.
+void player_erro_fonte_corrigir(const char *titulo, const char *dica) {
+  if (!erroFonte) return;
+  snprintf(erroTitulo, sizeof erroTitulo, "%s", titulo);
+  snprintf(erroDica, sizeof erroDica, "%s", dica); erroDicaGeral = 0;
   resolverregra_falha_registrar(RES_T_FONTE, erroTitulo, erroDica, linhaEp, (long)time(NULL));
 }
 // O VIDEO NAO ABRIU. Quase sempre e a fonte; mas quando o hub LS2 negou o
@@ -2836,6 +2905,7 @@ static int retomadaPreparada(double alvo) {
 // traducao so no envio do salto ao video, sem remover as falas ja prontas.
 static void buscarConfirmado(double alvo) {
   ialegtrad_invalidar();
+  playinicio_salto(&inicioPlay);   // so medicao
   video_buscar(alvo);
 }
 
@@ -4277,6 +4347,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   durFonteAvisada = durFontePulou = pedProximaFonte = durFonteCurta = durFonteForaCache = 0;
   durFonteAcaoAte = 0; durFonteSkipEm = 0; durFonteManter = 0;
   durDivDialogo = 0; durDivBotao = 0; durDivAvaliada = 0;
+  outroCorteZerar();
   avVarTentadasN = 0; avUrlTentadasN = 0; avFailoverHops = 0;
   avVarAtualId[0] = 0; avVarAtualRot[0] = 0;
   abrindoExp = 0; abrindoT = 0.0f; abrindoDesde = 0; prontoAnel = 0;
@@ -4288,6 +4359,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0;
   confirmacaoTransporteRetida = 0;
   retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; pontoRecusado = 0; baseT = baseE = -1;
+  pfAbrir();
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
   // fonte o rearma por player_recomecar, que app.c repete com a intencao).
   memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
@@ -4348,6 +4420,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
       // provedor). Canais ficam fora: a rota do guia ja define os seus.
       if (!ehCanal()) proxyts_definir_cabecalhos(video_cabecalhos());
       comVideo = video_tocar(fonteDoCanal(proxyts_resolver(u, px, sizeof px)));
+      pfEntrar(url);
     } else comVideo = 0; }
   zerarAssistido();
   mkvass_video_aberto(comVideo);
@@ -4914,8 +4987,15 @@ void player_definir_retomada_fonte(double segundos) {
   if ((aberto || mini) && !ehCanal() && isfinite(segundos) && segundos >= 0.0) {
     retomarFonteSeg = segundos;
     // A fonte do meio que nunca abriu conserva a ultima duracao conhecida.
-    if (duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; }
+    if (duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; durTrocaFonte = stream_atual(); }
   }
+}
+// Reabertura pelo Sense: a guarda da fonte curta atravessa o player_abrir.
+double player_ponto_recusado(void) { return pontoRecusado ? pontoRecusadoSeg : 0.0; }
+void player_repor_ponto_recusado(double seg) {
+  if (!(seg > 0.0)) return;
+  pontoRecusadoSeg = seg; pontoRecusado = 1;
+  recomecoArmar();
 }
 double player_retomada_fonte_pendente(void) {
   return (aberto || mini) && !ehCanal() && !retomadaAplicada ? retomarFonteSeg : -1.0;
@@ -4924,6 +5004,13 @@ double player_retomada_fonte_pendente(void) {
 static int recuperacaoTV(void) {
   return aberto && !saindo && !mini && !miniGuia && !ehCanal() && !trocaEpisodio &&
          layout_tv_ativo() && !telefoneui_ativo() && !retomandoFundo();
+}
+
+// Folha, Central, tela do Dolby Vision e guia de add-on passam na frente: ela
+// espera e aparece quando a camada fecha.
+static int outroCorteNaTela(void) {
+  return player_outro_corte_aberta() && !erroFonte && !addonguia_aberto() && !dvtela_visivel() && !central_aberta() &&
+         !stream_folha_aberta() && stream_folha_anim() < 0.05f && !faixas_aberta() && !episodios_aberto();
 }
 
 static int recuperacaoInterrompida(void) {
@@ -4938,7 +5025,7 @@ static int recuperandoNaIlha(void) {
 // Entre parar a fonte e aplicar o ponto na proxima, "tocando" e a intencao
 // da retomada. Uma tecla nao pode pausar um decoder ausente ou trocar o alvo.
 static int recuperacaoSemVideo(void) {
-  return recuperandoNaIlha() && (!comVideo || esperandoFonte || !video_pronto() || !retomadaAplicada);
+  return recuperandoNaIlha() && !pfSegurando && (!comVideo || esperandoFonte || !video_pronto() || !retomadaAplicada);
 }
 
 static int recuperacaoIgnoraTecla(SDL_Keycode k) {
@@ -4966,8 +5053,209 @@ void player_recuperacao_restaurar(PlrRecuperacao espera) {
   if (cine.calado) visivel = 0;
 }
 
+// --- O PONTO PELA LEGENDA ------------------------------------------------------
+static PontoFalas *pfalas;
+static int pfLigado;
+static int pfSaiu;           // a fonte saiu e a proxima ainda nao entrou
+static int pfAnterior;       // a que saiu nem usou o ponto: vale o da anterior
+static int pfSemCasar;       // nao casou: se o ponto nao couber, avisar
+static double pfDur, pfPontoExterna;
+static double pfPosSaida;    // a posicao em que pfPontoExterna foi medido
+static double pfPosInicio;   // a primeira posicao da fonte que toca (-1 = nenhuma)
+static LegendaDocumento *pfExterna;
+static char pfUrl[NV_MEDIA_URL_MAX], pfChave[160];
+
+static void pfSoltarExterna(void) {
+  legenda_documento_liberar(pfExterna); pfExterna = NULL;
+}
+static int buscaEmVoo(void);
+static void pfContinuar(void) {
+  if (!pfSegurando) return;
+  pfSegurando = 0;
+  if (comVideo && !pausaPessoa) { video_pausar(0); tocando = 1; }
+}
+// Outro titulo, episodio, perfil ou conta: nada do que havia vale.
+static void pfContexto(void) {
+  const CatItem *c = item();
+  const char *titulo = !c ? "" : c->imdb[0] ? c->imdb : c->titulo;
+  char ep[48], chave[sizeof pfChave];
+  snprintf(ep, sizeof ep, "%d:%d:%llu", epT, epE, (unsigned long long)perfis_identidade_geracao());
+  snprintf(chave, sizeof chave, "%d|%s|%s", perfis_ativo(), ep, titulo);
+  if (!strcmp(chave, pfChave)) return;
+  snprintf(pfChave, sizeof pfChave, "%s", chave);
+  pontofalas_contexto(pfalas, titulo, ep, perfis_ativo());
+  pfSoltarExterna();
+  pfUrl[0] = 0; pfSaiu = pfTroca = pfSemCasar = 0; pfDur = 0.0;
+  pfContinuar();
+}
+// Motor local (127.0.0.1) ou servidor na rede de casa (base/<hash>/<arquivo>).
+static int pfP2p(const char *url) {
+  if (strstr(url, "://127.0.0.1") || strstr(url, "://localhost")) return 1;
+  const char *b = strrchr(url, '/');
+  if (!b || b - url < 41 || b[-41] != '/' || !b[1] || b[1 + strspn(b + 1, "0123456789")]) return 0;
+  return strspn(b - 40, "0123456789abcdefABCDEF") == 40;
+}
+static unsigned pfCondicoes(const char *url) {
+  unsigned c = 0;
+  if (ehCanal()) c |= PF_CANAL;
+  if (partesAtiva()) c |= PF_PARTES;
+  if (juntos_no_player()) c |= PF_JUNTOS;
+  if (url && xtream_url_limitada(url)) c |= PF_CONEXAO_UNICA;
+  if (url && pfP2p(url)) c |= PF_P2P;
+  if (semRetomada && retomarFonteSeg < 0.0) c |= PF_DO_INICIO;
+  return c;
+}
+static void pfDestruir(void) { pontofalas_destruir(pfalas); pfalas = NULL; }
+// A cada titulo aberto: le a chave.
+static void pfAbrir(void) {
+  char *m = dados_ler("ponto_legenda");
+  pfLigado = m != NULL && legref_disponivel();
+  free(m);
+  pfTroca = pfSegurando = pfSemCasar = pfMesma = 0;
+  if (!pfLigado) { if (pfalas) pfFechar(); return; }
+  if (!pfalas) { pfalas = pontofalas_criar(NULL); if (pfalas) atexit(pfDestruir); else pfLigado = 0; }
+}
+static void pfFechar(void) {
+  if (!pfalas) return;
+  pontofalas_limpar(pfalas);
+  pfSoltarExterna();
+  pfUrl[0] = pfChave[0] = 0; pfSaiu = pfTroca = pfSemCasar = 0;
+}
+// Antes de parar ou fechar a fonte que sai: a duracao e a legenda dela.
+static void pfSair(void) {
+  if (!pfLigado || pfSaiu || !pfUrl[0]) return;
+  pfContexto();
+  if (!pfUrl[0]) return;
+  if (pfSegurando) pontofalas_cancelar(pfalas);
+  pontofalas_fechar_fonte(pfalas);
+  pfAnterior = !retomadaAplicada || !duracaoReal || duracaoSeg <= PLR_AVISO_MAX_S ||
+               (pontoRecusado && posSeg < 30.0f);
+  // Reabrir o mesmo arquivo e cair de novo nao apaga a duracao ja conhecida.
+  if (duracaoReal && duracaoSeg > PLR_AVISO_MAX_S) pfDur = duracaoSeg;
+  if (!pfAnterior && posSeg >= 1.0f) {
+    pfSoltarExterna();
+    pfExterna = legsync_externa_aceita();
+    if (pfExterna) {
+      pfPosSaida = posSeg;
+      int atraso = legsync_offset_ms(player_leg_estilo_efetivo()->atrasoMs);
+      pfPontoExterna = legsync_posicao(posSeg) + atraso / 1000.0;
+      if (!(pfPontoExterna >= 0.0)) pfSoltarExterna();
+    }
+  }
+  pfSaiu = 1; pfTroca = 0;
+}
+// A fonte nova acabou de ir ao pipeline, ja com os cabecalhos dela.
+static void pfEntrar(const char *url) {
+  if (!pfLigado || !url || !*url) return;
+  pfSegurando = 0;   // a espera era da fonte que saiu
+  // Foi para o player externo ou nao abriu: nada a ler nem a comparar.
+  if (!comVideo) { pfFechar(); return; }
+  pfContexto();
+  pfPosInicio = -1.0;
+  // Renovar o link e o mesmo arquivo: a linha continua e nada e lido de novo.
+  int novo = !pfMesma && strcmp(url, pfUrl);
+  pfMesma = 0;
+  if (pfSaiu && novo) {
+    double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : semRetomada ? 0.0 : retomarSeg;
+    unsigned cond = pfCondicoes(url) | pfCondicoes(pfUrl);
+    const char *idioma = ling_legenda();
+    // A fonte que cai pode ter parado de contar antes do ponto que vai voltar.
+    if (pfExterna) {
+      pfPontoExterna += ponto - pfPosSaida;
+      if (fabs(ponto - pfPosSaida) > 60.0 || !(pfPontoExterna >= 0.0)) pfSoltarExterna();
+    }
+    pontofalas_trocar(pfalas, cond | (pfAnterior ? PF_PONTO_DA_ANTERIOR : 0u), ponto, pfDur,
+                      pfExterna, pfPontoExterna);
+    pfExterna = NULL;
+    pontofalas_ler_nova(pfalas, url, idioma && *idioma && strcasecmp(idioma, "none") ? idioma : NULL, cond);
+    pfTroca = 1; pfSemCasar = 0;
+  }
+  if (novo) { pfSoltarExterna(); pfDur = 0.0; }
+  pfSaiu = 0;
+  snprintf(pfUrl, sizeof pfUrl, "%s", url);
+}
+static void pfPasso(double folga) {
+  if (!pfLigado || pfSaiu || !pfUrl[0] || !comVideo) return;
+  pfContexto();
+  if (!pfUrl[0]) return;
+  const char *idioma = ling_legenda();
+  PontoFalasPasso p = {
+    .url = pfUrl, .idioma = idioma && *idioma && strcasecmp(idioma, "none") ? idioma : NULL,
+    .folga = folga,
+    .estavel = retomadaAplicada && video_pronto() && video_tocando() && !video_bufferando_ms(),
+    .buscando = scrubbing || retomandoSalto || buscaEmVoo(),
+    .condicoes = pfCondicoes(pfUrl) };
+  pontofalas_passo(pfalas, &p);
+  // 5 s tocando sem dizer a duracao: nao ha o que comparar.
+  if (pfTroca && pfPosInicio < 0.0 && video_tocando()) pfPosInicio = video_pos();
+  if (pfTroca && video_tocando() && video_duracao() <= 1.0 && video_pos() > pfPosInicio + 5.0) {
+    pontofalas_resolver(pfalas, 0.0);
+    (void)pontofalas_consultar(pfalas);
+    pfTroca = 0;
+  }
+}
+// 1 = o ponto esta decidido e o codigo de sempre pode aplica-lo.
+static int pfPontoPronto(double d) {
+  if (!pfTroca) return 1;
+  if (saindo) return 0;
+  pfContexto();
+  if (!pfTroca) return 1;
+  // A sala abriu no meio da espera: quem manda no ponto agora e ela.
+  if (pfSegurando && pfCondicoes(pfUrl)) { pfCancelar(); pfContinuar(); return 1; }
+#if defined(NV_ANDROID) || defined(NV_TPK) || defined(NV_APPLE_AVPLAYER)
+  // A abertura ainda confirma o ponto: buscar agora disputaria com ela.
+  if (!pfSegurando && retomadaNaPreparacao && video_retomada_inicial_estado() == 0) return 0;
+#endif
+  pontofalas_resolver(pfalas, d);
+  PontoFalasSaida s = pontofalas_consultar(pfalas);
+  if (s.estado == PF_ESPERANDO) {
+    if (!pfSegurando) { pfSegurando = 1; if (comVideo) video_pausar(1); tocando = 0; }
+    return 0;
+  }
+  pfTroca = 0;
+  pfContinuar();
+  pfSemCasar = s.estado == PF_NAO_CASOU;
+  if (s.estado != PF_CASOU) return 1;
+  // E a mesma cena: a guarda de uma fonte curta anterior nao segue valendo.
+  if (pontoRecusado) { pontoRecusado = 0; if (!recomecoPedido) recomeco.ativo = 0; }
+  if (!s.mudou) return 1;
+  // Ponto salvo ainda sem pergunta continua ponto salvo: a pergunta vale.
+  if (retomarFonteSeg >= 0.0 || retomarPerguntado || s.destino <= PLAYER_RETOMAR_MIN_SEG)
+    retomarFonteSeg = s.destino;
+  else retomarSeg = s.destino;
+  retomarPct = 0;
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(NV_APPLE_AVPLAYER) || defined(NV_DESKTOP_MPV)
+  retomadaNaPreparacao = 0;   // o codigo de sempre faz UMA busca
+#endif
+  player_toast_ex(i18n("Continuando da mesma fala"), 4000, "aj_film", PLR_TOM_INFO);
+  return 1;
+}
+static void pfCancelar(void) {
+  if (!pfTroca) return;
+  pontofalas_cancelar(pfalas);
+  pfTroca = 0;
+}
+// A pessoa buscou durante a espera: a busca dela vence. Devolve de onde ela
+// parte (o ponto que ia ser aplicado), ou -1 se nao havia espera.
+static double pfIntervir(void) {
+  pfCancelar();
+  if (!pfSegurando) return -1.0;
+  double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
+  retomadaAplicada = 1;
+  if (video_duracao() > 1.0 && ponto > video_duracao() + 5.0) {
+    // Nao cabe nesta fonte: o progresso salvo fica protegido, como sempre.
+    pontoRecusadoSeg = pontoRecusado ? fmax(pontoRecusadoSeg, ponto) : ponto;
+    pontoRecusado = 1;
+    recomecoArmar();
+    ponto = 0.0;
+  }
+  pfContinuar();
+  return ponto;
+}
+
 void player_definir_fonte(const char *url) {
   if ((!aberto && !mini) || !url || !*url) return;
+  if (pfUrl[0] && strcmp(url, pfUrl)) pfSair();
   farolTentativaIniciar();
   erroTextoZerar();
   if (!travaFonte(url)) return;
@@ -4984,6 +5272,7 @@ void player_definir_fonte(const char *url) {
   durFonteAvisada = pedProximaFonte = durFonteCurta = durFonteForaCache = 0;
   durFonteSkipEm = 0; durFonteManter = 0;
   durDivDialogo = 0; durDivBotao = 0; durDivAvaliada = 0;
+  outroCorteZerar();
   // Fonte nova: a duracao esperada conhecida nao vale mais (mesmo titulo,
   // episodio outro, catalogo pode ter andado).
   durFonteEsperadaOk = 0;
@@ -5018,10 +5307,11 @@ void player_definir_fonte(const char *url) {
   // preTituloLegendaUsar pode consumir o token antes de abrir o vídeo.
   inicioComBuffer = preTitulo.adotado;
 #endif
-  if (preTituloLegendaUsar(url)) { tocarFonte(url); return; }
+  if (preTituloLegendaUsar(url)) { tocarFonte(url); pfEntrar(url); return; }
 #endif
   mkvass_parar();
   tocarFonte(url);
+  pfEntrar(url);
 #ifndef __EMSCRIPTEN__
   if (comVideo && prebuscaCabe(url))
     mkvass_prebuscar(url, escolherLegendaPrebusca, retomarPct / 100.0);
@@ -5049,6 +5339,8 @@ void player_fonte_largada(void) {
 #endif
 void player_voltar_a_esperar(void) {
   if (!aberto) return;
+  pfSair();
+  pfTroca = pfSegurando = 0;
   legTempZerar();
   perdiResetarSessao();
   fonteAcaoInvalidar();
@@ -5078,6 +5370,7 @@ void player_voltar_a_esperar(void) {
   // Fonte descartada com a pergunta P8 no ar: ela morre junto (a proxima fonte abre
   // direto no ponto, sem repetir a pergunta que ja foi feita).
   retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0; contribDialogo = 0;
+  outroCorteZerar();
 }
 
 // Consome o pedido de abrir a folha de faixas: quem le, zera.
@@ -5114,7 +5407,7 @@ int   player_foco_na_barra(void) { return barraFoco; }
 // Skip Intro), the loading card expands, or the pause panel is shown.
 int   player_cima_dele(void) { return retomarDialogo || visivel || skipFoco || player_carregando() || pausao_visivel() || player_opcoes_aberta(); }
 int   player_overlay_ativo(void) {
-  return visivel || erroFonte || retomarDialogo || dvtela_ativa() || pausao_visivel() ||
+  return visivel || erroFonte || retomarDialogo || outroCorteDialogo || dvtela_ativa() || pausao_visivel() ||
          posplay_visivel() || reacao_visivel() || skipFoco || player_opcoes_aberta();
 }
 float player_fileira(void) { return fileira; }
@@ -5578,6 +5871,8 @@ static void lembrarFonte(void) {
     lembrarProximoDoConcluido();
     return;
   }
+  // A fonte curta que recusou o ponto nao vira a do Retomar; a anterior fica.
+  if (pontoRecusado) return;
   // O link do aviso nao e o do filme: guardado, o Continuar reabriria o aviso.
   if (!partesAtiva() && duracaoNaoEDoTitulo()) {
     printf("[voltafonte] nao guardada: a duracao nao e a do titulo\n");
@@ -5642,6 +5937,7 @@ static void registrarDiarioJuntos(const CatItem *ci, int t, int e) {
 }
 
 static void fecharSessao(int manter, int trocaFonte) {
+  if (trocaFonte) pfSair(); else pfFechar();
   // Quem ja estava assistindo respondeu: trocar de fonte segue do ponto, mesmo
   // que a primeira escolhida falhe e venha outra. So o ponto que nao coube
   // nesta fonte (um aviso curto) ainda merece a pergunta na seguinte.
@@ -5661,7 +5957,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   playinicio_fechar(&inicioPlay, SDL_GetTicks(), trocaFonte || manterPlay);
   if (manterPlay) inicioPlay.visto = 0;   // para as decisoes, outra sessao
   manterPlay = 0;
-  if (trocaFonte && duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; }
+  if (trocaFonte && duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; durTrocaFonte = stream_atual(); }
   playhistorico_abrir(NULL, NULL);
 #ifdef NV_TPK
   if (!trocaFonte) tbburn_sessao_nova();   // the playback "Burn in" row ends with the session
@@ -5760,7 +6056,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // seek logo depois de abrir (4,5 s tocados), a saida nao gravava nada.
   // O que fica de Legacy e PLR_PROVA_MIN_S de reproducao real: aqui o trailer
   // usa a MESMA pipeline (#205) e, sem nada tocado, a duracao pode ser a dele.
-  int prova = !retomarDialogo && fontePrincipal() && duracaoReal && !esperandoFonte && !erroFonte && !video_falhou() &&
+  int prova = !retomarDialogo && !pfSegurando && fontePrincipal() && duracaoReal && !esperandoFonte && !erroFonte && !video_falhou() &&
               isfinite(posSeg) && isfinite(duracaoSeg) && posSeg >= 1.0f &&
               assistidoSeg >= PLR_PROVA_MIN_S;
   // Prova do VISTO (#205): o que esta sessao tocou desde a base — o ponto
@@ -5806,7 +6102,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // ponto dele para o Retomar voltar no mesmo arquivo; concluido, sai.
   { PartesPonto pt; char alvoA[64];
     alvoStream(alvoA, sizeof alvoA);
-    if (!jaRetido && !aviso && comVideo && !sessaoPassiva && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
+    if (!jaRetido && !aviso && !pfSegurando && comVideo && !sessaoPassiva && !ehCanal() && partes_arquivo_de(alvoA, &pt)) {
       const PartesLista *sl = partes_sessao_de(alvoA) ? partes_sessao_lista() : NULL;
       int k = partes_sessao_indice(), nx = sl ? partes_seguinte(sl, k) : -1;
       if (assistiu) partes_ponto_esquecer(alvoA, sessao_usuario(), perfis_ativo());
@@ -5830,7 +6126,7 @@ static void fecharSessao(int manter, int trocaFonte) {
         pt.pos = posSeg;
         partes_ponto_guardar(alvoA, sessao_usuario(), perfis_ativo(), &pt);
       }
-    } else if (!jaRetido && !aviso && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
+    } else if (!jaRetido && !aviso && !pfSegurando && comVideo && !sessaoPassiva && !ehCanal()) arquivoAntigoSoltar(posG, durG, assistiu); }
   // Concluido e concluido: o registro leva o "alcancado tocando" que o selo
   // de visto do catalogo (cat_visto) le, como o markAsCompleted do oficial.
   if (assistiu) chegou = 1;
@@ -6029,6 +6325,8 @@ static void fecharSessao(int manter, int trocaFonte) {
   retido = manter; if (!manter) retidoVoo = 0;
   prepararRetencao = 0; saidaIlhaDesde = 0;
   esperandoFonte = 0; aberto = 0; saindo = 0; pediuSair = 0;
+  pfTroca = pfSegurando = 0;
+  outroCorteZerar();
   recuperacao = (PlrRecuperacao){0};
   erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0;
   cinemaArteIniciar(NULL);
@@ -6111,7 +6409,7 @@ void player_preparar_retencao(void) {
 static float parcialSeek;
 #define PLR_PARCIAL_LIMIAR_S 5.0
 static void gravarProgressoParcial(int conta, const char *porque) {
-  if (retomarDialogo) return;
+  if (retomarDialogo || pfSegurando) return;
   atualizarIdentidade();
   if (identidadeValida() && !esperandoFonte) lembrarAudioAgora();
   const CatItem *ci = item();
@@ -6214,7 +6512,10 @@ static Uint32 fundoAlvoEm;
 void player_ciclo_evento(Uint32 tipo) {
   if (tipo == SDL_APP_WILLENTERBACKGROUND || tipo == SDL_APP_DIDENTERBACKGROUND ||
       tipo == SDL_APP_LOWMEMORY || tipo == SDL_APP_TERMINATING) {
-    if (tipo != SDL_APP_LOWMEMORY) playinicio_fundo(&inicioPlay, SDL_GetTicks());
+    if (tipo != SDL_APP_LOWMEMORY) {
+      inicioEsperaSemQuadro();
+      playinicio_fundo(&inicioPlay, SDL_GetTicks());
+    }
 #ifdef NV_TPK
     // SAIDA DO APP: o host para o player (#412). A sessao do video fica
     // suspensa no ponto exato e reabre quando o app volta (video_tpk.c).
@@ -6230,6 +6531,7 @@ void player_ciclo_evento(Uint32 tipo) {
         vooAtivo = 0; vooRetryEm = 0;
         fundoAlvoTela = -1.0;
         tocando = 0;
+        pfCancelar(); pfSegurando = 0;   // volta pausado, como sem a espera
       }
     }
 #endif
@@ -6281,6 +6583,7 @@ void player_webos_janela(int saiu, const char *porque) {
     // A sessao do video e dona do alvo agora: sem scrub.
     if (scrubbing) { scrubbing = scrubToque = scrubTocava = 0; scrubPassos = 0; scrubInicio = 0.0; }
     tocando = 0;
+    pfCancelar(); pfSegurando = 0;   // volta pausado, como sem a espera
   }
 }
 // A cada quadro (app.c): os avisos da reabertura.
@@ -7328,6 +7631,30 @@ void player_duracao_divergente_responder(int manter) {
   }
 }
 
+// app.c ja parou o video (player_voltar_a_esperar) e guardou o ponto.
+int player_outro_corte_perguntar(void) {
+  if (!aberto || saindo || mini || ehCanal()) return 0;
+  if (outroCorteDialogo) return 1;
+  outroCorteZerar();
+  opcoesFecharAgora(); perdiFechar(); nesteAberto = cenasAberto = 0;
+  // O fim do episodio, o "O que achou?" e a pergunta de duracao pegariam o OK desta.
+  posplay_recolher(); reacao_recolher(); durDivDialogo = 0;
+  recuperacao = (PlrRecuperacao){0};   // sem "Retomando…": nada esta sendo aberto
+  durFonteSkipEm = 0; pedProximaFonte = 0;
+  visivel = 0; outroCorteBotao = 1; outroCorteDialogo = 1;
+  inicioDialogo("dialogo_outro_corte");
+  return 1;
+}
+int player_outro_corte_aberta(void) {
+  return outroCorteDialogo && aberto && !saindo && !ehCanal();
+}
+int player_outro_corte_resposta(void) { int v = outroCorteResp; outroCorteResp = 0; return v; }
+// O OK que ja vinha apertado quando ela apareceu nao responde.
+static void outroCorteResponder(int resposta) {
+  if (!player_outro_corte_aberta() || outroCorteAnim <= 0.5f) return;
+  outroCorteDialogo = 0; outroCorteResp = resposta;
+}
+
 // player_regra_concluiu com o estado do player: e o que as saidas chamam.
 // Duracao suspeita e sem marcador, quem mede o fim e a minutagem do catalogo.
 static int concluiuAgora(double cred) {
@@ -7689,6 +8016,9 @@ static void alternarTocando(void) {
     avSinalizarSemUsb();
     return;
   }
+  // Pausa durante a espera: desiste de comparar; o ponto entra no mesmo segundo.
+  if (pfSegurando) { pfCancelar(); pfSegurando = 0; pausaPessoa = 1; tocando = 0; return; }
+  pfCancelar();
   // WATCH TOGETHER: com a sala aberta, play/pausa e da SALA. Quem pausa o
   // video e o motor (juntos.c), pelo relogio comum; aqui so sai o pedido.
   if (!ehCanal() && juntos_ao_alternar(tocando)) { retomandoSalto = 0; return; }
@@ -8204,6 +8534,7 @@ static void recuarAutomatico(double de, double para) {
 
 // Busca do dono: se substitui uma busca de creditosAuto ainda armada, desarma.
 static void buscarUsuario(double alvo) {
+  (void)pfIntervir();
   if (comVideo && !ehCanal() && !strstr(video_url_atual(), "://127.0.0.1") && !strstr(video_url_atual(), "://localhost"))
     if (!xtream_url_limitada(video_url_atual())) seekprobe_iniciar(video_url_atual(), video_cabecalhos());   // #557: own proxies handle Range
   creditosauto_destino(&creditosAuto, alvo);
@@ -8278,7 +8609,9 @@ static void iniciarSalto(int toque) {
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   memset(&seekPreviewAudit, 0, sizeof seekPreviewAudit);
 #endif
-  scrubInicio = comVideo ? video_pos() : posSeg;
+  double base = pfIntervir();
+  scrubInicio = base >= 0.0 ? base : comVideo ? video_pos() : posSeg;
+  if (base >= 0.0) posSeg = (float)base;
 #ifdef NV_TPK
   // A seek still in flight: start from where the person sent it, not from the
   // stale position the TV is still reporting (the second half of the bug).
@@ -8576,6 +8909,7 @@ static int ativarAcaoInterna(int i, int repetiu) {
       pausao_fechar(); seekr_ocioso();
       posSeg = posVis = posVisV = 0.0f; posVisSolto = 0;
       retomarPct = 0; retomarFonteSeg = -1.0; retomadaAplicada = 1;
+      pfCancelar(); pfContinuar();
       relogio_zerar(&relLeg); velmed_zerar(&velMed);
       assistidoAmostra = 0; eofDesde = -1.0;
       buscarUsuario(0.0);
@@ -8823,7 +9157,10 @@ static void corpoCenas(GfxRect r, float a, void *u) {
 #include "player_momentos_tv.inc"
 void player_juntos_pausar(int pausado) {
   if (!aberto || !comVideo) return;
-  if (pausado && juntos_precarregando()) playinicio_sala(&inicioPlay, SDL_GetTicks());   // so medicao
+  if (pausado && juntos_precarregando()) {
+    inicioEsperaSemQuadro();
+    playinicio_sala(&inicioPlay, SDL_GetTicks());   // so medicao
+  }
   tocando = !pausado;
   video_pausar(pausado);
 }
@@ -8955,6 +9292,16 @@ void player_evento(const SDL_Event *e) {
       retomarDialogo = 0; player_inicio_saida(PS_VOLTAR); saindo = 1; pediuSair = 1;
       return;
     }
+    return;
+  }
+  if (outroCorteDialogo && !erroFonte && !ehCanal()) {
+    if (k == SDLK_LEFT || k == SDLK_UP) { outroCorteBotao = 0; return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { outroCorteBotao = 1; return; }
+    if (e->key.repeat) return;
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)
+      outroCorteResponder(outroCorteBotao ? PLR_OUTRO_CORTE_MANUAL : PLR_OUTRO_CORTE_AUTOMATICO);
+    else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE)
+      outroCorteResponder(PLR_OUTRO_CORTE_VOLTAR);
     return;
   }
   if (durDivDialogo && !erroFonte && !ehCanal()) {
@@ -9758,7 +10105,7 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
     if (t && !preparo && inicioPlay.quadro && !pausaPessoa && !scrubbing &&
         !retomarDialogo && !durDivDialogo && !buscaEmVoo() && !video_pausa_confirmada())
-      playinicio_parada(&inicioPlay, SDL_GetTicks());
+      playinicio_parada_aviso(&inicioPlay, SDL_GetTicks());
     recuperacaoAtualizar(agora, t, preparo);
     if (t && t != reconVisto && !recuperacao.ativa) {
       // Arquivo sendo preparado para o seek (mkvfix): nao e a rede.
@@ -9946,9 +10293,9 @@ void player_atualizar(float dt, Uint32 agora) {
       static Uint32 vodCarga;
       int suspenso = pausaPessoa || scrubbing || retomarDialogo || durDivDialogo ||
                      !retomadaAplicada || buscaEmVoo() || (comVideo && !tocando && video_pausa_confirmada());
-      int medirParada = inicioPlay.ativo && inicioPlay.quadro && !inicioPlay.estavel &&
-                        !inicioPlay.interrompido && comVideo && !suspenso;
-      if (medirParada && buf >= 250u) playinicio_parada(&inicioPlay, agora);
+      int medirParada = playinicio_observando(&inicioPlay) && comVideo && !suspenso;
+      if (medirParada && buf >= 250u) inicioParada(agora);
+      if (suspenso) playinicio_trava_corte(&inicioPlay);
       // Uma pausa longa ou uma troca de fonte não envelhece o relógio de parada.
       if (suspenso || !comVideo || !video_pronto() || ehCanal() || vodCarga != loadEm) {
         vodPos = pos; vodPosEm = agora; vodLogado = 0; vodCarga = loadEm;
@@ -9968,7 +10315,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // parada: nao conta.
       else if (vodPosEm && (unsigned)(agora - vodPosEm) >= 8000u && !vodLogado && !pausaPessoa) {
         vodLogado = 1;
-        if (medirParada) playinicio_parada(&inicioPlay, agora);
+        if (medirParada) inicioParada(agora);
         farol_ev(FM_PLAYER, FE_PARADO, 1, (int32_t)(agora - vodPosEm), (int32_t)buf, NULL);
         { int itens = 0; long bytes = 0; char mem[96] = "";
           tex_estatisticas(&itens, NULL, &bytes, NULL, NULL);
@@ -10012,13 +10359,14 @@ void player_atualizar(float dt, Uint32 agora) {
       legsync_audio_habilitar(ajustes_legenda_sync_audio());
       legsync_audio_dados_moveis(ajustes_legenda_sync_audio_movel());
       legsync_passo(xtream_url_limitada(video_url_atual()) ? "" : video_url_atual(), posSeg, bf > 0.5 ? bf - (double)posSeg : -1.0,
-                    scrubbing || video_bufferando_ms() > 0, agora); }
+                    scrubbing || video_bufferando_ms() > 0, agora);
+      pfPasso(bf > 0.5 ? bf - (double)posSeg : -1.0); }
     NV_PASSO("player: duracao/miniaturas/resto");
     if (d > 1.0) {
       duracaoSeg = (float)d; duracaoReal = 1;
       durFonteAtualizar(d, agora);
       if (durFonteForaCache) return;
-      if (!retomarDialogo) durDivAtualizar(d);
+      if (!retomarDialogo && !pfTroca) durDivAtualizar(d);
     }
     durFonteContagem(agora);
 #ifdef NV_ANDROID
@@ -10105,9 +10453,9 @@ void player_atualizar(float dt, Uint32 agora) {
 #elif defined(NV_APPLE_AVPLAYER)
         (!retomadaNaPreparacao || video_retomada_inicial_estado() != 0)
 #else
-        (video_tocando() || (!video_iniciando() && (int)(agora - prontoDesde) >= 2500))
+        (pfSegurando || video_tocando() || (!video_iniciando() && (int)(agora - prontoDesde) >= 2500))
 #endif
-        ) {
+        && pfPontoPronto(d)) {
       // O ponto salvo podia caber no filme anterior e cair depois do fim
       // desta fonte. A pergunta P8 ja o recusa. O caminho automatico tambem
       // precisa recusar, inclusive quando Continuar assistindo pulou a pergunta.
@@ -10146,6 +10494,10 @@ void player_atualizar(float dt, Uint32 agora) {
           pontoRecusadoSeg = pontoRecusado ? fmax(pontoRecusadoSeg, pontoFim) : pontoFim;
           pontoRecusado = 1;
           recomecoArmar();
+          if (pfSemCasar)
+            player_toast_ex(i18n("Esta fonte é mais curta. Começando do início, com seu progresso guardado."),
+                            6000, "aj_triangle-alert", PLR_TOM_LIMITE);
+          pfSemCasar = 0;
         }
       } else if (retomarFonteSeg < 0.0 && !posPedida.usada && !ehCanal()) {
         // Continuar dispensa a pergunta, mas respeita o piso do progresso.
@@ -10253,7 +10605,7 @@ void player_atualizar(float dt, Uint32 agora) {
     }
     NV_PASSO("player: playing state");
     tocando = video_tocando();
-    if ((durDivDialogo || retomarDialogo) && tocando) { video_pausar(1); tocando = 0; }
+    if ((durDivDialogo || retomarDialogo || pfSegurando) && tocando) { video_pausar(1); tocando = 0; }
     // Keep asynchronous platform opens paused until the room's scheduled start.
     if (juntos_precarregando() && tocando) player_juntos_pausar(1);
     if (tocando && retomadaAplicada && medirAbertura && !tocouMedido && !ehCanal()) {
@@ -10266,7 +10618,7 @@ void player_atualizar(float dt, Uint32 agora) {
     if (durTrocaSeg > 1.0 && durTrocaNova && retomadaAplicada && duracaoReal && retomarFonteSeg >= 0.0 &&
         !esperandoFonte) {
       double (*pct)(double, double) = streamfitdur_diff_pct;
-      if (pct && !durTrocaMesma) {
+      if (pct && !durTrocaMesma && !(durTrocaReparo && durTrocaFonte == stream_atual())) {
         printf("[fonte] retomada ponto=%.0f dur_antes=%.0f dur_nova=%.0f dif=%.1f%%\n",
                retomarFonteSeg, durTrocaSeg, (double)duracaoSeg, pct(duracaoSeg, durTrocaSeg));
         fflush(stdout);
@@ -10290,7 +10642,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // regular "tt..." title can be playing from a Plex source; each module
       // ignores URLs it did not hand out, so addon playback is untouched.
       NV_PASSO("player: servers/activity");
-      if (ci && !sessaoPassiva) servidores_reproducao_tick(video_url_atual(), posSeg, duracaoSeg,
+      if (ci && !sessaoPassiva && !pfSegurando) servidores_reproducao_tick(video_url_atual(), posSeg, duracaoSeg,
                                          video_pronto() && tocando && !scrubbing);
       // A server-native item is not a social/Trakt title: never fed onward.
       if (ci && (jfid_e(ci->imdb) || !identidadeValida())) ci = NULL;
@@ -10302,7 +10654,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // ATIVIDADE PARA O SOCIAL (atividade.h): inicio, progresso a cada 5 min
       // tocando e fim (90% ou creditos, pela MESMA regra da saida). Sem envio
       // permitido, atividade.c so acompanha o trecho e nada sai.
-      if (ci && ci->imdb[0] && video_pronto() && duracaoSeg >= 120.0f) {
+      if (ci && ci->imdb[0] && !pfSegurando && video_pronto() && duracaoSeg >= 120.0f) {
         double cr = credEfetivo();
         int concluiu = concluiuAgora(cr);
         atividade_player_passo(ci, epT, epE, posSeg, duracaoSeg, tocando && !scrubbing,
@@ -10414,7 +10766,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // cada troca de fonte); pause ao pausar. Mesma guarda do encerramento: fluxo
   // curto (<120 s, clipe de erro do provedor) e canal ao vivo nao falam.
   { int ok = fontePrincipal() && video_pronto() && video_ativo() && tocando && !scrubbing &&
-             !saindo && !erroFonte && !esperandoFonte && !ehCanal() &&
+             !saindo && !erroFonte && !esperandoFonte && !ehCanal() && !pfSegurando &&
              duracaoSeg >= 120.0f &&
              (partesAtiva() || !duracaoNaoEDoTitulo());   // PRONTO do trailer (129 s) nao e deste titulo
     static float tocouS;
@@ -10449,7 +10801,7 @@ void player_atualizar(float dt, Uint32 agora) {
       }
     } else {
       // Pausou (ou o video parou de andar): so fala se ha um start em pe.
-      if (tocouS > 0.0f && cs && cs->imdb[0] && fontePrincipal() && video_pronto() && !ehCanal() &&
+      if (tocouS > 0.0f && !pfSegurando && cs && cs->imdb[0] && fontePrincipal() && video_pronto() && !ehCanal() &&
           duracaoSeg >= 120.0f && !scrubbing &&
           (partesAtiva() || !duracaoNaoEDoTitulo())) {
         char id[64];
@@ -10578,9 +10930,13 @@ void player_atualizar(float dt, Uint32 agora) {
     // programacao.
     // O fim de uma parte do meio nao e o fim do filme: sem relacionados nem
     // "o que achou"; a parte seguinte entra sozinha (app.c, vigiarPartes).
-    int meio = partesMeio() || fimProprio || retomarDialogo;
-    if (meio && posplay_visivel()) posplay_fechar();
-    if (!ehCanal() && !sessaoPassiva && !meio) {
+    int meio = partesMeio() || fimProprio || retomarDialogo || outroCorteDialogo;
+    // Sem video e com a folha de Fontes na frente, o cartao contaria escondido
+    // e trocaria de episodio enquanto a pessoa escolhe a fonte.
+    int recolhido = outroCorteDialogo || pfSegurando || ((esperandoFonte || erroFonte) && stream_folha_aberta());
+    if (recolhido) { if (posplay_na_tela()) posplay_recolher(); }
+    else if (meio && posplay_visivel()) posplay_fechar();
+    if (!ehCanal() && !sessaoPassiva && !meio && !recolhido) {
       posplay_atualizar(dt, agora, posSeg, duracaoSeg, eSerie, idxAtual(),
                         eSerie && player_janela_proximo(0));
     }
@@ -10603,7 +10959,7 @@ void player_atualizar(float dt, Uint32 agora) {
     } else reacao_player_atualizar(dt, agora, NULL, 0, 0, 0, 0, 0, 0);
     // webOS conserva terminou depois de buscar: confira o fim e o recuo.
     // Espera a lista so enquanto carrega, por no maximo 8 s no EOF.
-    int noFim = !partesMeio() && !saindo && fontePrincipal() && video_ativo() && video_terminou() &&
+    int noFim = !partesMeio() && !pfSegurando && !saindo && fontePrincipal() && video_ativo() && video_terminou() &&
       !ehCanal() && !scrubbing && !retomandoSalto && !aguardaBusca &&
       duracaoSeg > 1.0f && posSeg >= duracaoSeg - 1.0f && video_pos() >= duracaoSeg - 1.0;
     if (!noFim) { eofDesde = -1.0; partesEofVisivel = 0; partesEofFicar = 0; }
@@ -10680,7 +11036,7 @@ void player_atualizar(float dt, Uint32 agora) {
                    !video_iniciando() && !dvtela_visivel() &&
                    !episodios_aberto() && !stream_folha_aberta() &&
                    !faixas_aberta() && !player_janela_proximo(0) && !posplay_visivel() &&
-                   !retomarDialogo && !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
+                   !retomarDialogo && !pfSegurando && !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
                    !(perdiAberto && !pausao_visivel()) && !(cenasAberto && !pausao_visivel()) &&
                    !reacao_visivel() && !partescartao_visivel() &&
                    // Options stays on top: the pause panel must not rise behind
@@ -10713,6 +11069,7 @@ void player_atualizar(float dt, Uint32 agora) {
   mtv.cobrePausa = pausao_visivel() ? passoFadeReduzido(mtv.cobrePausa, mtvAberta(), dt) : 0;
   if (reacao_p5c_ativa()) { visivel = 0; ultimoInput = agora; }
   if (retomarDialogo) { visivel = 0; retomarAnimAtivo = 1; }
+  if (outroCorteDialogo) visivel = 0;
   // F11-24: o cartao de erro fica sozinho sobre a imagem, sem a barra por tras.
   if (erroFonte && !ehCanal()) visivel = 0;
   if (erroFonte && !ehCanal()) erroAnimAtivo = 1;
@@ -10728,7 +11085,8 @@ void player_atualizar(float dt, Uint32 agora) {
     rebufAnim = passoCurvaAnim(&rebufCurva, rebufAnim, querRebuf, 120.0f, 180.0f, dt, red);
     if (!querRebuf && rebufAnim <= 0.005f) rebufMostrouEm = 0;
     erroAnim = passoCurvaAnim(&erroCurva, erroAnim, erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red);
-    retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red); }
+    retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red);
+    outroCorteAnim = passoCurvaAnim(&outroCorteCurva, outroCorteAnim, outroCorteNaTela(), 320.0f, 180.0f, dt, red); }
   if (contribDialogo && SDL_GetTicks() - contribDesde > CONTRIB_PRAZO_MS) contribDialogo = 0;
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
   // formas: com os controles visiveis o dono achou pior e pediu de volta o
@@ -11792,7 +12150,8 @@ static int ponteiroNoPlayer(void) {
   // "O que achou?" com os controles escondidos e dono das teclas
   // (reacao_evento): o alvo de tela inteira do player cobriria as pilulas dele.
   return ponteiro_ativo() && aberto && !saindo &&
-         !posplay_visivel() && !pausao_visivel() && !(reacao_visivel() && !visivel);
+         !posplay_visivel() && !pausao_visivel() && !(reacao_visivel() && !visivel) &&
+         !outroCorteDialogo;   // so os botoes da pergunta respondem
 }
 // Uma folha já é dona do controle enquanto nasce da Ilha. O fundo não deve
 // pausar, buscar nem deslocar o foco até que ela devolva o controle.
@@ -12617,6 +12976,33 @@ static void corpoDurDiv(GfxRect r, float a, void *u) {
   }
 }
 
+static void outroCortePonteiroFocar(int i, int b) { (void)b; outroCorteBotao = i ? 1 : 0; }
+static void outroCortePonteiroAcao(int i, int b) {
+  (void)b;
+  outroCorteBotao = i ? 1 : 0;
+  outroCorteResponder(i ? PLR_OUTRO_CORTE_MANUAL : PLR_OUTRO_CORTE_AUTOMATICO);
+}
+static const char *outroCorteTexto(void) {
+  return i18n("A fonte falhou e só restam fontes de outro corte: cenas e duração podem mudar. Quando isso acontecer, trocar no automático ou deixar você escolher?");
+}
+// Texto (3 linhas, 4 com a interface maior) e a fileira de botoes.
+static float alturaOutroCorte(float w) {
+  float h = txt_bloco(TXT_ILHA_SUB, outroCorteTexto(), 0, 0, 0, 0, 0, w - 56.0f, 26.0f, 0.0f, 5);
+  return fmaxf(216.0f, 16.0f + h + 20.0f + 76.0f);
+}
+static void corpoOutroCorte(GfxRect r, float a, void *u) {
+  float x = r.x + 28.0f, y = r.y + r.h - 76.0f, w;
+  (void)u;
+  txt_bloco(TXT_ILHA_SUB, outroCorteTexto(), 243, 242, 239, x, r.y + 16.0f, r.w - 56.0f, 26.0f, a, 5);
+  for (int i = 0; i < 2; i++) {
+    w = plrui_botao_video(x, y, i18n(i ? "Manual" : "Automático"), i ? "pl_layers" : "aj_refresh-cw",
+                          foco_vivo(&outroCorteBotao, i, outroCorteBotao == i), a);
+    if (a > .9f && outroCorteDialogo)
+      ponteiro_alvo(x, y, w, 60, outroCortePonteiroFocar, outroCortePonteiroAcao, i, 0);
+    x += fmaxf(w, (r.w - 72.0f) * 0.5f) + 16.0f;
+  }
+}
+
 static void desenharOsd(Uint32 agora, float a, float ac, const CatItem *c);
 // O QUE FICA FORA DO FURO. Video em tela cheia com barras (Original, 2.39:1,
 // 4:3...): PRETO de verdade, (0,0,0,1). O Glass UI (5a058b6c) trocou o chapado
@@ -13142,7 +13528,7 @@ void player_desenhar(Uint32 agora) {
     if (!player_com_video()) imagem = 1;
     cineUlt = agora;
     // The DV screen keeps the opening alive: it only falls with the real frame, DV or not.
-    abrecine_passo(&cine, ((player_carregando() && !retomandoFundo() && !recuperando) || dvtela_ativa()) && !ehCanal(), imagem, ajustes_abertura_detalhada(),
+    abrecine_passo(&cine, ((player_carregando() && !retomandoFundo() && !recuperando) || dvtela_ativa()) && !ehCanal() && !outroCorteDialogo, imagem, ajustes_abertura_detalhada(),
                    agora, dtc, ajustes_animacoes_reduzidas());
     if (erroFonte || saindo || ehCanal() || recuperando) cine.veu = 0.0f;
     if (aberturaPagina && (cine.veu >= 1.0f || !player_abertura_cruzando())) aberturaPagina = 0; }
@@ -13302,7 +13688,9 @@ void player_desenhar(Uint32 agora) {
     // A CINEMA tem o proprio crossfade (o veu dela), que espera o quadro real.
     // F11-23 (M11b): no REBUFFER (a imagem ja apareceu) nao ha preto da abertura —
     // zero veus sobre o video, so o anel de 56 px.
-    if (quadroMorno || abrecine_cinema(&cine) || retomandoFundo() || recuperando ||
+    // Na pergunta do outro corte so o logo e o anel da Cinema saem: a arte fica
+    // inteira por baixo, sem passar pelo preto.
+    if (quadroMorno || (abrecine_cinema(&cine) && !outroCorteDialogo) || retomandoFundo() || recuperando ||
         (!ehCanal() && inicioImagem && (rebufAnim > 0.005f || video_bufferando_ms() >= 600))) abrindoFundo = 0.0f;
     else if (player_carregando() && !ehCanal()) abrindoFundo = 1.0f;
     else if (abrindoFundo > 0.0f) {
@@ -13332,7 +13720,7 @@ void player_desenhar(Uint32 agora) {
   // Uma abertura NOVA (a anterior acabou, ou o player reabriu): volta ao compacto
   // e zera o relogio. Ao acabar, o estado fica como esta para o cartao sair com o
   // mesmo conteudo (a saida e a da ilha, plrilha.c).
-  if (player_carregando() && !ehCanal() && !recuperando) {
+  if (player_carregando() && !ehCanal() && !recuperando && !outroCorteDialogo) {
     if (!abrindoViva) { abrindoDesde = agora; abrindoExp = 1; abrindoT = 1.0f; abrFitIdx = -2; }
     abrindoViva = 1;
   } else abrindoViva = 0;
@@ -13433,7 +13821,7 @@ void player_desenhar(Uint32 agora) {
     else snprintf(lin, sizeof lin, "%s", i18n("Sintonizando…"));
     pd.texto = lin; pd.respira = 1; pd.semFim = 1; pd.aberta = 1;
     plrilha_pedir(&pd);
-  } else if (player_carregando() && !recuperando && !retomadaNaIlha &&
+  } else if (player_carregando() && !recuperando && !retomadaNaIlha && !outroCorteDialogo &&
              !addonguia_aberto() && !stream_folha_aberta() && stream_folha_anim() < 0.05f &&
              // F11-22 (P9b): quando dvtela_visivel() esta ativo, dvtelaui.c ja desenha o cartao 720 px.
              !dvtela_visivel() &&
@@ -13476,6 +13864,17 @@ void player_desenhar(Uint32 agora) {
     pd.w = 660.0f; pd.h = 216.0f;
     pd.corpo = corpoDurDiv; pd.modal = 1; pd.video = 1;
     plrilha_pedir(&pd);
+  } else if ((outroCorteNaTela() || outroCorteAnim > 0.01f) && !erroFonte && !ehCanal()) {
+    PlrIlhaPedido pd;
+    veuPergunta(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, entrada * outroCorteAnim);
+    if (outroCorteNaTela()) {
+      memset(&pd, 0, sizeof pd);
+      pd.icone = "aj_triangle-alert"; pd.corIcone = 1;
+      pd.texto = i18n("Só resta outro corte");
+      pd.w = 660.0f; pd.h = alturaOutroCorte(660.0f);
+      pd.corpo = corpoOutroCorte; pd.modal = 1; pd.video = 1;
+      plrilha_pedir(&pd);
+    }
   } else if ((erroFonte || erroAnim > 0.01f) && !ehCanal() && !addonguia_aberto()) {
     // F11-24 (P6a): Pergunta central W1WJJ (840 px, y383, #181A1F Solido / $glass-modal Vidro).
     PlrIlhaPedido pd;
