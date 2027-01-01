@@ -1742,6 +1742,10 @@ static int bibliotecaPuxar(SmkPedido pedido, const char *desde, char **corpo, in
 
 // A show page asks Simkl again (activities first) once the check is older.
 #define SMK_BIB_IDADE 600
+// How long a check waits for a scrobble on its way (1.1 s between two).
+#ifndef SMK_BIB_ACEITE_MS
+#define SMK_BIB_ACEITE_MS 3000
+#endif
 
 static int bibDoPedido(SmkPedido p) {   // under trava
   return bibCorpo && bibSessao == p.sessao && bibGeracao == p.geracao;
@@ -2306,7 +2310,7 @@ static void *bibCarregarFio(void *arg) {
   unsigned long long conta = pedidoConta(pedido);
   char *ativ, *corpo = NULL, *ativVelho = NULL, *novo = NULL, *delta = NULL;
   char *ativNovo = NULL, *corpoSnap = NULL;
-  int tem, igual, st = 0, r = 3;
+  int tem, igual, st = 0, r = 3, sujo;
   free(arg);
   pthread_mutex_lock(&trava);
   tem = bibDoPedido(pedido);
@@ -2320,8 +2324,11 @@ static void *bibCarregarFio(void *arg) {
     }
   }
   // 2. Activities: unchanged since the copy = nothing to download. A write
-  // after this point flags the library again.
-  __atomic_store_n(&bibSujo, 0, __ATOMIC_RELEASE);
+  // after this point flags the library again. Leaving the player asks here right
+  // after queueing the stop: wait for Simkl to take it, or the list comes without
+  // the episode just finished.
+  simkl_scrobble_drenar(SMK_BIB_ACEITE_MS);
+  sujo = __atomic_exchange_n(&bibSujo, 0, __ATOMIC_ACQ_REL);
   ativ = bibliotecaAtividades(pedido);
   if (pedidoTravar(pedido)) {
     if (ativ) {
@@ -2350,6 +2357,7 @@ static void *bibCarregarFio(void *arg) {
   if (!ativ && tem) {
     // Simkl unreachable: keep the saved copy, ask again on a later show page.
     printf("[simkl] library: activities unavailable, keeping the saved copy\n");
+    if (sujo) __atomic_store_n(&bibSujo, 1, __ATOMIC_RELEASE);
     bibPublicar(pedido, NULL, NULL, 0);
     goto fim;
   }
@@ -2373,6 +2381,7 @@ static void *bibCarregarFio(void *arg) {
   } else if (r == 0) {
     // Nothing saved or published: the next reader asks again.
     printf("[simkl] library: delta failed (HTTP %d), keeping the library\n", st);
+    if (sujo) __atomic_store_n(&bibSujo, 1, __ATOMIC_RELEASE);
     free(ativ);
     bibPublicar(pedido, NULL, NULL, 0);
   } else if (free(corpo), corpo = NULL, bibliotecaPuxar(pedido, NULL, &corpo, &st) > 0) {
@@ -2386,6 +2395,7 @@ static void *bibCarregarFio(void *arg) {
     simklSincronizarGosto(c, pedido, conta, corpoSnap, ativVelho, ativNovo);
   } else {
     printf("[simkl] library: download failed (HTTP %d)\n", st);
+    if (sujo) __atomic_store_n(&bibSujo, 1, __ATOMIC_RELEASE);
     free(ativ);
     bibPublicar(pedido, NULL, NULL, 0);
   }
@@ -2449,6 +2459,26 @@ void simkl_biblioteca_conferir(void) {
   int perfil;
   if (!pedido.aut[0] || (perfil = pedidoPerfil(pedido)) < 0) return;
   bibIniciar(pedido, perfil, 1);
+}
+
+#ifndef SMK_TESTE_ENTRE   // tests: between the two reads
+#define SMK_TESTE_ENTRE() ((void)0)
+#endif
+// 1 = this app sent Simkl something, or is sending it, since the last check. In
+// this order: a stop taken between the two reads has set bibSujo by then.
+static int bibEnviou(void) {
+  int ocioso = simkl_scrobble_ocioso();
+  SMK_TESTE_ENTRE();
+  return !ocioso || __atomic_load_n(&bibSujo, __ATOMIC_ACQUIRE);
+}
+
+void simkl_biblioteca_renovar(void) {
+  SmkPedido pedido;
+  int perfil;
+  if (!bibEnviou()) return;
+  pedido = pedidoCapturar();
+  if (!pedido.aut[0] || (perfil = pedidoPerfil(pedido)) < 0) return;
+  bibIniciar(pedido, perfil, 0);
 }
 
 // {"season":2,"episode":4} under `chave`; {0,0} when Simkl has no number.
@@ -2590,23 +2620,36 @@ static int bibFresca(SmkPedido p) {   // under trava
          !__atomic_load_n(&bibSujo, __ATOMIC_ACQUIRE);
 }
 
+static int bibDaVez(SmkPedido p) {   // under trava: a check of this account is running
+  return bibFio && bibFioSessao == p.sessao && bibFioGeracao == p.geracao && p.geracao == cacheGeracao;
+}
+
 // The library and the activities it reflects (copies; either may be NULL).
 static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ, int *conferida) {
   struct timespec ate;
   char *copia = NULL;
-  int fresca;
+  int fresca, enviou, jaVinha;
   if (ativ) *ativ = NULL;
   if (conferida) *conferida = 0;
+  enviou = bibEnviou();
   pthread_mutex_lock(&trava);
   fresca = bibFresca(pedido);
+  jaVinha = bibDaVez(pedido);
   pthread_mutex_unlock(&trava);
-  if (!fresca) bibIniciar(pedido, perfil, 0);
+  if (!fresca || enviou) bibIniciar(pedido, perfil, 0);
   clock_gettime(CLOCK_REALTIME, &ate);
   ate.tv_sec += 60;
   pthread_mutex_lock(&trava);
-  while (bibFio && bibFioSessao == pedido.sessao && bibFioGeracao == pedido.geracao &&
-         pedido.geracao == cacheGeracao)
-    if (pthread_cond_timedwait(&bibMudou, &trava, &ate)) break;
+  for (;;) {
+    while (bibDaVez(pedido))
+      if (pthread_cond_timedwait(&bibMudou, &trava, &ate)) { jaVinha = 0; break; }
+    // One that was running already may have asked before what this app sent: once more.
+    if (!jaVinha || !__atomic_load_n(&bibSujo, __ATOMIC_ACQUIRE)) break;
+    jaVinha = 0;
+    pthread_mutex_unlock(&trava);
+    bibIniciar(pedido, perfil, 0);
+    pthread_mutex_lock(&trava);
+  }
   if (bibDoPedido(pedido)) {
     copia = strdup(bibCorpo);
     if (ativ && bibAtiv) *ativ = strdup(bibAtiv);

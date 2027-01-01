@@ -2195,7 +2195,7 @@ int main(int argc, char **argv) {
   simkl_novas(&(SimklNovas){ simklnova_cartoes, simklnova_passar, prog_oculto_vence, simklTocando, ajustes_cw_mostrar_nao_exibidos });
   simkl_titulos(&(SimklTitulos){ simkltit_montar, simkltit_publicar });
   cat_historico_reserva(simkltit_estado);
-  biblioteca_vistos_simkl(&(BibVistosSimkl){ simkltit_vistos, simkltit_revisao, simkltit_revendo, cat_historico_estado_proprio });
+  biblioteca_vistos_simkl(&(BibVistosSimkl){ simkltit_vistos, simkltit_revisao, simkltit_revendo, cat_historico_estado_proprio, simkl_biblioteca_renovar });
 #if defined(NV_DESKTOP_RELEASE) || defined(NV_LINUX_DESKTOP)
   if (!getenv("NUVIO_UI_PREVIEW") || strcmp(getenv("NUVIO_UI_PREVIEW"), "1"))
 #endif

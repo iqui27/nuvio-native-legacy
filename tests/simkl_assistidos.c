@@ -45,6 +45,8 @@ static void simkl(const char *lib) {
   assert(!lib || l);
   simkltit_publicar(l);
 }
+static int nRenovar;
+static void renovar(void) { nRenovar++; }
 static const CatItem *na(int i) {
   static CatItem tmp;
   assert(i < nFiltro);
@@ -78,7 +80,7 @@ int main(void) {
   assert(!nFiltro && !contaModo[MODO_ASSISTIDOS]);
 
   cat_historico_reserva(simkltit_estado);
-  biblioteca_vistos_simkl(&(BibVistosSimkl){ simkltit_vistos, simkltit_revisao, simkltit_revendo, cat_historico_estado_proprio });
+  biblioteca_vistos_simkl(&(BibVistosSimkl){ simkltit_vistos, simkltit_revisao, simkltit_revendo, cat_historico_estado_proprio, renovar });
   refazer(MODO_ASSISTIDOS, ORIG_TODAS);
   assert(nFiltro == 4 && contaModo[MODO_ASSISTIDOS] == 4 && !tem("tt3000005"));
   // The one watched last first.
@@ -174,6 +176,10 @@ int main(void) {
   assert(bibVistosRevisao() != antes && bibVistosRev != bibVistosRevisao());
   refazer(MODO_ASSISTIDOS, ORIG_TODAS);
   assert(!nFiltro && cat_historico_estado_id("tt3000004", "movie") == -1);
+  // The screen asks for what this app changed on Simkl each time it is entered.
+  assert(!nRenovar);
+  biblioteca_iniciar(); assert(nRenovar == 1);
+  biblioteca_retomar(); assert(nRenovar == 2);
   puts("simkl_assistidos: ok");
   return 0;
 }

@@ -57,6 +57,7 @@ typedef struct {
   unsigned (*revisao)(void);
   int (*revendo)(const CatItem *ci);
   int (*proprio)(const char *imdb, const char *tipo);   // cat_historico_estado_proprio
+  void (*renovar)(void);   // the screen opens: what this app changed there, if anything
 } BibVistosSimkl;
 void biblioteca_vistos_simkl(const BibVistosSimkl *fonte);
 

@@ -2474,6 +2474,7 @@ int biblioteca_iniciar(void) {
   // Os dados podem chegar depois: a pendencia vale ate a primeira tecla.
   focoInicialPendente = bibTv();
   bibFocoInicial();
+  if (vistosSimkl.renovar) vistosSimkl.renovar();
   return 1;
 }
 void biblioteca_abrir_da_home(int fonteAjuste, int ordemFil, int ocultarVistos) {
@@ -2499,6 +2500,7 @@ void biblioteca_abrir_da_home(int fonteAjuste, int ordemFil, int ocultarVistos) 
 }
 
 void biblioteca_retomar(void) {
+  if (vistosSimkl.renovar) vistosSimkl.renovar();
   sair = 0; animTela = 0; pediuRelogio = 0;
   gestoArmado = 0; okDesde = 0; okBloqueadoCamada = 0; modal06OkFisico = 0;
   if (!temAberta && modo != MODO_LISTAS) {

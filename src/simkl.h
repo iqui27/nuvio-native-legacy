@@ -238,6 +238,9 @@ int simkl_titulo_marcar(const char *imdb, const char *tipo, const int *temporada
 void simkl_biblioteca_iniciar(void);
 // The same check for a show page: only when the last one is over 10 minutes old.
 void simkl_biblioteca_conferir(void);
+// The same for the Library screen: only when this app sent Simkl something since
+// the last check. Does not block.
+void simkl_biblioteca_renovar(void);
 // The watched episodes of a show (regular or anime; `titulo` is "tt1234567" or
 // "tmdb:1234", with no episode) in the library in memory,
 // with both of Simkl's numbers, and when each was watched. No network. Returns
