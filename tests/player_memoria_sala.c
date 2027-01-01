@@ -20,7 +20,9 @@ static double scrubInicio, vooAlvo;
 static Uint32 vooRetryEm, fundoAlvoEm;
 static double fundoAlvoTela = -1.0;
 static int pfSegurando;   // ponto pela legenda: desligado aqui
+static __attribute__((unused)) int pfDevido;
 static __attribute__((unused)) void pfCancelar(void) {}
+static __attribute__((unused)) void pfDesfeita(void) {}
 static int ehCanal(void) { return 0; }
 static int video_tpk_fundo(double alvo) { (void)alvo; return 1; }
 static void mkvfix_memoria_soltar(const char *porque) { (void)porque; mkvSoltas++; }

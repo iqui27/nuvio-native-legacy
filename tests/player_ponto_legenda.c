@@ -321,16 +321,66 @@ static void interrupcoes(void) {
   scrubbing = 0;
   puts("ok avanco na espera parte do ponto que ia ser aplicado");
 
+  // Busca desfeita (Voltar) ou de volta ao inicio: o ponto ainda e devido.
+  for (int volta = 0; volta < 2; volta++) for (int aplicou = 0; aplicou < 2; aplicou++) {
+    espera(volta ? "pl-volta-inicio" : "pl-desiste");
+    posicao = aplicou ? P : 0; ack = aplicou ? 1 : -1;
+    iniciarSalto(0); scrubUltimo = SDL_GetTicks(); quadro();
+    assert(scrubbing && buscas == 0 && posSeg == (float)P);
+    if (volta) terminarSaltoEm(0); else cancelarSalto();
+    assert(!scrubbing);
+    segurar(0); quadros(100);
+    assert(retomadaAplicada && tocandoV && buscas == !aplicou && posicao == P && semAvisoNovo());
+  }
+  // Com destino, a busca da pessoa e a unica.
+  espera("pl-destino"); posicao = 0; ack = -1;
+  iniciarSalto(0); posSeg = (float)(P + 300); terminarSaltoEm(0);
+  segurar(0); quadros(100);
+  assert(buscas == 1 && fabs(posicao - (P + 300)) < 15 && retomadaAplicada);
+  // O ponto nao cabe: desistir da busca comeca do inicio, protegido e com aviso.
+  abrir("pl-desiste-curta", "movie", 0, 0); tocarA(U("A"), 1);
+  segurar(1); trocar(U("B"), CURTA); assert(pfSegurando);
+  iniciarSalto(0); cancelarSalto(); segurar(0); quadros(100);
+  assert(buscas == 1 && posicao == 0 && pontoRecusado && tocandoV && aviso(AVISO_CURTA));
+  puts("ok busca desfeita na espera devolve o ponto");
+
+  // A fonte cai com a busca ainda aberta: o ponto continua sendo o da troca.
+  espera("pl-queda-busca"); posicao = 0; ack = -1;
+  iniciarSalto(0); scrubUltimo = SDL_GetTicks(); quadro();
+  assert(scrubbing && player_retomada_fonte_pendente() == P);
+  cancelarSalto();
+  trocar(U("C"), 6090); segurar(0); resolver(); quadros(30);
+  assert(inicio == P && buscas == 1 && fabs(posicao - (P + 88)) < .6 && aviso(AVISO_CENA));
+  puts("ok queda com a busca aberta nao perde o ponto");
+
+  // Nova busca no mesmo quadro em que a espera acabou: parte do ponto e vence.
+  for (int i = 0; i < 3; i++) {
+    espera("pl-de-novo"); posicao = 0; ack = -1;
+    if (i == 0) { iniciarSalto(0); cancelarSalto(); }
+    else if (i == 1) player_pausar(1);
+    else alternarTocando();
+    assert(!retomadaAplicada);
+    iniciarSalto(0); assert(scrubInicio == P && posSeg == (float)P);
+    cancelarSalto(); assert(!retomadaAplicada);
+    buscarUsuario(100.0);
+    segurar(0); quadros(100);
+    assert(buscas == 1 && posicao == 100 && retomadaAplicada && tocandoV == (i != 1));
+  }
+  puts("ok busca logo depois da espera parte do ponto e vence");
+
   espera("pl-pausa");
-  alternarTocando();
-#ifdef TESTE_WEBOS
-  quadros(4000);   // a LG aplica o ponto pausado so 2,5 s depois de pronto
-#else
+  player_pausar(0); assert(pfSegurando && !tocandoV);   // ja vai tocar sozinho
+  player_pausar(1);
   quadros(150);
-#endif
   assert(!pfSegurando && !pfTroca && !tocandoV && pausaPessoa && retomadaAplicada && buscas == 0 && posicao == P);
   segurar(0); quadros(100); assert(buscas == 0 && !tocandoV && semAvisoNovo());
-  puts("ok pausa na espera: desiste, fica pausado no mesmo segundo");
+  puts("ok pausa do app na espera: fica pausado no mesmo segundo");
+
+  espera("pl-play");
+  alternarTocando(); assert(!pfSegurando && tocandoV && tocando && !pausaPessoa);
+  segurar(0); quadros(100);
+  assert(retomadaAplicada && tocandoV && buscas == 0 && posicao == P && semAvisoNovo());
+  puts("ok Play na espera toca ja, no mesmo segundo");
 
   espera("pl-voltar");
   posSeg = 5.0f; assistidoSeg = 100; retornos = 0;
@@ -358,9 +408,9 @@ static void espera2(void) {
   recuperacao.ativa = 1;
   assert(recuperandoNaIlha());
   alternarTocando();
-  assert(!pfSegurando && pausaPessoa);
+  assert(!pfSegurando && tocandoV && !pausaPessoa);
   recuperacao = (PlrRecuperacao){0};
-  puts("ok pausa vale na espera da troca automatica");
+  puts("ok Play vale na espera da troca automatica");
 
   // A leitura ja acabou quando a sala abre: o casamento nao pode buscar.
   espera("pl-sala-meio");
@@ -450,6 +500,16 @@ static void aMao(void) {
   player_inicio_motivo(PM_FALHA); trocar(U("C"), 6090); resolver(); quadros(30);
   assert(buscas == 1 && fabs(posicao - (P + 88)) < .6 && aviso(AVISO_CENA));
   puts("ok reconexao que falha nao perde a linha da fonte que tocou");
+
+  // B casou e tocou; cai, a reabertura dela tambem, e entra a C: o ponto e de B.
+  abrir("pl-b-reabre", "movie", 0, 0); tocarA(U("A"), 1);
+  trocar(U("B"), 6040); resolver(); quadros(30);
+  assert(fabs(posicao - (P + 38)) < .6);
+  player_definir_retomada_fonte(posicao); player_inicio_motivo(PM_REPETE); player_voltar_a_esperar();
+  player_definir_fonte(U("B")); quadro();   // nunca fica pronta
+  player_inicio_motivo(PM_FALHA); trocar(U("C"), 6090); resolver(); quadros(30);
+  assert(buscas == 1 && fabs(posicao - (P + 88)) < 2.6 && aviso(AVISO_CENA));
+  puts("ok reabertura da segunda fonte falha: compara com a linha dela");
 
   // A mesma fonte reaberta a mao cai antes de ter duracao: a de antes continua valendo.
   abrir("pl-reabre", "movie", 0, 0); tocarA(U("A"), 1);

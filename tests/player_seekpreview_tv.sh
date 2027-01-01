@@ -20,6 +20,8 @@ static float posSeg, posVis, posVisV, duracaoSeg = 1500;
 static double scrubInicio, enviado;
 static int comVideo = 1, scrubbing, scrubToque, scrubTocava, capFoco;
 static int retomandoSalto, tocando, posVisSolto;
+static int pfDevolver;   // ponto pela legenda: desligado aqui
+static void pfDesfeita(void) {}
 static struct { int contadas; } gesto;
 static int scrubPassos;
 static float scrubPicoVel, scrubMaiorSalto;
