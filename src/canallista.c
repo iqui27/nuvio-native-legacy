@@ -495,6 +495,7 @@ static void folha(GfxRect r, float a);
 static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a);
 static float folhaEntra(float a);
 static float folhaCurva(float a);
+static int folhaEscalar(GfxRect r);
 static void cabecalhoDir(const char *titulo, float a, float k);
 #include "canaljogo.inc"
 int canallista_evento(const SDL_Event *e) {
@@ -916,11 +917,26 @@ static float folhaCurva(float a) { return folhaSaindo ? a * a : anim_saida(a); }
 static float folhaEntra(float a) {
   return folhaSaindo ? anim_clamp((a - 0.55f) / 0.45f, 0.0f, 1.0f) : anim_clamp((a - 0.4f) / 0.4f, 0.0f, 1.0f);
 }
-static void cabecalhoDir(const char *titulo, float a, float k) {
+// O conteudo cresce e encolhe junto com a folha, preso no alto e a direita,
+// como nas folhas do guia: desenhado no lugar final, o comeco das linhas saia
+// cortado pela esquerda. A hora nao escala: e a capsula.
+static int folhaEscalar(GfxRect r) {
+  if (r.w >= 639.0f || gfx_transformado()) return 0;
+  gfx_transformar(r.x + r.w, r.y, r.w / 640.0f, 0.0f, 0.0f);
+  return 1;
+}
+static float folhaHora(float a) {
   char h[16];
-  float x, dx = CL_DX;
+  GfxTransforma t = gfx_transforma_ler();
+  float x;
   plrilha_hora_atual(h, sizeof h);
-  x = rel_desenhar(1872.0f + dx - REL_PAD, REL_YC, h, a);
+  gfx_sem_transformar();
+  x = rel_desenhar(1872.0f + CL_DX - REL_PAD, REL_YC, h, a);
+  gfx_transforma_por(t);
+  return x;
+}
+static void cabecalhoDir(const char *titulo, float a, float k) {
+  float x = folhaHora(a), dx = CL_DX;
   tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a * k);   // a hora fica: e a capsula
   gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a * k);
 }
@@ -996,16 +1012,15 @@ static void direitaDesenhar(int m, float a) {
   visto = anim_quadro_id;
   float sai = anim_clamp(1.0f - troca / 80.0f, 0.0f, 1.0f), entra = anim_suave((troca - 40.0f) / 110.0f);
   hc = anim_mistura(REL_H, altura, e);
+  int escala;
   { float w = anim_mistura(REL_W, 640.0f, e);
     GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, hc };
     gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
     folha(r, 1.0f - (1.0f - e) * (1.0f - e));
-    gfx_recorte(r.x, r.y, r.w, r.h); }
+    gfx_recorte(r.x, r.y, r.w, r.h);
+    escala = folhaEscalar(r); }
   float og = gfx_opacidade_grupo, k = folhaEntra(a);
-  { char hora[16];
-    float dx = CL_DX, x;
-    plrilha_hora_atual(hora, sizeof hora);
-    x = rel_desenhar(1872.0f + dx - REL_PAD, REL_YC, hora, e);   // a hora fica: e a capsula
+  { float dx = CL_DX, x = folhaHora(e);
     if (sai > 0.0f) tx(txt_papel_vod(28, 700), modoAntes == M_OPCOES ? opcNome : i18n("Recentes"), NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, e * k * sai);
     tx(txt_papel_vod(28, 700), m == M_OPCOES ? opcNome : i18n("Recentes"), NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, e * k * entra);
     gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * e * k); }
@@ -1015,6 +1030,7 @@ static void direitaDesenhar(int m, float a) {
   }
   gfx_opacidade_grupo = og * k * entra;
   if (m == M_OPCOES) opcoesCorpo(e); else recentesCorpo(e, 1);
+  if (escala) gfx_sem_transformar();
   gfx_sem_recorte();
   gfx_opacidade_grupo = og;
 }
@@ -1043,6 +1059,7 @@ static void pinDesenhar(float a) {
     r = (GfxRect){ 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, 716.0f, e) }; }
   folha(r, 1.0f - (1.0f - e) * (1.0f - e));
   gfx_recorte(r.x, r.y, r.w, r.h);
+  int escala = folhaEscalar(r);
   float og = gfx_opacidade_grupo, ke = folhaEntra(a);
   cabecalhoDir(i18n("PIN do perfil"), e, ke);
   gfx_opacidade_grupo = og * ke;
@@ -1079,6 +1096,7 @@ static void pinDesenhar(float a) {
     GfxRect q1 = { 1260.0f + CL_DX, 663.0f, w1, 56.0f }, q2 = { 1272.0f + CL_DX + w1, 663.0f, w2, 56.0f };
     pinTecla(PIN_CONFIRMAR, q1, "aj_check", ok, 22, e); pinAlvo(PIN_CONFIRMAR, q1);
     pinTecla(14, q2, "aj_x", nao, 22, e); pinAlvo(14, q2); }
+  if (escala) gfx_sem_transformar();
   gfx_sem_recorte();
   gfx_opacidade_grupo = og;
 }

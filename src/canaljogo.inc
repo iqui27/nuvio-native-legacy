@@ -360,6 +360,7 @@ static void jgGolDesenhar(void) {
   char t[260]; GuiaListaCanal c; int temCanal = jgGol.canal >= 0 && guia_lista_canal(jgGol.canal, &c);
   GfxRect r = { x, 31.0f, w, h };
   folha(r, fminf(1.0f, a * 3.0f)); gfx_recorte(r.x, r.y, r.w, r.h);
+  int escala = folhaEscalar(r);
   float og = gfx_opacidade_grupo;
   gfx_opacidade_grupo = og * folhaEntra(a);
   jgEscudo(q, 1256.0f + CL_DX, 57.0f, 60.0f, e);
@@ -379,6 +380,7 @@ static void jgGolDesenhar(void) {
   resta = 1.0f - fminf(1.0f, (float)(Uint32)(SDL_GetTicks() - jgGol.desde) / (float)JG_AVISO_MS);
   gfx_cor((GfxRect){ 1268.0f + CL_DX, 135.0f, 568.0f, 2.0f }, 0.5f, 1, 1, 1, 0.12f * e);
   gfx_cor((GfxRect){ 1268.0f + CL_DX, 135.0f, 568.0f * resta, 2.0f }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), e);
+  if (escala) gfx_sem_transformar();
   gfx_sem_recorte();
   gfx_opacidade_grupo = og;
 }
@@ -650,10 +652,11 @@ static float jogoAltura(float a) {
   jgAltAba = jgAba;
   return jgAlt;
 }
-static void jogoFolha(float a, float alto) {
+static int jogoFolha(float a, float alto) {
   float e = anim_saida(a), w = anim_mistura(REL_W, 640.0f, e);
   GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, alto, e) };
   folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h);
+  return folhaEscalar(r);
 }
 static void jogoConteudo(float a, float k) {
   static const char *const R[JA_N] = { "Lances", "Números", "Tabela", "Outros" };
@@ -776,9 +779,10 @@ static void jogoOuJuntosDesenhar(float a) {
   float sai = !modo || red ? 0.0f : anim_clamp(1.0f - jtTrocaMs / 80.0f, 0.0f, 1.0f);
   float entra = !modo || red ? 1.0f : anim_suave((jtTrocaMs - 40.0f) / 110.0f);
   if (k > 0.0f) juntosVitrine(e * k);
-  jogoFolha(a, alto);
+  int escala = jogoFolha(a, alto);
   // O ativo desenha por ultimo: e dele o ponteiro.
   if (sai > 0.0f) { if (junto) jogoConteudo(a, sai); else juntosConteudo(a, sai); }
   if (junto) juntosConteudo(a, entra); else jogoConteudo(a, entra);
+  if (escala) gfx_sem_transformar();
   gfx_sem_recorte();
 }

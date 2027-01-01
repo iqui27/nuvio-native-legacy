@@ -46,6 +46,11 @@ void gfx_icone(GfxRect q, const char *n, float r, float g, float b, float a) { (
 void gfx_logo(GfxRect q, GLuint t, float a) { (void)q; (void)t; (void)a; }
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 void gfx_sem_recorte(void) {}
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
 GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int i, int j) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)i; (void)j; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
