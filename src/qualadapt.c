@@ -25,6 +25,7 @@ static QmVersao ver;
 static char urlOrig[8192], cabOrig[2048];
 static int elegivel, recusou, sondaBase, segurando, avisouSurround;
 static _Atomic int ativa, corrMs;   // lidos tambem pelo fio do player
+static unsigned trocas;
 static Prep prep;
 static int prepVolta, prepMs, prepPronto;
 static double prepAlvo, prepCorr;
@@ -37,6 +38,7 @@ static QaVista vis, bom;             // bom: a ultima com o arquivo aberto (reab
 void qa_ligar(const QaHost *h, int m) { host = *h; modo = m; temHost = 1; }
 int qa_ativa(void) { return ativa; }
 const char *qa_url_player(void) { return ativa ? ver.url : NULL; }
+unsigned qa_trocas(void) { return trocas; }
 int qa_kbps(void) { return ativa ? ver.kbps : 0; }
 int qa_correcao_ms(void) { return ativa ? corrMs : 0; }
 
@@ -108,6 +110,7 @@ static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, i
   ativa = paraMenor; corrMs = paraMenor ? (int)lround(corr * 1000) : 0;
   prep = PREP_NAO; prepPronto = 0; relogioPediu = 0; falhaDesde = 0;
   segurando = 0;   // a carga segurada morre com o player antigo
+  trocas++;
   player_inicio_qualidade(qp_causa_motivo(c));
   host.abrir(ms, alvo, preparado, audio, legenda);
 }

@@ -5658,9 +5658,28 @@ static void vigiarTbRecuperar(void) {
 // ESCOLHA MANUAL QUE NAO ABRE: prazo ate o primeiro quadro (fontevolta.h).
 // Vence -> o erro de fonte do player, com "A fonte nao respondeu" e as saidas
 // de sempre. O automatico ja tem o proprio prazo (tentarProximaFonteVOD).
+#if defined(NV_ANDROID) && NV_QUALIDADE_ADAPTAVEL
+// A troca de qualidade reabre a MESMA fonte no meio do filme: sem prazo novo, o
+// antigo, contado do comeco, venceria no quadro seguinte e desfaria a troca.
+static void renovarPrazoAdaptavel(void) {
+  static unsigned vista;
+  unsigned t = qa_trocas();
+  if (t == vista) return;
+  vista = t;
+  if (!player_aberto() || player_id_canal()[0] || aguardandoFonte != 0) return;
+  if (!fonteVODAutomatica) fonteManualDesde = inicioPrazoFonte();
+  else if (fonteVODDesde) fonteVODDesde = inicioPrazoFonte();
+}
+// A versao menor nao abriu no prazo: se o original estava vivo, volta a ele.
+static int menorNaoAbriu(void) { return qa_ativa() && qa_erro_menor(rede_saude_offline()); }
+#else
+static void renovarPrazoAdaptavel(void) {}
+static int menorNaoAbriu(void) { return 0; }
+#endif
 static void vigiarAberturaManual(void) {
   FontevoltaSinais g;
   Uint32 desde;
+  renovarPrazoAdaptavel();
   registrarFonteVODTocando();
   if (!fonteManualDesde || tbRec.fase) return;
 #ifdef NV_TPK
@@ -5697,6 +5716,7 @@ static void vigiarAberturaManual(void) {
   }
   if (!fontevolta_abertura_vencida(&g, FONTE_MANUAL_PRAZO_MS) &&
       !(desde > FONTE_MANUAL_PRAZO_MS && !g.pronto)) return;
+  if (menorNaoAbriu()) return;
   if (tbRecuperarComecar(1, "opening deadline")) return;
   printf("[fonte] escolha manual nao abriu em %u ms: erro de fonte\n", (unsigned)desde);
   fflush(stdout);
@@ -6355,6 +6375,7 @@ static void atenderOutroCorte(void) {
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
   int atual, travada, motivo = 0;
+  renovarPrazoAdaptavel();
   if (!fonteVODAutomatica || player_id_canal()[0] || !player_aberto() ||
       player_quer_sair() || aguardandoFonte != 0 || !fonteVODDesde || tbRec.fase) return;
   // As partes cuidam do proprio arquivo (prazo, link novo, erro): trocar de
@@ -6406,7 +6427,10 @@ static void tentarProximaFonteVOD(void) {
   // film to another source and lost the position.
   // A conta de conexão única só pode iniciar a reserva depois da parada
   // da origem. O prazo comum e os erros reais continuam ativos.
-  else if ((!limitada || desde > INICIO_ABRE_COM_DADO_MS) && aberturaVencida(desde)) motivo = 2;
+  else if ((!limitada || desde > INICIO_ABRE_COM_DADO_MS) && aberturaVencida(desde)) {
+    if (menorNaoAbriu()) return;
+    motivo = 2;
+  }
   else if ((travada = travadaPedeTroca()) > 0) motivo = 3;
   else if (travada < 0) return;
 #ifdef NV_ANDROID
