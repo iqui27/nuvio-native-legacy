@@ -240,6 +240,14 @@ static GfxRect gd_vit_real(void){
   TXT_INI();GfxRect q=gd_vit_quadro();float e=gfx_escala();TXT_FIM();
   return (GfxRect){q.x*e,q.y*e,q.w*e,q.h*e};
 }
+/* O video da previa chega numa fusao sobre o fundo liso, como a capa do cartao
+ * nos Cartoes. gd_video marca a chegada; a pintura so le (roda ate 2x). */
+static Uint32 gd_vivo_desde;
+static void gd_video_fusao(GfxRect tela){
+  if(!gd_vivo_desde)return;
+  float t=(float)(SDL_GetTicks()-gd_vivo_desde)/(gv_reduzir_movimento()?120.0f:320.0f);
+  if(t<1)gd_cor(tela,0,NV_C_GLASS_BG,1-t);
+}
 static void gd_video_pintar(void){
   GfxRect tela={0,0,NV_TELA_W,NV_TELA_H};
   int vivo=guia_preview_no_ar();
@@ -259,7 +267,7 @@ static void gd_video_pintar(void){
     return;
   }
 #ifdef NV_WEBOS
-  if(vivo&&gv_total_n&&gfx_furo_veu_guia(GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95)))return;
+  if(vivo&&gv_total_n&&gfx_furo_veu_guia(GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95))){gd_video_fusao(tela);return;}
   g5_fundo();
 #endif
   if(vivo)gfx_furo_raio(tela,0);
@@ -273,6 +281,7 @@ static void gd_video_pintar(void){
   /* $flow00-hero-scrim: escuro embaixo e a esquerda, o video livre no alto direito. */
   gfx_rect(tela,0,GFX_VEU_CSS,0,0,1.0f,0,GFX_TOK_RGB(NV_C_FLOW00_HERO_SCRIM_95),GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95));
   gfx_rect(tela,0,GFX_VEU_CSS,0,2,.76f,0,GFX_TOK_RGB(NV_C_FLOW00_HERO_SCRIM_95),1.0f);
+  if(vivo)gd_video_fusao(tela);
 }
 
 /* A dock parada sai de uma copia: o vidro e o degrade dela sao os mesmos pixels ate ela
@@ -307,6 +316,11 @@ static void gd_video(const GfxRect *doca){
   }
   if(player_mini_no_guia_ativo()){GfxRect q=gd_vit_v>0?gd_vit_real():(GfxRect){0,0,NV_TELA_W,NV_TELA_H};player_mini_no_guia(q.x,q.y,q.w,q.h);}
   if(gd_vit_v>0){gd_doca_na_cena=0;gd_video_pintar();return;}
+  /* So funde quando o quadro anterior desta tela era o preto: voltando do player
+   * com o video ja no ar, ele aparece direto. */
+  { static Uint32 preto;Uint32 agora=SDL_GetTicks();
+    if(!guia_preview_no_ar()){preto=agora?agora:1;gd_vivo_desde=0;}
+    else if(preto){if(agora-preto<250)gd_vivo_desde=agora?agora:1;preto=0;} }
   gd_doca_na_cena=doca!=NULL;
   if(doca&&gd_fundo_liso())gfx_cena_parada(GFX_CENA_DOCA,gd_cena_fundo,gd_cena_doca,(void*)doca);
   else if(doca)gfx_cena_parada(GFX_CENA_DOCA,NULL,gd_cena_tudo,(void*)doca);
