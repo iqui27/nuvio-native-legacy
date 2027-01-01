@@ -419,6 +419,11 @@ static void interrupcoes(void) {
   puts("ok segunda queda na espera: vale a linha da anterior");
 }
 
+static int celularTocando(void) {
+  struct { int tocando; } st = { -1 };
+#include "estado.inc"
+  return st.tocando;
+}
 static void celular(int tipo) {
   CompCmd c = { .tipo = tipo }, *cmd = &c;
   switch (cmd->tipo) {
@@ -448,9 +453,9 @@ static void testeAudio(void) {
 
 static void espera2(void) {
   espera("pl-celular-pausa");
-  assert(player_pausado() && player_vai_tocar());
+  assert(player_pausado() && player_vai_tocar() && celularTocando() == 1);
   celular(COMP_CMD_PAUSA);
-  assert(!player_vai_tocar());
+  assert(!player_vai_tocar() && celularTocando() == 0);
   segurar(0); quadros(150);
   assert(!tocandoV && pausaPessoa && retomadaAplicada && posicao == P && buscas == 0);
   celular(COMP_CMD_PAUSA); assert(!tocandoV);
