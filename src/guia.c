@@ -5889,12 +5889,13 @@ void guia_atualizar(float dt, Uint32 agora) {
     // No reduzido a faixa nao anda, mas ainda acende e apaga em 120 ms.
     if (anim_politica_reduzida && dt > 0.0f && (bandaNaTela || (overlay && !overlayCheio)))
       entrada = alvo > entrada ? fminf(alvo, entrada + dt / 0.12f) : fmaxf(alvo, entrada - dt / 0.12f);
-    // A faixa sai no dobro da velocidade: sair e mais rapido que entrar, e o que
-    // o player traz por baixo nao divide a tela com ela (MOVIMENTO 5 e 6).
+    // Saindo, a faixa e mais rapida que entrando, e o que o player traz por
+    // baixo nao divide a tela com ela (MOVIMENTO 5 e 6): rampa de 130 ms, sem
+    // nenhum quadro passar de 25% (MOVIMENTO 7).
     // Entrando, a faixa precisa de mais pressa: o conteudo dela so acende com a
     // superficie quase a metade, e com a mola da tela chegava tarde.
-    else entrada = anim_mola(entrada, alvo, dt, alvo < entrada && bandaNaTela ? NV_MOLA_TELA * 2.0f :
-                             alvo > entrada && overlay && !overlayCheio ? NV_MOLA_TELA * 1.6f : NV_MOLA_TELA);
+    else if (alvo < entrada && bandaNaTela) entrada = fmaxf(alvo, entrada - dt / 0.13f);
+    else entrada = anim_mola(entrada, alvo, dt, alvo > entrada && overlay && !overlayCheio ? NV_MOLA_TELA * 1.6f : NV_MOLA_TELA);
     // Com o guia completo por baixo, ele volta inteiro.
     if (alvo <= 0.0f && entrada <= 0.01f) { bandaNaTela = 0; if (aberta) entrada = 1.0f; } }
   int prontoPend = atomic_load_explicit(&pendPronto, memory_order_acquire);
