@@ -4538,7 +4538,7 @@
   T("Continua igual? Envie um registro.", "Encara igual? Envia un registre."),
   T("Continua na ilha", "Continua a l'illa"),
   T("Continuam de onde parou.", "Continuen des d’on ho vas deixar."),
-  T("Continuando da mesma fala", "Continuant des de la mateixa línia"),
+  T("Continuando da mesma fala", "Continuant des de la mateixa frase"),
   T("Continuar", "Continua"),
   T("Continuar T%d:E%d · faltam %d min", "Continua S%d:E%d · %d min restant"),
   T("Continuar T1 E3", "Reprendre la temporada 1 i l'episodi 3"),

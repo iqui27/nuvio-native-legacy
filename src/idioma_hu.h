@@ -4538,7 +4538,7 @@
   T("Continua igual? Envie um registro.", "Still the same? Send a log."),
   T("Continua na ilha", "A szigetben folytatódik"),
   T("Continuam de onde parou.", "Onnan folytatódnak, ahol abbahagytad."),
-  T("Continuando da mesma fala", "Folytatás ugyanannál a sornál"),
+  T("Continuando da mesma fala", "Folytatás ugyanannál a mondatnál"),
   T("Continuar", "Folytatás"),
   T("Continuar T%d:E%d · faltam %d min", "Continue S%d:E%d · %d min left"),
   T("Continuar T1 E3", "Folytatás 1. évad 3. rész"),

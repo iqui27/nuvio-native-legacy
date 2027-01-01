@@ -6403,7 +6403,7 @@
   T("Esta fonte permite 1 tela", "Den här källan tillåter 1 skärm"),
   T("Esta fonte tem %d partes: elas tocam em sequência", "Den här källan har %d delar: de spelas i följd"),
   T("Esta fonte usa um Dolby Vision que esta TV não mostra direito.", "Den här källan använder en Dolby Vision som den här TV:n inte visar rätt."),
-  T("Esta fonte é mais curta. Começando do início, com seu progresso guardado.", "Den här källan är kortare. Börjar om från början, med ditt sparade framsteg."),
+  T("Esta fonte é mais curta. Começando do início, com seu progresso guardado.", "Den här källan är kortare. Börjar om från början, men dina framsteg är sparade."),
   T("Esta gravação ocupa %s", "This recording takes %s"),
   T("Esta legenda embutida ainda não entregou falas ao app. Se for de imagem (PGS), escolha uma legenda de texto.", "Den här inbäddade undertexten har ännu inte skickat några repliker till appen. Om den är bildbaserad (PGS), välj en textundertext."),
   T("Esta linha está em uso em outra tela", "Den här linjen används på en annan skärm"),

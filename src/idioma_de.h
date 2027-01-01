@@ -4538,7 +4538,7 @@
   T("Continua igual? Envie um registro.", "Immer noch gleich? Senden Sie ein Protokoll."),
   T("Continua na ilha", "Läuft in der Insel weiter"),
   T("Continuam de onde parou.", "Sie machen dort weiter, wo du aufgehört hast."),
-  T("Continuando da mesma fala", "Weiter ab derselben Zeile"),
+  T("Continuando da mesma fala", "Weiter ab demselben Satz"),
   T("Continuar", "Weiter"),
   T("Continuar T%d:E%d · faltam %d min", "Weiter S%d:F%d · noch %d Min."),
   T("Continuar T1 E3", "Weiter S1 F3"),

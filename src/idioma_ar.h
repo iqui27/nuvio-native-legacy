@@ -4538,7 +4538,7 @@
   T("Continua igual? Envie um registro.", "Still the same? Send a log."),
   T("Continua na ilha", "يستمر في الجزيرة"),
   T("Continuam de onde parou.", "تستأنف من حيث توقفت."),
-  T("Continuando da mesma fala", "المتابعة من نفس السطر"),
+  T("Continuando da mesma fala", "المتابعة من العبارة نفسها"),
   T("Continuar", "متابعة"),
   T("Continuar T%d:E%d · faltam %d min", "متابعة م%d:ح%d · متبقٍ %d د"),
   T("Continuar T1 E3", "استئناف S1 E3"),
