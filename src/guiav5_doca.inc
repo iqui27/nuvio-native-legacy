@@ -2090,9 +2090,10 @@ static void gd_ilha_sync_est(void){
   gd_ilha_a=(float)f05_ilha_conteudo_alfa_atual(&gd_ilha_est);
   /* Fechando, o texto sai (90 ms, como na T6) antes de a caixa o cortar. */
   if(gd_ilha_est.ativa&&!gd_ilha_est.abrindo&&!gd_ilha_est.reduzido){
-    gd_ilha_a=fminf(gd_ilha_a,(float)f05_ilha_t6_fechar_conteudo_alfa(gd_ilha_est.origem_conteudo,gd_ilha_est.t_ms));
-    /* A caixa so anda com o texto ja quase todo apagado, e termina na mesma hora. */
-    double atraso=fmin(50.0,gd_ilha_est.dur_ms*.3);
+    gd_ilha_a=fminf(gd_ilha_a,(float)(gd_ilha_est.origem_conteudo*(1.0-f05_sat(gd_ilha_est.t_ms/60.0))));
+    /* A caixa so anda com o texto ja quase todo apagado, e termina na mesma hora.
+     * O atraso e curto: parada e vazia por mais que isso ela parece travada. */
+    double atraso=fmin(30.0,gd_ilha_est.dur_ms*.2);
     gd_ilha_k=(float)(gd_ilha_est.origem_frac*f05_ilha_fechar_restante(fmax(0.0,gd_ilha_est.t_ms-atraso),gd_ilha_est.dur_ms-atraso));
   }
   /* O texto ja nasce no lugar final: antes de a caixa o cobrir ele saia cortado
