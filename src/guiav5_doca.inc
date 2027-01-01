@@ -1245,8 +1245,10 @@ static void gd_regua(GfxRect d,float ry){
   snprintf(agora,sizeof agora,i18n("Agora %s"),hh);
   /* O texto comeca no instante; o ponto fica 16 px antes dele. */
   float nx=gd_px(d,now)-16,nw=gd_larg(GD_BODY_SEL,agora)+16;
-  /* Horas e «Agora» entram e saem pelas pontas aos poucos, junto com a rolagem. */
-  float na=gv_past()?0:fminf(anim_clamp((nx-gx+41)/24,0,1),anim_clamp((ge-nw-nx)/24,0,1));
+  /* Horas e «Agora» entram e saem pelas pontas aos poucos, junto com a rolagem.
+   * «Agora» so vale com o instante dentro da janela, e nunca divide o lugar com
+   * uma hora: a hora apaga no primeiro terco e o «Agora» acende depois. */
+  float na=gv_past()?0:fminf(anim_clamp((nx+16-gx+6)/6,0,1),anim_clamp((ge-nw-nx)/24,0,1));
   float og=gfx_opacidade_grupo;
   GfxRecorteAnt ant=gfx_recorte_dentro(gx-17,ry,ge-gx+17,30);
   time_t t0=gd_t_base()+(time_t)floorf(gv_tmin)*60;t0-=t0%1800;
@@ -1256,12 +1258,12 @@ static void gd_regua(GfxRect d,float ry){
     float w=gd_larg(GD_BODYL,h),a=fminf(anim_clamp(1-(gx-1-x)/(w*.6f),0,1),anim_clamp(1-(x+w-ge)/(w*.4f),0,1));
     /* Horas cheias; a meia hora so quando e o comeco da janela. */
     if(t%3600)a*=anim_clamp(1-(x-gx)/(meia*.5f),0,1);
-    if(na>0)a=fminf(a,1-na*anim_clamp(fminf(x+w-nx+24,nx+nw+16-x)/16,0,1));
+    if(na>0)a=fminf(a,1-anim_clamp(na*3,0,1)*anim_clamp(fminf(x+w-nx+24,nx+nw+16-x)/16,0,1));
     if(a<=0)continue;
     gfx_opacidade_grupo=og*a;gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,x,ry+2,w+4);
   }
-  if(na>0){
-    gfx_opacidade_grupo=og*na;
+  if(na>1.0f/3){
+    gfx_opacidade_grupo=og*anim_clamp(na*1.5f-.5f,0,1);
     gd_cor((GfxRect){nx,ry+9,9,9},4.5f,NV_C_PRESSURE_CRIT,1);
     gd_tx(GD_BODY_SEL,agora,NV_C_GLASS_FG,nx+16,ry,nw-12);
   }
