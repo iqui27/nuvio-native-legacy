@@ -399,7 +399,9 @@ long long contapend_gesto_alvos(const char *imdb, const char *tipo,
   if (!id[0] || perfil < 1 || n < 0 || (n && !pares)) return 0;
   if (!sessao_logada() && !(destinos & (VISTO_TRAKT | VISTO_SIMKL))) return 0;
   // Trakt and Simkl take IMDb's only: nothing waits for them with another one. But
-  // Simkl takes an episode back by its own entry (`origem`), whatever the page's ID.
+  // Simkl takes an episode back by its own entry (`origem`), whatever the page's ID,
+  // and Trakt one with its TVDB number, when the ID begins as it asks (trakt.c).
+  int porAlvo = !idbase_e_imdb(id) && id[0] == 't' ? destinos & VISTO_TRAKT : 0;
   if (!idbase_e_imdb(id)) destinos &= n && !visto ? ~VISTO_TRAKT : VISTO_CONTA;
   for (i = 0; temporadas && i < nt; i++) {
     size_t u = strlen(temps);
@@ -423,9 +425,9 @@ long long contapend_gesto_alvos(const char *imdb, const char *tipo,
     k += registrar('V', perfil, id, tipo, t, e, visto ? '+' : '-', temps, "", ms);
     int p = acharMs('V', perfil, id, t, e, ms);
     if (p >= 0) {
-      ents[p].destinos = destinos & (VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA);
-      ents[p].conf = !ents[p].destinos;
       ents[p].tvdbEp = tvdbEps && tvdbEps[i] > 0 ? tvdbEps[i] : 0;
+      ents[p].destinos = (destinos | (ents[p].tvdbEp && n ? porAlvo : 0)) & (VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA);
+      ents[p].conf = !ents[p].destinos;
       if (n && !visto && (destinos & VISTO_SIMKL) && vistoep_origem)
         vistoep_origem(imdb, t, e, &ents[p].origem);
     }

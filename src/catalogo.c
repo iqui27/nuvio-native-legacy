@@ -386,7 +386,7 @@ static void mudou(void) {
 // estavel, para que uma troca do catalogo nao transforme indice em identidade
 // e para que um progresso alto nao masque um historico real conhecido.
 typedef struct {
-  char imdb[32];
+  char imdb[64];   // CatItem.imdb: an add-on's ID can be long
   char tipo[8];
   int conhecido;
   int visto;
@@ -456,7 +456,7 @@ static unsigned hist_hash(const char *id, const char *tipo) {
 }
 
 static int historico_pos(const char *imdb, const char *tipo, int criar) {
-  char id[32];
+  char id[64];
   const char *tb = tipo_base(tipo);
   unsigned b;
   int k;
@@ -2542,7 +2542,7 @@ static int podarContinuar(int (*quer)(const CatItem *, const void *), const void
 }
 
 static int mesmaObraQue(const CatItem *c, const void *u) {
-  char a[32], b[32];
+  char a[64], b[64];
   idbase_copiar(c->imdb, a, sizeof a);
   idbase_copiar((const char *)u, b, sizeof b);
   return a[0] && !strcmp(a, b);

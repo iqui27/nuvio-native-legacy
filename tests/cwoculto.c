@@ -24,6 +24,10 @@ static long long relogio(void) { return agora; }
 
 int main(void) {
   prog_definir_relogio(relogio);
+  // A saved list, with a long ID: read whole.
+  dados_gravar("cwoculto.txt", "1\taddon:um-titulo-de-id-bem-comprido-ate-o-fim-5\t1757000000000\n1\ttt900\t1757000000000\n");
+  assert(prog_oculto_vence("addon:um-titulo-de-id-bem-comprido-ate-o-fim-5", 0) && prog_oculto_vence("tt900", 0));
+  assert(!prog_oculto_vence("addon:um-titulo-de-id-bem-comprido-ate-o-fim-6", 0));
   // Nada oculto: nunca vence.
   assert(!prog_oculto_vence("tt100", 0));
   prog_ocultar_continuar("tt100:2:5");
@@ -47,6 +51,13 @@ int main(void) {
   agora += 10000;
   assert(prog_gravar_local("tt300", 1, 2, 60.0, 3000.0, -1));
   assert(!prog_oculto_vence("tt300", 0));
+  // Long IDs that only differ at the end, the whole list full.
+  { char id[64];
+    agora = 9999999999999LL; perfil = 2147483647;
+    for (int k = 10; k < 74; k++) { snprintf(id, sizeof id, "addon:um-titulo-de-id-bem-comprido-ate-o-fim-%d", k); prog_ocultar_continuar(id); }
+    assert(prog_oculto_vence("addon:um-titulo-de-id-bem-comprido-ate-o-fim-10", 0) && prog_oculto_vence("addon:um-titulo-de-id-bem-comprido-ate-o-fim-73", 0));
+    assert(!prog_oculto_vence("addon:um-titulo-de-id-bem-comprido-ate-o-fim-74", 0));
+    perfil = 1; }
   // Logout apaga tudo.
   prog_ocultar_continuar("tt400");
   prog_esquecer_tudo();

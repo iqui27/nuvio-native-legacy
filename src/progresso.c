@@ -569,11 +569,11 @@ void prog_remover(const char *chave) {
 // sessao. Cheio, a vaga mais velha e reaproveitada — e a que o servidor ja
 // teve mais tempo de refletir.
 #define PROG_REMOVIDOS_MAX 32
-static struct { int perfil; char obra[24]; long long ms; } removidos[PROG_REMOVIDOS_MAX];
+static struct { int perfil; char obra[48]; long long ms; } removidos[PROG_REMOVIDOS_MAX];
 static int nRemovidos;
 
 void prog_marcar_removido(const char *imdb) {
-  char obra[24];
+  char obra[48];
   int i, alvo = -1, perfil = perfis_ativo();
   long long agora = prog_agora_ms();
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
@@ -606,7 +606,7 @@ int prog_removido_vence(const char *imdb, long long instanteMs) {
 }
 
 static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
-  char obra[24];
+  char obra[48];
   int i;
   long long ms = 0;
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
@@ -642,7 +642,7 @@ static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
 // ficaria presa fora da fileira para sempre.
 #define ARQ_OCULTO "cwoculto.txt"
 #define OCULTOS_MAX 64
-static struct { int perfil; char obra[24]; long long ms; } ocultos[OCULTOS_MAX];
+static struct { int perfil; char obra[48]; long long ms; } ocultos[OCULTOS_MAX];
 static int nOcultos, ocultosCarregado;
 
 static void ocultosCarregar(void) {
@@ -654,8 +654,8 @@ static void ocultosCarregar(void) {
   if (!buf) return;
   for (linha = strtok_r(buf, "\n", &ctx); linha && nOcultos < OCULTOS_MAX;
        linha = strtok_r(NULL, "\n", &ctx)) {
-    int perfil = 0, n = 0; long long ms = 0; char obra[24];
-    if (sscanf(linha, "%d\t%23[^\t]\t%lld%n", &perfil, obra, &ms, &n) < 3) continue;
+    int perfil = 0, n = 0; long long ms = 0; char obra[48];
+    if (sscanf(linha, "%d\t%47[^\t]\t%lld%n", &perfil, obra, &ms, &n) < 3) continue;
     ocultos[nOcultos].perfil = perfil;
     snprintf(ocultos[nOcultos].obra, sizeof ocultos[nOcultos].obra, "%s", obra);
     ocultos[nOcultos].ms = ms;
@@ -665,7 +665,7 @@ static void ocultosCarregar(void) {
 }
 
 static void ocultosGravar(void) {
-  char *buf = (char *)malloc((size_t)nOcultos * 64 + 8), *p;
+  char *buf = (char *)malloc((size_t)nOcultos * (sizeof ocultos[0].obra + 40) + 8), *p;
   int i;
   if (!buf) return;
   p = buf; *p = 0;
@@ -683,7 +683,7 @@ static int ocultoIndice(int perfil, const char *obra) {
 }
 
 void prog_ocultar_continuar(const char *imdb) {
-  char obra[24];
+  char obra[48];
   int i, perfil = perfis_ativo();
   long long agora = prog_agora_ms();
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
@@ -718,7 +718,7 @@ static int ocultoVence(int perfil, const char *obra, long long instanteMs) {
 }
 
 int prog_oculto_vence(const char *imdb, long long instanteMs) {
-  char obra[24];
+  char obra[48];
   int r;
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
   if (!obra[0]) return 0;
@@ -730,7 +730,7 @@ int prog_oculto_vence(const char *imdb, long long instanteMs) {
 }
 
 int prog_oculto_soltar(const char *imdb, long long instanteMs) {
-  char obra[24];
+  char obra[48];
   int i, r = 0, perfil = perfis_ativo();
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
   if (!obra[0]) return 0;

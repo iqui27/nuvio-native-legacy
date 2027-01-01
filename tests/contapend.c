@@ -182,6 +182,14 @@ static void zerar(void) {
 }
 
 // ---------------------------------------------------------------- casos
+static int noAr, mandou;
+static int soAlvo(const char *id, const char *type, const VistoPar *pairs, int n, int watched, int destinations,
+                  const int *seasons, int nt, const int *tvdbEps) {
+  (void)type; (void)seasons; (void)nt; (void)watched;
+  assert(!strcmp(id, "tvdb:81189") && n == 1 && pairs->episodio == 1 && *tvdbEps == 349232 && destinations == VISTO_TRAKT);
+  mandou++;
+  return noAr ? VISTO_TRAKT : 0;
+}
 // An ID that is not IMDb's keeps its number: "tmdb:111" and "tmdb:222" are two titles.
 static int soTrakt(const char *id, const char *type, const VistoPar *pairs, int n, int watched, int destinations,
                    const int *seasons, int nt, const int *tvdbEps) {
@@ -218,6 +226,30 @@ static void idsDeOutros(void) {
   assert(!contapend_origem("kitsu:8", 1, 1, &o));
   contapend_reenviar_com(NULL);
   OK("IDs that are not IMDb's: nothing waits for a tracker that cannot take it");
+
+  // Trakt takes an episode by its TVDB number: that one waits for it, its neighbour
+  // without a number does not. Offline, then back; a mark, and taken off.
+  for (int visto = 1; visto >= 0; visto--) {
+    VistoPar dois[] = { {2, 1}, {2, 2} };
+    int alvos[] = { 349232, 0 };
+    zerar();
+    contapend_reenviar_com(soAlvo);
+    noAr = mandou = 0;
+    assert(contapend_gesto_alvos("tvdb:81189", "series", dois, alvos, 2, visto, VISTO_TRAKT, NULL, 0));
+    contapend_reenviar();
+    assert(mandou == 1);
+    reabrir();
+    noAr = 1;
+    contapend_reenviar();
+    contapend_reenviar();
+    assert(mandou == 2);
+    // By another ID the writer refuses it, number or not.
+    assert(contapend_gesto_alvos("kitsu:7", "series", dois, alvos, 2, visto, VISTO_TRAKT, NULL, 0));
+    contapend_reenviar();
+    assert(mandou == 2);
+    contapend_reenviar_com(NULL);
+  }
+  OK("tvdb: an episode with its TVDB number still waits for Trakt");
 
   // A personal server's title is never in the account.
   zerar();
