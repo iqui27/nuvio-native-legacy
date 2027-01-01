@@ -2096,10 +2096,6 @@ static void gd_ilha_sync_est(void){
     double atraso=fmin(30.0,gd_ilha_est.dur_ms*.2);
     gd_ilha_k=(float)(gd_ilha_est.origem_frac*f05_ilha_fechar_restante(fmax(0.0,gd_ilha_est.t_ms-atraso),gd_ilha_est.dur_ms-atraso));
   }
-  /* Nas folhas o texto ja nasce no lugar final: antes de a caixa o cobrir ele
-   * saia cortado pela esquerda («pcoes do Guia»). A de numero anda junto da
-   * borda (gd_ircanal) e acende desde o comeco. */
-  if(!gd_ilha_est.reduzido&&strcmp(screen,"numero"))gd_ilha_a*=anim_clamp((gd_ilha_k-.92f)/.06f,0,1);
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
@@ -2133,7 +2129,7 @@ static GfxRect gd_ilha_rect(GfxRect alvo){
                    (float)f05_mix(c.w,alvo.w,gd_ilha_k),(float)f05_mix(c.h,alvo.h,gd_ilha_k)};
 }
 static float gd_folha_og=1;
-static GfxRecorteAnt gd_folha_clip;static int gd_folha_recorta;
+static GfxRecorteAnt gd_folha_clip;static int gd_folha_recorta,gd_folha_encolhe;
 static GfxRect gd_folha_corpo_w(int w,int h,const char *tit){
   float fw=fminf((float)w,NV_TELA_W-96.0f);
   float fh=fminf((float)h,GD_FUNDO-GD_ILHA_Y);
@@ -2178,6 +2174,11 @@ static GfxRect gd_folha_corpo_w(int w,int h,const char *tit){
   gd_folha_og=gfx_opacidade_grupo;gfx_opacidade_grupo=gd_folha_og*gd_ilha_a;
   /* O conteudo fica dentro da forma enquanto ela cresce ou encolhe (T5). */
   gd_folha_clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);gd_folha_recorta=1;
+  /* Ele cresce junto com a forma, preso a direita: desenhado no lugar final, o
+   * comeco de cada linha saia cortado pela esquerda («pcoes do Guia»). */
+  if(r.w<efw-1&&!gfx_transformado()){
+    gfx_transformar(fx+efw,GD_ILHA_Y,r.w/efw,r.x+r.w-(fx+efw),r.y-GD_ILHA_Y);gd_folha_encolhe=1;
+  }
   gd_tx(GD_TITLE,tit,NV_C_GLASS_FG,fx+GD_PAD,47,efw>220.0f?efw-210.0f:120.0f);
   gd_cor((GfxRect){fx,gd_texto_inter?95.0f:97.0f,efw,1},0,NV_C_GLASS_DIVIDER,1);
   return alvo;
@@ -2186,6 +2187,7 @@ static GfxRect gd_folha_corpo(float h,const char *titulo){
   return gd_folha_corpo_w(640,(int)(h+0.5f),titulo);
 }
 static void gd_folha_fim(void){
+  if(gd_folha_encolhe){gfx_sem_transformar();gd_folha_encolhe=0;}
   if(gd_folha_recorta){gfx_recorte_voltar(gd_folha_clip);gd_folha_recorta=0;}
   gfx_opacidade_grupo=gd_folha_og;
 }
