@@ -63,7 +63,7 @@
 // o teto e folgado: com 4 paginas, 2000 salvos ja ficavam sem biblioteca.
 #define CONTALIB_PAGINA     500
 #define CONTALIB_PAGINAS    20
-// Vistos custam 48 bytes cada; o teto aqui pode ser folgado.
+// Vistos custam 88 bytes cada; o teto aqui pode ser folgado.
 #define CONTALIB_VISTO_MAX  2700
 // Paginacao de `sync_pull_watched_items`, como o web (pullRemoteWatchedItems,
 // watchedItemsSyncService.js:146): paginas de 900 ate uma vir incompleta. Era
@@ -88,7 +88,7 @@ typedef struct {
 } ContaLibItem;
 
 typedef struct {
-  char id[24];
+  char id[64];                // CatItem.imdb: id de addon pode ser comprido
   char tipo[8];               // "movie" | "series" pelo content_type; "" = sem tipo (legado)
   int  temporada, episodio;   // 0 quando a linha e do TITULO inteiro
   long long vistoMs;
@@ -203,7 +203,7 @@ void contalib_esquecer(void);
 // Pode ser chamada de QUALQUER fio: copia sob a trava que contalib_ler_vistos
 // e contalib_esquecer tambem tomam para trocar o vetor.
 typedef struct {
-  char id[24];
+  char id[64];
   int  temporada, episodio;   // o episodio SUGERIDO, nao o visto
   long long vistoMs;          // quando o episodio-ancora foi visto
 } ContaSemente;

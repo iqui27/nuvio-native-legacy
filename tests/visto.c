@@ -295,6 +295,13 @@ int main(void) {
   assert(strstr(rpc[0].corpo, "\"p_keys\":[{\"content_id\":\"tt1375666\"}]"));
   OK("(a) filme inteiro na conta: season/episode nulos no push, so content_id no delete");
 
+  // The thread that sends finds the gesture it was started for, however long the ID.
+  zerar();
+  assert(visto_titulo("addon:um-titulo-de-id-bem-comprido-123", "movie", NULL, 0, 1, visto_destinos()));
+  assert(nWorkers == 1); workers[0].run(workers[0].arg); nWorkers = 0;
+  assert(nRpc == 1 && strstr(rpc[0].corpo, "\"content_id\":\"addon:um-titulo-de-id-bem-comprido-123\""));
+  OK("(a) id comprido de addon: sai na hora, e inteiro");
+
   // O lote da temporada sem Trakt: o mapa so conhece S1E1..3 (marcados acima);
   // o catalogo lista S1E1..S1E10 e S2E1; a agenda diz que S1E9 ainda nao saiu.
   { VistoPar cat[11], lote[64]; int i, n;

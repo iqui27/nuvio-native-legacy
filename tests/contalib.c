@@ -514,6 +514,14 @@ int main(void) {
     confere("pula vistos: uma semente", contalib_sementes_a_seguir(s, 2, 0), 1);
     confere("pula E4 e E5 ja vistos: sugere E6", s[0].episodio, 6);
   }
+  // An add-on's ID can be long: cut, two titles would be one and none would match.
+  {
+    ContaSemente s[2];
+    contalib_ler_vistos("[{\"content_id\":\"addon:um-titulo-de-id-bem-comprido-1\",\"content_type\":\"series\",\"season\":1,\"episode\":1,\"watched_at\":200},"
+                        "{\"content_id\":\"addon:um-titulo-de-id-bem-comprido-2\",\"content_type\":\"series\",\"season\":1,\"episode\":2,\"watched_at\":100}]");
+    confere("ids compridos: duas series", contalib_sementes_a_seguir(s, 2, 1), 2);
+    confereTexto("id comprido inteiro", s[0].id, "addon:um-titulo-de-id-bem-comprido-1");
+  }
   contalib_esquecer();
   { ContaSemente s[1];
     // -1, nao 0: vistos nao puxados != conta sem semente (o a seguir nao confia)

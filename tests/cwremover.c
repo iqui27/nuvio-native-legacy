@@ -363,6 +363,25 @@ int main(void) {
     conferirLista(); }
   puts("ok  refacao feita no meio da montagem nao e coberta pela publicacao do fim");
 
+  // 7. IDs that are not IMDb's: one title watched or removed is not all of them.
+  { static const char *ids[] = { "tmdb:111", "tmdb:222", "kitsu:3:1:5", "kitsu:4" };
+    CatItem lote[4]; CatFileira f; int k;
+    memset(lote, 0, sizeof lote); memset(&f, 0, sizeof f);
+    for (k = 0; k < 4; k++) {
+      snprintf(lote[k].imdb, sizeof lote[k].imdb, "%s", ids[k]);
+      snprintf(lote[k].tipo, sizeof lote[k].tipo, "%s", k < 2 ? "movie" : "series");
+      lote[k].progresso = 40; lote[k].retomadoMs = 2000000 + k;
+    }
+    snprintf(f.chave, sizeof f.chave, "continue_watching"); f.n = 4;
+    cat_definir_tudo(lote, 4, &f, 1);
+    cat_historico_definir_id("tmdb:111", "movie", 1);
+    cat_historico_definir_id("kitsu:3", "series", 1);
+    assert(cat_historico_estado_id("tmdb:111", "movie") == 1 && cat_historico_estado_id("tmdb:222", "movie") != 1);
+    assert(cat_historico_estado_id("kitsu:3:1:5", "series") == 1 && cat_historico_estado_id("kitsu:4", "series") != 1);
+    assert(cat_tirar_continuar("kitsu:3") == 1 && !naContinuar("kitsu:3:1:5") && naContinuar("kitsu:4"));
+    assert(cat_tirar_continuar("tmdb:222") == 1 && naContinuar("tmdb:111") && nContinuar() == 2); }
+  puts("ok  tmdb: e kitsu: cada titulo por si, no visto e no Continuar");
+
   puts("cwremover: tudo ok");
   return 0;
 }

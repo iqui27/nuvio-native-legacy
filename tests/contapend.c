@@ -76,7 +76,7 @@ void cat_historico_definir_tempo(const char *i, const char *t, int v, long long 
 
 // ---- servidor
 #define SV_MAX 1200
-typedef struct { int perfil; char id[24]; int t, e; } Vis;
+typedef struct { int perfil; char id[64]; int t, e; } Vis;
 static Vis vis[SV_MAX]; static int nVis;
 typedef struct { int perfil; char id[24]; long long added; } Lib;
 static Lib lib[SV_MAX]; static int nLib;
@@ -102,7 +102,7 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
     if (del) nDelVis++; else nPushVis++;
     for (q = a; q; q = js_prox(js_fim(q))) {
       const char *f = js_fim(q);
-      char id[24]; int t, e, k;
+      char id[64]; int t, e, k;
       assert(js_texto(q, f, "content_id", id, sizeof id));
       t = (int)js_num(q, f, "season", 0); e = (int)js_num(q, f, "episode", 0);
       if (del) {
@@ -112,7 +112,7 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
       } else {
         assert(js_tem(q, f, "watched_at") && js_tem(q, f, "content_type"));
         if (achaVis(p, id, t, e) < 0) {
-          vis[nVis].perfil = p; snprintf(vis[nVis].id, 24, "%s", id);
+          vis[nVis].perfil = p; snprintf(vis[nVis].id, sizeof vis[nVis].id, "%s", id);
           vis[nVis].t = t; vis[nVis].e = e; nVis++;
         }
       }
@@ -182,6 +182,66 @@ static void zerar(void) {
 }
 
 // ---------------------------------------------------------------- casos
+// An ID that is not IMDb's keeps its number: "tmdb:111" and "tmdb:222" are two titles.
+static int soTrakt(const char *id, const char *type, const VistoPar *pairs, int n, int watched, int destinations,
+                   const int *seasons, int nt, const int *tvdbEps) {
+  (void)id; (void)type; (void)pairs; (void)n; (void)watched; (void)destinations; (void)seasons; (void)nt; (void)tvdbEps;
+  return 0;   // no tracker takes these
+}
+static void idsDeOutros(void) {
+  static const char *longo = "addon:um-titulo-de-id-bem-comprido-123";
+  VistoPar um = {1, 1};
+  VistoOrigem o;
+  zerar();
+  contapend_titulo("tmdb:111", "movie", 1);
+  contapend_titulo("tmdb:222", "movie", 1);
+  contapend_titulo(longo, "movie", 1);
+  assert(contapend_enviar() >= 0);
+  assert(nVis == 3 && achaVis(1, "tmdb:111", 0, 0) >= 0 && achaVis(1, "tmdb:222", 0, 0) >= 0 && achaVis(1, longo, 0, 0) >= 0);
+  contapend_titulo("tmdb:111", "movie", 0);
+  assert(contapend_enviar() >= 0);
+  assert(nVis == 2 && achaVis(1, "tmdb:111", 0, 0) < 0 && achaVis(1, "tmdb:222", 0, 0) >= 0);
+  assert(contapend_visto_oculto_tipo("tmdb:111", "movie", 0, 0, 1000) && !contapend_visto_oculto_tipo("tmdb:222", "movie", 0, 0, 1000));
+  // Episodes, and a card's ID that carries one.
+  contapend_episodios("kitsu:41370:1", "series", &um, 1, 0);
+  assert(contapend_visto_oculto("kitsu:41370", 1, 1, 1000) && !contapend_visto_oculto("kitsu:7", 1, 1, 1000));
+  OK("IDs that are not IMDb's: each title on its own, sent whole");
+
+  // No tracker takes a mark by such an ID: it is not kept waiting for one. Simkl
+  // takes back an episode by its own entry, so that one stays.
+  zerar();
+  contapend_reenviar_com(soTrakt);
+  assert(contapend_gesto("tmdb:111", "movie", NULL, 0, 1, VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA, NULL, 0));
+  assert(contapend_gesto("tt5", "movie", NULL, 0, 1, VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA, NULL, 0));
+  assert(contapend_gesto("kitsu:7", "series", &um, 1, 0, VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA, NULL, 0));
+  assert(contapend_enviar() >= 0 && contapend_pendentes() == 2);
+  assert(!contapend_origem("kitsu:8", 1, 1, &o));
+  contapend_reenviar_com(NULL);
+  OK("IDs that are not IMDb's: nothing waits for a tracker that cannot take it");
+
+  // A personal server's title is never in the account.
+  zerar();
+  contapend_titulo("jf:0123abcd.0123456789abcdef0123456789abcdef", "movie", 1);
+  contapend_gesto("px:0123abcd.42", "series", &um, 1, 1, VISTO_CONTA, NULL, 0);
+  contapend_titulo("arq:1767000000:canal-7", "movie", 1);      // a channel's archive, a recording
+  contapend_titulo("dvr:canal-7-1767000000", "movie", 1);
+  contapend_episodios_perfil(2, "kitsu", "series", &um, 1, 1);   // what the lock of a show still hands over
+  contapend_enviar();
+  assert(!nVis && !nPushVis && !contapend_pendentes());
+  OK("personal server, archive, recording, bare prefix: nothing goes to the account");
+
+  // Older versions saved only the prefix: which title it was is not known.
+  zerar();
+  dados_gravar("conta-pend-u-123.txt",
+               "V\t+\t0\t1\ttmdb\tmovie\t0\t0\t1700000000000\t0\t\t\t4\t0\t0\t0\t0\n"
+               "V\t-\t0\t1\tkitsu\tseries\t1\t1\t1700000000000\t0\t\t\t4\t0\t0\t0\t0\n"
+               "V\t+\t0\t1\ttt5\tmovie\t0\t0\t1700000000000\t0\t\t\t4\t0\t0\t0\t0\n");
+  reabrir();
+  assert(contapend_pendentes() == 1 && contapend_enviar() >= 0);
+  assert(nVis == 1 && achaVis(1, "tt5", 0, 0) >= 0 && !nDelVis);
+  OK("old journal: a bare prefix is dropped, the rest stays");
+}
+
 int main(int argc, char **argv) {
   if (argc > 1) {
     VistoPar pair = {1, 1};
@@ -510,6 +570,8 @@ int main(int argc, char **argv) {
   logada = 0;
   assert(contapend_titulo("tt1", "movie", 1) == 0 && contapend_enviar() == 0);
   OK("deslogado: jornal nao registra nem envia");
+
+  idsDeOutros();
 
   fprintf(stderr, "contapend: tudo ok\n");
   return 0;

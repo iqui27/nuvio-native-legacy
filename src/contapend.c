@@ -1,6 +1,8 @@
 #include "arteurl.h"
 #include "contapend.h"
 #include "contacache.h"
+#include "idbase.h"
+#include "jfid.h"
 #define NV_DUBLE_SESSAO
 #include "perfisessao.h"
 #include "visto.h"
@@ -41,12 +43,13 @@ extern void cat_historico_definir_tempo(const char *imdb, const char *tipo, int 
 #define CP_PAG 500
 #define CP_PAGS 40
 
+#define CP_ID 64       // CatItem.imdb: the account gets the ID whole
 typedef struct {
   char sup;            // 'V' visto, 'L' lista (biblioteca/Salvos)
   char op;             // '+' marca/salva, '-' desmarca/tira
   char conf;           // 1 = a conta ja respondeu 2xx (fica ate a poda)
   int  perfil;
-  char id[24];
+  char id[CP_ID];
   char tipo[8];
   int  temp, ep;       // 0/0 = titulo inteiro (season/episode nulos)
   int  tvdbEp;         // exact Trakt episode target; 0 = use numeric pair
@@ -78,16 +81,22 @@ void contapend_sem_fio(int sim) { semFio = sim; }
 
 static int ok2xx(const char *r, int st) { return r && st >= 200 && st < 300; }
 
-// Vistos: o id do titulo e tudo antes do primeiro ':' (a regra de syncprog.c e
-// vistoep.c). Lista: so o sufixo ":<temp>:<ep>" em digitos sai — "tmdb:55" e
-// um id inteiro (a regra de salvos_id_titulo).
-static void idVisto(const char *s, char *d, size_t tam) {
-  size_t k = 0;
-  d[0] = 0;
-  if (!s) return;
-  while (s[k] && s[k] != ':' && k + 1 < tam) { d[k] = s[k]; k++; }
-  d[k] = 0;
+// A bare prefix names no title. Older versions saved it in the journal, and the lock
+// of a show (trava.c) still cuts there: the account would get just "kitsu".
+static int soPrefixo(const char *id) {
+  static const char *const p[] = { "tmdb", "tvdb", "kitsu", "mal", "anilist", "anidb", "jf", "em", "px", "arq", "dvr" };
+  for (size_t i = 0; i < sizeof p / sizeof *p; i++) if (!strcmp(id, p[i])) return 1;
+  return 0;
 }
+// Vistos: o id do titulo sem o episodio (idbase.h): "tmdb:55" e um id inteiro. Vazio,
+// e nada e anotado: so o prefixo, ou o que so existe aqui e nunca vai para a conta: um
+// servidor pessoal (jfid.h), o arquivo de um canal, uma gravacao (guiav5ui.c).
+static void idVisto(const char *s, char *d, size_t tam) {
+  int daqui = s && (jfid_e(s) || !strncmp(s, "arq:", 4) || !strncmp(s, "dvr:", 4));
+  idbase_copiar(daqui ? NULL : s, d, tam);
+  if (soPrefixo(d)) d[0] = 0;
+}
+// Lista: so o sufixo ":<temp>:<ep>" em digitos sai (a regra de salvos_id_titulo).
 static void idLista(const char *s, char *d, size_t tam) {
   const char *a, *b;
   size_t n;
@@ -184,7 +193,8 @@ static void lerArquivo(void) {
     { char *q;
       for (q = linha; *q && k < 17; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; } }
     if (k >= 10 && (c[0][0] == 'V' || c[0][0] == 'L') &&
-        (c[1][0] == '+' || c[1][0] == '-') && c[4][0] && caber(nEnt + 1)) {
+        (c[1][0] == '+' || c[1][0] == '-') && c[4][0] &&
+        !(c[0][0] == 'V' && soPrefixo(c[4])) && caber(nEnt + 1)) {
       Ent *e = &ents[nEnt];
       memset(e, 0, sizeof *e);
       e->sup = c[0][0];
@@ -330,7 +340,7 @@ int contapend_episodios(const char *imdb, const char *tipo,
 
 int contapend_episodios_perfil(int perfil, const char *imdb, const char *tipo,
                                const VistoPar *pares, int n, int visto) {
-  char id[24];
+  char id[CP_ID];
   int i, k = 0;
   long long ms = contapend_agora_ms();
   idVisto(imdb, id, sizeof id);
@@ -349,7 +359,7 @@ int contapend_episodios_perfil(int perfil, const char *imdb, const char *tipo,
 }
 
 int contapend_titulo(const char *imdb, const char *tipo, int visto) {
-  char id[24];
+  char id[CP_ID];
   int k = 0, perfil = perfis_ativo();
   idVisto(imdb, id, sizeof id);
   if (!id[0] || perfil < 1 || !sessao_logada()) return 0;
@@ -382,12 +392,15 @@ int contapend_lista(const char *imdb, const char *tipo, const char *nome,
 long long contapend_gesto_alvos(const char *imdb, const char *tipo,
                     const VistoPar *pares, const int *tvdbEps, int n,
                     int visto, int destinos, const int *temporadas, int nt) {
-  char id[24], temps[160] = "";
+  char id[CP_ID], temps[160] = "";
   int i, k = 0, perfil = perfis_ativo();
   long long ms = contapend_agora_ms();
   idVisto(imdb, id, sizeof id);
   if (!id[0] || perfil < 1 || n < 0 || (n && !pares)) return 0;
   if (!sessao_logada() && !(destinos & (VISTO_TRAKT | VISTO_SIMKL))) return 0;
+  // Trakt and Simkl take IMDb's only: nothing waits for them with another one. But
+  // Simkl takes an episode back by its own entry (`origem`), whatever the page's ID.
+  if (!idbase_e_imdb(id)) destinos &= n && !visto ? ~VISTO_TRAKT : VISTO_CONTA;
   for (i = 0; temporadas && i < nt; i++) {
     size_t u = strlen(temps);
     if (u + 12 >= sizeof temps) return 0;
@@ -430,7 +443,7 @@ long long contapend_gesto(const char *imdb, const char *tipo,
 }
 
 int contapend_estado(const char *imdb, const char *tipo, int t, int e, long long remotoMs, int remoto) {
-  char id[24];
+  char id[CP_ID];
   int i, melhor = -1, perfil = perfis_ativo();
   idVisto(imdb, id, sizeof id);
   pthread_mutex_lock(&trava);
@@ -498,7 +511,7 @@ static void confirmar(const char *usu, const Ent *env, int n, int destino) {
 }
 
 int contapend_origem(const char *imdb, int t, int e, VistoOrigem *o) {
-  char id[24];
+  char id[CP_ID];
   *o = (VistoOrigem){0};
   idVisto(imdb, id, sizeof id);
   pthread_mutex_lock(&trava);
@@ -510,7 +523,7 @@ int contapend_origem(const char *imdb, int t, int e, VistoOrigem *o) {
 }
 
 int contapend_gesto_atual(const char *imdb, int t, int e, long long ms) {
-  char id[24];
+  char id[CP_ID];
   int atual = 0, perfil = perfis_ativo();
   idVisto(imdb, id, sizeof id);
   pthread_mutex_lock(&trava);
@@ -524,7 +537,7 @@ int contapend_gesto_atual(const char *imdb, int t, int e, long long ms) {
 
 void contapend_confirmar_gesto(const char *imdb, const VistoPar *pares, int n,
                               long long ms, int destinos) {
-  char id[24];
+  char id[CP_ID];
   int i, perfil = perfis_ativo();
   idVisto(imdb, id, sizeof id);
   pthread_mutex_lock(&trava);
@@ -1000,7 +1013,7 @@ static int reenviar(const char *id, long long ms) {
 
 int contapend_reenviar(void) { return reenviar(NULL, 0); }
 int contapend_reenviar_overrides(const char *imdb, long long ms) {
-  char id[24];
+  char id[CP_ID];
   idVisto(imdb, id, sizeof id);
   return reenviar(id, ms);
 }
@@ -1068,7 +1081,7 @@ int contapend_visto_oculto(const char *imdb, int temporada, int episodio,
 // e sempre serie. Tipo vazio/NULL = quem nao sabe (o filtro antigo, qualquer).
 int contapend_visto_oculto_tipo(const char *imdb, const char *tipo, int temporada,
                                 int episodio, long long remotoMs) {
-  char id[24];
+  char id[CP_ID];
   idVisto(imdb, id, sizeof id);
   if (!id[0]) return 0;
   if (episodio <= 0) temporada = episodio = 0;
