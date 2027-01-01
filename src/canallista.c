@@ -790,7 +790,7 @@ static void listaDesenhar(float a) {
       float y = CL_Y0 + 66.0f * (float)i - roloCat, b = e * ct * anim_clamp((CL_FUNDO - 20.0f - y) / 70.0f, 0.0f, 1.0f);
       GfxRect r = { x + 20.0f, y, 256.0f, 60.0f };
       if (y < CL_Y0 - 70.0f || y > CL_FUNDO) continue;
-      b *= anim_clamp((y - CL_Y0 + 60.0f) / 50.0f, 0.0f, 1.0f);
+      if (y < CL_Y0) b *= anim_clamp(1.0f - (CL_Y0 - y) / 45.0f, 0.0f, 1.0f);   // a que sai apaga enquanto sobe
       float fc = foco_vivo(&donoCat, i, i == cat);
       fundoLinha(r, 16.0f, 0.0f, fc, b);
       const char *nm = catNome(i);
@@ -811,7 +811,9 @@ static void listaDesenhar(float a) {
       extra += g;
       if (i < pri) continue;
       if (y > CL_FUNDO) break;
-      b *= anim_clamp((CL_FUNDO - y) / 90.0f, 0.0f, 1.0f) * anim_clamp((y - CL_Y0 + 78.0f) / 60.0f, 0.0f, 1.0f);
+      b *= anim_clamp((CL_FUNDO - y) / 90.0f, 0.0f, 1.0f);
+      // A que sai por cima apaga enquanto sobe, em vez de ser fatiada sob o titulo.
+      if (y < CL_Y0) b *= anim_clamp(1.0f - (CL_Y0 - y) / 54.0f, 0.0f, 1.0f);
       linhaCanal(i, xl, y, wl, h, foco_vivo(&donoFoco, lista[i], sel), t, b);
       ponteiro_alvo(xl, y, wl, h, focarLinha, ativarLinha, i, 0);
     } }
