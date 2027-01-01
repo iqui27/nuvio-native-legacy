@@ -37,6 +37,9 @@ xargs -P4 -I{} bash -c 'saida=$1/obj/$(echo "$2" | tr / _).o; shift 2; cc "$@" -
 # Os comandos Play e Pausa do celular, como estao em app.c.
 sed -n '/^    case COMP_CMD_PLAY:/,/^      break;/p' "${APP:-src/app.c}" > "$dir/cmd.inc"
 grep -q player_pausado "$dir/cmd.inc"
+# O que o celular recebe: decide se ele mostra Pausar ou Continuar.
+sed -n '/^ *st\.tocando = player_/p' "${APP:-src/app.c}" > "$dir/estado.inc"
+[ -s "$dir/estado.inc" ]
 # O teste de audio de Ajustes, idem.
 sed -n '/^static int eqPlayerTocando(void) { return player/p; /^static int eqPlayerPausado(void) { return [^0]/p; /^static void eqPlayerPausar(int p) { player/p; /^static void eqModalFechar(/,/^}/p; /^static void eqAbrirTesteModal(/,/^}/p' \
   "${EQUIP:-src/ajustes_r2_equip.inc}" > "$dir/equip.inc"
