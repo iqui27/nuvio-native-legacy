@@ -10,9 +10,10 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-sani
 case "$(uname)" in Darwin) corte=-Wl,-dead_strip;; *) corte=-Wl,--gc-sections;; esac
 comum=(-std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -O1 -g -Isrc -ffunction-sections -fdata-sections)
 # Desligado (o padrao): os modulos nao geram codigo nem pedem nada ao resto.
+# ltmpN e um rotulo local do clang da Apple, sem codigo.
 for f in qualmenor qualadapt; do
   "${CC:-cc}" "${comum[@]}" -Werror -c "src/$f.c" -o "$D/$f.o"
-  if nm "$D/$f.o" | grep -E ' [TtDdBbU] ' ; then echo "$f: gerou simbolos com a opcao desligada"; exit 1; fi
+  if nm "$D/$f.o" | grep -E ' [TtDdBbU] ' | grep -vE ' t ltmp[0-9]+$'; then echo "$f: gerou simbolos com a opcao desligada"; exit 1; fi
 done
 "${CC:-cc}" "${comum[@]}" ${flags[@]+"${flags[@]}"} -DNV_QUALIDADE_ADAPTAVEL=2 tests/qualmenor.c \
   src/qualmenor.c src/qualadapt.c src/qualpolitica.c src/js.c src/linguas.c src/tbburn.c src/dts/tbaudio_tpk.c \
