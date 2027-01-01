@@ -2095,6 +2095,9 @@ static void gd_ilha_sync_est(void){
     double atraso=fmin(50.0,gd_ilha_est.dur_ms*.3);
     gd_ilha_k=(float)(gd_ilha_est.origem_frac*f05_ilha_fechar_restante(fmax(0.0,gd_ilha_est.t_ms-atraso),gd_ilha_est.dur_ms-atraso));
   }
+  /* O texto ja nasce no lugar final: antes de a caixa o cobrir ele saia cortado
+   * pela esquerda («pcoes do Guia»). */
+  if(!gd_ilha_est.reduzido)gd_ilha_a*=anim_clamp((gd_ilha_k-.92f)/.06f,0,1);
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
