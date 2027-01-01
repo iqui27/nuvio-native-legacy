@@ -2089,8 +2089,12 @@ static void gd_ilha_sync_est(void){
   gd_ilha_forma_a=(float)f05_ilha_forma_alfa(&gd_ilha_est);
   gd_ilha_a=(float)f05_ilha_conteudo_alfa_atual(&gd_ilha_est);
   /* Fechando, o texto sai (90 ms, como na T6) antes de a caixa o cortar. */
-  if(gd_ilha_est.ativa&&!gd_ilha_est.abrindo&&!gd_ilha_est.reduzido)
+  if(gd_ilha_est.ativa&&!gd_ilha_est.abrindo&&!gd_ilha_est.reduzido){
     gd_ilha_a=fminf(gd_ilha_a,(float)f05_ilha_t6_fechar_conteudo_alfa(gd_ilha_est.origem_conteudo,gd_ilha_est.t_ms));
+    /* A caixa so anda com o texto ja quase todo apagado, e termina na mesma hora. */
+    double atraso=fmin(50.0,gd_ilha_est.dur_ms*.3);
+    gd_ilha_k=(float)(gd_ilha_est.origem_frac*f05_ilha_fechar_restante(fmax(0.0,gd_ilha_est.t_ms-atraso),gd_ilha_est.dur_ms-atraso));
+  }
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
