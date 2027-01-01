@@ -336,6 +336,7 @@ int main(void) {
     VistoPar p = { 2, (short)(so10 ? 10 : 9) };
     desmarcar(p.episodio, p.episodio);
     prog_gesto(SILO, &p, 1, 0, 90);
+    relogioP += DIA / 2;
     vistonao_gesto(SILO, &p, 1, 1);
     prog_gesto(SILO, &p, 1, 1, 90);
     c = primeiro();
@@ -346,6 +347,20 @@ int main(void) {
     confere(q, eh(c, 2, 11) && eh((CatItem *)cat_item(0), 2, 11));
     for (int e = 8; e <= 10; e++) { char ch[40]; snprintf(ch, sizeof ch, SILO "_s2e%d", e); prog_remover(ch); }
   }
+  // An earlier episode paused between the two: marked again, the later one hides it.
+  limpar();
+  simklAtivoTeste = 0; fonteTeste = 1;
+  relogioP = relogioNao - DIA;
+  prog_gravar_local(SILO, 2, 10, 3000, 3000, 1);
+  { VistoPar p = { 2, 10 };
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 0, 90);
+    relogioP += 60000; prog_gravar_local(SILO, 2, 9, 1200, 3000, 1);
+    c = primeiro();
+    confere("conta: T2E10 desmarcado, T2E9 pausado -> T2E9", c && c->episodio == 9 && c->progresso == 40);
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 1, 90); }
+  c = primeiro();
+  confere("conta: T2E10 marcado de novo -> T2E9 sai", !c || c->episodio != 9);
+  prog_remover(SILO "_s2e9"); prog_remover(SILO "_s2e10");
   fonteTeste = 3; simklAtivoTeste = 1;
   relogioP = 1000000;
 

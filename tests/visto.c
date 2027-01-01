@@ -245,6 +245,8 @@ static void zerar(void) { nPost = nOutro = nRpc = 0; }
 static int gestos, gestoN;
 static int foram;
 static void aoEnviado(void) { foram++; }
+static int juiz;
+static void aoJuiz(const char *id, const VistoPar *p, int n, int v) { (void)id; (void)p; (void)n; (void)v; juiz++; }
 static void aoMarcar(const char *id, const char *tipo, const VistoPar *p, int n, int v) {
   (void)tipo; (void)p; (void)v;
   if (!strcmp(id, "tt5480100")) { gestos++; gestoN = n; }
@@ -297,6 +299,18 @@ int main(void) {
   }
   visto_ao_enviar(NULL);
   OK("(a) so a conta: avisa quando o gesto foi enviado");
+
+  // A film and a show with one ID (Xtream): the film's gesture leaves the episodes alone.
+  { VistoPar e = {1, 2};
+    vistoep_marcar_lote("g5-xtream:77", &e, 1, 1);
+    vistoep_lapides(NULL, aoJuiz);
+    for (int k = 0; k < 4; k++) {
+      assert(visto_titulo("g5-xtream:77", k < 2 ? "movie" : "series", NULL, 0, !(k & 1), VISTO_CONTA));
+      assert(nWorkers == 1 && juiz == (k < 2 ? 0 : k - 1));
+      workers[0].run(workers[0].arg); nWorkers = 0;
+    }
+    vistoep_lapides(NULL, NULL); }
+  OK("(a) filme com o id de uma serie: o gesto nao fala dos episodios");
 
   zerar();
   assert(visto_titulo_ja("tt1375666", "movie", NULL, 0, 1, visto_destinos()));

@@ -307,7 +307,8 @@ int visto_titulo(const char *imdb, const char *tipo, const int *temporadas,
   if (!imdb || !imdb[0]) return 0;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (!nv_perfil_sessao_travar(sessao)) return 0;
-  vistoep_titulo_gesto(imdb, visto);
+  // A film can share its ID with a show (Xtream): its gesture is not about episodes.
+  if (!tipo || strcmp(tipo, "movie")) vistoep_titulo_gesto(imdb, visto);
   // O gesto de TITULO tambem chega aos ouvintes (n == 0): o Farol precisa do
   // desmarcar para desfazer o que a vez somou (farolsinal.c).
   avisar(imdb, tipo, NULL, 0, visto);
