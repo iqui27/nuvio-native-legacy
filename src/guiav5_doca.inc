@@ -190,18 +190,25 @@ static GfxRect gd_capsula(void){
   return (GfxRect){GD_CAPS_R-w,GD_CAPS_Y,w,GD_CAPS_H};
 }
 /* Um texto do segmento na pose final dele: `fim` e a borda esquerda do «·». */
-static void gd_caps_texto(const GDCapsTxt *t,float fim,float cy,float a){
+static void gd_caps_texto(const GDCapsTxt *t,float fim,float cy,float a,float borda){
   if(a<=.002f)return;
   float x=fim-12-gd_caps_tw(t),y=cy-gd_caixa(GD_CAP16)*.5f,og=gfx_opacidade_grupo;
-  gfx_opacidade_grupo=og*a;
+  /* Cada peca acende quando a capsula ja a cobre: crescendo ou encolhendo, a
+   * borda nao corta mais a palavra («nizando…», «orTV»). */
+#define GD_COBRE(xe) (gfx_opacidade_grupo=og*a*anim_clamp(((xe)-borda+4)/20,0,1))
+  GD_COBRE(x-16);
   if(t->sint)plrui_respira(x-12,cy,8,SDL_GetTicks(),1);
   else gd_cor((GfxRect){x-16,cy-4,8,8},4,NV_C_PRESSURE_CRIT,gd_caps_pulso());
   if(t->sint&&t->nome[0]){
     float n=gd_caps_nome_w(t);
+    GD_COBRE(x);
     gd_tx(GD_CAP16,t->nome,NV_C_GLASS_FG,x,y,n+1);x+=n+8;
+    /* O ponto acende com o nome: sozinho antes de «Sintonizando…» ele sobrava. */
     x+=gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,x,y,20)+8;
   }
+  GD_COBRE(x);
   gd_tx(GD_CAP16,i18n(t->sint?"Sintonizando…":"Prévia ao vivo"),NV_C_GLASS_FG_88,x,y,400);
+#undef GD_COBRE
   gfx_opacidade_grupo=og;
 }
 static int gd_ilha_aberta(void);
@@ -222,8 +229,8 @@ static void gd_capsula_desenhar(void){
     float cy=GD_REL_YC,ch=gd_caixa(GD_CAP16),fim=GD_CAPS_R-GD_REL_PAD-gd_rel_w()-12-gd_larg(GD_CAP16,"·"),k=gd_caps_tk(GD_CAPS_SEG_MS);
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*seg;
     GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
-    if(k<1)gd_caps_texto(&gd_caps_ant,fim,cy,1-k);
-    gd_caps_texto(&gd_caps_txt,fim,cy,k);
+    if(k<1)gd_caps_texto(&gd_caps_ant,fim,cy,1-k,r.x);
+    gd_caps_texto(&gd_caps_txt,fim,cy,k,r.x);
     gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,fim,cy-ch*.5f,20);
     gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
   }
@@ -363,7 +370,7 @@ static void gd_cabecalho_txt(void){
   float cy=gv_sports()?-4.0f:0.0f,vao=esp?12.0f:18.0f,mg=gd_cab_m;
   if(esp)gd_cab_m=-8.0f;
   cy+=GD_CAPS_Y-(float)REL_TOPO;   /* a fileira anda junto da capsula */
-  gd_tx(GD_TITLE,i18n("Guia de TV"),NV_C_EO_TEXT,ANC(56+gd_cab_m),47+cy,180);
+  gd_tx(GD_TITLE,i18n("Guia de TV"),NV_C_EO_TEXT,ANC(56+gd_cab_m),47+cy,gd_larg(GD_TITLE,i18n("Guia de TV"))+1);
   const char *nomes[]={"Grade","Cartões","Esportes","Filmes e séries (guia)"};
   const char *icones[]={"aj_layout-grid","aj_layout-dashboard","aj_activity","aj_film"};
   int ativa=gd_cab_pagina_ativa();
@@ -2088,13 +2095,11 @@ static void gd_ilha_sync_est(void){
   gd_ilha_k=(float)f05_ilha_caixa_frac(&gd_ilha_est);
   gd_ilha_forma_a=(float)f05_ilha_forma_alfa(&gd_ilha_est);
   gd_ilha_a=(float)f05_ilha_conteudo_alfa_atual(&gd_ilha_est);
-  /* Fechando, o texto sai em 60 ms, antes de a caixa o cortar. */
+  /* Fechando, o conteudo encolhe com a caixa e apaga ao longo do recolhimento:
+   * a caixa nao anda vazia, e ele some quando ela passa de um quarto. */
   if(gd_ilha_est.ativa&&!gd_ilha_est.abrindo&&!gd_ilha_est.reduzido){
-    gd_ilha_a=fminf(gd_ilha_a,(float)(gd_ilha_est.origem_conteudo*(1.0-f05_sat(gd_ilha_est.t_ms/60.0))));
-    /* A caixa so anda com o texto ja quase todo apagado, e termina na mesma hora.
-     * O atraso e curto: parada e vazia por mais que isso ela parece travada. */
-    double atraso=fmin(30.0,gd_ilha_est.dur_ms*.2);
-    gd_ilha_k=(float)(gd_ilha_est.origem_frac*f05_ilha_fechar_restante(fmax(0.0,gd_ilha_est.t_ms-atraso),gd_ilha_est.dur_ms-atraso));
+    float resta=(float)f05_ilha_fechar_restante(gd_ilha_est.t_ms,gd_ilha_est.dur_ms);
+    gd_ilha_a=(float)gd_ilha_est.origem_conteudo*anim_clamp((resta-.25f)/.7f,0,1);
   }
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
@@ -2372,8 +2377,13 @@ static void gd_ircanal(void){
   gd_relogio_cresce(r.x+r.w,gd_ilha_k,1);
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*gd_ilha_a;
   GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
+  /* O conteudo e desenhado no lugar final e cresce junto com a forma, preso a
+   * direita: assim o nome nunca sai cortado nem vira «Spor…» no meio. */
+  int encolhe=r.w<alvo.w-1&&!gfx_transformado();
+  if(encolhe)gfx_transformar(alvo.x+alvo.w,alvo.y+alvo.h*.5f,r.w/alvo.w,
+                             r.x+r.w-(alvo.x+alvo.w),r.y+r.h*.5f-(alvo.y+alvo.h*.5f));
   const char *id=NULL,*nome=NULL;int alvoi=gv_numero_alvo(&id,&nome);
-  float x=r.x+16;   /* o conteudo acompanha a borda que cresce: nunca sai cortado */
+  float x=alvo.x+16;
   gd_cor((GfxRect){x,40,48,48},24,alvoi>=0?NV_C_EO_TEXT:NV_C_GLASS_SEG,1);
   if(alvoi>=0){const char *logo=NULL;guia_canal_campos(alvoi,NULL,NULL,&logo,NULL,NULL);
     if(logo&&logo[0]&&tex_obter_larg(logo,77))guia_logo_placa(logo,nome,(GfxRect){x,40,48,48},24,.66f,0,1);
@@ -2385,8 +2395,12 @@ static void gd_ircanal(void){
   if(gv_numero[0]){
     /* Digitos em Display com o entreletra da prancha (-0,8). */
     float k=g5_k();TXT_INI();
+    /* Na camada do texto as coordenadas vem divididas por k: a transformacao tambem. */
+    GfxTransforma tr=gfx_transforma_ler();
+    if(encolhe&&k!=1.0f){GfxTransforma tk=tr;tk.ox/=k;tk.oy/=k;tk.dx/=k;tk.dy/=k;gfx_transforma_por(tk);}
     TxtLinha l=(txt_linha_bruta)(GD_DISPLAY,"0",255,255,255,255);
     dw=k*txt_tracking(GD_DISPLAY,gv_numero,GFX_TOK_BYTES(NV_C_GLASS_FG),x/k,(40+(gd_caixa(GD_DISPLAY)-(float)l.h*k)*.5f)/k,1,-0.8f);
+    gfx_transforma_por(tr);
     TXT_FIM();
   }
   if(alvoi>=0&&nome){char nb[140];const char *nn=guia_nome_tela(nome,nb,sizeof nb);
@@ -2399,9 +2413,10 @@ static void gd_ircanal(void){
   /* Fio: 460 px a partir de x+40, esvazia em 2 s desde o ultimo digito. */
   float resta=1;
   if(gv_numero_desde){Uint32 agora=SDL_GetTicks(),el=agora>gv_numero_desde?agora-gv_numero_desde:0;resta=(float)(1.0-f05_sat((double)el/(double)GD_IRCANAL_MS));}
-  GfxRect fio={r.x+40,alvo.y+70,r.w-80,2};
+  GfxRect fio={alvo.x+40,alvo.y+70,alvo.w-80,2};
   gd_cor(fio,1,NV_C_GLASS_SEG,1);
   gd_cor((GfxRect){fio.x,fio.y,fio.w*resta,2},1,NV_C_GLASS_FG_88,1);
+  if(encolhe)gfx_sem_transformar();
   gfx_recorte_voltar(clip);
   gfx_opacidade_grupo=og;
 }

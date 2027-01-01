@@ -572,6 +572,9 @@ static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
 // O guia rapido aberto por cima dos controles: o escurecimento do rodape fica
 // enquanto a faixa chega (sem isto o rodape clareava por um instante).
 static float veuDoGuia;
+// Canal cuja imagem chegou por baixo do nome, da lista ou do guia: os controles
+// nao sobem, e sao desenhados uma vez fora da tela para nao custar no OK.
+static int aquecerOsd;
 // SO A BARRA (#128). A busca que comeca com os controles escondidos (#121)
 // sobe so o trilho e o tempo: titulo, botoes, relogio e selos continuam fora,
 // porque quem procura um ponto no filme esta olhando o video, e o resto da
@@ -4344,6 +4347,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   recolhidosPorVoltar = 0;
   tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; seekAnim = 0.0f;
   veuDoGuia = 0.0f;
+  aquecerOsd = 0;
   seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0};
   skipCurva = (PlrCurvaAnim){0}; rebufCurva = (PlrCurvaAnim){0};
   erroCurva = (PlrCurvaAnim){0}; retomarCurva = (PlrCurvaAnim){0};
@@ -10244,6 +10248,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // cima do nome (a faixa fica no lugar deles, O-19).
     if (!recuperandoNaIlha() && !guia_overlay_aberta() && !canallista_aberta() &&
         !canallista_faixa_no_ar()) acordar();
+    else if (ehCanal()) aquecerOsd = 1;
     if (medirAbertura && !ehCanal()) {
       printf("[player] pronto em %u ms desde a abertura (retomada %d%%)\n",
              (unsigned)(SDL_GetTicks() - abertoEm), retomarPct);
@@ -14257,6 +14262,12 @@ void player_desenhar(Uint32 agora) {
   // CANAL AO VIVO: banner do zapping (sobrepoe tudo enquanto a troca espera o
   // debounce) e o OSD proprio no lugar dos controles de filme.
   if (ehCanal()) {
+    if (aquecerOsd && a <= 0.004f && !erroFonte && inicioImagem && agora - inicioImagem > 600u) {
+      static AoVivoOsd q;
+      avMontarOsd(&q);
+      aovivo_osd_aquecer(&q);
+      aquecerOsd = 0;
+    }
     if (ltv_dig_ativo(&digitosCanal)) {
       CatItem alvo;
       char fonte[64], sp[2 * LTV_DIG_MAX + 2];

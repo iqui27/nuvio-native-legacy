@@ -284,7 +284,7 @@ int canallista_jogo_rever(int idx) {
 // espera o mesmo atraso do canal, para nao chegar antes da imagem a quem trocar.
 #define JG_AVISO_MS 8000u
 static struct { char id[100]; int a, b; } jgPlacar[32]; static int jgNPlacar;
-static struct { EspEvento ev; int quem, canal, cursor; Uint32 em, desde; float a; } jgGol;
+static struct { EspEvento ev; int quem, canal, cursor; Uint32 em, desde; float a; int saindo; } jgGol;
 static int jgGolVe(const EspEvento *e, void *u) {
   int i, a, b; (void)u;
   if (!e || e->nParticipantes != 2 || (strcmp(e->modalidade, "soccer") && strcmp(e->modalidade, "hockey"))) return 0;
@@ -338,6 +338,7 @@ static void jgGolPasso(float dt, Uint32 agora) {
   if (jgGol.desde) {
     int fora = (Uint32)(agora - jgGol.desde) > JG_AVISO_MS || !livre;
     jgGol.a = ajustes_animacoes_reduzidas() ? !fora : anim_rampa(jgGol.a, fora ? 0.0f : 1.0f, dt, fora ? 200.0f : 320.0f);
+    jgGol.saindo = fora;
     // TROCAR SOZINHO: so vendo outro jogo, 2 s depois do aviso, e no maximo uma vez por
     // minuto, para nao abrir conexao atras de conexao no provedor.
     { static Uint32 trocou;
@@ -366,7 +367,7 @@ static void jgGolDesenhar(void) {
   jgEscudo(q, 1256.0f + CL_DX, 57.0f, 60.0f, e);
   dir = 1848.0f + CL_DX;
   if (temCanal) {
-    TxtLinha k = txt_linha(txt_papel_vod(20, 700), "OK", 255, 255, 255, 255), v = txt_linha(txt_papel_vod(20, 600), i18n(jgTrocaSozinho() ? "Trocando…" : "Ver"), 255, 255, 255, 255);
+    TxtLinha k = txt_linha_bruta(txt_papel_vod(20, 700), "OK", 255, 255, 255, 255), v = txt_linha(txt_papel_vod(20, 600), i18n(jgTrocaSozinho() ? "Trocando…" : "Ver"), 255, 255, 255, 255);
     float bw = 48.0f + (float)k.w + (float)v.w; GfxRect b = { dir - bw, 61.0f, bw, 52.0f };
     gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), e);
     txt_desenhar_tom(k, b.x + 20.0f, 87.0f - (float)k.h * 0.5f, 0.045f, 0.045f, 0.045f, e); txt_desenhar_tom(v, b.x + 28.0f + (float)k.w, 87.0f - (float)v.h * 0.5f, 0.045f, 0.045f, 0.045f, e);

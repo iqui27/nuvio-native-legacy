@@ -168,8 +168,10 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
   if(c>.002f){
     gfx_opacidade_grupo=og*a*c;
     gd_tx(GD_PAPEL(22,500),l->nome,clara?NV_C_HOME21_C_0B0D10:NV_C_TEXT_PRIMARY,lx+68,ly+14,cw-86);
-    int cabe=cw<=226+le;
-    if(l->num>0&&cabe){snprintf(b,sizeof b,i18n("Canal %d"),l->num);gd_tx(GD_PAPEL(18,500),b,NV_C_TEXT_SECONDARY,x+19+cw+16,y+45,110);}
+    char num[64]={0};float nm=0;
+    if(l->num>0){snprintf(num,sizeof num,i18n("Canal %d"),l->num);nm=gd_larg(GD_PAPEL(18,500),num);}
+    int cabe=l->num>0&&19+cw+16+nm<=350+le;   /* ate antes da previa, em qualquer idioma */
+    if(cabe)gd_tx(GD_PAPEL(18,500),num,NV_C_TEXT_SECONDARY,x+19+cw+16,y+45,nm+1);
     if(l->tem){int min=(int)((l->fim-time(NULL)+59)/60);if(min<0)min=0;snprintf(b,sizeof b,i18n("faltam %d min"),min);}
     else snprintf(b,sizeof b,"%s",i18n("Horário não informado"));
     if(l->num>0&&!cabe){

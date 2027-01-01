@@ -111,6 +111,7 @@ const char *aovivo_usb_aviso(const AoVivoOsd *o);
 // do player (plrilha.h). player.c chama plrilha_relogio e, com infoAberta,
 // pede a ilha com o corpo abaixo (u = o AoVivoOsd, vivo ate o proximo quadro).
 void aovivo_osd_desenhar(const AoVivoOsd *o, float a);
+void aovivo_osd_aquecer(const AoVivoOsd *o);   // fora da tela, so as texturas
 float aovivo_info_altura(const AoVivoOsd *o);
 void aovivo_info_corpo(GfxRect c, float a, void *u);
 

@@ -1179,14 +1179,18 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       }
       if (conteudoVivo) {
         float leftA = 0.0f;
+        // Canal ao vivo: o texto a esquerda aparece onde a capsula ja o cobre.
+        // Crescendo, ele saia cortado pela borda («nizando…»).
+        #define D21_COBRE(c) (!liveCanal ? 1.0f : anim_clamp((xLeftEnd - larguraEsquerdaD21(c) - R.x + 4.0f) / 20.0f, 0.0f, 1.0f))
         if (pilMorphAtivo && pilSaindo.ativa && pilFadeSai > 0.01f) {
-          desenharEsquerdaD21(&pilSaindo, xLeftEnd, yc, A * pilFadeSai);
+          desenharEsquerdaD21(&pilSaindo, xLeftEnd, yc, A * pilFadeSai * D21_COBRE(&pilSaindo));
           if (pilFadeSai > leftA) leftA = pilFadeSai;
         }
         if (pilAtual.ativa && pilFadeEntra > 0.01f) {
-          desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra);
+          desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra * D21_COBRE(&pilAtual));
           if (pilFadeEntra > leftA) leftA = pilFadeEntra;
         }
+        #undef D21_COBRE
         if (pilMorphAtivo && pilSaindo.ativa && pilAtual.ativa) leftA = 1.0f;   // o divisor e dos dois
         if (leftA > 0.01f) {
           gfx_cor((GfxRect){ leftSepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,

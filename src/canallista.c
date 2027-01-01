@@ -915,7 +915,10 @@ static void quando(char *b, size_t n, time_t t) {
 static int folhaSaindo;
 static float folhaCurva(float a) { return folhaSaindo ? a * a : anim_saida(a); }
 static float folhaEntra(float a) {
-  return folhaSaindo ? anim_clamp((a - 0.55f) / 0.45f, 0.0f, 1.0f) : anim_clamp((a - 0.4f) / 0.4f, 0.0f, 1.0f);
+  // Saindo, o conteudo encolhe com a folha (folhaEscalar) e apaga junto com o
+  // recolhimento: a caixa nao anda vazia.
+  if (folhaSaindo) return anim_clamp((anim_saida(a) - 0.25f) / 0.7f, 0.0f, 1.0f);
+  return anim_clamp((a - 0.4f) / 0.4f, 0.0f, 1.0f);
 }
 // O conteudo cresce e encolhe junto com a folha, preso no alto e a direita,
 // como nas folhas do guia: desenhado no lugar final, o comeco das linhas saia
@@ -940,28 +943,57 @@ static void cabecalhoDir(const char *titulo, float a, float k) {
   tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a * k);   // a hora fica: e a capsula
   gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a * k);
 }
-static void linhaDir(int k, float f, const GuiaListaCanal *c, const char *icone, const char *t1, const char *t2, int pino, float a) {
-  float y = 115.0f + 92.0f * (float)k, k1 = tomFoco(f);
-  GfxRect r = { 1260.0f + CL_DX, y, 584.0f, 84.0f };
+// `t3`: segunda linha do apoio, quando ele nao cabe em uma (a linha cresce 22).
+static void linhaDir(float y, float f, const GuiaListaCanal *c, const char *icone, const char *t1, const char *t2, const char *t3, int pino, float a) {
+  float k1 = tomFoco(f), h = t3 ? 106.0f : 84.0f, meio = y + (h - 52.0f) * 0.5f;
+  GfxRect r = { 1260.0f + CL_DX, y, 584.0f, h };
   fundoLinha(r, 18.0f, 0.06f, f, a);
-  if (c) placa(c, 1274.0f + CL_DX, y + 16.0f, f, a);
+  if (c) placa(c, 1274.0f + CL_DX, meio, f, a);
   else {
     float v = viraTinta(f), cx = anim_mistura(1.0f, tinta(), v);
-    gfx_cor((GfxRect){ 1274.0f + CL_DX, y + 16.0f, 52.0f, 52.0f }, 14.0f / 52.0f, cx, cx, cx, anim_mistura(0.08f, 1.0f, v) * a);
-    { float ic = anim_mistura(1.0f, 1.0f - tinta(), v); gfx_icone((GfxRect){ 1288.0f + CL_DX, y + 30.0f, 24.0f, 24.0f }, icone, ic, ic, ic, a); }
+    gfx_cor((GfxRect){ 1274.0f + CL_DX, meio, 52.0f, 52.0f }, 14.0f / 52.0f, cx, cx, cx, anim_mistura(0.08f, 1.0f, v) * a);
+    { float ic = anim_mistura(1.0f, 1.0f - tinta(), v); gfx_icone((GfxRect){ 1288.0f + CL_DX, meio + 14.0f, 24.0f, 24.0f }, icone, ic, ic, ic, a); }
   }
   txFoco(txt_papel_vod(24, f > 0.5f ? 700 : 600), t1, f, 0.98f, 1346.0f + CL_DX, y + 15.0f, pino ? 430.0f : 480.0f, a);
   txFoco(txt_papel_vod(18, 500), t2, f, 0.88f, 1346.0f + CL_DX, y + 47.0f, pino ? 430.0f : 480.0f, a);
-  if (pino) gfx_icone((GfxRect){ 1796.0f + CL_DX, y + 30.0f, 24.0f, 24.0f }, "aj_pin", k1, k1, k1, a);
+  if (t3) txFoco(txt_papel_vod(18, 500), t3, f, 0.88f, 1346.0f + CL_DX, y + 70.0f, pino ? 430.0f : 480.0f, a);
+  if (pino) gfx_icone((GfxRect){ 1796.0f + CL_DX, meio + 14.0f, 24.0f, 24.0f }, "aj_pin", k1, k1, k1, a);
 }
 // Recentes e as opcoes de um deles: a folha que cresce da capsula do relogio.
 static char opcNome[160];   // o canal das opcoes (os ponteiros da lista so valem ate ela mudar)
 static int opcFixo;
+static const char *opcApoio(int k) {
+  return k ? i18n("Volta quando você assistir de novo")
+           : i18n(opcFixo ? "Volta para a ordem dos recentes" : "Fica sempre no começo dos recentes. Até três canais");
+}
+// Onde quebrar o apoio que nao cabe numa linha (outros idiomas): no ultimo
+// espaco que cabe ou, sem espaco (japones, chines), no ultimo caractere.
+static size_t opcQuebra(const char *s) {
+  TxtEstilo e = txt_papel_vod(18, 500);
+  TxtFamilia fam = txt_fonte_interface();
+  char l[256];
+  size_t n = strlen(s), espaco = 0, letra = 0;
+  if (txt_largura_familia(e, s, fam) <= 480) return 0;
+  for (size_t i = 1; i < n && i < sizeof l; i++) {
+    if (((unsigned char)s[i] & 0xC0) == 0x80) continue;
+    memcpy(l, s, i); l[i] = 0;
+    if (txt_largura_familia(e, l, fam) > 480) break;
+    if (s[i] == ' ') espaco = i; else letra = i;
+  }
+  return espaco * 2 > letra ? espaco : letra;
+}
 static void opcoesCorpo(float e) {
   static char donoOpc;   // o foco acende no lugar (foco_vivo)
-  linhaDir(0, foco_vivo(&donoOpc, 0, focoOpc == 0), NULL, opcFixo ? "aj_pin-off" : "aj_pin", opcFixo ? i18n("Tirar do topo") : i18n("Fixar no topo"),
-           opcFixo ? i18n("Volta para a ordem dos recentes") : i18n("Fica sempre no começo dos recentes. Até três canais"), 0, e);
-  linhaDir(1, foco_vivo(&donoOpc, 1, focoOpc == 1), NULL, "aj_minus", i18n("Tirar da lista"), i18n("Volta quando você assistir de novo"), 0, e);
+  float y = 115.0f;
+  for (int k = 0; k < 2; k++) {
+    const char *s = opcApoio(k), *s2 = NULL;
+    char um[256];
+    size_t q = opcQuebra(s);
+    if (q && q < sizeof um) { memcpy(um, s, q); um[q] = 0; s2 = s + q + (s[q] == ' '); s = um; }
+    linhaDir(y, foco_vivo(&donoOpc, k, focoOpc == k), NULL, k ? "aj_minus" : opcFixo ? "aj_pin-off" : "aj_pin",
+             k ? i18n("Tirar da lista") : i18n(opcFixo ? "Tirar do topo" : "Fixar no topo"), s, s2, 0, e);
+    y += s2 ? 114.0f : 92.0f;
+  }
 }
 static void recentesCorpo(float e, int alvo) {
   static char donoRec;
@@ -977,7 +1009,7 @@ static void recentesCorpo(float e, int alvo) {
     else if (mesmoCanal(c.id, c.base, idNoAr(), baseNoAr())) snprintf(q, sizeof q, "%s", i18n("Assistindo"));
     else quando(q, sizeof q, guia_recente_quando(c.id));
     if (tem) snprintf(s, sizeof s, "%s \xc2\xb7 %s", c.nome, q); else snprintf(s, sizeof s, "%s", q);
-    linhaDir(i, foco_vivo(&donoRec, i, i == focoRec), &c, NULL, tem ? p.titulo : c.nome, s, guia_recente_fixo(c.id), e);
+    linhaDir(115.0f + 92.0f * (float)i, foco_vivo(&donoRec, i, i == focoRec), &c, NULL, tem ? p.titulo : c.nome, s, NULL, guia_recente_fixo(c.id), e);
     if (alvo) ponteiro_alvo(1260.0f + CL_DX, 115.0f + 92.0f * (float)i, 584.0f, 84.0f, focarRec, ativarRec, i, 0);
   }
   if (nRec) tx(txt_papel_vod(18, 500), i18n("Segure OK para fixar ou tirar um canal"), NV_C_GLASS_FG_88, 1260.0f + CL_DX, 123.0f + 92.0f * (float)nRec, 584.0f, e);
@@ -1001,7 +1033,8 @@ static void direitaDesenhar(int m, float a) {
     snprintf(opcNome, sizeof opcNome, "%s", c.nome);
     opcFixo = guia_recente_fixo(c.id);
   }
-  h = m == M_OPCOES ? 288.0f : nRec ? 92.0f * (float)nRec + 138.0f : 279.0f;
+  h = m == M_OPCOES ? 288.0f + (opcQuebra(opcApoio(0)) ? 22.0f : 0.0f) + (opcQuebra(opcApoio(1)) ? 22.0f : 0.0f)
+      : nRec ? 92.0f * (float)nRec + 138.0f : 279.0f;
   if (anim_quadro_id - visto > 2u || a < 0.05f || ajustes_animacoes_reduzidas()) {
     modoAqui = m; altura = h; troca = 1000.0f;
   } else if (anim_quadro_id != visto) {
@@ -1146,7 +1179,8 @@ static void atalhosDesenhar(float a) {
   gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, 0, 0, 0, 0.78f * e);
   gfx_cor((GfxRect){ 810.0f + mx, 370.0f + my, 300.0f, 300.0f }, 0.5f, COR(NV_C_HOME21_C_292E38) * e);
   gfx_cor((GfxRect){ 902.0f + mx, 462.0f + my, 116.0f, 116.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_TINTA), e);
-  meio("OK", txt_papel_vod(28, 700), NV_C_TEXT_PRIMARY, 960.0f + mx, 503.0f + my, 0, e);
+  { TxtLinha ok = txt_linha_bruta(txt_papel_vod(28, 700), "OK", GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);   // tecla: sem traducao
+    txt_desenhar_alpha(ok, 960.0f + mx - (float)ok.w * 0.5f, 503.0f + my, e * GFX_TOK_A(NV_C_TEXT_PRIMARY)); }
   for (i = 0; i < 4; i++) {
     gfx_icone((GfxRect){ P[i].ix + mx, P[i].iy + my, 40.0f, 40.0f }, P[i].ic, 1, 1, 1, e);
     const char *nm = !troca || i > 1 ? P[i].n : i ? "Próximo canal" : "Canal anterior";
@@ -1162,7 +1196,7 @@ void canallista_desenhar(Uint32 agora) {
   int m = modo ? modo : saiModo;
   (void)agora;
   if (faixaA > 0.004f && guia_lista_revisao()) { ESCALA_INI(); faixaDesenhar(faixaA); ESCALA_FIM(); }
-  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); folhaSaindo = 0; jgGolDesenhar(); ESCALA_FIM(); }
+  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); folhaSaindo = jgGol.saindo; jgGolDesenhar(); ESCALA_FIM(); }
   if (!m || vis <= 0.004f || (m != M_ATALHOS && !guia_lista_revisao())) return;
   ESCALA_INI();
   if (modo) ponteiro_camada();

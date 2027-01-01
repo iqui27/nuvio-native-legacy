@@ -181,6 +181,7 @@ static const char *iconeDe(const AoVivoOsd *o, int b) {
 #define AV_BTN_Y    (AV_OSD_Y + 238.0f)   // 944 em 1080
 #define AV_BTN_D    60.0f
 
+static int osdAquecendo;   // aovivo_osd_aquecer: so para criar as texturas
 #ifdef NV_TOUCH_UI
 static AoVivoToqueFn toqueAcao;
 static int toqueQuadro;
@@ -375,7 +376,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
   int i, clipped = 0;
   if (rowW < 120.0f) rowW = 120.0f;
 #ifdef NV_TOUCH_UI
-  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f;
+  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f && !osdAquecendo;
   GfxRect faixa = { AV_OSD_X, y, rowW, AV_BTN_D };
   if (phone) {
     osdExtra = 1.0f;
@@ -392,7 +393,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
       if (fx + fw > toqueRol + faixa.w) toqueRol = fx + fw - faixa.w;
     }
     toqueRol = toquerol_clamp(toqueRol, 0, max);
-    toquerol_vincular(&toqueLista, faixa, gfx_escala(), 0, max, 0, &toqueRol);
+    if (!osdAquecendo) toquerol_vincular(&toqueLista, faixa, gfx_escala(), 0, max, 0, &toqueRol);
     if (pont) ponteiro_rolagem(toqueRolar);
     gfx_recorte(faixa.x, faixa.y, faixa.w, faixa.h); x -= toqueRol; clipped = 1;
   }
@@ -634,6 +635,17 @@ void aovivo_osd_desenhar(const AoVivoOsd *o, float a) {
   aovivo_osd_desenharCorpo_(o, a);
   ESCALA_FIM();
 }
+// Quando a imagem chega por baixo do nome, da lista ou do guia os controles nao
+// aparecem; desenhados uma vez fora da tela, o primeiro OK nao envia textura no
+// meio da animacao (MOVIMENTO 9).
+void aovivo_osd_aquecer(const AoVivoOsd *o) {
+  GfxTransforma t = gfx_transforma_ler();
+  gfx_transformar(0.0f, 0.0f, 1.0f, 0.0f, 4096.0f);
+  osdAquecendo = 1;
+  aovivo_osd_desenhar(o, 1.0f);
+  osdAquecendo = 0;
+  gfx_transforma_por(t);
+}
 static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   const AoVivoEpg *e = &o->epg;
   time_t agoraT = time(NULL);
@@ -646,7 +658,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   osdTic();
 
   // Passa o tempo restante do programa para a ilha do relogio unica (relogiocap.h).
-  if (e->temAgora && e->agoraFim > agoraT)
+  if (e->temAgora && e->agoraFim > agoraT && !osdAquecendo)
     plrilha_relogio(a, (double)(e->agoraFim - agoraT));
 
   // A sombra inferior e a do OSD do filme (plrVeuBase, M1): a rampa antiga dava 22%

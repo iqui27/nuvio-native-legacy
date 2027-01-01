@@ -140,7 +140,7 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
     }
     if (mx > usado + 170.0f) {
       TxtLinha as = txt_linha(txt_papel_vod(18, 600), i18n("Assistir"), 255, 255, 255, 255);
-      TxtLinha ok = txt_linha(txt_papel_vod(18, 700), "OK", 255, 255, 255, 255);
+      TxtLinha ok = txt_linha_bruta(txt_papel_vod(18, 700), "OK", 255, 255, 255, 255);
       float xv = fminf(x1, GR_SEG + 20.0f) - 20.0f - (float)as.w;
       // Rolando, a caixa pode estar mais estreita que a final: entra quando cabe.
       float cabe = rola ? anim_clamp((mxa - usado - 130.0f) / 40.0f, 0.0f, 1.0f) : 1.0f;
