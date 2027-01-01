@@ -3,7 +3,7 @@
 #include "legref.h"
 #include "pontoleg.h"
 /* A LINHA DE FALAS da fonte que toca e o ponto na fonte nova. So tempos, so em
- * memoria. Ainda nao esta ligado ao player. Todas as funcoes sao do MESMO fio
+ * memoria. player.c so o liga com a chave "ponto_legenda". Tudo no MESMO fio
  * (o do laco); a leitura (legref) e a conta (pontoleg) rodam em fios proprios.
  *
  * ORDEM DAS CHAMADAS
