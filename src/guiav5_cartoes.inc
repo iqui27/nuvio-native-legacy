@@ -185,8 +185,8 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
   gfx_opacidade_grupo=og*a;
   /* O titulo cresce no lugar, um so: o corpo troca no meio do caminho, sem duas
    * letras sobrepostas. O que nao cabe numa linha do cartao aberto ganha duas:
-   * no caminho a primeira viaja sozinha, o resto esmaece no comeco e entra
-   * embaixo com os outros textos. Fechando, o resto volta para o fim da linha. */
+   * o resto sai do fim da primeira e ja entra embaixo a um terco da abertura,
+   * quando a regua passou dali. Fechando, faz o caminho de volta. */
   {
     int longo=gd_larg(GD_PAPEL(34,700),l->titulo)>320+le;TxtEstilo g=longo?GD_PAPEL(26,700):GD_PAPEL(34,700),pe=GD_PAPEL(22,500);
     float raz=(longo?26.0f:34.0f)/22.0f;
@@ -197,13 +197,12 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
     if(q){snprintf(um,sizeof um,"%.*s",(int)q,l->titulo);t=um;r=l->titulo+q;}
     if(meio)gfx_transformar(tx,ty,grande?anim_mistura(1/raz,1,e):anim_mistura(1,raz,e),0,0);
     gd_tx(grande?g:pe,t,NV_C_TEXT_PRIMARY,tx,ty,mw);
-    if(q&&e<.25f){
-      float w=(float)gd_medir(pe,um);
-      gfx_opacidade_grupo=og*a*(1-e/.25f);gd_tx(pe,r,NV_C_TEXT_PRIMARY,tx+w,ty,mw-w);gfx_opacidade_grupo=og*a;
-    }
-    if(q&&c>.002f){
-      while(*r==' ')r++;
-      gfx_opacidade_grupo=og*a*c;gd_tx(g,r,NV_C_TEXT_PRIMARY,tx,ty+31,322+le);gfx_opacidade_grupo=og*a;
+    if(q){
+      float k1=anim_clamp((.34f-e)/.14f,0,1),k2=anim_clamp((e-.34f)/.14f,0,1);
+      if(k1>0){float w=(float)gd_medir(pe,um);gfx_opacidade_grupo=og*a*k1;gd_tx(pe,r,NV_C_TEXT_PRIMARY,tx+w,ty,mw-w);}
+      /* Antes da troca de corpo o passo da linha e o mesmo na tela (31/raz antes da escala). */
+      if(k2>0){while(*r==' ')r++;gfx_opacidade_grupo=og*a*k2;gd_tx(grande?g:pe,r,NV_C_TEXT_PRIMARY,tx,ty+(grande?31:31/raz),mw);}
+      gfx_opacidade_grupo=og*a;
     }
     if(meio)gfx_sem_transformar();
   }
