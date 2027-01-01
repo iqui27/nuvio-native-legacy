@@ -270,7 +270,7 @@ static void gk_lista(int foco){
     soma+=e;
     if(y>GK_FIM)break;
     /* A que sai por cima apaga antes de o recorte fatiar o titulo (y+13). */
-    float a=anim_clamp(1-(y+h-GK_FIM)/40,0,1);if(y<GK_Y-2)a*=anim_clamp(1-(GK_Y-2-y)/anim_mistura(28,60,e),0,1);
+    float a=anim_clamp(1-(y+h-GK_FIM)/40,0,1);if(y<GK_Y-2)a*=anim_clamp(1-(GK_Y-2-y)/anim_mistura(24,60,e),0,1);
     if(i==gd_cart_lin){float s=gfx_escala();gk_quadro=(GfxRect){(GK_X+358+GK_E)*s,(GK_Y+(float)(i-gv_off)*GK_PASSO)*s,471*s,302*s};}
     float dy=0;int fica=0;
     for(int n=0;n<gk_sai_n&&!fica;n++)fica=gk_mesmo(l,y,h,n);

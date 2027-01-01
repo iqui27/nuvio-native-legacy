@@ -299,8 +299,9 @@ static void grDesenhar(float a, Uint32 agora) {
     for (k = 0; k < n; k++) {
       if (y > NV_TELA_H) break;
       grLinha(linhaItem(ll[k], cc[k]), y, g[k], i0 + k == pos, ini, tFoco, agoraT,
-              // Cheia assim que a linha cabe inteira abaixo da regua (recorte em 42).
-              ac * anim_clamp((y - GR_Y - dy + 14.0f) / 56.0f, 0.0f, 1.0f));
+              // A que passa sob a regua (recorte em 42) apaga antes de o corte
+              // fatiar as letras; cheia na posicao de repouso (50).
+              ac * anim_clamp((y - GR_Y - dy - 16.0f) / 28.0f, 0.0f, 1.0f));
       y += GR_PASSO + GR_CRESCE * g[k];
     }
     { const float p[2] = { 0.0f, 1.0f };
