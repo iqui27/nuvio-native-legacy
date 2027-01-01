@@ -732,17 +732,18 @@ static int gd_heroi_ligacao(const char *t,size_t i){
  * primeira palavra ja nao cabe. Mede sem rasterizar (medida em cache), e o
  * titulo e dado do guia: nunca passa pela traducao. */
 static int gd_medir(TxtEstilo e,const char *s){return txt_largura_familia(e,s,txt_fonte_interface());}
-static size_t gd_heroi_quebra(const char *t){
-  if(!t||gd_medir(GD_HERO,t)<=850)return 0;
+static size_t gd_quebra(TxtEstilo e,const char *t,float max){
+  if(!t||gd_medir(e,t)<=max)return 0;
   char l[256];size_t n=strlen(t),bom=0;
   for(size_t i=1;i<n&&i<sizeof l;i++){
     if(t[i]!=' ')continue;
     memcpy(l,t,i);l[i]=0;
-    if(gd_medir(GD_HERO,l)>850)break;
+    if(gd_medir(e,l)>max)break;
     if(!gd_heroi_ligacao(t,i))bom=i;
   }
   return bom;
 }
+static size_t gd_heroi_quebra(const char *t){return gd_quebra(GD_HERO,t,850);}
 static void gd_heroi_titulo(const char *t,size_t quebra){
   if(!quebra){gd_heroi_linha(t,280+GD_HY);return;}
   char l[256];memcpy(l,t,quebra);l[quebra]=0;

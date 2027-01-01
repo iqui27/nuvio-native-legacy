@@ -101,7 +101,11 @@ static int video_falhou(void) { return falhou; }
 static Uint64 nv_ticks64(void) { return clock_ms; }
 static double video_pos_amostra(Uint64 *t) { if (t) *t = 0; return posAmostra; }
 static unsigned SDL_GetTicks(void) { return clock_ms; }
-static void acordar(void) {}
+static int acordados, guiaRapido, listaCanais, faixaNome;
+static void acordar(void) { acordados++; }
+static int guia_overlay_aberta(void) { return guiaRapido; }
+static int canallista_aberta(void) { return listaCanais; }
+static int canallista_faixa_no_ar(void) { return faixaNome; }
 static int ehCanal(void) { return 0; }
 static void memlog_evento(const char *e) { (void)e; }
 static int fundoSusp, fundoRet;
@@ -499,6 +503,20 @@ int main(int argc, char **argv) {
 #else
   assert(!strcmp(ev[0].tok, "ums_40403") && !strcmp(ev[1].tok, "ums_40403"));
 #endif
+
+  // A imagem de um canal novo nao levanta os controles com o guia rapido, a
+  // lista de canais ou a faixa do nome na tela; sem nada disso, levanta.
+  {
+    int *camada[] = { &guiaRapido, &listaCanais, &faixaNome };
+    for (i = 0; i < 3; i++) {
+      *camada[i] = 1; acordados = 0;
+      farolAbrir(); pronto = 1; quadro_atualizar(400 + (unsigned)i);
+      assert(inicioImagem == 400 + (unsigned)i && acordados == 0);
+      *camada[i] = 0;
+      farolAbrir(); quadro_atualizar(410 + (unsigned)i);
+      assert(acordados == 1);
+    }
+  }
 
   puts("farol_produtores_lg: harness ok");
   return 0;

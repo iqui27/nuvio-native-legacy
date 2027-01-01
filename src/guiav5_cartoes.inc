@@ -64,9 +64,9 @@ static GkMov *gk_mov(int i,int on){
   /* Seta presa: a sanfona acompanha em passos curtos. */
   int seg=gd_segura(1)!=0;
   gk_ir(m,0,(float)on,seg?180:320,0);
-  gk_ir(m,1,(float)on,on?160:50,on?(seg?60:120):0);
+  gk_ir(m,1,(float)on,on?140:50,on?(seg?30:60):0);
   gk_ir(m,2,(float)on,on?160:90,on?40:0);
-  gk_ir(m,3,(float)!on,on?50:140,on?0:140);
+  gk_ir(m,3,(float)!on,on?50:120,on?0:90);
   return m;
 }
 static void gk_copiar(GkLinha *l,int i,GVCh *c){
@@ -107,6 +107,9 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
   float og=gfx_opacidade_grupo;char b[320],hh[16];
   if(foco){x+=gv_edge_x;y+=gv_edge_y;}
   gfx_opacidade_grupo=og*a;
+  /* O texto do cartao aberto so existe com a caixa quase aberta: a regua, que
+   * desce de y+45 a y+204, ja passou pelas linhas dele. */
+  c*=anim_clamp((e-.86f)/.12f,0,1);
   if(foco)gd_sombra((GfxRect){x,y,GK_W,h},24,.7f*e);
   if(e>.002f)gd_cor((GfxRect){x,y,GK_W,h},24,NV_C_HOME21_C_131417,e);
   if(pv>.002f){
@@ -180,17 +183,29 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
     if(l->temprox)gk_regua(x+455+lm,y+44,374+lm,l->pini,l->pfim,0);
   }
   gfx_opacidade_grupo=og*a;
-  /* O titulo cresce no lugar: as duas letras andam com a mesma escala e so cruzam. */
+  /* O titulo cresce no lugar, um so: o corpo troca no meio do caminho, sem duas
+   * letras sobrepostas. O que nao cabe numa linha do cartao aberto ganha duas:
+   * no caminho a primeira viaja sozinha, o resto esmaece no comeco e entra
+   * embaixo com os outros textos. Fechando, o resto volta para o fim da linha. */
   {
-    int longo=gd_larg(GD_PAPEL(34,700),l->titulo)>320+le;TxtEstilo g=longo?GD_PAPEL(26,700):GD_PAPEL(34,700);
-    float raz=(longo?26.0f:34.0f)/22.0f,tx=x+anim_mistura(64,26,z),ty=y+anim_mistura(13,longo?114:108,e),k=anim_clamp((e-.32f)/.36f,0,1);
-    int meio=e>.001f&&e<.999f;
-    if(k<1){gfx_opacidade_grupo=og*a*(1-k);if(meio)gfx_transformar(tx,ty,anim_mistura(1,raz,e),0,0);
-      gd_tx(GD_PAPEL(22,500),l->titulo,NV_C_TEXT_PRIMARY,tx,ty,anim_mistura(375+lm,(322+le)/raz,e));}
-    if(k>0){gfx_opacidade_grupo=og*a*k;if(meio)gfx_transformar(tx,ty,anim_mistura(1/raz,1,e),0,0);
-      gd_tx(g,l->titulo,NV_C_TEXT_PRIMARY,tx,ty,322+le);}
+    int longo=gd_larg(GD_PAPEL(34,700),l->titulo)>320+le;TxtEstilo g=longo?GD_PAPEL(26,700):GD_PAPEL(34,700),pe=GD_PAPEL(22,500);
+    float raz=(longo?26.0f:34.0f)/22.0f;
+    int meio=e>.001f&&e<.999f,grande=e>=.5f;
+    size_t q=longo&&e>.001f?gd_quebra(g,l->titulo,322+le):0;
+    float tx=x+anim_mistura(64,26,z),ty=y+anim_mistura(13,q?94:longo?114:108,e),mw=grande?322+le:375+lm;
+    const char *t=l->titulo,*r="";char um[256];
+    if(q){snprintf(um,sizeof um,"%.*s",(int)q,l->titulo);t=um;r=l->titulo+q;}
+    if(meio)gfx_transformar(tx,ty,grande?anim_mistura(1/raz,1,e):anim_mistura(1,raz,e),0,0);
+    gd_tx(grande?g:pe,t,NV_C_TEXT_PRIMARY,tx,ty,mw);
+    if(q&&e<.25f){
+      float w=(float)gd_medir(pe,um);
+      gfx_opacidade_grupo=og*a*(1-e/.25f);gd_tx(pe,r,NV_C_TEXT_PRIMARY,tx+w,ty,mw-w);gfx_opacidade_grupo=og*a;
+    }
+    if(q&&c>.002f){
+      while(*r==' ')r++;
+      gfx_opacidade_grupo=og*a*c;gd_tx(g,r,NV_C_TEXT_PRIMARY,tx,ty+31,322+le);gfx_opacidade_grupo=og*a;
+    }
     if(meio)gfx_sem_transformar();
-    gfx_opacidade_grupo=og*a;
   }
   /* A regua do que esta no ar viaja de uma pose a outra, sem sumir. */
   if(l->tem)gk_regua(x+anim_mistura(64,26,e),y+anim_mistura(45,204,e),anim_mistura(352+lm,308+le,e),l->ini,l->fim,1);

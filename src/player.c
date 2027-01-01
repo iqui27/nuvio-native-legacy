@@ -569,6 +569,9 @@ static int   barraFoco = 0;
 static int   visivel = 0;          // alvo dos controles (1 = em pe)
 static int   recolhidosPorVoltar;  // um novo toque ja pode sair durante a animacao
 static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
+// O guia rapido aberto por cima dos controles: o escurecimento do rodape fica
+// enquanto a faixa chega (sem isto o rodape clareava por um instante).
+static float veuDoGuia;
 // SO A BARRA (#128). A busca que comeca com os controles escondidos (#121)
 // sobe so o trilho e o tempo: titulo, botoes, relogio e selos continuam fora,
 // porque quem procura um ponto no filme esta olhando o video, e o resto da
@@ -11157,6 +11160,16 @@ void player_atualizar(float dt, Uint32 agora) {
   if (opcoesAberta() || central_aberta()) { ultimoInput = agora; }
   opcoesAtualizar(dt, agora);
 
+  { static int guiaEra;
+    int guia = ehCanal() && guia_overlay_aberta();
+    if (guia && !guiaEra) veuDoGuia = anim * entrada;
+    guiaEra = guia;
+    if (veuDoGuia > 0.0f) {
+      // Fechado o guia antes disso, sai no passo do resto.
+      veuDoGuia = anim_mola(veuDoGuia, 0.0f, dt, guia && !playerAnimReduzida() ? 3.0f : 12.0f);
+      if (veuDoGuia < 0.01f) veuDoGuia = 0.0f;
+    } }
+
   { int red = playerAnimReduzida();
     int osdAlvo = visivel && !opcoesAberta() && !central_aberta();
     if (visivel || anim <= 0.004f) recolhidosPorVoltar = 0;
@@ -14275,6 +14288,13 @@ void player_desenhar(Uint32 agora) {
       desenharLegendaExterna();
       plrilha_relogio(1.0f, -1.0);
       return;
+    }
+    if (veuDoGuia > a && !erroFonte) {
+      // So a diferenca para o veu que o proprio OSD ainda desenha.
+      float v = anim_clamp((veuDoGuia - a) / (1.0f - 0.85f * a), 0.0f, 1.0f);
+      ESCALA_INI();
+      plrVeuBase(NV_VTELA_W, NV_VTELA_H, 540.0f, 0.0f, 0.45f, 0.55f * v, 0.85f * v);
+      ESCALA_FIM();
     }
     if (a > 0.005f && !erroFonte) {
       // static: a ilha chama o corpo das Informacoes em plrilha_desenhar,
