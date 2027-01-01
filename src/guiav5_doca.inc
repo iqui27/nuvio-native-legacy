@@ -878,7 +878,8 @@ static void gd_horas_mini(GfxRect d,float y0,float x){
   for(int i=0;i<=12;i++){time_t ti=t0+i*900;int g=ti%3600==0;float cx=x+(w-2)*i/12.0f;
     gd_cor((GfxRect){cx,y0+(g?50:53),g?2:1,g?12:6},0,g?NV_C_EO_TEXT_MUTED:NV_C_GLASS_FG_45,1);
     if(!g)continue;
-    gd_hora(ti,h,sizeof h);float tw=gd_larg(GD_BODYL,h),tx=anim_clamp(cx+1-tw*.5f,x,x+w-tw);
+    /* A primeira hora nao comeca antes da regua; a ultima pode passar dela, no vao antes dos botoes. */
+    gd_hora(ti,h,sizeof h);float tw=gd_larg(GD_BODYL,h),tx=anim_clamp(cx+1-tw*.5f,x,x+w);
     gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,tx,y0+18,tw+4);}
   float p=(float)(now-t0)/10800.0f;
   if(p>=0&&p<=1)gd_cor((GfxRect){x+w*p-6,y0+50,12,12},6,NV_C_EO_TEXT,1);
