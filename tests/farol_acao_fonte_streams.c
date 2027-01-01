@@ -36,6 +36,7 @@ static int manualCfg = 0;
 static int resolverOk = 1;
 static int segundosSonda;
 static int sondasSemFaixa;
+static int sondasProvada;
 static int consultasOrdem;
 static Stream renovada;
 static unsigned servicosDisp = 1u;
@@ -136,6 +137,7 @@ int rede_url_final_tipo(const char *u, int s, const char *const *c,
   segundosSonda = s;
   voltarNaSonda();
   if (strstr(u, "/sem-faixa.mkv")) sondasSemFaixa++;
+  if (strstr(u, "/provada.mkv")) sondasProvada++;
   if (!resolverOk) return 0;
   snprintf(fim, t, "%s", u);
   snprintf(m, mt, "video/mp4");
@@ -148,6 +150,7 @@ char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
 int naovideo_mime(const char *m, const char *u, long b) { (void)m; (void)u; (void)b; return 0; }
 int naovideo_nome(const char *a, const char *b, int h, long t) { (void)a; (void)b; (void)h; (void)t; return 0; }
 long fontesmortas_idade(const Stream *s) { (void)s; return -1; }
+void fontesmortas_limpar(const Stream *s) { (void)s; }
 
 int ajustes_fonte_escopo(void) { return 0; }
 int ajustes_fonte_regex_modo(void) { return 0; }
@@ -788,6 +791,31 @@ static void verificar_voltar_na_sonda(void) {
   ling_local_audio("");
 }
 
+// Com a politica de provedores, a fonte que acabou de tocar continua na mesma
+// posicao da fila e so dispensa a sonda. A segunda ainda e verificada.
+static void verificar_prova_recente(void) {
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  Stream l[] = {
+    mkDireta("2160p", "https://cdn.invalid/provada.mkv", 2160, 4000, 0),
+    mkDireta("1080p", "https://cdn.invalid/provada.mkv?b", 1080, 2000, 0)
+  };
+  for (int tocou = 0; tocou <= 1; tocou++) {
+    char url[NV_MEDIA_URL_MAX];
+    int idx = -1, serv = -1;
+    farolacao_fonte_encerrar();
+    stream_definir_lista(l, 2);
+    unsigned ger = stream_lista_geracao();
+    if (tocou) stream_vod_tocou(0);
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    sondasProvada = 0; resolverOk = 1;
+    assert(s && stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(idx == 0 && !strcmp(url, l[0].url) && sondasProvada == !tocou);
+    assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(idx == 1 && sondasProvada == 1 + !tocou);
+    fontefalha_sessao_liberar(s);
+  }
+}
+
 static void verificar_audio_continuo(void) {
   static const struct {
     const char *pref, *origem, *reserva;
@@ -1136,6 +1164,7 @@ int main(int argc, char **argv) {
   verificar_faixa_desconhecida();
   verificar_reserva_hdr_dv();
   verificar_voltar_na_sonda();
+  verificar_prova_recente();
   verificar_audio_continuo();
   verificar_arquivo_no_pacote();
   verificar_descida_no_teto();

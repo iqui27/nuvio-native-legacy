@@ -31,6 +31,7 @@ class Recursos {
     var rede: (Long) -> DataSource.Factory = { Http() }
     val cache: Cache? = null
     val semRange = Any()
+    val destinos = Any()
     val carga = Carga()
 }
 object SystemClock { fun elapsedRealtime() = 1000L }
@@ -42,7 +43,7 @@ var thumbnailBufferStable = true
 fun thumbnailHeadroom(ms: Long) = ThumbnailHeadroom.READY
 object ParaleloDataSource {
     class Factory(ua: String?, props: Map<String, String>, http: Http, medidor: Int, token: Long, semRange: Any,
-                  val canEase: () -> Boolean, val onOrigin: (String?) -> Unit) : DataSource.Factory
+                  val canEase: () -> Boolean, val onOrigin: (String?) -> Unit, destinos: Any) : DataSource.Factory
 }
 fun transport(live: Boolean, limited: Boolean): DataSource.Factory {
     val r = Recursos(); val serialHttp = Http(); val http = serialHttp

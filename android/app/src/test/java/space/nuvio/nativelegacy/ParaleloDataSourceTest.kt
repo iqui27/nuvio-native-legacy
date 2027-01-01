@@ -943,6 +943,81 @@ class ParaleloDataSourceTest {
         assertEquals(2, rede.noAddon.get())
     }
 
+    private val link = "https://addon.invalid/play/abc"
+    private fun fonte(rede: Rede, destinos: DestinosAddon) = ParaleloDataSource(null, emptyMap(), destinos = destinos,
+        novaConexao = rede::conexao, dormir = { throw AssertionError("nao deve esperar retry") })
+
+    @Test fun aSessaoSeguinteDaMesmaUrlVaiDiretoAoDestino() {
+        val rede = Rede(24891962527L)
+        val ultimo = UltimoDestino { 1000L }
+        val primeira = ultimo.daSessao(link, "A: 1", 7L)
+        abrirDois(fonte(rede, primeira), 0L)
+        ultimo.guardar(link, "A: 1", 7L, primeira)
+        abrirDois(fonte(rede, ultimo.daSessao(link, "A: 1", 7L)), 0L)
+        assertEquals(1, rede.noAddon.get())
+        assertEquals(2, rede.noCdn.get())
+        // Outra rede, outros cabecalhos ou outra URL passam pelo addon.
+        assertEquals(null, ultimo.daSessao(link, "A: 1", 8L).buscar(link))
+        assertEquals(null, ultimo.daSessao(link, "A: 1", 0L).buscar(link))
+        assertEquals(null, ultimo.daSessao(link, "A: 2", 7L).buscar(link))
+        assertEquals(null, ultimo.daSessao("$link/2", "A: 1", 7L).buscar("$link/2"))
+        ultimo.esquecer()
+        assertEquals(null, ultimo.daSessao(link, "A: 1", 7L).buscar(link))
+    }
+
+    @Test fun destinoHerdadoQueRecusaAceitaOutroArquivoDoAddon() {
+        val rede = Rede(24891962527L)
+        val ultimo = UltimoDestino { 1000L }
+        val primeira = ultimo.daSessao(link, "", 7L)
+        abrirDois(fonte(rede, primeira), 0L)
+        ultimo.guardar(link, "", 7L, primeira)
+        // Entre as duas sessoes o addon passou a servir outro arquivo.
+        val outra = Rede(9L shl 30).apply { vencido = "cdn1.invalid"; cdn = "https://cdn2.invalid/f?token=b" }
+        val segunda = ultimo.daSessao(link, "", 7L)
+        abrirDois(fonte(outra, segunda), 0L)
+        assertEquals(1, outra.noAddon.get())
+        assertEquals(9L shl 30, segunda.tamanhoDe(link))
+        // Dentro da sessao o tamanho volta a valer como identidade.
+        outra.clipe = "cdn2.invalid"; outra.cdn = "https://cdn3.invalid/f?token=c"
+        abrirDois(fonte(outra, segunda), 5000L)
+        assertEquals(2, outra.noAddon.get())
+        assertEquals("cdn3.invalid", segunda.buscar(link)?.host)
+    }
+
+    @Test fun fonteLargadaPeloCNaoRepeteONoDoCdn() {
+        val rede = Rede(24891962527L)
+        val ultimo = UltimoDestino { 1000L }
+        val primeira = ultimo.daSessao(link, "A: 1", 7L)
+        abrirDois(fonte(rede, primeira), 0L)
+        ultimo.guardar(link, "A: 1", 7L, primeira)
+        ultimo.largar("$link/outra")
+        assertEquals("cdn1.invalid", ultimo.daSessao(link, "A: 1", 7L).buscar(link)?.host)
+        // Prazo, travada ou troca: a mesma URL volta ao addon.
+        ultimo.largar(link)
+        assertEquals(null, ultimo.daSessao(link, "A: 1", 7L).buscar(link))
+        // O "pronto" atrasado da sessao largada nao guarda o no outra vez.
+        ultimo.guardar(link, "A: 1", 7L, primeira)
+        assertEquals(null, ultimo.daSessao(link, "A: 1", 7L).buscar(link))
+        // A sessao nova, que pediu o caminho ao addon, volta a valer.
+        val nova = ultimo.daSessao(link, "A: 1", 7L)
+        abrirDois(fonte(rede, nova), 0L)
+        ultimo.guardar(link, "A: 1", 7L, nova)
+        assertEquals("cdn1.invalid", ultimo.daSessao(link, "A: 1", 7L).buscar(link)?.host)
+    }
+
+    @Test fun destinoSoConferidoValeUmaAbertura() {
+        val rede = Rede(24891962527L)
+        val ultimo = UltimoDestino { 1000L }
+        ultimo.conferido(link, "", 7L, rede.cdn)
+        abrirDois(fonte(rede, ultimo.daSessao(link, "", 7L)), 0L)
+        assertEquals(0, rede.noAddon.get())
+        abrirDois(fonte(rede, ultimo.daSessao(link, "", 7L)), 0L)
+        assertEquals(1, rede.noAddon.get())
+        ultimo.conferido(link, "", 7L, "ftp://cdn1.invalid/f")
+        ultimo.conferido(link, "", 0L, rede.cdn)
+        assertEquals(null, ultimo.daSessao(link, "", 7L).buscar(link))
+    }
+
     @Test fun semRedirecionamentoNadaEGuardado() {
         val destinos = DestinosAddon(agora = { 0L })
         destinos.lembrar("https://cdn.invalid/f", URL("https://cdn.invalid/f"))

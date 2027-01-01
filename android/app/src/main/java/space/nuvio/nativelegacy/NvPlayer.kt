@@ -492,6 +492,7 @@ object NvPlayer {
         try { nativeEvento(tipo, a, b) } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "evento $tipo sem lib: $e") }
     }
     private fun evErro(geracao: Int, cod: Int, tipo: Int) {
+        ultimoDestino.esquecer()
         if (geracao > 0) {
             try {
                 nativeErro(geracao, cod, tipo)
@@ -511,6 +512,7 @@ object NvPlayer {
     @Volatile private var consultaPreparo = ConsultaPreparo(0, 0)
     @Volatile private var preparo: Preparo? = null
     @Volatile private var redeLivre = 0L
+    private val ultimoDestino = UltimoDestino()
     private const val PREPARO_MAX_US = 5_000_000L
     private const val PREPARO_ESPERA_MS = 30_000L
 
@@ -729,8 +731,11 @@ object NvPlayer {
                 if (trocar && !aproveitado) {
                     // AIO/debrid resolution already happened during preparation.
                     // Continue at the redirected media URL, with the same headers.
-                    val finalUri = atual?.uri ?: s.uri
                     val destino = fabrica
+                    // Com o destino guardado, o link original vai direto a ele e
+                    // ainda pode voltar ao addon se o CDN recusar.
+                    val finalUri = if (destino is ParaleloDataSource.Factory && destino.conheceDestino(s.uri)) s.uri
+                        else atual?.uri ?: s.uri
                     val antecipar = continuarFicha && progressivo && destino is ParaleloDataSource.Factory &&
                         carga.redeDoPreparo == redeLivre
                     val restante = ParaleloDataSource.continuarPreparo(s, finalUri, lidos, antecipar)
@@ -924,6 +929,8 @@ object NvPlayer {
         // Servidor desta sessao ignora Range (ParaleloDataSource marca; os
         // extratores leem): MKV toca sem buscar o Cues no fim do arquivo.
         val semRange = SessaoSemRange()
+        var destinos = DestinosAddon()
+        var redeDestinos = 0L
         var fontePrecarregada: PreloadMediaSource? = null
         var httpPreparo: HttpPreparo? = null
         var fioPreparo: HandlerThread? = null
@@ -1470,6 +1477,12 @@ object NvPlayer {
 
     // --- chamadas do C (qualquer fio) -----------------------------------------
 
+    /** Antes de abrir ou preparar: o destino que a verificação acabou de ver. */
+    @JvmStatic fun destinoConferido(url: String, cabecalhos: String, fim: String) {
+        if (ParaleloDataSource.serve(Uri.parse(url))) ultimoDestino.conferido(url, cabecalhos, redeLivre, fim)
+    }
+    /** O C desistiu desta fonte (prazo, travada, troca): ela nao volta ao mesmo no do CDN. */
+    @JvmStatic fun destinoEsquecer(url: String) { ultimoDestino.largar(url) }
     @JvmStatic fun abrir(url: String, cabecalhos: String) { abrirPosicao(url, cabecalhos, 0, 0) }
     @JvmStatic fun abrirPosicao(url: String, cabecalhos: String, inicioMs: Int, geracao: Int) {
         cancelarPreparo(0)
@@ -1887,6 +1900,9 @@ object NvPlayer {
                 isMpdUri(url)
             val progressivo = !adaptativo && !limited && ParaleloDataSource.serve(Uri.parse(url))
             val epoca = redeLivre
+            if (progressivo && !live) {
+                r.destinos = ultimoDestino.daSessao(url, cabecalhos, epoca); r.redeDestinos = epoca
+            }
             if (PartidaPlayer.elegivel(epoca, kbps, auto = preset == 0,
                     vod = partidaInicial && !preparando && !live && titulo.isNotEmpty(),
                     progressivo = progressivo, poucaRam = poucaRam || totalMem <= 0L, limitada = limited)) {
@@ -1931,7 +1947,7 @@ object NvPlayer {
                         onOrigin = { origem ->
                             if (token == medidorToken)
                                 r.carga.partida?.resposta(origem, SystemClock.elapsedRealtime())
-                        })
+                        }, destinos = r.destinos)
                 r.cache?.fabrica(rede) ?: rede
             }
             val origemPreparo = if (preparando) {
@@ -1943,7 +1959,8 @@ object NvPlayer {
                             cancelarPreparo(s.token)
                         }
                     }
-                }, doisLeitores = construir) // o Próximo coexiste com o vídeo atual
+                }, doisLeitores = construir, // o Próximo coexiste com o vídeo atual
+                    destinos = r.destinos)
                 r.httpPreparo = origem
                 r.cache?.fabrica(origem) ?: origem
             } else serialHttp
@@ -2941,6 +2958,10 @@ object NvPlayer {
                         pronto = true
                         duracaoEnviada = duracaoMs(p)
                         ev(EV_PRONTO, duracaoEnviada)
+                        // Clipe de aviso do provedor e curto e nao e o titulo:
+                        // o Play seguinte tem de perguntar de novo ao addon.
+                        if (duracaoEnviada >= 120_000) recursosAtuais?.takeIf { it.redeDestinos == redeLivre }
+                            ?.let { ultimoDestino.guardar(urlAtual, cabAtual, it.redeDestinos, it.destinos) }
                         if (p.isPlaying) ev(EV_TOCANDO)
                     }
                 }

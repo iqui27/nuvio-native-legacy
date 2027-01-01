@@ -1,11 +1,16 @@
 package space.nuvio.nativelegacy
 
+import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.extractor.metadata.icy.IcyHeaders
+import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.MalformedURLException
+import java.net.SocketTimeoutException
+import java.net.URL
 
 /** Só envolve a origem HTTP, por baixo do cache. A reserva cobre inclusive
  * os redirecionamentos internos do DefaultHttpDataSource até o close real. */
@@ -17,6 +22,10 @@ internal class HttpPreparo(
     /** Com um vídeo tocando a segunda vaga faria falta a ele: esperar o
      * primeiro leitor fechar. */
     private val doisLeitores: Boolean = true,
+    /** Destino do link do addon, o mesmo que a reprodução usa ao adotar. O
+     * Media3 reabre o arquivo no índice e na volta ao início, e cada
+     * abertura repetia o redirecionamento. */
+    private val destinos: DestinosAddon? = null,
 ) : DataSource.Factory {
     private val trava = Object()
     private var adotado = false
@@ -131,6 +140,49 @@ internal class HttpPreparo(
         return total
     }
 
+    private fun cancelado(erro: IOException) = Thread.currentThread().isInterrupted ||
+        generateSequence<Throwable>(erro) { it.cause }.take(8)
+            .any { it is InterruptedIOException && it !is SocketTimeoutException }
+
+    // Tamanho do arquivo inteiro nesta resposta, ou -1. Sem ele não há como
+    // reconhecer depois um CDN vencido que responde com outro arquivo.
+    private fun tamanho(http: HttpDataSource, s: DataSpec, disponivel: Long): Long = when (http.responseCode) {
+        206 -> http.responseHeaders.entries.firstOrNull { it.key.equals("Content-Range", true) }
+            ?.value?.singleOrNull()?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
+        200 -> if (s.position == 0L && s.length < 0L && disponivel > 0L) disponivel else -1L
+        else -> -1L
+    }
+
+    // Vai direto ao destino conhecido. Se ele recusar ou servir outro arquivo,
+    // volta uma vez ao link do addon. As duas tentativas usam a mesma vaga, e
+    // a primeira conexão fecha antes da segunda.
+    private fun abrirNoDestino(http: HttpDataSource, s: DataSpec, destinos: DestinosAddon): Long {
+        val chave = s.uri.toString()
+        val consulta = destinos.consultar(chave)
+        var versao = consulta.versao
+        if (consulta.destino != null) {
+            try {
+                val disponivel = http.open(s.withUri(Uri.parse(consulta.destino.toExternalForm())))
+                val total = tamanho(http, s, disponivel)
+                if (total > 0L && (consulta.tamanho <= 0L || total == consulta.tamanho)) {
+                    destinos.confirmar(chave, URL(http.uri.toString()), total, versao)
+                    return disponivel
+                }
+            } catch (erro: IOException) {
+                if (cancelado(erro)) throw erro
+            }
+            try { http.close() } catch (_: IOException) {}
+            versao = destinos.invalidar(chave, consulta)
+        }
+        val disponivel = http.open(s)
+        val total = tamanho(http, s, disponivel)
+        val fim = try { URL(http.uri.toString()) } catch (_: MalformedURLException) { null }
+        // Um link direto segue sem tamanho aqui: quem o confirma é a adoção,
+        // com as conferências de totalConfirmado.
+        if (total > 0L && fim != null && !fim.host.equals(s.uri.host, true)) destinos.confirmar(chave, fim, total, versao)
+        return disponivel
+    }
+
     override fun createDataSource(): DataSource {
         val origem = http.createDataSource()
         return object : DataSource by origem, Resposta {
@@ -145,7 +197,10 @@ internal class HttpPreparo(
                 vaga = reservar()
                 aberta = true
                 try {
-                    return origem.open(dataSpec)
+                    val conhecidos = destinos
+                    return if (conhecidos != null && origem is HttpDataSource && ParaleloDataSource.serve(dataSpec.uri))
+                        abrirNoDestino(origem, dataSpec, conhecidos)
+                    else origem.open(dataSpec)
                 } catch (erro: Throwable) {
                     try { close() } catch (e: Exception) { erro.addSuppressed(e) }
                     throw erro

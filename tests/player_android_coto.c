@@ -2,6 +2,11 @@
 // atras de NV_ANDROID no faixas.c (o resto do src/ compila sem NV_ANDROID).
 #include "video.h"
 
+// Fonte largada: a prova (streams.c) e o destino do CDN (video_android.c).
+void stream_prova_esquecer(void);
+void stream_prova_esquecer(void) {}
+void video_android_destino_esquecer(void);
+void video_android_destino_esquecer(void) {}
 void faixas_reiniciar_preparada(void) {}
 int video_precarregar(const char *url, const char *cab, double seg, double pct, int buffer,
                       int cacheMb, unsigned token, const char *idiomaAudio, int kbps) {
@@ -16,6 +21,7 @@ int video_precarregar_estado(unsigned token) { (void)token; return 0; }
 void video_precarregar_cancelar(unsigned token) { (void)token; }
 void video_precarregar_adotar(unsigned token) { (void)token; }
 int video_erro_identificado(void) { return 0; }
+__attribute__((weak)) int video_erro_decoder_codigo(void) { return 0; }
 int video_mudo(void) { return 0; }
 void extplayer_atualizar_apps(void) {}
 int extplayer_n_apps(void) { return 0; }

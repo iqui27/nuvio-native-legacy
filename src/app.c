@@ -4675,8 +4675,16 @@ static int vtregTrocou(void) {
 }
 static void registrarFonteVODTocando(void) {
   double d = video_duracao();
-  if (player_quer_sair() || video_falhou() || !fonteProvouTocar() || provaLimpa ||
-      (d > 1.0 && d < 120.0)) return;
+  if (player_quer_sair() || video_falhou() || !fonteProvouTocar()) return;
+#ifdef NV_ANDROID
+  // Quem sai depois de assistir reabre sem nova sonda. Pausa e espera nao contam.
+  static Uint32 renovou;
+  if (provaLimpa && SDL_GetTicks() - renovou >= 5000u && video_tocando() && !video_bufferando_ms()) {
+    renovou = SDL_GetTicks();
+    stream_prova_renovar(stream_atual());
+  }
+#endif
+  if (provaLimpa || (d > 1.0 && d < 120.0)) return;
   provaLimpa = 1;
   stream_vod_tocou(stream_atual());
   vtregenvio_resultado(VTR_TOCOU, vtregTrocou());
@@ -5534,6 +5542,9 @@ static void vigiarPartes(void) {
 #define TB_REC_PRAZO_MS 12000u
 static void guardarPosicaoFonteFalha(void);
 static void registrarFalhaVOD(int motivo) {
+#ifdef NV_ANDROID
+  player_fonte_largada();   // com a politica de falha ativa a fonte nao passa por stream_automatico_excluir
+#endif
   // Vai tocar (4.2): o registro anonimo desta falha, antes de o pipeline parar.
   int dec = 0;
 #ifdef NV_ANDROID

@@ -5331,6 +5331,12 @@ int player_recarregar_vod(void) {
   return 1;
 }
 
+#ifdef NV_ANDROID
+void player_fonte_largada(void) {
+  stream_prova_esquecer();
+  video_android_destino_esquecer();
+}
+#endif
 void player_voltar_a_esperar(void) {
   if (!aberto) return;
   pfSair();
@@ -5351,6 +5357,9 @@ void player_voltar_a_esperar(void) {
     }
   }
   erroTextoNaoGuardar = 0;
+#ifdef NV_ANDROID
+  if (comVideo) player_fonte_largada();
+#endif
   if (comVideo) { video_parar(); comVideo = 0; }
   mkvass_parar();
   mkvass_video_aberto(0);
@@ -5971,6 +5980,11 @@ static void fecharSessao(int manter, int trocaFonte) {
   imgsub_gl_limpar();
   atualizarIdentidade();
   int jaRetido = retido;
+#ifdef NV_ANDROID
+  // Sair com o erro na tela ou com o video parado: o app ainda pode nao ter
+  // registrado a falha. Reabrir tem de conferir a fonte de novo.
+  if (!jaRetido && comVideo && (erroFonte || video_falhou() || video_bufferando_ms() > 3000u)) player_fonte_largada();
+#endif
   if (!jaRetido && !quadroCapturado && ajustes_retomada_morna() && comVideo && !ehCanal()) {
     quadroCapturado = 1; cacheboost_backend_quadro(1);
   }
@@ -6340,6 +6354,11 @@ void player_encerrar(void) {
 }
 
 void player_encerrar_fonte(void) {
+#ifdef NV_ANDROID
+  // Sem video, nenhuma fonte foi largada: a escolhida agora pode ser a mesma,
+  // com o destino que a conferencia acabou de guardar. O retido tem comVideo.
+  if (comVideo) player_fonte_largada();
+#endif
   if (retido) player_descartar_retido(); else fecharSessao(0, 1);
 }
 
