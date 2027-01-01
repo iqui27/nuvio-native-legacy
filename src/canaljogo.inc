@@ -704,9 +704,13 @@ static void juntosVitrine(float e) {
   int o[JG_OUTROS], n = jtOrdem(o), k; char t[260];
   gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, GFX_TOK_RGB(NV_C_HOME21_C_080B12A6), 0.86f * e);
   // Vitrine: os jogos, qual esta na tela e em quais a TV fica de olho.
-  gfx_cor((GfxRect){ 96.0f, 150.0f, 1040.0f, 585.0f }, 28.0f / 585.0f, COR(NV_C_HOME21_C_131417) * e);
-  for (k = 0; k < n + 1 && k < 4; k++) {
-    const EspEvento *g = k ? &jgOutro[o[k - 1]] : &jgEv; float y = 195.0f + 128.0f * (float)k; GuiaListaCanal c; const char *s; TxtLinha l;
+  // O cartao tem a altura das linhas e encosta no titulo: com um jogo so ele
+  // nao sobra vazio.
+  int linhas = n + 1 > 4 ? 4 : n + 1;
+  float h = 73.0f + 128.0f * (float)linhas, topo = 735.0f - h;
+  gfx_cor((GfxRect){ 96.0f, topo, 1040.0f, h }, 28.0f / h, COR(NV_C_HOME21_C_131417) * e);
+  for (k = 0; k < linhas; k++) {
+    const EspEvento *g = k ? &jgOutro[o[k - 1]] : &jgEv; float y = topo + 45.0f + 128.0f * (float)k; GuiaListaCanal c; const char *s; TxtLinha l;
     gfx_cor((GfxRect){ 136.0f, y, 960.0f, 112.0f }, 22.0f / 112.0f, 1, 1, 1, 0.05f * e);
     jgEscudo(&g->participantes[0], 164.0f, y + 28.0f, 56.0f, e); jgEscudo(&g->participantes[1], 232.0f, y + 28.0f, 56.0f, e);
     if (jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", jgNome(&g->participantes[0]), jgNome(&g->participantes[1]));
