@@ -199,6 +199,21 @@ static void animeDividido(void) {
     for (int k = 0; k < n; k++) assert(!strncmp(v[k].imdb, "tt", 2));
     free(v);
   }
+  // The type can come with the title: a special, with or without an IMDb id, and a film.
+#define DENTRO(tipo, est, v, ids) "{\"status\":\"" est "\",\"last_watched_at\":\"2025-06-01T00:00:00Z\",\"watched_episodes_count\":" #v \
+  ",\"total_episodes_count\":1,\"not_aired_episodes_count\":0,\"show\":{\"title\":\"X\",\"anime_type\":\"" tipo "\",\"year\":2013,\"ids\":{" ids "}}}"
+  limpar();
+  entrada(2, TEMP("completed", 12, "\"imdb\":\"tt70\",\"tmdb\":\"900\"", "null"));
+  entrada(2, DENTRO("special", "plantowatch", 0, "\"tmdb\":\"900\""));
+  entrada(2, DENTRO("special", "plantowatch", 0, "\"imdb\":\"tt70\""));
+  entrada(2, DENTRO("movie", "completed", 0, "\"imdb\":\"tt74\""));
+  publicar();
+  assert(estado("tt70", "series") == 1 && estado("tt74", "movie") == 1);
+  limpar();
+  entrada(2, TEMP("completed", 12, "\"imdb\":\"tt70\",\"tmdb\":\"900\"", "null"));
+  entrada(2, DENTRO("tv", "plantowatch", 0, "\"tmdb\":\"900\""));
+  publicar();
+  assert(estado("tt70", "series") == -1);
   // An anime with its title and ids in the entry itself. Not a show of the other list.
 #define PLANO(id) "{\"status\":\"completed\",\"title\":\"Flat\",\"year\":2011,\"ids\":{\"imdb\":\"" id "\"},\"last_watched_at\":\"2025-06-01T00:00:00Z\",\"watched_episodes_count\":12,\"total_episodes_count\":12}"
   limpar();

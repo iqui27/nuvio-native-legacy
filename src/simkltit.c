@@ -44,7 +44,9 @@ static int entradaLer(const char *p, const char *f, const char *lista, long long
     e->t.imdb[0] = 0;
   }
   js_texto_raiz_em(p, f, "status", estado, sizeof estado);
-  if (anime) js_texto_raiz_em(p, f, "anime_type", tipo, sizeof tipo);
+  // In the entry, or with the title (listas.c).
+  if (anime && !(js_texto_raiz_em(p, f, "anime_type", tipo, sizeof tipo) && tipo[0]))
+    js_texto_raiz_em(o, of, "anime_type", tipo, sizeof tipo);
   filme |= !strcmp(tipo, "movie") || !strcmp(tipo, "music video");
   js_texto_raiz_em(o, of, "title", e->t.titulo, sizeof e->t.titulo);
   e->ano = js_int(o, of, "year", 0);
