@@ -361,6 +361,32 @@ int main(void) {
   c = primeiro();
   confere("conta: T2E10 marcado de novo -> T2E9 sai", !c || c->episodio != 9);
   prog_remover(SILO "_s2e9"); prog_remover(SILO "_s2e10");
+  // A later episode paused between the two stays on the card, in the row and
+  // published: the pause of this TV, the one of a service, with an older one too.
+  for (int k = 0; k < 4; k++) {
+    VistoPar p = { 2, 8 };
+    int ep = k == 3 ? 7 : 10, pct = k == 3 ? 20 : 40;   // the latest pause
+    char q[96];
+    limpar();
+    relogioP = relogioNao - DIA;
+    prog_gravar_local(SILO, 2, 8, 3000, 3000, 1);
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 0, 90);
+    if (k == 2) { relogioP += 60000; prog_gravar_local(SILO, 2, 7, 600, 3000, 1); }
+    relogioP += 60000;
+    if (k == 1) { fonteTeste = 2; traktAtivoTeste = 1; tkId = SILO ":2:10"; tkProg = 40; tkMs = relogioP; }
+    else prog_gravar_local(SILO, 2, 10, 1200, 3000, 1);
+    if (k == 3) { relogioP += 60000; prog_gravar_local(SILO, 2, 7, 600, 3000, 1); }
+    relogioP += 60000; prog_gesto(SILO, &p, 1, 1, 90);
+    c = primeiro();
+    CatItem um = c ? *c : (CatItem){0};
+    cat_definir_tudo(&um, 1, NULL, 0);
+    const CatItem *pub = cat_item(0);
+    snprintf(q, sizeof q, "T2E8 marcado de novo, T2E10 pausado (%s) -> T2E%d a %d%%",
+             k == 1 ? "servico" : k == 2 ? "T2E7 antes" : k ? "T2E7 depois" : "aqui", ep, pct);
+    confere(q, c && c->episodio == ep && c->progresso == pct && pub && pub->episodio == ep && pub->progresso == pct);
+    fonteTeste = 1; traktAtivoTeste = 0;
+    prog_remover(SILO "_s2e7"); prog_remover(SILO "_s2e8"); prog_remover(SILO "_s2e10");
+  }
   fonteTeste = 3; simklAtivoTeste = 1;
   relogioP = 1000000;
 

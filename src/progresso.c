@@ -549,10 +549,23 @@ void prog_marcar_empurrados(const char *const *chaves, int n) {
 static int antesDe(const ProgRegistro *a, const ProgRegistro *b) {
   return a->temporada != b->temporada ? a->temporada < b->temporada : a->episodio < b->episodio;
 }
+// The time of an episode marked as watched again: newer than it was, and than an
+// earlier episode paused meanwhile, which gives way to it. Not "now": a later one
+// paused, here or in a service, is where the person is, and stays ahead of it.
+static long long marcadoMs(const ProgRegistro *r, int pctConcluido) {
+  long long ms = r->lastWatchedMs;
+  for (int i = 0; i < nRegs; i++) {
+    const ProgRegistro *p = &regs[i];
+    if (p->perfil != r->perfil || p->episodio < 1 || strcmp(p->contentId, r->contentId) ||
+        p->posSeg <= 0 || p->posSeg * 100.0 >= p->durSeg * pctConcluido) continue;
+    if (antesDe(r, p)) return r->lastWatchedMs + 1;
+    if (antesDe(p, r) && p->lastWatchedMs > ms) ms = p->lastWatchedMs;
+  }
+  return ms + 1;
+}
 int prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pctConcluido) {
   char id[sizeof regs[0].contentId];
   int i, k, mudou = 0, primeiro = -1, novo = -1, perfil = perfis_ativo();
-  long long agora = prog_agora_ms();
   prog_content_id(id, sizeof id, imdb, NULL, NULL);
   if (!id[0]) return 0;
   TRANCAR();
@@ -565,9 +578,8 @@ int prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pc
       r->posSeg = visto ? r->durSeg : 0;
       r->tocou = -1;
       r->pendente = 1;
-      // The other devices only take a newer one. Watched is from now, as any other
-      // mark: an earlier episode paused in between gives way to it.
-      r->lastWatchedMs = visto && agora > r->lastWatchedMs ? agora : r->lastWatchedMs + 1;
+      // The other devices only take a newer one.
+      r->lastWatchedMs = visto ? marcadoMs(r, pctConcluido) : r->lastWatchedMs + 1;
       mudou++;
       if (!visto && r->temporada > 0 && (primeiro < 0 || antesDe(r, &regs[primeiro]))) primeiro = i;
     }

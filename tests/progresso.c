@@ -385,12 +385,19 @@ static void desmarcarVoltaAoComeco(void) {
   prog_remover("tt8_s1e1");
   assert(prog_aplicar_remoto(&noOutro) == 1 && prog_aplicar_remoto(&rem) == 1);
   assert(prog_por_chave("tt8_s1e1", &r) && !r.posSeg);
-  // Marked again: finished, as of now. One in the middle, or never touched, stays.
-  agora = 8000;
-  assert(prog_gesto("tt6", &e2, 1, 1, 90) == 1 && prog_por_chave("tt6_s1e2", &r) && r.posSeg == 600 && r.lastWatchedMs == 8000 && r.pendente);
+  // Marked again: finished, and newer than it was. One in the middle, or never touched, stays.
+  assert(prog_gesto("tt6", &e2, 1, 1, 90) == 1 && prog_por_chave("tt6_s1e2", &r) && r.posSeg == 600 && r.lastWatchedMs == 4002 && r.pendente);
   assert(!prog_gesto("tt6", &e2, 1, 1, 90) && !prog_gesto("tt7", &(VistoPar){1, 5}, 1, 1, 90));
-  agora = 100;   // a clock that went back: still newer than it was
   assert(prog_gesto("tt6", NULL, 0, 1, 90) == 2 && prog_por_chave("tt6_s1e3", &r) && r.posSeg == 600 && r.lastWatchedMs == 3002);
+  // An earlier one paused meanwhile gives way to it, unless a later one is paused too.
+  VistoPar e4 = {1, 4};
+  agora = 9000; assert(prog_gravar_local("tt6", 1, 2, 240, 600, 1));
+  assert(prog_gesto("tt6", &e4, 1, 0, 90) == 1 && prog_gesto("tt6", &e4, 1, 1, 90) == 1);
+  assert(prog_por_chave("tt6_s1e4", &r) && r.posSeg == 600 && r.lastWatchedMs == 9001);
+  agora = 9500; assert(prog_gravar_local("tt6", 1, 4, 240, 600, 1));
+  assert(prog_gesto("tt6", &e3, 1, 0, 90) == 1 && prog_gesto("tt6", &e3, 1, 1, 90) == 1);
+  assert(prog_por_chave("tt6_s1e3", &r) && r.posSeg == 600 && r.lastWatchedMs == 3004);
+  agora = 9600; assert(prog_gravar_local("tt6", 1, 2, 600, 600, 1) && prog_gravar_local("tt6", 1, 4, 600, 600, 1));
   // The whole show, and nothing else.
   assert(prog_gesto("tt6", NULL, 0, 0, 90) == 4 && prog_por_chave("tt6_s1e4", &r) && !r.posSeg);
   assert(prog_por_chave("tt6", &r) && r.posSeg == 600);

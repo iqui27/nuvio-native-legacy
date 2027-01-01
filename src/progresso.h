@@ -122,9 +122,10 @@ void prog_remover(const char *chave);
 // EPISODES MARKED AS NOT WATCHED (`pares` NULL = the whole show): a saved position
 // past `pctConcluido` goes back to the start, as a film's does. Left at the end it
 // says "finished" and keeps the show out of Continue watching. Marked as watched,
-// one at the start goes to the end, as of now. Positions in the middle stay. Not
-// watched moves the time by 1 ms, except that the first one comes right after a later
-// episode that is finished: it is the next one. Returns how many changed.
+// one at the start goes to the end. Positions in the middle stay. The time moves by
+// 1 ms, except that the first one not watched comes right after a later episode that
+// is finished (it is the next one), and one watched right after an earlier episode
+// paused meanwhile, with no later one paused. Returns how many changed.
 int  prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pctConcluido);
 
 // Enquanto ligado, prog_gravar_local* devolve logo que o registro entra na
