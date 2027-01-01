@@ -212,7 +212,8 @@ static void grDesenhar(float a, Uint32 agora) {
   plrilha_relogio(a, -1.0);
   // A superficie acende primeiro e o conteudo entra por cima dela (MOVIMENTO 6):
   // os controles do player ja sairam e dois textos nao dividem o mesmo lugar.
-  float ac = anim_clamp((a - 0.4f) / 0.6f, 0.0f, 1.0f);
+  // No reduzido nada anda: o conteudo funde junto com a superficie.
+  float ac = anim_politica_reduzida ? a : anim_clamp((a - 0.4f) / 0.6f, 0.0f, 1.0f);
   // Regua: horas cheias, e o "Agora" por cima da que estiver embaixo dele.
   y = GR_Y + dy;
   { int de = (int)alvoTopo + 1, ate = de + GR_N - 1 > total ? total : de + GR_N - 1;

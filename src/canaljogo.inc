@@ -639,12 +639,14 @@ static void jgVistaPor(const JgVista *v) {
   jgAba = v->aba; jgFoco = v->foco; jgSoGols = v->soGols; jgMostra = v->mostra; jgTopo = v->topo; jgNIdx = v->n;
   memcpy(jgIdx, v->idx, sizeof jgIdx);
 }
+static float jtK, jtTrocaMs = 1000.0f;   // 0 painel, 1 varios juntos; tempo desde a troca
 static float jogoAltura(float a) {
-  float h = jgAltura();
-  // Trocar de aba muda so a altura, na mesma folha. Encolhendo, o texto antigo
-  // apaga antes de a caixa chegar nele.
+  float h = (modo ? modo : saiModo) == M_JUNTOS ? 455.0f : jgAltura();
+  // Trocar de aba (ou para os jogos juntos) muda so a altura, na mesma folha.
+  // Crescendo, ela sai na hora; encolhendo, o texto antigo apaga antes de a
+  // caixa chegar nele.
   if (jgAltAba < 0 || a < 0.05f || ajustes_animacoes_reduzidas()) jgAlt = h;
-  else if (h >= jgAlt || jgAbaMs >= 60.0f) jgAlt += (h - jgAlt) * anim_fracao_quadro(0.18f);
+  else if (h >= jgAlt || (jgAbaMs >= 60.0f && jtTrocaMs >= 60.0f)) jgAlt += (h - jgAlt) * anim_fracao_quadro(h > jgAlt ? 0.25f : 0.18f);
   jgAltAba = jgAba;
   return jgAlt;
 }
@@ -745,7 +747,6 @@ static void juntosConteudo(float a, float k) {
     txFoco(txt_papel_vod(20, f > 0.5f ? 700 : 600), t, f, 0.95f, r.x + 50.0f, r.y + 13.0f, w, e); ponteiro_alvo(r.x, r.y, r.w, r.h, jtFocar, jtClicar, 3, 0); }
   gfx_opacidade_grupo = og;
 }
-static float jtK, jtTrocaMs = 1000.0f;   // 0 painel, 1 varios juntos; tempo desde a troca
 static void jgPassoFolha(float dt) {
   static int antes;
   int red = ajustes_animacoes_reduzidas();
@@ -760,8 +761,7 @@ static void jgPassoFolha(float dt) {
   }
   jgVistaPegar(&jgVisto);
   jgAbaMs += dt * 1000.0f;
-  // A folha so muda de tamanho quando o texto antigo ja saiu quase todo.
-  jtK = red ? alvo : jtTrocaMs < 40.0f ? jtK : anim_rampa(jtK, alvo, dt, 200.0f);
+  jtK = red ? alvo : anim_rampa(jtK, alvo, dt, alvo > jtK ? 200.0f : 140.0f);   // a vitrine; sai mais depressa
   jtTrocaMs += dt * 1000.0f;
 }
 static void jogoOuJuntosDesenhar(float a) {
@@ -771,7 +771,7 @@ static void jogoOuJuntosDesenhar(float a) {
   float sai = !modo || red ? 0.0f : anim_clamp(1.0f - jtTrocaMs / 80.0f, 0.0f, 1.0f);
   float entra = !modo || red ? 1.0f : anim_suave((jtTrocaMs - 40.0f) / 110.0f);
   if (k > 0.0f) juntosVitrine(e * k);
-  jogoFolha(a, anim_mistura(alto, 455.0f, k));
+  jogoFolha(a, alto);
   // O ativo desenha por ultimo: e dele o ponteiro.
   if (sai > 0.0f) { if (junto) jogoConteudo(a, sai); else juntosConteudo(a, sai); }
   if (junto) juntosConteudo(a, entra); else jogoConteudo(a, entra);

@@ -990,7 +990,7 @@ static void direitaDesenhar(int m, float a) {
     modoAqui = m; altura = h; troca = 1000.0f;
   } else if (anim_quadro_id != visto) {
     if (m != modoAqui) { modoAntes = modoAqui; modoAqui = m; troca = 0.0f; }
-    altura += (h - altura) * anim_fracao_quadro(0.18f);
+    altura += (h - altura) * anim_fracao_quadro(h > altura ? 0.25f : 0.18f);   // crescendo, chega antes do texto
     troca += anim_dt_quadro * 1000.0f;
   }
   visto = anim_quadro_id;

@@ -30,6 +30,13 @@ static GkMov gk_m[32];
 static float gk_rol,gk_rol_v,gk_rolt,gk_rolt_v;
 static GfxRect gk_quadro={406,126,471,302};   /* onde a previa toca, em px reais */
 static char gk_chave[128];static unsigned gk_visto;static int gk_novo;
+/* Trocar de filtro: o que a lista mostrava sai em 80 ms embaixo do novo, e o
+ * que continua no mesmo lugar nao pisca. */
+#define GK_VIS_N 12
+typedef struct{int i;float y,h;}GkVis;
+static GkVis gk_vis[GK_VIS_N],gk_sai_vis[GK_VIS_N];
+static GkLinha gk_sai_l[GK_VIS_N];static GkMov gk_sai_m[GK_VIS_N];
+static int gk_vis_n,gk_sai_n,gk_saindo,gk_filtrou,gk_cruzou;
 #define GK_BASE 0x24262BFFu
 /* Entrada em cascata: a pagina toda ao chegar, so a lista ao trocar de filtro. */
 static float gk_ms_pag=1e6f,gk_ms_lis=1e6f;
@@ -115,11 +122,11 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
   if(pv>.002f){
     GfxRect q={x+358+le,y,471,h};
     /* So o canal que esta mesmo no ar abre o furo do video; ate la, a marca dele. */
-    int vivo=player_mini_no_guia_ativo()&&guia_preview_no_ar()&&player_id_canal()&&
+    int vivo=!gk_saindo&&player_mini_no_guia_ativo()&&guia_preview_no_ar()&&player_id_canal()&&
       !strcmp(guia_canal_grupo_id(l->id),guia_canal_grupo_id(player_id_canal()));
     gfx_opacidade_grupo=og*a*pv;
     static float capa=1;static char dono[96];   /* a marca sobre o video, que chega em fusao */
-    if(foco||e>.99f){
+    if(!gk_saindo&&(foco||e>.99f)){
       if(strcmp(dono,l->id)){snprintf(dono,sizeof dono,"%s",l->id);capa=1;}
       capa=vivo&&pv>.98f?(gv_reduzir_movimento()?0:fmaxf(0,capa-gv_dt/.32f)):1;
     }
@@ -211,6 +218,20 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
   if(foco)gfx_anel_fora((GfxRect){x,y,GK_W,h},24/h,0,3,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),1);
   gfx_opacidade_grupo=og;
 }
+/* Guarda o que o ultimo quadro mostrou, antes de a lista nova escrever por cima. */
+static void gk_sair(void){
+  gk_sai_n=0;
+  for(int n=0;n<gk_vis_n;n++){
+    int i=gk_vis[n].i;const GkLinha *l=&gk_l[i&31];const GkMov *m=&gk_m[i&31];
+    if(l->i!=i||m->i!=i)continue;
+    GkMov *q=&gk_sai_m[gk_sai_n];*q=*m;
+    for(int k=0;k<4;k++){q->a[k]=q->b[k]=gk_val(m,k);q->t[k]=q->d[k]=q->atraso[k]=0;}
+    gk_sai_l[gk_sai_n]=*l;gk_sai_vis[gk_sai_n]=gk_vis[n];gk_sai_n++;
+  }
+}
+static int gk_mesmo(const GkLinha *l,float y,float h,int n){
+  return !strcmp(gk_sai_l[n].id,l->id)&&fabsf(gk_sai_vis[n].y-y)<1&&fabsf(gk_sai_vis[n].h-h)<1;
+}
 static void gk_lista(int foco){
   if(gv_reduzir_movimento()||gk_novo){gk_rol=(float)gv_off;gk_rol_v=0;}
   else gk_rol=gd_rolar(&gk_rol_v,gk_rol,(float)gv_off);
@@ -218,6 +239,20 @@ static void gk_lista(int foco){
   int i0=(int)floorf(gk_rol);if(i0<0)i0=0;
   float soma=0,og=gfx_opacidade_grupo;
   GfxRecorteAnt clip=gfx_recorte_dentro(GK_X-14,GK_Y-6,GK_W+28,GK_FIM-GK_Y+12);
+  float sai=gk_sai_n&&!gv_reduzir_movimento()?anim_clamp(1-gk_ms_lis/80,0,1):0;
+  if(!sai&&gk_ms_lis>300)gk_sai_n=0;
+  /* As que ficam desenham direto, sem fusao; as outras saem por baixo. */
+  for(int n=0;n<gk_sai_n&&sai>0;n++){
+    int fica=0;
+    for(int j=0,s2=0;j<gv_n&&!fica;j++){
+      int i=gv_off+j;float e=i==gd_cart_lin?1:0,y=GK_Y+(float)j*GK_PASSO+(float)s2*GK_ABRE,h=anim_mistura(78,302,e);
+      s2+=(int)e;
+      fica=!strcmp(gk_sai_l[n].id,gv_ch[j].id)&&fabsf(gk_sai_vis[n].y-y)<1&&fabsf(gk_sai_vis[n].h-h)<1;
+    }
+    if(fica)continue;
+    gk_saindo=1;gk_linha(&gk_sai_l[n],&gk_sai_m[n],gk_sai_vis[n].y,0,sai);gk_saindo=0;
+  }
+  gk_vis_n=0;
   if(gv_match<1){
     gd_tx(GD_PAPEL(34,700),i18n("Nenhum canal aqui"),NV_C_TEXT_PRIMARY,GK_X,GK_Y+8,GK_W);
     gd_tx(GD_PAPEL(22,400),i18n("Escolha outra categoria, ou Voltar para ver todos os canais."),NV_C_TEXT_SECONDARY,GK_X,GK_Y+62,GK_W);
@@ -231,8 +266,13 @@ static void gk_lista(int foco){
     if(y>GK_FIM)break;
     float a=anim_clamp(1-(y+h-GK_FIM)/40,0,1);if(y<GK_Y-2)a*=anim_clamp(1-(GK_Y-y)/60,0,1);
     if(i==gd_cart_lin){float s=gfx_escala();gk_quadro=(GfxRect){(GK_X+358+GK_E)*s,(GK_Y+(float)(i-gv_off)*GK_PASSO)*s,471*s,302*s};}
-    float dy;a*=gk_cascata(gk_ms_lis,i-i0,&dy);
+    float dy=0;int fica=0;
+    for(int n=0;n<gk_sai_n&&!fica;n++)fica=gk_mesmo(l,y,h,n);
+    /* Chegando a pagina, em cascata; trocando de filtro, fusao (MOVIMENTO 5). */
+    if(!gk_filtrou){float al=gk_cascata(gk_ms_lis,i-i0,&dy);if(!gk_cruzou)a*=al;}
+    else if(!fica&&!gv_reduzir_movimento())a*=anim_suave((gk_ms_lis-40)/110);
     float es=gk_toque(1000+i);
+    if(a>.004f&&gk_vis_n<GK_VIS_N)gk_vis[gk_vis_n++]=(GkVis){i,y,h};
     if(a>.004f){if(es<1)gfx_transformar(GK_X+GK_W*.5f,y+h*.5f,es,0,0);gk_linha(l,m,y+dy,foco&&gd_cart_lado&&i==gd_cart_lin,a);if(es<1)gfx_sem_transformar();
       if(k>=0&&a>.9f)ponteiro_alvo(GK_X,y,GK_W,h,point_focus,point_activate,GD_ID_CARTAO+i,0);}
   }
@@ -282,7 +322,7 @@ static void gk_categorias(int foco){
     int k=l*2+c;if(k>=nt)break;
     GfxRect r={GK_CX+450.0f*(float)c,GK_CY+((float)l-gk_rolt)*228,430,204};
     float dy,ca=gk_cascata(gk_ms_pag,(l-topo)*2+c+1,&dy),es=gk_toque(k),oa=gfx_opacidade_grupo;
-    gfx_opacidade_grupo=oa*ca;if(es<1)gfx_transformar(r.x+215,r.y+102,es,0,0);
+    gfx_opacidade_grupo=oa*(gk_cruzou?1:ca);if(es<1)gfx_transformar(r.x+215,r.y+102,es,0,0);
     gk_cat(k,(GfxRect){r.x,r.y+dy,r.w,r.h},gv_ff_de(&dono,k,foco&&!gd_cart_lado&&k==gv_card));
     if(es<1)gfx_sem_transformar();
     gfx_opacidade_grupo=oa;
@@ -329,8 +369,10 @@ static void gk_desenhar(float t){
   gk_novo=strcmp(ch,gk_chave)||g5_quadro_seq-gk_visto>1;gk_visto=g5_quadro_seq;snprintf(gk_chave,sizeof gk_chave,"%s",ch);
   /* Trocar de filtro refaz so a lista; o resto da pagina fica parado. */
   static char ult[128];static unsigned antes;
-  if(g5_quadro_seq-antes>2){gk_ms_pag=gk_ms_lis=0;snprintf(ult,sizeof ult,"%s",ch);}
-  else if(strcmp(ult,ch)){gk_ms_lis=0;snprintf(ult,sizeof ult,"%s",ch);}
+  /* Vindo da Grade a fusao e da pagina inteira: a cascata so move as pecas,
+   * senao as duas opacidades se somam e a tela fica vazia entre uma e outra. */
+  if(g5_quadro_seq-antes>2){gk_ms_pag=gk_ms_lis=0;gk_cruzou=t<1;gk_sai_n=gk_vis_n=gk_filtrou=0;snprintf(ult,sizeof ult,"%s",ch);}
+  else if(strcmp(ult,ch)){gk_sair();gk_ms_lis=0;gk_filtrou=1;snprintf(ult,sizeof ult,"%s",ch);}
   antes=g5_quadro_seq;
   float ms=fminf(gv_dt,.034f)*1000;gk_ms_pag+=ms;gk_ms_lis+=ms;gk_toque_ms+=ms;
   guia_logo_base=GK_BASE;

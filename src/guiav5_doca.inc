@@ -1262,11 +1262,16 @@ static void gd_regua(GfxRect d,float ry){
   GfxRecorteAnt ant=gfx_recorte_dentro(gx-17,ry,ge-gx+17,30);
   time_t t0=gd_t_base()+(time_t)floorf(gv_tmin)*60;t0-=t0%1800;
   float meia=30*gd_grade_ppm(d);
+  /* Meia hora so quando e o comeco da janela (de onde a rolagem saiu e onde
+   * ela para): as outras passam sem rotulo, senao piscam por um quadro. */
+  static time_t ini_de,ini_para;
+  time_t ini=gd_t_base()+(time_t)gv_tdesl*60;
+  if(ini!=ini_para){ini_de=ini_para;ini_para=ini;}
   for(time_t t=t0;gd_px(d,t)<ge;t+=1800){
     float x=gd_px(d,t);char h[16];gd_hora(t,h,sizeof h);
-    float w=gd_larg(GD_BODYL,h),a=fminf(anim_clamp(1-(gx-1-x)/(w*.6f),0,1),anim_clamp(1-(x+w-ge)/(w*.4f),0,1));
-    /* Horas cheias; a meia hora so quando e o comeco da janela. */
-    if(t%3600)a*=anim_clamp(1-(x-gx)/(meia*.5f),0,1);
+    /* Apaga antes de a borda cortar o texto. */
+    float w=gd_larg(GD_BODYL,h),a=fminf(anim_clamp(1-(gx-1-x)/16,0,1),anim_clamp((ge+4-x-w)/20,0,1));
+    if(t%3600)a*=t==ini_de||t==ini_para?anim_clamp(1-(x-gx)/(meia*.5f),0,1):0;
     if(na>0)a=fminf(a,1-anim_clamp(na*3,0,1)*anim_clamp(fminf(x+w-nx+24,nx+nw+16-x)/16,0,1));
     if(a<=0)continue;
     gfx_opacidade_grupo=og*a;gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,x,ry+2,w+4);
