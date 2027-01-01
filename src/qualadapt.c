@@ -23,7 +23,7 @@ static Qp qp;
 static QmPedido ped;
 static QmVersao ver;
 static char urlOrig[8192], cabOrig[2048];
-static int elegivel, recusou, sondaBase, segurando;
+static int elegivel, recusou, sondaBase, segurando, avisouSurround;
 static _Atomic int ativa, corrMs;   // lidos tambem pelo fio do player
 static Prep prep;
 static int prepVolta, prepMs, prepPronto;
@@ -53,7 +53,7 @@ void qa_abrir(const Stream *s, const char *url, const char *cab) {
   qp_zerar(&qp, (QpModo)modo);
   memset(&ped, 0, sizeof ped); memset(&vis, 0, sizeof vis); memset(&bom, 0, sizeof bom);
   bom.legenda = -1;
-  elegivel = recusou = ativa = relogioPediu = 0; corrMs = 0;
+  elegivel = recusou = ativa = relogioPediu = avisouSurround = 0; corrMs = 0;
   amostrou = falhaDesde = 0; urlOrig[0] = 0;
   { int k; sondaBase = qm_sondas(&k); }
   if (!s || !url || !url[0] || s->url[0] == 0) return;
@@ -86,6 +86,9 @@ static const char *recusar(void) {
 }
 
 static int candidato(void) { return !elegivel || recusou ? -1 : qm_estado(&ver); }
+// Antes de falhar, a troca nao custa o som surround. Depois de uma falha real,
+// sim: qa_falha_real nao passa por aqui.
+static int perdeSurround(void) { return bom.canais != 1 && bom.canais != 2 && ver.canais < (bom.canais ? bom.canais : 6); }
 
 static void pedir(void) {
   const char *r = recusar();
@@ -171,7 +174,12 @@ void qa_bombear(const QaVista *v) {
   memset(&a, 0, sizeof a);
   a.agoraMs = v->agoraMs; a.tocando = v->tocando && v->permitido;
   a.vazaoKbps = prep ? -1 : v->vazaoKbps; a.reservaMs = v->reservaMs; a.internet = v->internet;
-  a.kbps = ped.kbps; a.candidato = candidato(); a.kbpsMenor = a.candidato == QM_PRONTA ? ver.kbps : 0;
+  a.kbps = ped.kbps; a.candidato = candidato();
+  if (!ativa && a.candidato == QM_PRONTA && perdeSurround()) {
+    a.candidato = QM_RECUSADA;
+    if (!avisouSurround) { avisouSurround = 1; qualRegistrar("sem troca preventiva: %d canais viram %d", bom.canais, ver.canais); }
+  }
+  a.kbpsMenor = a.candidato == QM_PRONTA ? ver.kbps : 0;
   a.restanteS = v->dur > 0 ? (int)(v->dur - v->pos) : -1;
   if (qp.fase == QP_DESCENDO || qp.fase == QP_SUBINDO) {
     a.preparo = preparoEstado();

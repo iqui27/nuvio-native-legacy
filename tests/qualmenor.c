@@ -154,7 +154,7 @@ static void nova(int modo, int item) {
   snprintf(fonte->url, sizeof fonte->url, "%s", u); fonte->badges = 0; fonte->tamanhoBytes = 1500000000;
   qa_abrir(fonte, u, "X-Fonte: sim");
   v0 = (QaVista){ .agoraMs = v0.agoraMs + 1000, .permitido = 1, .tocando = 1, .pronto = 1, .pos = 100, .dur = 600,
-    .vazaoKbps = 60000, .reservaMs = 40000, .internet = 1, .altura = 1080, .audio = 1, .nAudio = 2, .canais = 6, .legenda = -1, .idioma = "pt" };
+    .vazaoKbps = 60000, .reservaMs = 40000, .internet = 1, .altura = 1080, .audio = 1, .nAudio = 2, .canais = 2, .legenda = -1, .idioma = "pt" };
 }
 // Um segundo de filme; a rede de mentira e a reserva quem diz e o teste.
 static void seg(int n) { while (n-- > 0) { v0.agoraMs += 1000; v0.pos += 1; qa_bombear(&v0); usleep(3000); } }
@@ -171,6 +171,12 @@ static void preventiva(void) {
   nova(2, 1); v0.atmos = 1; deficit(); assert(!h.preparos && !h.abriu);
   nova(2, 1); v0.permitido = 0; deficit(); assert(!h.preparos && !h.abriu);
   nova(2, 1); fonte->badges = 1; qa_abrir(fonte, fonte->url, ""); deficit(); assert(!h.preparos && !h.abriu);
+
+  // Antes de falhar, 5.1 (ou canais sem prova) nao vira estereo; mono nao perde nada.
+  nova(2, 1); v0.canais = 6; deficit(); assert(!h.preparos && !h.abriu && !h.segura);
+  v0.reservaMs = 2000; seg(5); assert(!h.abriu);
+  nova(2, 1); v0.canais = 0; deficit(); assert(!h.preparos && !h.abriu);
+  nova(2, 1); v0.canais = 1; deficit(); assert(h.segura);
 
   nova(2, 1); h.recusa = 2;   // as duas primeiras tentativas ficam sem conexao
   deficit(); assert(h.segura && !qa_ativa() && !qa_url_player() && !qa_correcao_ms());
@@ -204,7 +210,7 @@ static void preventiva(void) {
 static void falhaReal(void) {
   int i;
   for (int m = 1; m <= 2; m++) {
-    nova(m, 1); seg(3); v0.vazaoKbps = -1; v0.reservaMs = 0; v0.pronto = 0; v0.nAudio = 0; v0.altura = 0; v0.dur = 0;
+    nova(m, 1); v0.canais = 6; seg(3); v0.vazaoKbps = -1;   // depois da falha, perder o 5.1 vale v0.reservaMs = 0; v0.pronto = 0; v0.nAudio = 0; v0.altura = 0; v0.dur = 0;
     double pos = v0.pos;
     assert(!qa_falha_real(0, 1));                       // ha outra de mesma qualidade
     for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
