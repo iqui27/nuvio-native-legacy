@@ -112,8 +112,13 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
   grTitulo(p->titulo, f, ttl, tinta, v, x0 + 20.0f, top + 12.0f, mx, a);
   float fora = anim_clamp((0.48f - f) / 0.15f, 0.0f, 1.0f), em = anim_clamp((f - 0.42f) / 0.25f, 0.0f, 1.0f);
   if (!vago) grHoras(s, sizeof s, p);
-  if (!vago && fora > 0.0f && mx > 100.0f)
-    grTx(txt_papel_vod(16, 500), s, NV_C_GLASS_FG_66, x0 + 20.0f, top + 44.0f, mx, a * fora);
+  if (!vago && fora > 0.0f && mx > 100.0f) {
+    // Bloco estreito: so o comeco, em vez de «18:47 –…».
+    char ci[12];
+    int longo = (float)txt_largura(txt_papel_vod(16, 500), s) > mx;
+    if (longo) fmtHora(p->ini, ci, sizeof ci);
+    grTx(txt_papel_vod(16, 500), longo ? ci : s, NV_C_GLASS_FG_66, x0 + 20.0f, top + 44.0f, mx, a * fora);
+  }
   if (em > 0.0f) {
     float b = a * em * anim_clamp((hb - 96.0f) / 10.0f, 0.0f, 1.0f);   // a terceira linha so quando a caixa cobre
     float usado = 0.0f;

@@ -1458,6 +1458,8 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     float my=anim_mistura(ty+31,fy+ct+4,f),fora=anim_clamp((.48f-f)/.15f,0,1),em=anim_clamp((f-.42f)/.25f,0,1);
     if(fora>0){
       snprintf(q,sizeof q,"%s – %s",hi,hf);
+      /* Bloco estreito: so o comeco, em vez de «18:47 –…». */
+      if(gd_larg(GD_CAP,q)>maxw)snprintf(q,sizeof q,"%s",hi);
       gfx_opacidade_grupo=og*fora;gd_tx(GD_CAP,q,sc,x+20,my,maxw);
       if(tres>.6f){gfx_opacidade_grupo=og*fora*(tres-.6f)*2.5f;
         }
@@ -1466,7 +1468,7 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
       unsigned sf=gd_mistura(NV_C_GLASS_FG_66,NV_C_HOME21_C_393D47,v);
       float ay=by+13+ct+4+cs+4;
       gfx_opacidade_grupo=og*em;
-      snprintf(q,sizeof q,"%s – %s",hi,hf);gd_tx(es,q,sf,x+20,my,maxw);
+      snprintf(q,sizeof q,"%s – %s",hi,hf);if(gd_larg(es,q)>maxw)snprintf(q,sizeof q,"%s",hi);gd_tx(es,q,sf,x+20,my,maxw);
       /* A terceira linha so entra quando a caixa ja a cobre. */
       gfx_opacidade_grupo=og*em*anim_clamp((h-94)/10,0,1);
       if(vivo){
