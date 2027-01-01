@@ -16,6 +16,7 @@ static int jgIdx[ESP_MAX_LANCES], jgNIdx;
 static double jgValor(const char *s);
 static int jgFiltra(void);
 static void jgEscudo(const EspParticipante *p, float x, float y, float l, float a);
+static void jgEscudoTom(const EspParticipante *p, float x, float y, float l, float a, float tom);
 static int jgOculto(void) { return ajustes_esportes_sem_spoiler() && !jgMostra; }
 static int jgModalidade(const char *id) {
   for (int i = 0; i < esportes_modalidades_n(); i++) if (!strcmp(esportes_modalidade(i)->id, id)) return i;
@@ -480,16 +481,21 @@ static float jgAltura(void) {
     default: return 212.0f + 112.0f * (float)(jgNOutros > 5 ? 5 : jgNOutros) + 57.0f;
   }
 }
-static void jgEscudo(const EspParticipante *p, float x, float y, float l, float a) {
+// `tom` e o cinza da sigla de quem nao tem escudo: na linha em foco ela escurece junto.
+static void jgEscudoTom(const EspParticipante *p, float x, float y, float l, float a, float tom) {
   GLuint t = p->logo[0] ? tex_obter_larg(p->logo, l) : 0;
   if (t) gfx_logo((GfxRect){ x, y, l, l }, t, a);
-  else { TxtLinha s = txt_linha_corta_bruta(txt_papel_vod(17, 600), p->sigla[0] ? p->sigla : p->nome, 255, 255, 255, 255, l); txt_desenhar_alpha(s, x + (l - (float)s.w) * 0.5f, y + (l - (float)s.h) * 0.5f, a * 0.9f); }
+  else { TxtLinha s = txt_linha_corta_bruta(txt_papel_vod(17, 600), p->sigla[0] ? p->sigla : p->nome, 255, 255, 255, 255, l); txt_desenhar_tom(s, x + (l - (float)s.w) * 0.5f, y + (l - (float)s.h) * 0.5f, tom, tom, tom, a * 0.9f); }
 }
+static void jgEscudo(const EspParticipante *p, float x, float y, float l, float a) { jgEscudoTom(p, x, y, l, a, 1.0f); }
 static void jgFocarAba(int i, int b) { (void)b; if (modo == M_JOGO) { jgIrAba(i); jgFoco = -1; } }
 static void jgFocarItem(int i, int b) { (void)b; if (modo == M_JOGO && i < jgItens()) jgFoco = i; }
 static void jgClicar(int i, int b) { jgFocarItem(i, b); if (modo == M_JOGO) jgOk(); }
+// O foco acende no lugar (foco_vivo); cada aba tem o seu conjunto de itens.
+static char donoJgItem[JA_N], donoJgAba, donoJgSel, donoJt;
 static float jgBotao(int i, float x, float y, const char *ic, const char *rot, float a) {
-  float f = jgFoco == i ? 1.0f : 0.0f, w = 40.0f + 30.0f + (float)txt_largura(txt_papel_vod(20, f > 0.5f ? 700 : 600), rot), t = f > 0.5f ? tinta() : 0.95f;
+  float f = foco_vivo(&donoJgItem[jgAba], i, jgFoco == i), t = tomFoco(f);
+  float w = 40.0f + 30.0f + (float)txt_largura(txt_papel_vod(20, 700), rot);   // a largura nao muda com o foco
   GfxRect r = { x, y, w, 52.0f };
   fundoLinha(r, 26.0f, 0.10f, f, a);
   gfx_icone((GfxRect){ x + 20.0f, y + 16.0f, 20.0f, 20.0f }, ic, t, t, t, a);
@@ -551,11 +557,11 @@ static void jogoDesenhar(float a) {
   cabecalhoDir(t, e);
   { float x = JG_X;
     for (i = 0; i < JA_N; i++) {
-      float f = jgAba == i && jgFoco < 0 ? 1.0f : 0.0f; const char *r = i18n(R[i]);
+      float f = foco_vivo(&donoJgAba, i, jgAba == i && jgFoco < 0), s = foco_vivo(&donoJgSel, i, jgAba == i); const char *r = i18n(R[i]);
       float w = 40.0f + (float)txt_largura(txt_papel_vod(20, 700), r); GfxRect q = { x, 117.0f, w, 48.0f };
-      fundoLinha(q, 24.0f, jgAba == i ? 0.20f : 0.08f, f, e);
-      { TxtLinha l = txt_linha(txt_papel_vod(20, f > 0.5f ? 700 : 600), r, 255, 255, 255, 255); float k = f > 0.5f ? tinta() : 0.95f;
-        txt_desenhar_tom(l, x + (w - (float)l.w) * 0.5f, 117.0f + (48.0f - (float)l.h) * 0.5f, k, k, k, e * (jgAba == i ? 1.0f : 0.88f)); }
+      fundoLinha(q, 24.0f, anim_mistura(0.08f, 0.20f, s), f, e);
+      { TxtLinha l = txt_linha(txt_papel_vod(20, f > 0.5f ? 700 : 600), r, 255, 255, 255, 255); float k = tomFoco(f);
+        txt_desenhar_tom(l, x + (w - (float)l.w) * 0.5f, 117.0f + (48.0f - (float)l.h) * 0.5f, k, k, k, e * anim_mistura(0.88f, 1.0f, s)); }
       ponteiro_alvo(q.x, q.y, q.w, q.h, NULL, jgFocarAba, i, 0);
       x += w + 8.0f;
     } }
@@ -599,13 +605,13 @@ static void jogoDesenhar(float a) {
     if (jgFoco >= 0 && jgFoco < jgNOutros) { if (jgFoco < jgTopo) jgTopo = jgFoco; if (jgFoco >= jgTopo + v) jgTopo = jgFoco - v + 1; }
     tx(txt_papel_vod(17, 600), i18n("Outros jogos agora"), NV_C_GLASS_FG_66, JG_X, 181.0f, JG_W, e);
     for (i = 0; i < v; i++) {
-      int k = jgTopo + i; const EspEvento *g = &jgOutro[k]; float y = 212.0f + 112.0f * (float)i, f = jgFoco == k ? 1.0f : 0.0f; GuiaListaCanal c;
+      int k = jgTopo + i; const EspEvento *g = &jgOutro[k]; float y = 212.0f + 112.0f * (float)i, f = foco_vivo(&donoJgItem[JA_OUTROS], k, jgFoco == k); GuiaListaCanal c;
       fundoLinha((GfxRect){ JG_X, y, JG_W, 104.0f }, 20.0f, 0.05f, f, e);
-      jgEscudo(&g->participantes[0], JG_X + 20.0f, y + 30.0f, 44.0f, e);
+      jgEscudoTom(&g->participantes[0], JG_X + 20.0f, y + 30.0f, 44.0f, e, tomFoco(f));
       if (jgOculto()) snprintf(t, sizeof t, "\xc3\x97"); else snprintf(t, sizeof t, "%s \xe2\x80\x93 %s", g->participantes[0].pontos, g->participantes[1].pontos);
-      { TxtLinha l = txt_linha(txt_papel_vod(24, 700), t, 255, 255, 255, 255); float z = f > 0.5f ? tinta() : 0.95f, larg = fmaxf(76.0f, (float)l.w);
+      { TxtLinha l = txt_linha(txt_papel_vod(24, 700), t, 255, 255, 255, 255); float z = tomFoco(f), larg = fmaxf(76.0f, (float)l.w);
         txt_desenhar_tom(l, JG_X + 74.0f + (larg - (float)l.w) * 0.5f, y + (104.0f - (float)l.h) * 0.5f, z, z, z, e);
-        jgEscudo(&g->participantes[1], JG_X + 84.0f + larg, y + 30.0f, 44.0f, e);
+        jgEscudoTom(&g->participantes[1], JG_X + 84.0f + larg, y + 30.0f, 44.0f, e, z);
         snprintf(t, sizeof t, "%s \xc3\x97 %s", jgNome(&g->participantes[0]), jgNome(&g->participantes[1]));
         txFoco(txt_papel_vod(21, 700), t, f, 0.98f, JG_X + 148.0f + larg, y + 26.0f, JG_W - 168.0f - larg, e);
         snprintf(t, sizeof t, "%s, %s", g->detalhe[0] ? g->detalhe : i18n("Ao vivo"), jgOutroCanal[k] >= 0 && guia_lista_canal(jgOutroCanal[k], &c) ? c.nome : jgCursor < 0 ? i18n("sem canal seu") : i18n("procurando o canal"));
@@ -620,10 +626,10 @@ static void jogoDesenhar(float a) {
     if (jgFoco >= 0 && jgFoco < jgNIdx) { if (jgFoco < jgTopo) jgTopo = jgFoco; if (jgFoco >= jgTopo + v) jgTopo = jgFoco - v + 1; }
     if (jgTopo > jgNIdx - v) jgTopo = jgNIdx - v;
     for (i = 0; i < v; i++, y += 72.0f) {
-      int k = jgTopo + i; const EspLance *l = esportes_lance(jgIdx[k]); float f = jgFoco == k ? 1.0f : 0.0f, z = f > 0.5f ? tinta() : 0.95f;
+      int k = jgTopo + i; const EspLance *l = esportes_lance(jgIdx[k]); float f = foco_vivo(&donoJgItem[JA_LANCES], k, jgFoco == k), v2 = viraTinta(f);
       fundoLinha((GfxRect){ JG_X, y, JG_W, 64.0f }, 16.0f, 0.0f, f, e);
-      gfx_cor((GfxRect){ JG_X + 12.0f, y + 10.0f, 44.0f, 44.0f }, 13.0f / 44.0f, f > 0.5f ? z : 1, f > 0.5f ? z : 1, f > 0.5f ? z : 1, (f > 0.5f ? 1.0f : 0.08f) * e);
-      { float q = f > 0.5f ? 1.0f - z : 1.0f; gfx_icone((GfxRect){ JG_X + 23.0f, y + 21.0f, 22.0f, 22.0f }, jgIcone(l), q, q, q, e); }
+      { float c1 = anim_mistura(1.0f, tinta(), v2); gfx_cor((GfxRect){ JG_X + 12.0f, y + 10.0f, 44.0f, 44.0f }, 13.0f / 44.0f, c1, c1, c1, anim_mistura(0.08f, 1.0f, v2) * e); }
+      { float q = anim_mistura(1.0f, 1.0f - tinta(), v2); gfx_icone((GfxRect){ JG_X + 23.0f, y + 21.0f, 22.0f, 22.0f }, jgIcone(l), q, q, q, e); }
       snprintf(t, sizeof t, "%s%s%s", l->tempo, l->tempo[0] ? "  " : "", l->titulo);
       txFoco(txt_papel_vod(21, f > 0.5f ? 700 : 600), t, f, 0.98f, JG_X + 72.0f, y + 9.0f, JG_W - 90.0f, e);
       txFoco(txt_papel_vod(17, 500), jgRevendo == jgIdx[k] ? i18n("Revendo") : l->texto, f, 0.88f, JG_X + 72.0f, y + 36.0f, JG_W - 90.0f, e);
@@ -666,9 +672,9 @@ static void juntosDesenhar(float a) {
   cabecalhoDir(i18n("Jogos ao vivo"), e);
   tx(txt_papel_vod(17, 600), i18n("Quando sair gol nos outros"), NV_C_GLASS_FG_66, JG_X, 118.0f, JG_W, e);
   for (i = 0; i < 3; i++) {
-    float y = 147.0f + 72.0f * (float)i, f = jtFoco == i ? 1.0f : 0.0f, z = f > 0.5f ? tinta() : 0.95f, q = f > 0.5f ? 1.0f - z : 1.0f;
+    float y = 147.0f + 72.0f * (float)i, f = foco_vivo(&donoJt, i, jtFoco == i), v2 = viraTinta(f), z = tomFoco(f), q = anim_mistura(1.0f, 1.0f - tinta(), v2), c1 = anim_mistura(1.0f, tinta(), v2);
     fundoLinha((GfxRect){ JG_X, y, JG_W, 64.0f }, 16.0f, 0.0f, f, e);
-    gfx_cor((GfxRect){ JG_X + 12.0f, y + 10.0f, 44.0f, 44.0f }, 13.0f / 44.0f, f > 0.5f ? z : 1, f > 0.5f ? z : 1, f > 0.5f ? z : 1, (f > 0.5f ? 1.0f : 0.08f) * e);
+    gfx_cor((GfxRect){ JG_X + 12.0f, y + 10.0f, 44.0f, 44.0f }, 13.0f / 44.0f, c1, c1, c1, anim_mistura(0.08f, 1.0f, v2) * e);
     gfx_icone((GfxRect){ JG_X + 23.0f, y + 21.0f, 22.0f, 22.0f }, L[i].ic, q, q, q, e);
     txFoco(txt_papel_vod(21, f > 0.5f ? 700 : 600), i18n(L[i].t), f, 0.98f, JG_X + 72.0f, y + 9.0f, JG_W - 130.0f, e);
     txFoco(txt_papel_vod(17, 500), i18n(L[i].d), f, 0.88f, JG_X + 72.0f, y + 36.0f, JG_W - 130.0f, e);
@@ -676,7 +682,7 @@ static void juntosDesenhar(float a) {
     ponteiro_alvo(JG_X, y, JG_W, 64.0f, jtFocar, jtClicar, i, 0);
   }
   snprintf(t, sizeof t, i18n("Assistir %s"), jgNome(&jgEv.participantes[0]));
-  { float f = jtFoco == 3 ? 1.0f : 0.0f, w = 70.0f + (float)txt_largura(txt_papel_vod(20, 700), t), z = f > 0.5f ? tinta() : 0.95f; GfxRect r = { JG_X, 373.0f, w, 52.0f };
+  { float f = foco_vivo(&donoJt, 3, jtFoco == 3), w = 70.0f + (float)txt_largura(txt_papel_vod(20, 700), t), z = tomFoco(f); GfxRect r = { JG_X, 373.0f, w, 52.0f };
     fundoLinha(r, 26.0f, 0.10f, f, e); gfx_icone((GfxRect){ r.x + 20.0f, r.y + 16.0f, 20.0f, 20.0f }, "aj_tv", z, z, z, e);
     txFoco(txt_papel_vod(20, f > 0.5f ? 700 : 600), t, f, 0.95f, r.x + 50.0f, r.y + 13.0f, w, e); ponteiro_alvo(r.x, r.y, r.w, r.h, jtFocar, jtClicar, 3, 0); }
   gfx_sem_recorte();

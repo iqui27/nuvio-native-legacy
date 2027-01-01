@@ -451,6 +451,8 @@ static void okSegurado(void) {
 }
 #define COR(t) GFX_TOK_RGB(t), GFX_TOK_A(t)
 static float tinta(void);
+static float viraTinta(float f);
+static float tomFoco(float f);
 static float tx(TxtEstilo e, const char *s, unsigned tok, float x, float y, float max, float a);
 static float txFoco(TxtEstilo e, const char *s, float f, float forca, float x, float y, float max, float a);
 static void folha(GfxRect r, float a);
