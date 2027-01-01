@@ -4656,10 +4656,13 @@ static int gv_tempo_passo(int dir){
   time_t limite=now+(time_t)ajustes_guia_dias()*86400;
   if(dir<0&&gv_tfoc&&(!c||!c->np))return gv_tempo_agora();
   if(!c||!c->np)return 0;
+  /* Passo de meia hora dentro de um programa longo (G-03): o foco fica no mesmo
+   * bloco, entao a janela anda junto. Sem isso a seta nao mudava nada na tela. */
+  int passo_interno=0;
   if(dir>0){
     if(p&&p->ini>now&&!gv_tfoc)alvo=p->ini;
     else if(p&&p->ini<=cur&&p->fim>cur+2100&&p->fim-p->ini>3600){
-      alvo=cur+1800;
+      alvo=cur+1800;passo_interno=1;
     }else{
       time_t de=p?p->fim:cur;
       for(int i=0;i<c->np;i++)if(c->p[i].ini>=de){alvo=c->p[i].ini;break;}
@@ -4670,7 +4673,7 @@ static int gv_tempo_passo(int dir){
     if(gv_tfoc&&gv_tfoc>p->ini&&p->fim-p->ini>3600){
       time_t ant=gv_tfoc-1800;
       if(!gv_past()&&ant<=now&&p->ini<=now)return gv_tempo_agora();
-      alvo=ant>p->ini?ant:p->ini;
+      alvo=ant>p->ini?ant:p->ini;passo_interno=-1;
     }else{
       for(int i=c->np-1;i>=0;i--)if(c->p[i].fim<=p->ini){alvo=c->p[i].ini;break;}
       if(!alvo)return gv_past()?0:gv_tempo_agora();
@@ -4683,6 +4686,7 @@ static int gv_tempo_passo(int dir){
   if(!gv_past()&&alvo<=now){
     for(int i=0;i<c->np;i++)if(c->p[i].ini==alvo&&c->p[i].fim>now){gv_tfoc=0;break;}
   }
+  if(passo_interno)gv_tdesl+=30*passo_interno;
   gv_tempo_ajustar_grade();
   return 1;
 }

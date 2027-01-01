@@ -3825,6 +3825,10 @@ void guia_overlay_abrir(void) {
   toqueLimpar();
 #endif
   guia_carregar();
+  // Os controles do player saem: o guia rapido e a camada do momento. Abertos
+  // pelo botao dos controles, eles ficavam presos atras do vidro (o titulo
+  // grande vazava por baixo da regua).
+  player_canal_abriu();
   if (!guia_overlay_saindo()) entrada = 0.0f;   // reaberta no meio da saida: segue de onde esta
   overlay = 1; overlayCheio = 0; overlayTransp = 0;
   overlayDesde = bandaUlt = SDL_GetTicks();

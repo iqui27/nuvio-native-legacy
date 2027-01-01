@@ -10235,7 +10235,9 @@ void player_atualizar(float dt, Uint32 agora) {
   if (comVideo && video_pronto() && !ehCanal()) fonteTocandoCopiar();
   if (!inicioImagem && comVideo && video_pronto()) {
     inicioImagem = agora;
-    if (!recuperandoNaIlha()) acordar();
+    // Com o guia rapido aberto o video que chega nao traz os controles de volta:
+    // eles apareciam por baixo do vidro.
+    if (!recuperandoNaIlha() && !guia_overlay_aberta()) acordar();
     if (medirAbertura && !ehCanal()) {
       printf("[player] pronto em %u ms desde a abertura (retomada %d%%)\n",
              (unsigned)(SDL_GetTicks() - abertoEm), retomarPct);
