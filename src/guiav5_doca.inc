@@ -1219,12 +1219,13 @@ static void gd_faixa_desenhar(GfxRect d){
 
 /* --- grade: regua, canais e programas --------------------------------------- */
 /* Regua de 3 h a partir da hora cheia (G-01: 21:00 em x386, 486 px/h). */
-/* A janela comeca numa meia hora com pelo menos 20 min de passado: quem esta no
- * ar tem bloco legivel a vista, e abrir o guia logo depois da hora cheia nao
- * deixa o foco numa sobra. No Rever, a hora cheia da prancha. */
+/* Na TV a janela comeca numa meia hora com pelo menos 20 min de passado: quem
+ * esta no ar tem bloco legivel a vista, e abrir o guia logo depois da hora cheia
+ * nao deixa o foco numa sobra. No Rever, no celular e no desktop (colunas mais
+ * estreitas), a hora cheia da prancha. */
 static time_t gd_t_base(void){
   time_t b=gv_tbase();
-  if(gv_past())return b-b%3600;
+  if(gv_past()||!layout_tv_ativo())return b-b%3600;
   return time(NULL)-b<20*60?b-30*60:b;
 }
 static float gd_px(GfxRect d,time_t t){
@@ -1248,7 +1249,13 @@ static void gd_regua(GfxRect d,float ry){
   /* Horas e «Agora» entram e saem pelas pontas aos poucos, junto com a rolagem.
    * «Agora» so vale com o instante dentro da janela, e nunca divide o lugar com
    * uma hora: a hora apaga no primeiro terco e o «Agora» acende depois. */
-  float na=gv_past()?0:fminf(anim_clamp((nx+16-gx+6)/6,0,1),anim_clamp((ge-nw-nx)/24,0,1));
+  float na=gv_past()?0:fminf(anim_clamp((nx+16-gx+20)/20,0,1),anim_clamp((ge-nw-nx)/24,0,1));
+  {/* Parado com o instante antes da janela, o rotulo sai inteiro: nada fica a meio tom. */
+    static float dentro=-1;static unsigned visto;
+    float alvo=nx+16>=gx-1;
+    dentro=dentro<0||g5_quadro_seq-visto>2?alvo:anim_rampa(dentro,alvo,gv_dt,120);visto=g5_quadro_seq;
+    na=fminf(na,dentro);
+  }
   float og=gfx_opacidade_grupo;
   GfxRecorteAnt ant=gfx_recorte_dentro(gx-17,ry,ge-gx+17,30);
   time_t t0=gd_t_base()+(time_t)floorf(gv_tmin)*60;t0-=t0%1800;
