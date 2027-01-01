@@ -587,13 +587,13 @@ static void faixaPasso(float dt, Uint32 agora) {
     if (player_canal_recusa() || (faixaPronta && agora - faixaDesde >= CL_FAIXA_MS && agora - faixaPronta >= 1200u) ||
         (faixaPronta && !player_canal_limpo())) faixaOn = 0;
   }
-  // Saindo do zero, o nome espera 48 ms: quem pediu o canal (o guia rapido, o
-  // numero) ainda esta saindo, e dois textos nao dividem o lugar (MOVIMENTO 5).
-  // Com 80 ms o guia ja tinha sumido antes de o nome chegar e a tela piscava vazia.
-  // Vindo da lista de canais, que ocupa o mesmo canto de baixo, ele espera a
-  // lista quase sumir.
-  int lista = !modo && saiModo == M_LISTA && vis > 0.35f;
-  int entra = canallista_faixa_no_ar() && (faixaA > 0.0f || ((Sint32)(agora - faixaDesde) >= 48 && !lista));
+  // Saindo do zero, o nome espera 48 ms: quem pediu o canal (o numero) ainda
+  // esta saindo, e dois textos nao dividem o lugar (MOVIMENTO 5). Vindo do guia
+  // rapido ou da lista de canais, que ocupam o mesmo canto de baixo, ele espera
+  // o texto deles quase sumir; a superficie ainda apaga por baixo, sem tela
+  // piscando vazia.
+  int ocupado = (!modo && saiModo == M_LISTA && vis > 0.35f) || guia_overlay_texto_saindo();
+  int entra = canallista_faixa_no_ar() && (faixaA > 0.0f || ((Sint32)(agora - faixaDesde) >= 48 && !ocupado));
   faixaA = ajustes_animacoes_reduzidas() ? (canallista_faixa_no_ar() ? 1.0f : 0.0f)
          : anim_rampa(faixaA, entra ? 1.0f : 0.0f, dt, faixaOn ? 180.0f : 260.0f);
 }

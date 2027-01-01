@@ -32,6 +32,7 @@ void guia_overlay_abrir(void);   // por cima do player (video continua atras)
 int  guia_aberta(void);          // tela cheia em pe
 int  guia_overlay_aberta(void);  // overlay em pe
 int  guia_overlay_saindo(void);  // a faixa ja fechou e ainda apaga: siga desenhando
+int  guia_overlay_texto_saindo(void);  // saindo e o texto da faixa ainda visivel
 int  guia_visivel(void);         // qualquer um dos dois
 
 // Foca o canal deste id se ele existir na lista. Usado pela home ("ver tudo"

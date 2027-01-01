@@ -3867,6 +3867,9 @@ int guia_overlay_aberta(void) { return overlay; }
 // baixo (quem entrou no canal por ele): sem isto ela sumia num corte.
 static int faixaSaindo(void) { return bandaNaTela && !overlay && (!aberta || player_visivel()); }
 int guia_overlay_saindo(void) { return faixaSaindo() && entrada > 0.01f; }
+// O texto da faixa apaga quando a saida passa de 60% (grDesenhar): so depois o
+// nome do canal pode ocupar o mesmo canto.
+int guia_overlay_texto_saindo(void) { return faixaSaindo() && entrada > 0.4f; }
 int guia_visivel(void)        { return aberta || overlay; }
 int guia_quer_sair(void)      { int q = querSair; querSair = 0; return q; }
 // Testes do ponteiro (#99): o chip da barra de cima em foco, ou -1.
