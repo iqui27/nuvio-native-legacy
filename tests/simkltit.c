@@ -183,13 +183,21 @@ static void animeDividido(void) {
     { TEMP("watching", 3, "\"imdb\":\"tt71\",\"tmdb\":5,\"tmdbtv\":\"900\"", "\"E4\""), 0 },
     { TEMP("completed", 12, "\"imdb\":\"tt71\",\"tmdb\":\"900\"", "null"), 1 },
     { TEMP("watching", 3, "\"imdb\":\"tt71\",\"tmdb\":\"901\"", "\"E4\""), 1 },
-    { TEMP("watching", 3, "\"imdb\":\"tt71\"", "\"E4\""), 1 } };
+    { TEMP("watching", 3, "\"imdb\":\"tt71\"", "\"E4\""), 1 },
+    // A new season can have no IMDb id yet.
+    { TEMP("watching", 3, "\"tmdb\":\"900\"", "\"E4\""), 0 },
+    { TEMP("completed", 12, "\"tmdb\":\"900\"", "null"), 1 },
+    { TEMP("watching", 3, "\"simkl\":5", "\"E4\""), 1 } };
   for (size_t i = 0; i < sizeof c / sizeof *c; i++) {
     limpar();
     entrada(2, TEMP("completed", 12, "\"imdb\":\"tt70\",\"tmdb\":\"900\"", "null"));
     entrada(2, c[i].outra);
     publicar();
     assert(estado("tt70", "series") == (c[i].visto ? 1 : -1));
+    int n;
+    SimklTitulo *v = simkltit_vistos(&n);   // and never one without an id
+    for (int k = 0; k < n; k++) assert(!strncmp(v[k].imdb, "tt", 2));
+    free(v);
   }
   // An anime with its title and ids in the entry itself. Not a show of the other list.
 #define PLANO(id) "{\"status\":\"completed\",\"title\":\"Flat\",\"year\":2011,\"ids\":{\"imdb\":\"" id "\"},\"last_watched_at\":\"2025-06-01T00:00:00Z\",\"watched_episodes_count\":12,\"total_episodes_count\":12}"

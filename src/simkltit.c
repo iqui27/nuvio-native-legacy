@@ -22,7 +22,8 @@ typedef struct {
   long tmdb;        // an anime's seasons share it when IMDb split the show. 0 = none
 } Entrada;
 
-// 0 = not an entry with an IMDb id.
+// 0 = nothing to use. Without an IMDb id, only an anime's season with an episode
+// out and not watched, for the ones it shares TMDB's with.
 static int entradaLer(const char *p, const char *f, const char *lista, long long agora, Entrada *e) {
   static const char *obras[] = { "movie", "show", "anime" };
   const char *o = NULL, *ids, *info;
@@ -38,7 +39,10 @@ static int entradaLer(const char *p, const char *f, const char *lista, long long
   ids = js_valor_raiz_em(o, of, "ids");
   if (!ids || *ids != '{') return 0;
   js_texto_raiz_em(ids, js_fim(ids), "imdb", e->t.imdb, sizeof e->t.imdb);
-  if (strncmp(e->t.imdb, "tt", 2)) return 0;
+  if (strncmp(e->t.imdb, "tt", 2)) {
+    if (!anime) return 0;
+    e->t.imdb[0] = 0;
+  }
   js_texto_raiz_em(p, f, "status", estado, sizeof estado);
   if (anime) js_texto_raiz_em(p, f, "anime_type", tipo, sizeof tipo);
   filme |= !strcmp(tipo, "movie") || !strcmp(tipo, "music video");
@@ -50,7 +54,7 @@ static int entradaLer(const char *p, const char *f, const char *lista, long long
   if (filme) {
     e->principal = 1;
     e->comecada = completa;
-    return 1;
+    return e->t.imdb[0] != 0;
   }
   int vistos = js_int(p, f, "watched_episodes_count", 0);
   int noAr = js_int(p, f, "total_episodes_count", 0) - js_int(p, f, "not_aired_episodes_count", 0);
@@ -72,7 +76,7 @@ static int entradaLer(const char *p, const char *f, const char *lista, long long
     long long ms = js_ms_iso(quando);
     if (ms > 0 && ms <= agora) e->t.faltaMs = ms;
   }
-  return 1;
+  return e->t.imdb[0] || (e->tmdb > 0 && e->falta);
 }
 
 // ---- the list -----------------------------------------------------------------
@@ -153,6 +157,7 @@ void *simkltit_montar(const char *lib, const SimklNova *prox, int nProx) {
     for (int i = 0; i < n; i++) if (e[i].tmdb > 0 && e[i].falta) outras[nOutras++] = &e[i];
     for (int i = 0, j; i < n; i = j) {
       for (j = i + 1; j < n && !porId(&e[i], &e[j]); j++) ;
+      if (!e[i].t.imdb[0]) continue;
       SimklTitulo t;
       int comSerie = !e[i].t.serie && j < n && !strcmp(e[i].t.imdb, e[j].t.imdb);
       if (juntar(e + i, j - i, comSerie, outras, nOutras, prox, nProx, agora, &t)) l->v[l->n++] = t;
