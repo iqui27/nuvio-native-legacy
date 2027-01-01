@@ -64,6 +64,7 @@ int desempenho_forma(void) { return forma; }
 float desempenho_linha_w(int f) { (void)f; return f == DS_DESLIGADO ? 0.0f : 90.0f; }
 void  desempenho_corpo_tam(int f, float *w, float *h) { (void)f; *w = 0.0f; *h = 0.0f; }
 void  desempenho_linha(int f, float x, float yc, float a) { (void)f; (void)x; (void)yc; (void)a; }
+void  desempenho_linha_tv(int f, float e, float x, float yc, float a) { (void)f; (void)e; (void)x; (void)yc; (void)a; }
 void  desempenho_corpo(int f, GfxRect r, float a) { (void)f; (void)r; (void)a; }
 // Nada e desenhado aqui: o teste olha o ESTADO (dsVez), nao pixels.
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }

@@ -433,6 +433,9 @@ void player_som_platina_liberar(void);
 void player_som_platina_encerrar(void);
 // Manual source replacement saves resume position without marking watched.
 void player_encerrar_fonte(void);
+#ifdef NV_ANDROID
+void player_fonte_largada(void);   // falhou ou foi trocada: nada dela serve a proxima abertura
+#endif
 // VOD na ilha: pausa antecipada durante a saida, conserva somente com ack,
 // depois retoma o mesmo IMDb/episodio sem reabrir fonte ou buscar posicao.
 void player_preparar_retencao(void);

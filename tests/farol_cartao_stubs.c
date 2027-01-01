@@ -33,6 +33,7 @@
 #include "visto.h"
 
 int ajustes_intro_envio(void) { return 0; }
+void video_android_destino_esquecer(void) {}
 void atividade_player_saiu(double pos, double dur, int concluiu) {}
 const char *audioext_cabecalhos(void) { return ""; }
 int audioext_faixa(void) { return 0; }
@@ -101,3 +102,17 @@ int visto_titulo(const char *id, const char *tipo, const int *temporadas,
                  int n, int visto, int destinos) { return 0; }
 void ialegtrad_serie(const char *tipo, const char *id) { (void)tipo; (void)id; }
 int ialegtrad_serie_ligada(void) { return 0; }
+
+// Ponto pela legenda (pontofalas.h): desligado neste ensaio.
+#include "legsync.h"
+#include "pontofalas.h"
+LegendaDocumento *legsync_externa_aceita(void) { return NULL; }
+void pontofalas_contexto(PontoFalas *pf, const char *t, const char *e, int perfil) { (void)pf; (void)t; (void)e; (void)perfil; }
+void pontofalas_cancelar(PontoFalas *pf) { (void)pf; }
+void pontofalas_fechar_fonte(PontoFalas *pf) { (void)pf; }
+void pontofalas_limpar(PontoFalas *pf) { (void)pf; }
+void pontofalas_trocar(PontoFalas *pf, unsigned c, double p, double d, LegendaDocumento *x, double px) {
+  (void)pf; (void)c; (void)p; (void)d; (void)x; (void)px;
+}
+int pontofalas_ler_nova(PontoFalas *pf, const char *u, const char *i, unsigned c) { (void)pf; (void)u; (void)i; (void)c; return 0; }
+int ajustes_legenda_estilo_ligado(void) { return 0; }

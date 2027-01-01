@@ -160,6 +160,7 @@ function estadoVazio() {
     acento: "",
     acentoTinta: "",
     acentoMarca: "",
+    acentoImersivo: 0,
     chave: "",
     campoId: 0,
     campoTitulo: "",
@@ -757,10 +758,15 @@ export class TvLogica {
       src.diarioTotal !== undefined ? int(src.diarioTotal, 0, 1000000, prevEstado.diarioTotal) : prevEstado.diarioTotal;
     // Cor de destaque do perfil. TV antiga nao manda: fica a que havia, menos
     // quando o perfil muda, porque a cor era da outra pessoa.
-    const cor = (c) => limparCor(src[c]) || (perfilMudou ? "" : prevEstado[c] || "");
+    const completa = limparCor(src.acento) && limparCor(src.acentoTinta) && limparCor(src.acentoMarca);
+    const cor = (c) => completa ? limparCor(src[c]) : perfilMudou ? "" : prevEstado[c] || "";
     const nextAcento = cor("acento");
     const nextAcentoTinta = cor("acentoTinta");
     const nextAcentoMarca = cor("acentoMarca");
+    // A cor anterior pode continuar no botao enquanto a proxima carrega,
+    // mas nao vale como paleta confirmada do novo video.
+    const trocarArte = perfilMudou || (nextTela === "player" && !mesmoVideo);
+    const nextImersivo = completa ? bit(src.acentoImersivo) : trocarArte ? 0 : prevEstado.acentoImersivo || 0;
     // Chave publica da TV e o campo de texto aberto nela. Nunca o valor do campo.
     const nextChave = src.chave !== undefined ? limparChave(src.chave) : prevEstado.chave || "";
     const nextCampoId = src.campoId !== undefined ? int(src.campoId, 0, 2147483647, 0) : prevEstado.campoId || 0;
@@ -814,6 +820,7 @@ export class TvLogica {
       nextAcento !== (prevEstado.acento || "") ||
       nextAcentoTinta !== (prevEstado.acentoTinta || "") ||
       nextAcentoMarca !== (prevEstado.acentoMarca || "") ||
+      nextImersivo !== (prevEstado.acentoImersivo || 0) ||
       nextChave !== (prevEstado.chave || "") ||
       nextCampoId !== (prevEstado.campoId || 0) ||
       nextCampoTitulo !== (prevEstado.campoTitulo || "") ||
@@ -877,6 +884,7 @@ export class TvLogica {
       acento: nextAcento,
       acentoTinta: nextAcentoTinta,
       acentoMarca: nextAcentoMarca,
+      acentoImersivo: nextImersivo,
       chave: nextChave,
       campoId: nextCampoId,
       campoTitulo: nextCampoTitulo,

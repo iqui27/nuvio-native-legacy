@@ -23,6 +23,11 @@ jobs:
         run: |
           git rev-parse --verify --quiet refs/remotes/origin/integracao/2.1 >/dev/null ||             git fetch --no-tags origin +refs/heads/integracao/2.1:refs/remotes/origin/integracao/2.1
 
+      - name: Install C build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pkg-config libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libgles2-mesa-dev libegl1-mesa-dev zlib1g-dev
+
       - name: Run portable PR gates
         run: |
           python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1

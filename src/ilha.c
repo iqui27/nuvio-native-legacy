@@ -2019,15 +2019,17 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     if (bh > 0.0f) yc = r.y + pilH() * 0.5f;
     x = dsMostra == DS_GRANDE ? r.x + 28.0f : r.x + (r.w - cw - dw) * 0.5f;
     // A direita da TV a pilula cresce so para a esquerda: a hora e o rosto ficam
-    // parados enquanto o trecho do Sense aparece ou some.
-    if (layout_tv_ativo() && dsMostra == DS_DESLIGADO && r.x + r.w > NV_TELA_W * 0.75f)
+    // parados enquanto o trecho do Sense ou o medidor aparece ou some.
+    if (layout_tv_ativo() && r.x + r.w > NV_TELA_W * 0.75f)
       x = r.x + r.w - (PAD_E + PAD_D) * 0.5f - cw;
+    else if (layout_tv_ativo()) x = r.x + (r.w - cw - dw) * 0.5f + dw;
     { float pw = sensePreW;   /* o mesmo que larguraConteudo acabou de medir */
       if (!relogioQuer && senseEst) {
         if (senseEst == 4) sensePrefixo(r.x + (r.w - 32.0f) * 0.5f, yc, a);
         else sensePrefixo(r.x + (r.w - cw) * 0.5f, yc, a);
         return;
       }
+      if (layout_tv_ativo()) desempenho_linha_tv(dsMostra, r.x + 28.0f, x + relogioMed().padE - PAD_E, yc, a);
       if (senseEst != 4) sensePrefixo(x, yc, a);
       x += pw; cw -= pw; }
     RelogioMed med = relogioMed();
@@ -2040,10 +2042,10 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       ajustes_acento(&cr, &cg, &cb);
       gfx_cor((GfxRect){ x + (float)t1.w + 12.0f, yc - PONTO_ENQ * 0.5f, PONTO_ENQ, PONTO_ENQ }, 0.5f, cr, cg, cb, a);
     }
-    desempenho_linha(dsMostra, x + vaga + (layout_tv_ativo() ? 0.0f : pontoEnqueteW()), yc, a);
+    if (!layout_tv_ativo()) desempenho_linha(dsMostra, x + vaga + pontoEnqueteW(), yc, a);
     if (layout_tv_ativo() && (clockProfile || relogioSenseTv())) {
       /* disco colado no recuo direito; com o Sense o fio ja veio antes da hora */
-      float avX = x + cw + dw - med.avatar;
+      float avX = x + cw - med.avatar;
       if (!relogioSenseTv())
         gfx_cor((GfxRect){ avX - med.vao - 1.0f, yc - med.fioH * 0.5f, 1.0f, med.fioH }, 0.0f,
                 GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
@@ -2168,8 +2170,9 @@ static void metaCartao(const IlhaCartao *c, int qual, char *b, size_t n) {
     else snprintf(b, n, i18n("%d min restantes"), m); }
 }
 
-// NA TV (HIU93, 311x60): hora, 12, fio de 1 x 24, 12, capa 30x44 (ou o que o
-// cartao traz), 12 e DUAS linhas de 16: o titulo em 600 e o meta apagado.
+// NA TV: capa 30x44 (ou o que o cartao traz), 12, DUAS linhas de 16 (o titulo em
+// 600 e o meta apagado), 12, fio, 12 e a capsula do relogio: a hora e o rosto no
+// lugar de sempre, a direita (dono, 31/12/2026; a HIU93 trazia a hora antes).
 #define CTV_VAO 12.0f
 static float leadCartaoTV(int qual) {
   return qual == ILHA_VIVO ? CT_CAPA_W : qual == ILHA_AMIGO ? AV_ROSTO + VAO + MINI_W : ICONE;
@@ -2184,7 +2187,7 @@ static float larguraCartao(const IlhaCartao *c, int qual, LinhasCartao *L) {
                              GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, CT_TIT_MAX);
     metaCartao(c, qual, meta, sizeof meta);
     L->meta = txt_linha_corta(TXT_PAPEL_CAPTION, meta, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, CT_TIT_MAX);
-    w = med.padE + med.padD - PAD_E - PAD_D + horaVaga((float)L->hora.w) + CTV_VAO + 1.0f + CTV_VAO + leadCartaoTV(qual) + VAO +
+    w = med.padE + med.padD - PAD_E - PAD_D + horaVaga((float)L->hora.w) + REL_COLA + CTV_VAO + 1.0f + CTV_VAO + leadCartaoTV(qual) + VAO +
         (float)(L->tit.w > L->meta.w ? L->tit.w : L->meta.w);
     if (qual == ILHA_ESTREIA || qual == ILHA_AMIGO) w += VAO + PONTO_VIVO;
     L->ds = dsCartao ? desempenho_linha_w(DS_MINIMO) : 0.0f;
@@ -2215,7 +2218,7 @@ static GfxRect capaNaPilula(const IlhaCartao *c, GfxRect r) {
   float cw = larguraCartao(c, ILHA_VIVO, &L);
   float x = r.x + (r.w - cw) * 0.5f + (float)L.hora.w + CT_VAO + 1.5f + CT_VAO;
   if (layout_tv_ativo())
-    x = r.x + (r.w - cw) * 0.5f + relogioMed().padE - PAD_E + horaVaga((float)L.hora.w) + CTV_VAO + 1.0f + CTV_VAO;
+    x = r.x + (r.w - cw) * 0.5f + relogioMed().padE - PAD_E;
   return (GfxRect){ x, r.y + r.h * 0.5f - CT_CAPA_H * 0.5f, CT_CAPA_W, CT_CAPA_H };
 }
 
@@ -2226,17 +2229,20 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
   int barra = qual == ILHA_VIVO && c->progresso >= 0.0f;
   float yt = barra ? yc - 3.0f : yc;
   int tv = layout_tv_ativo();
-  float vaoFio = tv ? CTV_VAO : CT_VAO;
   if (a < 0.01f) return;
   ajustes_acento(&cr, &cg, &cb);
-  if (tv) x += relogioMed().padE - PAD_E;
-  { float vaga = horaVaga((float)L.hora.w);
+  if (tv) {   // a hora e o rosto parados na direita; o cartao cresce para a esquerda
+    float ini = rel_desenhar(r.x + r.w - REL_PAD, yc, hora, a);
+    if (L.ds <= 0.0f) rel_fio(ini - CTV_VAO - 1.0f, yc, a);   // o medidor traz o dele
+    x = r.x + r.w - (PAD_E + PAD_D) * 0.5f - cw + relogioMed().padE - PAD_E;
+  } else {
+    float vaga = horaVaga((float)L.hora.w);
     txt_desenhar_alpha(L.hora, x + (vaga - (float)L.hora.w) * 0.5f, yc - (float)L.hora.h * 0.5f, a);
-    x += vaga + vaoFio; }
-  // Fio entre o relogio e o cartao: e a mesma pilula, com duas coisas dentro.
-  if (tv) gfx_cor((GfxRect){ x, yc - 12.0f, 1.0f, 24.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
-  else gfx_cor((GfxRect){ x, yc - 13.0f, 1.5f, 26.0f }, 0.0f, 1.0f, 1.0f, 1.0f, 0.22f * a);
-  x += (tv ? 1.0f : 1.5f) + vaoFio;
+    x += vaga + CT_VAO;
+    // Fio entre o relogio e o cartao: e a mesma pilula, com duas coisas dentro.
+    gfx_cor((GfxRect){ x, yc - 13.0f, 1.5f, 26.0f }, 0.0f, 1.0f, 1.0f, 1.0f, 0.22f * a);
+    x += 1.5f + CT_VAO;
+  }
   if (qual == ILHA_VIVO) {
     GfxRect capa = { x, yc - CT_CAPA_H * 0.5f, CT_CAPA_W, CT_CAPA_H };
     GLuint tex = c->poster[0] ? tex_obter_larg(c->poster, CT_CAPA_W) : 0;
@@ -2274,7 +2280,11 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
       gfx_cor((GfxRect){ x + VAO, yc - PONTO_VIVO * 0.5f, PONTO_VIVO, PONTO_VIVO }, 0.5f, cr, cg, cb, a);
       x += VAO + PONTO_VIVO;
     }
-    if (L.ds > 0.0f) desempenho_linha(DS_MINIMO, x, yc, a);
+    if (L.ds > 0.0f) {
+      float fim = r.x + r.w - REL_PAD - REL_COLA - horaVaga((float)L.hora.w);
+      rel_fio(x + CTV_VAO, yc, a);
+      desempenho_linha_tv(DS_MINIMO, fim, fim, yc, a);
+    }
     return;
   }
   xTexto = x;

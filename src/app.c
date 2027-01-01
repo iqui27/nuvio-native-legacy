@@ -119,6 +119,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "mkvass.h"
 #include "assrender.h"
 #include "artehero.h"
+#include "corviva.h"
 #include "artemetahub.h"
 #include "arteescolha.h"
 #include "vertudo.h"
@@ -4677,8 +4678,20 @@ static int vtregTrocou(void) {
 }
 static void registrarFonteVODTocando(void) {
   double d = video_duracao();
-  if (player_quer_sair() || video_falhou() || !fonteProvouTocar() || provaLimpa ||
-      (d > 1.0 && d < 120.0)) return;
+  if (player_quer_sair() || video_falhou() || !fonteProvouTocar()) return;
+#ifdef NV_ANDROID
+  // Quem sai depois de assistir reabre sem nova sonda. Pausa e espera nao contam.
+  static Uint32 renovou;
+  int original = 1;
+#if NV_QUALIDADE_ADAPTAVEL
+  original = !qa_ativa();   // a versao menor em cena nao prova o arquivo original
+#endif
+  if (original && provaLimpa && SDL_GetTicks() - renovou >= 5000u && video_tocando() && !video_bufferando_ms()) {
+    renovou = SDL_GetTicks();
+    stream_prova_renovar(stream_atual());
+  }
+#endif
+  if (provaLimpa || (d > 1.0 && d < 120.0)) return;
   provaLimpa = 1;
   stream_vod_tocou(stream_atual());
   vtregenvio_resultado(VTR_TOCOU, vtregTrocou());
@@ -5536,6 +5549,9 @@ static void vigiarPartes(void) {
 #define TB_REC_PRAZO_MS 12000u
 static void guardarPosicaoFonteFalha(void);
 static void registrarFalhaVOD(int motivo) {
+#ifdef NV_ANDROID
+  player_fonte_largada();   // com a politica de falha ativa a fonte nao passa por stream_automatico_excluir
+#endif
   // Vai tocar (4.2): o registro anonimo desta falha, antes de o pipeline parar.
   int dec = 0;
 #ifdef NV_ANDROID
@@ -6419,7 +6435,10 @@ static void tentarProximaFonteVOD(void) {
     int mesma = fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
                            : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
                              (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
-    if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) return;
+    if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) {
+      player_fonte_largada();   // o original falhou de verdade: reabrir pede sonda
+      return;
+    }
   }
 #endif
   if (aposRecuperacao && recuperacaoVencida()) {
@@ -10107,6 +10126,7 @@ static int senseExecutarConserto(int acao) {
 }
 
 static void senseEscalarErroVOD(int motivo) {
+  const Stream *caiu = stream_item(stream_atual());
   fonteVODAutomatica = 0;
   if ((motivo == 2 || motivo == 3) && rede_saude_offline())
     player_erro_fonte_motivo(i18n("A TV está sem internet."),
@@ -10114,8 +10134,8 @@ static void senseEscalarErroVOD(int motivo) {
   else if (motivo == 2 || motivo == 3)
     player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
                                               : "A fonte respondeu, mas não entregou dados suficientes."),
-        // A causa fica no titulo; o torrent fora do cache toma o lugar do conselho.
-        debrid_fora_de_cache() > 0 ? i18n("As fontes torrent desta lista não estão no cache do debrid")
+        // A causa fica no titulo. So o torrent fora do cache que caiu troca o conselho.
+        caiu && caiu->foraCache && !caiu->cacheNativo && debrid_fora_de_cache() > 0 ? i18n("As fontes torrent desta lista não estão no cache do debrid")
         : i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
   else
     player_erro_fonte();
@@ -10514,32 +10534,7 @@ static void recuperarErroFonte(void) {
 }
 
 #include "companionfaixas.inc"
-
-static unsigned compRgb(float r, float g, float b) {
-  return ((unsigned)(r * 255.0f + 0.5f) << 16) | ((unsigned)(g * 255.0f + 0.5f) << 8) |
-         (unsigned)(b * 255.0f + 0.5f);
-}
-
-// O celular usa a cor de destaque do perfil. Nos temas dinamicos ela segue a
-// arte: so vai com um titulo aberto, e a que assentou, nunca a transicao.
-static void companionAcento(CompEstadoTela *st) {
-  static CompAcento a;
-  static char cor[8], tinta[8], marca[8];
-  float r, g, b;
-  int modo = ajustes_cor_viva();
-  int seguir = !modo || player_aberto() || detail_aberto();
-  ajustes_acento(&r, &g, &b);
-  if (a.perfil != st->perfil) cor[0] = tinta[0] = marca[0] = '\0';
-  if (comp_acento_assentar(&a, st->perfil, modo, compRgb(r, g, b), seguir, SDL_GetTicks())) {
-    snprintf(cor, sizeof cor, "%06x", a.rgb & 0xffffffu);
-    snprintf(tinta, sizeof tinta, "%06x", ajustes_tinta_sobre_acento() & 0xffffffu);
-    ajustes_acento_marca(&r, &g, &b);
-    snprintf(marca, sizeof marca, "%06x", compRgb(r, g, b) & 0xffffffu);
-  }
-  compCopiar(st->acento, sizeof st->acento, cor);
-  compCopiar(st->acentoTinta, sizeof st->acentoTinta, tinta);
-  compCopiar(st->acentoMarca, sizeof st->acentoMarca, marca);
-}
+#include "companion_acento.inc"
 
 // Acrescenta sem repetir: o celular escolhe pelo texto.
 static void compListaPor(char itens[][COMP_TRACK_MAX], int cap, const char *s) {
@@ -14196,8 +14191,10 @@ void app_atualizar(float dt, Uint32 agora) {
       // A sonda de "Primeira da lista" pode falhar antes de abrir. Conferir
       // a próxima ainda com a referência do vídeo, antes de zerar o índice.
       int repetirPrimeira = !s && !eraNextManual && !fonteFalha && !player_id_canal()[0] &&
-                            ajustes_fonte_primeira() && ++fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
+                            ajustes_fonte_primeira() && fonteVODTentativas + 1 < VOD_FONTE_MAX_TENTATIVAS &&
                             stream_proxima_vod(stream_atual()) >= 0;
+      // So a repeticao gasta a cota: negada, ela ainda vale para a espera e a pergunta.
+      if (repetirPrimeira) fonteVODTentativas++;
       // So resta outro corte? Tambem antes de zerar o indice, e so numa troca:
       // na primeira escolha do titulo nada falhou.
       // Com add-ons por responder, a "Primeira da lista" tambem espera por eles.

@@ -89,7 +89,12 @@ small{font-size:13px;font-weight:500;color:var(--fg66);display:block}
 .nTag.ok{background:#4CC38A1F;color:var(--ok)}
 .nTag.warn{background:#E8B84A1F;color:var(--warn)}
 .nMini{height:44px;padding:0 13px;font-size:12px;line-height:1.15;box-shadow:inset 0 0 0 1px var(--fio)}
-.nAtualiza{margin-right:-8px;color:var(--fg66)}
+.nAtualiza{margin-right:-4px;color:var(--fg66)}
+.nLinhaConta small{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nAvatar{overflow:hidden;background:var(--accent);color:var(--ink);box-shadow:inset 0 0 0 1px var(--fio)}
+.nAvatar img{display:block;width:100%;height:100%;object-fit:cover}
+.nLinhaConta .nAvatar{width:40px;height:40px;font-size:16px}
+#folha-nuvio .li:has(.nAvatar):before{left:74px}
 .nTvEscolher{display:flex;flex:1;min-width:0;min-height:44px;align-items:center;text-align:left;gap:14px}
 .nTvEscolher>div{flex:1;min-width:0}
 .nTira{color:var(--fg45);background:transparent}
@@ -237,6 +242,9 @@ html,body{height:100dvh}body{max-width:var(--janela,100%)}#app{display:contents}
 .v form{display:flex;flex-direction:column;gap:14px}
 .pri{box-shadow:inset 0 0 0 1px var(--fio)}a.b{color:inherit;text-decoration:none}
 label.li,label.c{cursor:pointer}
+.nQrConta{display:grid;gap:10px;justify-items:center;text-align:center}
+.nQrConta svg{display:block;width:min(180px,44vw,32dvh);height:auto;border-radius:12px;shape-rendering:crispEdges}
+#folha-nuvio a.b.pri{color:var(--ink)}
 .erro{color:var(--crit);font-size:14px;font-weight:500}.erro:empty{display:none}
 input.sw{appearance:none;-webkit-appearance:none;cursor:pointer;transition:background .2s}input.sw:checked{background:var(--ok)!important}input.sw:checked:after{transform:translateX(20px)}
 [data-tema=claro] input.sw:not(:checked){background:#0B0C0E33}
@@ -333,7 +341,7 @@ select{font:inherit;color:inherit;border:0;appearance:none;-webkit-appearance:no
 #v-votar .carta h1,#v-votar .carta small{color:#fff}
 #v-votar{gap:12px}
 /* Um controle de verdade em miniatura, encenado sobre a mesma paisagem da TV. */
-#fone:has(#v-boas-vindas){background:radial-gradient(ellipse at 29% 4%,#235A774A,transparent 60%),var(--bg)}
+#fone:has(#v-boas-vindas,#v-minhas-tvs){background:radial-gradient(ellipse at 29% 4%,#235A774A,transparent 60%),var(--bg)}
 #v-boas-vindas{gap:22px}
 .apresenta{position:relative;width:100%;height:clamp(216px,51dvh,466px);display:grid;align-content:center;isolation:isolate}
 .paisagem{position:relative;width:94%;aspect-ratio:16/9;background:center/cover url("/c/f/noite.webp"),#12334A;box-shadow:0 20px 36px -18px #000b,inset 0 0 0 1px #FFFFFF21;border-radius:16px;transform:translateY(-17%);display:flex;align-items:flex-end;padding:16px}
@@ -392,11 +400,20 @@ select{font:inherit;color:inherit;border:0;appearance:none;-webkit-appearance:no
 [data-duo=mesa] #fone:has(#tv.fora){grid-template-rows:auto 0 minmax(0,1fr)}
 [data-duo=mesa] #fone:has(.semaba) :is(#esq,.semaba){padding-bottom:24px}
 [data-duo=mesa] #fone:has(#tv.fora) #esq{padding-top:24px}
-[data-duo=mesa] #fone:has(#v-boas-vindas) #esq{margin-block:auto;max-height:100%}
+[data-duo=mesa] #fone:has(#v-boas-vindas,#v-minhas-tvs) #esq{margin-block:auto;max-height:100%}
 :is([data-duo=aberto],[data-duo=mesa]) #v-boas-vindas .fim{margin-block:auto}
-[data-duo=aberto] #fone:has(#v-boas-vindas) #esq{margin-block:auto;max-height:100%;padding-top:16px}
-:is([data-duo=aberto],[data-duo=mesa]) #e-boas-vindas .apresenta{height:auto;aspect-ratio:1/1.07;max-width:min(378px,49dvh);min-width:min(100%,198px);align-self:center;flex-shrink:0}
-:is([data-duo=aberto],[data-duo=mesa]) #e-boas-vindas .miniFone{top:auto;bottom:3%}
+[data-duo=aberto] #v-minhas-tvs>.nSecao{margin-top:auto}
+[data-duo=aberto] #v-minhas-tvs>.fim{margin-top:12px;margin-bottom:auto}
+[data-duo=aberto] #fone:has(#v-boas-vindas,#v-minhas-tvs) #esq{margin-block:auto;max-height:100%;padding-top:16px}
+:is([data-duo=aberto],[data-duo=mesa]) :is(#e-boas-vindas,#e-minhas-tvs) .apresenta{height:auto;aspect-ratio:1/1.07;max-width:min(378px,49dvh);min-width:min(100%,198px);align-self:center;flex-shrink:0}
+:is([data-duo=aberto],[data-duo=mesa]) :is(#e-boas-vindas,#e-minhas-tvs) .miniFone{top:auto;bottom:3%}
+#v-minhas-tvs .apresenta{display:none}
+@media(min-height:790px) {
+  #v-minhas-tvs .apresenta{display:grid;align-self:center;width:178px;height:clamp(138px,21dvh,184px)}
+  #v-minhas-tvs .miniFone{top:24%;border-radius:17px;padding:8px 5px}
+  #v-minhas-tvs .miniFone div{font-size:7px;gap:3px;padding:3px 4px}
+  #v-minhas-tvs .miniFone strong>.i,#v-minhas-tvs .miniFone strong b .i{font-size:9px}
+}
 @media(max-height:540px){
   .miniFone div{font-size:8px;gap:3px;padding:4px 3px}
   .miniFone strong>.i{font-size:11px}

@@ -637,6 +637,8 @@ int cat_indice_reabrir(int idx, const CatItem *copia) {
 }
 
 // Inclui os trechos REAIS de producao extraidos de src/player.c e src/app.c.
+static char pfUrl[1];   // ponto pela legenda: desligado aqui
+static void pfSair(void) {}
 #include "farol_prod_bridge.inc"
 
 #ifndef FAROL_BRIDGE_TEM_TENTATIVA

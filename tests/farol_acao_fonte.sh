@@ -45,7 +45,8 @@ mkdir "$work/data" "$work/data2"
 linker=-Wl,--gc-sections
 [ "$(uname -s)" = Darwin ] && linker=-Wl,-dead_strip
 flags_int=(-std=gnu11 -D_POSIX_C_SOURCE=200809L -O1 -g -Wall -Wextra -Wno-unused-function
-           -Wno-unused-parameter -Isrc -pthread -ffunction-sections -fdata-sections -DNV_LINUX_DESKTOP)
+           -Wno-unused-parameter -Isrc -pthread -ffunction-sections -fdata-sections -DNV_LINUX_DESKTOP
+           -DNV_PROVA_RECENTE=1)   # dispensa da sonda: no app, so com NV_ANDROID
 flags_int+=("${sdk[@]}")
 case "${SANITIZE:-0}" in
   1) flags_int+=(-fsanitize=address,undefined -fno-omit-frame-pointer) ;;

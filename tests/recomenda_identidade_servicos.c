@@ -155,6 +155,8 @@ int main(void) {
     sessao_iniciar();
     CONFERE(sessao_logada(), "sessao JWT longa restaurada");
     CONFERE(!bearerSessao(peq, sizeof peq), "buffer de 512 recusado inteiro, nunca truncado");
+    { char mini[100];
+      CONFERE(!sessao_token_copiar(mini, sizeof mini) && !mini[0], "sessao_token_copiar recusa em vez de cortar"); }
     CONFERE(bearerSessao(cab_aut, sizeof cab_aut), "NV_AUT_TAM aceita o token longo");
     { char esperado[3300];
       snprintf(esperado, sizeof esperado, "Authorization: Bearer %s", tok);

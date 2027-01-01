@@ -1,4 +1,5 @@
 #include "nuvem.h"
+#include "recomenda.h"  // NV_AUT_TAM
 #include "rede.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -93,7 +94,7 @@ const char *nuvem_simkl_app(void) { return simklApp; }
 char *nuvem_post(const char *caminho, const char *corpoJson,
                  const char *bearer, int *status) {
   char completo[900];
-  char cabApi[1300], cabAut[1300];
+  char cabApi[1300], cabAut[NV_AUT_TAM];
   const char *cab[3];
   if (status) *status = 0;
   if (!nuvem_pronta() || !caminho) return NULL;
@@ -143,7 +144,7 @@ void nuvem_url_escapar(const char *valor, char *dst, unsigned tam) {
 
 char *nuvem_tabela(const char *tabela, const char *consulta,
                    const char *bearer, int *status) {
-  char completo[1200], cabApi[1300], cabAut[1300];
+  char completo[1200], cabApi[1300], cabAut[NV_AUT_TAM];
   const char *cab[3];
   if (status) *status = 0;
   if (!nuvem_pronta() || !tabela) return NULL;

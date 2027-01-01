@@ -3,6 +3,7 @@ package space.nuvio.nativelegacy
 import android.net.Uri
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,5 +159,99 @@ class HttpPreparoTest {
         video.close()
         assertEquals(1, livres)
         assertFalse(cancelou)
+    }
+
+    /** O addon redireciona para o CDN. O HTTP do Media3 repete isso por abertura. */
+    private class RedeAddon(val total: Long = 50L shl 20) {
+        val pedidos = mutableListOf<String>()
+        var cdn = "cdn1.example"
+        var recusa = ""
+        var clipe = ""
+        var interrompe = false
+        var abertas = 0
+        val fabrica = DataSource.Factory { Fonte() }
+
+        inner class Fonte : HttpDataSource {
+            private var atual: Uri? = null
+            private var corpo = 0L
+            private var de = 0L
+            override fun open(dataSpec: DataSpec): Long {
+                assertEquals("a conexão anterior precisa fechar antes", 0, abertas)
+                val pedido = dataSpec.uri.host!!
+                pedidos.add(pedido)
+                if (interrompe) throw IOException(InterruptedIOException("cancelado"))
+                val host = if (pedido == "addon.example") cdn else pedido
+                if (host == recusa) throw IOException("403")
+                abertas++
+                atual = Uri.parse("https://$host/f?token=x")
+                val tamanho = if (host == clipe) 5000L else total
+                de = dataSpec.position; corpo = tamanho
+                return tamanho - de
+            }
+            override fun close() { if (atual != null) { abertas--; atual = null } }
+            override fun read(buffer: ByteArray, offset: Int, length: Int) = -1
+            override fun getUri(): Uri? = atual
+            override fun getResponseCode() = if (de > 0L) 206 else 200
+            override fun getResponseHeaders(): Map<String, List<String>> =
+                if (de > 0L) mapOf("Content-Range" to listOf("bytes $de-${corpo - 1}/$corpo")) else emptyMap()
+            override fun setRequestProperty(name: String, value: String) {}
+            override fun clearRequestProperty(name: String) {}
+            override fun clearAllRequestProperties() {}
+            override fun addTransferListener(listener: TransferListener) {}
+        }
+    }
+    private val link = "https://addon.example/play/abc"
+    private fun abrir(fonte: DataSource, pos: Long) {
+        fonte.open(DataSpec.Builder().setUri(Uri.parse(link)).setPosition(pos).build())
+        fonte.close()
+    }
+    private fun preparoDe(rede: RedeAddon, destinos: DestinosAddon, vagas: AtomicInteger = AtomicInteger()) =
+        HttpPreparo(rede.fabrica, { vagas.incrementAndGet(); AutoCloseable { vagas.decrementAndGet() } },
+            { throw AssertionError("preparo cancelado") }, destinos = destinos)
+
+    @Test fun oRedirecionamentoDoAddonEPagoUmaVezPorPreparo() {
+        val rede = RedeAddon()
+        val vagas = AtomicInteger()
+        val destinos = DestinosAddon { 0L }
+        val fonte = preparoDe(rede, destinos, vagas).createDataSource()
+        // Cabeçalho, índice no fim e a volta ao início, como o MKV no Media3.
+        abrir(fonte, 0L); abrir(fonte, 49L shl 20); abrir(fonte, 5000L)
+        assertEquals(listOf("addon.example", "cdn1.example", "cdn1.example"), rede.pedidos)
+        assertEquals(rede.total, destinos.tamanhoDe(link))
+        assertEquals(0, vagas.get())
+    }
+
+    @Test fun cdnQueRecusaOuTrocaDeArquivoVoltaUmaVezAoAddon() {
+        for (troca in listOf(false, true)) {
+            val rede = RedeAddon()
+            val vagas = AtomicInteger()
+            val destinos = DestinosAddon { 0L }
+            val fonte = preparoDe(rede, destinos, vagas).createDataSource()
+            abrir(fonte, 0L)
+            if (troca) rede.clipe = "cdn1.example" else rede.recusa = "cdn1.example"
+            rede.cdn = "cdn2.example"
+            rede.pedidos.clear()
+            abrir(fonte, 1000L); abrir(fonte, 2000L)
+            assertEquals(listOf("cdn1.example", "addon.example", "cdn2.example"), rede.pedidos)
+            assertEquals(0, vagas.get()); assertEquals(0, rede.abertas)
+        }
+    }
+
+    @Test fun cancelarNoDestinoNaoRepeteNoAddon() {
+        val rede = RedeAddon()
+        val fonte = preparoDe(rede, DestinosAddon { 0L }).createDataSource()
+        abrir(fonte, 0L)
+        rede.interrompe = true
+        rede.pedidos.clear()
+        assertThrows(IOException::class.java) { abrir(fonte, 1000L) }
+        assertEquals(listOf("cdn1.example"), rede.pedidos)
+    }
+
+    @Test fun linkDiretoNaoGanhaTamanhoSemAConferenciaDaAdocao() {
+        val rede = RedeAddon().apply { cdn = "addon.example" }
+        val destinos = DestinosAddon { 0L }
+        abrir(preparoDe(rede, destinos).createDataSource(), 0L)
+        assertEquals(-1L, destinos.tamanhoDe(link))
+        assertEquals(null, destinos.buscar(link))
     }
 }

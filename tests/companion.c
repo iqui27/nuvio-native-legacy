@@ -438,6 +438,10 @@ static void testar_acento_do_perfil(void) {
   assert(strstr(buf, "\"acentoTinta\":\"ffffff\"") != NULL);
   assert(strstr(buf, "\"acentoMarca\":\"bec6fe\"") != NULL);
   assert(comp_motor_publicar_estado(&m, &st) == 0);
+  st.acentoImersivo = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"acentoImersivo\":1") != NULL);
   /* PIN: a cor de quem esta atras do PIN nao sai. */
   st.pinAtivo = 1;
   assert(comp_motor_publicar_estado(&m, &st) == 1);
@@ -1892,9 +1896,12 @@ float gfx_escala_txt(void) { return 1.0f; }
 float gfx_escala_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float a) { (void)a; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
-  if (cr == .25f && cg == .55f && cb == .95f && raio == NV_RAIO_PILL) {
+  /* pn_material: no modo discreto a pilula cresce 2 + 4 px de cada
+   * lado na vertical. O foco pleno e a placa branca a 17%. */
+  if (!ajustes_foco_branco() && cr == 1 && cg == 1 && cb == 1 &&
+      raio == NV_RAIO_PILL && r.h == NV_CTRL_H + 12) {
     uiFocos++;
-    uiAlfaFoco = ca;
+    uiAlfaFoco = ca / .17f;
   }
   if (r.w >= 1919.0f && r.h >= 1079.0f) uiScrimAlpha = ca;
   else if (r.x >= 1660.0f && r.y < 110.0f) uiClockOverlap = 1;
@@ -1970,7 +1977,7 @@ void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, flo
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas_usuario(void) { return uiReduzido; }
 int ajustes_animacoes_reduzidas(void) { return uiReduzido; }
-int ajustes_foco_branco(void) { return 0; }
+int ajustes_foco_branco(void) { return 1; }  /* as asserções de alfa do foco foram escritas para o estilo Claro: no Discreto o foco vira gfx_cor (vidro 17%) e não há degrade para medir */
 /* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
 int gfx_vidro_camada;
 int gfx_efeitos_leves(void) { return 0; }
@@ -1994,7 +2001,7 @@ float ajustes_acento_tinta(float *r, float *g, float *b) {
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_cor_receita(void) { return 0; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) {
-  if (r.h > 100) return; /* véu da paisagem */
+  if (!ajustes_foco_branco() || r.h > 100) return; /* véu da paisagem */
   (void)r;(void)ra;(void)h;(void)n;(void)p;
   uiFocos++;                              // a placa do foco (pn_foco)
   uiAlfaFoco = (float)(c[0] & 255u) / 255.0f;

@@ -468,6 +468,18 @@ int  stream_automatico_disponivel(int indice);
 // O player nao conseguiu abrir a fonte; so VOD, nao canais nem simples sonda.
 void stream_vod_falhou(int indice);
 void stream_vod_tocou(int indice);
+// Prova recente de reproducao (streams.c): so no Android, onde foi medida.
+#ifndef NV_PROVA_RECENTE
+#ifdef NV_ANDROID
+#define NV_PROVA_RECENTE 1
+#else
+#define NV_PROVA_RECENTE 0
+#endif
+#endif
+#if NV_PROVA_RECENTE
+void stream_prova_renovar(int indice);   // a fonte segue tocando agora
+void stream_prova_esquecer(void);        // ela falhou ou foi largada
+#endif
 long stream_vod_falhou_ha(int indice);
 int  stream_automatico_excluir(int indice);
 int  stream_automatico_excluida(int indice); // Current-list retry exclusion.

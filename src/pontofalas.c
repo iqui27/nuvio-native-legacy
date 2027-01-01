@@ -22,8 +22,6 @@
 typedef struct {
   LegendaDocumento *doc;             /* do indice */
   LegendaDocumento *externa; double pontoExterna;
-  /* o ponto desta fonte veio de um casamento: linha, instante antigo e o novo */
-  LegendaDocumento *herdada; double hPonto, hAqui, hDur;
   double duracao;
   int lida, tentativas;              /* lida: 0 nao, 1 lendo, 2 acabou */
   unsigned leituraMs;
@@ -134,7 +132,6 @@ static void invalidar(PontoFalas *pf) {
 // --- LINHAS ------------------------------------------------------------------
 static void soltarLinha(Linha *l) {
   legenda_documento_liberar(l->doc); legenda_documento_liberar(l->externa);
-  legenda_documento_liberar(l->herdada);
   memset(l, 0, sizeof *l);
 }
 /* Toma o que a leitura terminou. */
@@ -304,10 +301,6 @@ void pontofalas_resolver(PontoFalas *pf, double durNova) {
   LegendaDocumento *d = NULL;
   pf->linhaPonto = pf->ponto; pf->linhaDur = a->duracao;
   if (a->doc) { d = a->doc; pf->origem = "index"; }
-  else if (a->herdada) {
-    pf->linhaPonto = a->hPonto + (pf->ponto - a->hAqui); pf->linhaDur = a->hDur;
-    if (pf->linhaPonto >= 0 && pf->linhaPonto <= pf->linhaDur) { d = a->herdada; pf->origem = "inherited"; }
-  }
   if (!d && a->externa) {
     d = a->externa; pf->origem = "external";
     pf->linhaPonto = a->pontoExterna; pf->linhaDur = a->duracao;
@@ -347,10 +340,6 @@ PontoFalasSaida pontofalas_consultar(PontoFalas *pf) {
       if (veio && !pf->res.aceito)
         decidir(pf, pf->res.motivo == PONTOLEG_PRAZO ? PF_PRAZO : PF_SEM_CASAMENTO);
       else if (veio) {
-        Linha *n = &pf->atual;
-        legenda_documento_liberar(n->herdada);
-        n->herdada = legenda_documento_reter(pf->linha);
-        n->hPonto = pf->linhaPonto; n->hAqui = pf->res.ponto; n->hDur = pf->linhaDur;
         pf->saida.destino = pf->res.destino;
         pf->saida.mudou = fabs(pf->res.ponto - pf->ponto) > PF_MUDOU;
         decidir(pf, PF_OK);
@@ -379,12 +368,6 @@ int pontofalas_calculando(PontoFalas *pf) {
   if (!pf) return 0;
   pthread_mutex_lock(&pf->m); x = pf->temConta || pf->ocupado; pthread_mutex_unlock(&pf->m);
   return x;
-}
-void pontofalas_teste_sem_linha(PontoFalas *pf) {
-  if (!pf) return;
-  pararLeitura(pf);
-  legenda_documento_liberar(pf->atual.doc); pf->atual.doc = NULL;
-  pf->atual.lida = 2;
 }
 
 PontoFalas *pontofalas_criar(const PontoFalasCfg *cfg) {

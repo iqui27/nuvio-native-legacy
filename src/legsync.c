@@ -405,6 +405,19 @@ static double posicaoAudio(double pos) {
   return t->escala > 0.0 ? (ms - t->deslocMs) / t->escala / 1000.0 : pos;
 }
 
+LegendaDocumento *legsync_externa_aceita(void) {
+  LegendaDocumento *d = NULL;
+  unsigned g = legenda_geracao();
+  pthread_mutex_lock(&M);
+  if (L.criado && L.sync && L.primTipo == 1 && L.primFase == 1 && L.primDoc && g == L.primGer &&
+      legenda_documento_info(L.primDoc)->sessao == L.sessao &&
+      ((L.audN > 0 && L.audUrlHash == L.primUrlHash) ||
+       (!L.desfeita && autosync_estado(L.sync, 0).estado == AUTOSYNC_ACCEPTED)))
+    d = legenda_documento_reter(L.primDoc);
+  pthread_mutex_unlock(&M);
+  return d;
+}
+
 double legsync_posicao(double pos) {
   double t = pos;
   unsigned g = legenda_geracao();

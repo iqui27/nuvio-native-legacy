@@ -274,7 +274,9 @@ static void soOutroCorte(int politica, const char *como) {
 static void outroCorteParcial(const char *como) {
   int mesmo = !strcmp(como, "corte_parcial_mesmo");
   semRegraSense = soCorte = liberar = loteParcial = buscaParcial = 1;
-  primeiraLista = !strcmp(como, "corte_parcial_primeira");
+  int cota = !strcmp(como, "corte_parcial_cota");   // "Outra fonte se falhar" = 1
+  primeiraLista = cota || !strcmp(como, "corte_parcial_primeira");
+  if (cota) reporVezes = 1;
   Stream *l = calloc(3, sizeof *l);
   assert(l);
   ling_local_audio("pt");
@@ -297,6 +299,14 @@ static void outroCorteParcial(const char *como) {
   for (int i = 0; i < 3; i++) { instante += 1000; processarBusca(); consumirFonte(); tentarProximaFonteVOD(); }
   assert(aguardandoFonte == 1 && esperas == 1 && !fioFonteVivo && !consultas);
   if (mesmo) stream_lista_acrescentar(l + 2, 1, 1);
+  if (cota) {   // chega mais um do outro corte: a conferencia negada nao gasta a cota
+    strcpy(l[2].rotulo, "Obra Extended SDR");
+    stream_lista_acrescentar(l + 2, 1, 1);
+    processarBusca();
+    assert(fioFonteVivo);
+    recolher(); consumirFonte();
+    assert(aguardandoFonte == 1 && !cortePerguntas && !folhaAberta && fonteVODTentativas == 1);   // so a que tocou
+  }
   buscaParcial = 0;
   free(l);
   processarBusca();
@@ -306,6 +316,7 @@ static void outroCorteParcial(const char *como) {
   else assert(entregas == 1 && cortePerguntas == 1 && corteTela && stream_atual() == 0 && !fonteVODDesde);
   assert(!folhaAberta && !corteGravados);
   printf("APP vod %s\n", como);
+  reporVezes = 2;
   limparFonteVOD();
   stream_definir_lista(NULL, 0);
 }

@@ -50,6 +50,7 @@
 #include "redesonda.h"
 #endif
 #include "video_android_avoffset.h"
+#include "destinoconferido.h"
 #include "farolprodutor.h"
 #include "idioma.h"
 #include "linguas.h"
@@ -95,6 +96,7 @@ static jmethodID mMudo;
 // aplica fracao/10000 da duracao do CONTAINER antes do primeiro quadro.
 static jmethodID mAbrirRetomada, mAbrirPausada;
 static jmethodID mPreparar, mPrepararProximo, mPrepararEstado, mCancelarPreparo, mAbrirPreparada;
+static jmethodID mDestinoConferido, mDestinoEsquecer;
 static jmethodID mPararMantendoPreparo;
 static unsigned preparoAdotar;
 // F07 (optional, like abrirPosicao): cache(mb) and ganho(pct). A shell without
@@ -182,6 +184,10 @@ static int resolverMetodosEm(JNIEnv *env, jclass cls) {
   mSegurarCarga = (*env)->GetStaticMethodID(env, cls, "segurarCarga", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mSegurarCarga = NULL; }
 #endif
+  mDestinoConferido = (*env)->GetStaticMethodID(env, cls, "destinoConferido", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDestinoConferido = NULL; }
+  mDestinoEsquecer = (*env)->GetStaticMethodID(env, cls, "destinoEsquecer", "(Ljava/lang/String;)V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDestinoEsquecer = NULL; }
   mPreparar = (*env)->GetStaticMethodID(env, cls, "preparar", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mPreparar = NULL; }
   mPrepararProximo = (*env)->GetStaticMethodID(env, cls, "prepararProximo", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
@@ -441,6 +447,24 @@ Java_space_nuvio_nativelegacy_NvPlayer_nativePartidaKbps(JNIEnv *env, jclass cls
   return (jint)kbps;
 }
 
+// stream_cdn_lembrar no Android (android.c liga). Fio da verificacao, sem JNI.
+void video_android_destino_lembrar(const char *orig, const char *fim, const char *cab, uint64_t sessao) {
+  (void)sessao;   // a mesma URL com os mesmos cabecalhos ja e da mesma conta
+  destinoGuardar(orig, fim, cab, nv_ticks64());
+}
+// Antes de abrir ou preparar `url`: o player comeca no CDN que a verificacao
+// acabou de ver. Falhar aqui so custa o redirecionamento de sempre.
+static void destinoEntregar(JNIEnv *env, const char *url, const char *cab, jstring u, jstring c) {
+  char *fim = mDestinoConferido ? destinoTomar(url, cab, nv_ticks64()) : NULL;
+  jstring f;
+  if (!fim) return;
+  f = paraJString(env, fim);
+  free(fim);
+  if (f && !(*env)->ExceptionCheck(env)) (*env)->CallStaticVoidMethod(env, gCls, mDestinoConferido, u, c, f);
+  if (f) (*env)->DeleteLocalRef(env, f);
+  fimChamada(env);
+}
+
 static int precarregarVideo(const char *url, const char *cab, double segundos,
                             double pct, int buffer, int cacheMb, unsigned token,
                             const char *idiomaAudio, int kbps, int proximo) {
@@ -466,6 +490,7 @@ static int precarregarVideo(const char *url, const char *cab, double segundos,
     if (a) (*env)->DeleteLocalRef(env, a);
     fimChamada(env); return 0;
   }
+  destinoEntregar(env, url, cab, u, c);
   (*env)->CallStaticVoidMethod(env, gCls, metodo, u, c, (jint)inicioMs,
       (jint)fracao, (jint)token, (jint)buffer, (jint)cacheMb, a, (jint)kbps);
   ok = !(*env)->ExceptionCheck(env);
@@ -1819,6 +1844,7 @@ static int abrirSessao(int inicioMs, int fracao) {
       if (preparado) video_precarregar_cancelar(preparado);
       falhou = 1; return 0;
     }
+    destinoEntregar(env, urlAtual, cabecalhos, u, c);
     // abrirPosicao also when starting at 0: it is how the Kotlin side learns
     // this session's generation (StreamFit passive telemetry). At 0 the
     // resume state stays -1, exactly as the plain abrir path left it.
@@ -2034,6 +2060,18 @@ static void qaBombear(double pos) {
 #endif
 
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
+void video_android_destino_esquecer(void) {
+  JNIEnv *env;
+  jstring u;
+  if (!urlAtual[0]) return;
+  destinoEsquecer(urlAtual);
+  if (!mDestinoEsquecer || !(env = ambiente())) return;
+  // So a URL: `cabecalhos` ja pode ser o da fonte que vem depois.
+  u = paraJString(env, nv_media_url(urlAtual));
+  if (u && !(*env)->ExceptionCheck(env)) (*env)->CallStaticVoidMethod(env, gCls, mDestinoEsquecer, u);
+  if (u) (*env)->DeleteLocalRef(env, u);
+  fimChamada(env);
+}
 int video_recarregar(void) {
   int alvo = posNativoMs, pausado = pausaPedida;
   if (!video_ativo() || !prontoLoad || !urlAtual[0] || falhou || terminou ||
@@ -2042,6 +2080,7 @@ int video_recarregar(void) {
   reconAudio = listaDoador ? audioProprio : audioAtual; reconLeg = legAtual; reconFaixasPend = 1;
   reconBuscarMs = -1;
   recarregarPosMs = alvo;
+  video_android_destino_esquecer();   // quem recarrega quer outro caminho
   if (!abrirSessao(alvo, 0)) {
     recarregarPausa = -1;
     if (recon.tentativa) recon.esgotou = 1;

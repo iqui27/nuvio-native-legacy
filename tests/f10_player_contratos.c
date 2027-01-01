@@ -862,6 +862,7 @@ int juntosui_suprime_plrilha_player(void);
 #include "../src/player.c"
 
 /* Spies F10 */
+void pontofalas_cancelar(PontoFalas *pf) { (void)pf; }   // ponto pela legenda: desligado aqui
 static int p_noPlayer = 1;
 static int p_n05Ativo = 1;
 static uint64_t p_n05Seg = 18u;
