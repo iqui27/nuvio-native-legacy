@@ -41,7 +41,7 @@ static int eqPlayerPausado(void) { return 0; }
 static void eqPlayerPausar(int p) { (void)p; }
 #else
 static int eqPlayerTocando(void) { return player_aberto(); }
-static int eqPlayerPausado(void) { return player_pausado(); }
+static int eqPlayerPausado(void) { return !player_vai_tocar(); }
 static void eqPlayerPausar(int p) { player_pausar(p); }
 #endif
 

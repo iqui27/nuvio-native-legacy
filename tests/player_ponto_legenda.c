@@ -1,8 +1,10 @@
 // O PONTO PELA LEGENDA dentro do player: player.c de verdade (ramo Android, ou o
-// da LG com -DTESTE_WEBOS),
+// da LG com -DTESTE_WEBOS, ou o da Samsung com -DTESTE_TPK),
 // pontofalas/legref/pontoleg de verdade; video, leitor HTTP e relogio falsos.
 #ifdef TESTE_WEBOS
 #define NV_WEBOS 1
+#elif defined(TESTE_TPK)
+#define NV_TPK 1
 #else
 #define NV_ANDROID 1
 #endif
@@ -33,6 +35,8 @@ void teste_servidor(const char *url, double pos, double dur, int tocando);
 #include PLAYER_C
 #undef pontofalas_criar
 #include "catalogo.h"
+#include "companion.h"
+#include "equipamentos.h"
 #include "progresso.h"
 #include "linguas.h"
 #include <assert.h>
@@ -85,6 +89,25 @@ int video_webos_retomando(void) { return 0; }
 int video_webos_retomada_evento(void) { return 0; }
 int video_webos_fundo(double alvo, const char *porque) { (void)alvo; (void)porque; tocandoV = 0; return 1; }
 void video_webos_voltou(const char *porque) { (void)porque; }
+#endif
+
+#ifdef TESTE_TPK
+int video_tpk_aviso_busca(void) { return 0; }
+int video_tpk_reconexao_preparo(void) { return 0; }
+unsigned video_tpk_seek_segurado_ms(void) { return 0; }
+int video_busca_em_voo(void) { return 0; }
+int video_tpk_retomada_aguarda_start(void) { return 0; }
+int video_tpk_capa(void) { return 0; }
+int video_tpk_convertendo(void) { return 0; }
+int video_tpk_avancou(void) { return tocandoV; }
+int video_pos_incerta(void) { return 0; }
+int video_tpk_queimada(void) { return -1; }
+int video_tpk_cor(int *m, int *f, int *h) { (void)m; (void)f; (void)h; return 0; }
+int video_tpk_retomada_evento(void) { return 0; }
+void video_tpk_tela_publicar(int tela) { (void)tela; }
+unsigned video_busca_falhas(void) { return 0; }
+int video_tpk_busca_tv(void) { return 0; }
+int video_tpk_fundo(double alvo) { (void)alvo; tocandoV = 0; return 1; }
 #endif
 
 static pthread_mutex_t M = PTHREAD_MUTEX_INITIALIZER;
@@ -396,7 +419,48 @@ static void interrupcoes(void) {
   puts("ok segunda queda na espera: vale a linha da anterior");
 }
 
+static void celular(int tipo) {
+  CompCmd c = { .tipo = tipo }, *cmd = &c;
+  switch (cmd->tipo) {
+#include "cmd.inc"
+  default: break;
+  }
+}
+
+// O teste de audio de Ajustes > Equipamentos, como esta em ajustes_r2_equip.inc.
+enum { EQ_MOD_NENHUMA, EQ_MOD_TESTE };
+static EquipEstado eqEst;
+static int eqModal, eqModalFoco;
+#include "equip.inc"
+static void testeAudio(void) {
+  espera("pl-teste-audio");
+  eqAbrirTesteModal((EquipTesteTipo)0);
+  segurar(0); quadros(150);
+  assert(!tocandoV && !player_vai_tocar() && retomadaAplicada && posicao == P && buscas == 0);
+  eqModalFechar();
+  assert(tocandoV && posicao == P);
+  // Pausado pela pessoa antes do teste: continua pausado depois dele.
+  player_pausar(1);
+  eqAbrirTesteModal((EquipTesteTipo)0); eqModalFechar();
+  assert(!tocandoV);
+  puts("ok teste de audio na espera segura o filme e devolve tocando");
+}
+
 static void espera2(void) {
+  espera("pl-celular-pausa");
+  assert(player_pausado() && player_vai_tocar());
+  celular(COMP_CMD_PAUSA);
+  assert(!player_vai_tocar());
+  segurar(0); quadros(150);
+  assert(!tocandoV && pausaPessoa && retomadaAplicada && posicao == P && buscas == 0);
+  celular(COMP_CMD_PAUSA); assert(!tocandoV);
+  celular(COMP_CMD_PLAY); assert(tocandoV && player_vai_tocar());
+  celular(COMP_CMD_PAUSA); assert(!tocandoV && !player_vai_tocar());
+  espera("pl-celular-play");
+  celular(COMP_CMD_PLAY); assert(tocandoV && !pfSegurando);
+  segurar(0);
+  puts("ok pausa e Play do celular valem na espera");
+
   // A ordem de pausa se perde na abertura (o play chega depois dela).
   espera("pl-repausa");
   servidor = 0; tocandoV = 1; quadro();
@@ -443,7 +507,7 @@ static void espera2(void) {
   int n = nPedidos();
   externo = 1; player_definir_retomada_fonte(P); player_voltar_a_esperar(); player_definir_fonte(U("B")); externo = 0;
   dormir(100);
-#ifndef TESTE_WEBOS
+#ifdef NV_ANDROID   // so o Android abre o player externo
   assert(!comVideo && nPedidos() == n && !pfUrl[0]);
   puts("ok player externo nao le");
 #endif
@@ -468,12 +532,17 @@ static void espera2(void) {
   puts("ok legenda externa aceita, medida no ponto que volta");
 }
 
-#ifdef TESTE_WEBOS
+#ifndef NV_ANDROID
 static void fundo(void) {
   espera("pl-fundo");
+#ifdef TESTE_WEBOS
   player_webos_janela(1, "teste");
   assert(!pfSegurando && !pfTroca && !tocando);
   player_webos_janela(0, "teste");
+#else
+  player_ciclo_evento(SDL_APP_WILLENTERBACKGROUND);
+  assert(!pfSegurando && !pfTroca && !tocando);
+#endif
   segurar(0); relogio += 9000; quadros(4000);
   assert(!tocandoV && posicao == P && retomadaAplicada && semAvisoNovo());
   puts("ok app fora da tela na espera volta pausado");
@@ -572,7 +641,8 @@ int main(void) {
   prazos();
   interrupcoes();
   espera2();
-#ifdef TESTE_WEBOS
+  testeAudio();
+#ifndef NV_ANDROID
   fundo();
 #endif
   aMao();
