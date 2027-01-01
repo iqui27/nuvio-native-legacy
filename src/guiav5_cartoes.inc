@@ -172,7 +172,11 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
     if(l->num>0&&cabe){snprintf(b,sizeof b,i18n("Canal %d"),l->num);gd_tx(GD_PAPEL(18,500),b,NV_C_TEXT_SECONDARY,x+19+cw+16,y+45,110);}
     if(l->tem){int min=(int)((l->fim-time(NULL)+59)/60);if(min<0)min=0;snprintf(b,sizeof b,i18n("faltam %d min"),min);}
     else snprintf(b,sizeof b,"%s",i18n("Horário não informado"));
-    if(l->num>0&&!cabe){char q[64];snprintf(q,sizeof q,i18n("Canal %d"),l->num);size_t u=strlen(b);snprintf(b+u,sizeof b-u," · %s",q);}
+    if(l->num>0&&!cabe){
+      char q[64];snprintf(q,sizeof q,i18n("Canal %d"),l->num);size_t u=strlen(b);snprintf(b+u,sizeof b-u," · %s",q);
+      /* Sem horario nao ha regua: o numero que nao cabe desce uma linha. */
+      if(!l->tem&&gd_larg(GD_PAPEL(22,400),b)>322+le){b[u]=0;gd_tx(GD_PAPEL(22,400),q,NV_C_TEXT_SECONDARY,x+26,y+192,322+le);}
+    }
     gd_tx(GD_PAPEL(22,400),b,NV_C_TEXT_SECONDARY,x+26,y+162,322+le);
     if(l->temprox){gd_hora(l->pini,hh,sizeof hh);snprintf(b,sizeof b,i18n("A seguir às %s"),hh);}
     else snprintf(b,sizeof b,"%s",i18n("A seguir"));
@@ -183,7 +187,8 @@ static void gk_linha(GkLinha *l,GkMov *m,float y,int foco,float a){
     gfx_opacidade_grupo=og*a*os;
     if(!l->tem){
       if(l->num>0)snprintf(b,sizeof b,i18n("Canal %d · horário não informado"),l->num);else snprintf(b,sizeof b,"%s",i18n("Horário não informado"));
-      gd_tx(GD_PAPEL(16,500),b,NV_C_GLASS_FG_66,x+64,y+46,375+lm);
+      /* Viaja com a regua: parada, o titulo que desce passava por cima dela. */
+      gd_tx(GD_PAPEL(16,500),b,NV_C_GLASS_FG_66,x+anim_mistura(64,26,e),y+anim_mistura(46,204,e),375+lm);
     }
     snprintf(b,sizeof b,i18n("A seguir · %s"),l->temprox?l->prox:i18n("sem dados do guia"));
     gd_tx(GD_PAPEL(19,400),b,NV_C_TEXT_SECONDARY,x+455+lm,y+(l->temprox?15:28),374+lm);

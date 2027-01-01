@@ -1267,12 +1267,18 @@ static void gd_regua(GfxRect d,float ry){
   static time_t ini_de,ini_para;
   time_t ini=gd_t_base()+(time_t)gv_tdesl*60;
   if(ini!=ini_para){ini_de=ini_para;ini_para=ini;}
+  static char donoHora[16];
   for(time_t t=t0;gd_px(d,t)<ge;t+=1800){
     float x=gd_px(d,t);char h[16];gd_hora(t,h,sizeof h);
     /* Apaga antes de a borda cortar o texto. */
     float w=gd_larg(GD_BODYL,h),a=fminf(anim_clamp(1-(gx-1-x)/16,0,1),anim_clamp((ge+4-x-w)/20,0,1));
     if(t%3600)a*=t==ini_de||t==ini_para?anim_clamp(1-(x-gx)/(meia*.5f),0,1):0;
-    if(na>0)a=fminf(a,1-anim_clamp(na*3,0,1)*anim_clamp(fminf(x+w-nx+24,nx+nw+16-x)/16,0,1));
+    /* Junto do «Agora» a hora apaga inteira (proporcional ficava a meio tom,
+     * parada). A distancia entre os dois nao muda com a rolagem, so com o
+     * relogio: a decisao nasce pronta, um dono por hora, e quem acende e apaga
+     * na rolagem e o `na`. */
+    float junto=gv_ff_de(&donoHora[(t/1800)&15],(int)(t/1800),fminf(x+w-nx+24,nx+nw+16-x)>8);
+    a=fminf(a,1-anim_clamp(na*3,0,1)*junto);
     if(a<=0)continue;
     gfx_opacidade_grupo=og*a;gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,x,ry+2,w+4);
   }
@@ -1358,15 +1364,28 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
   float abre=(h-GV_ROW_H)/(GV_ROW_H_FOC-GV_ROW_H);
   /* Buraco de mais de 5 min: um bloco apagado diz que nao ha dado (como no guia
    * rapido), em vez de a linha comecar no vazio. Depois do ultimo programa so
-   * quando a lista da linha nao foi cortada em GV_PROGS. */
+   * quando a lista da linha nao foi cortada em GV_PROGS. O bloco so existe com
+   * largura para o rotulo inteiro (caixa vazia parece defeito): vale a largura
+   * de quando a rolagem horizontal assenta, e ele acende ou apaga no lugar. Um
+   * dono por canal, para a linha que entra na rolagem ja nascer pronta. */
+  static char donoVao[64];
+  const char *sp=i18n("Sem programação");
+  float spw=gd_larg(GD_CAP,sp),desl=(gv_tmin-(float)gv_tdesl)*gd_grade_ppm(d);
   for(int j=0;j<=c->np;j++){
     if(j==c->np&&c->np>=GV_PROGS)break;
-    float l=j?fmaxf(gd_px(d,c->p[j-1].fim),gx):gx,r=(j<c->np?fminf(gd_px(d,c->p[j].ini),ge+10):ge+10)-10;
-    if(r-l<=40||l>=ge)continue;
+    float de=j?gd_px(d,c->p[j-1].fim):gx,ate=j<c->np?gd_px(d,c->p[j].ini):ge+10;
+    float l=fmaxf(de,gx),r=fminf(ate,ge+10)-10,mw=fminf(r,gd_texto_fim(d))-l-40;
+    if(l>=ge||(j&&j<c->np&&c->p[j].ini-c->p[j-1].fim<=5*60))continue;
+    /* Largura que sobra quando a rolagem horizontal assenta. */
+    float pl=j?fmaxf(de+desl,gx):gx,pw=fminf(fminf(j<c->np?ate+desl:ate,ge+10)-10,gd_texto_fim(d))-pl-40;
+    int id=(int)(canal^(unsigned)(j<c->np?c->p[j].ini:c->p[j-1].fim)*2654435761u^1u);
+    float cabe=gv_ff_de(&donoVao[canal&63],id,pw>=spw)*anim_clamp((mw-(spw-24))/24,0,1);
+    if(cabe<=0)continue;
     GfxRect g={l,y+(h-GV_ROW_H)*.5f,r-l,GV_ROW_H};
-    gd_cor(g,14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,.45f*(1-faixa));
-    float mw=fminf(r,gd_texto_fim(d))-l-40;
-    if(mw>=180)gd_tx(GD_CAP,i18n("Sem programação"),gd_mistura(NV_C_GLASS_FG_45,GD_PAPEL_TINTA,faixa),l+20,g.y+(g.h-gd_caixa(GD_CAP))*.5f,mw);
+    gd_cor(g,14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,.45f*(1-faixa)*cabe);
+    float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*cabe;
+    gd_tx(GD_CAP,sp,gd_mistura(NV_C_GLASS_FG_45,GD_PAPEL_TINTA,faixa),l+20,g.y+(g.h-gd_caixa(GD_CAP))*.5f,mw);
+    gfx_opacidade_grupo=og;
   }
   for(int j=0;j<c->np;j++){
     EpgProg *p=&c->p[j];

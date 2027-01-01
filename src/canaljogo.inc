@@ -712,7 +712,8 @@ static void juntosVitrine(float e) {
     if (jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", jgNome(&g->participantes[0]), jgNome(&g->participantes[1]));
     else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", jgNome(&g->participantes[0]), g->participantes[0].pontos, g->participantes[1].pontos, jgNome(&g->participantes[1]));
     tx(txt_papel_vod(24, 700), t, NV_C_TEXT_PRIMARY, 312.0f, y + 24.0f, 540.0f, e);
-    snprintf(t, sizeof t, "%s, %s", g->detalhe[0] ? g->detalhe : i18n("Ao vivo"), !k ? player_titulo_canal() : guia_lista_canal(jgOutroCanal[o[k - 1]], &c) ? c.nome : "");
+    const char *nc = !k ? player_titulo_canal() : guia_lista_canal(jgOutroCanal[o[k - 1]], &c) ? c.nome : "";
+    snprintf(t, sizeof t, "%s%s%s", g->detalhe[0] ? g->detalhe : i18n("Ao vivo"), nc[0] ? ", " : "", nc);   // sem canal, sem virgula solta
     tx(txt_papel_vod(21, 500), t, NV_C_GLASS_FG_88, 312.0f, y + 58.0f, 540.0f, e);
     s = i18n(!k ? "Na tela" : jtGol() == JT_NADA ? "Sem aviso" : "De olho"); l = txt_linha(txt_papel_vod(21, 600), s, 255, 255, 255, 255);
     txt_desenhar_alpha(l, 1068.0f - (float)l.w, y + (112.0f - (float)l.h) * 0.5f, e * 0.9f);

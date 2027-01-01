@@ -19,7 +19,8 @@
 #define GR_CRESCE 29.0f            // o que o cartao em foco tem a mais que os outros
 #define GR_N       3
 
-static float grTopo, grTopoV;      // primeira linha a vista, em posicao na lista (mola da rolagem)
+static float grTopo, grTopoV, grTopoAlvo;   // primeira linha a vista, em posicao na lista (mola da rolagem)
+static float grMinAlvo, grMinAnt;           // rolagem no tempo: o alvo de agora e o anterior (minutos)
 
 static float grTx(TxtEstilo e, const char *s, unsigned tok, float x, float y, float max, float a) {
   TxtLinha l = txt_linha_corta_bruta(e, s, GFX_TOK_BYTES(tok), 255, max);
@@ -67,11 +68,17 @@ static void grTitulo(const char *s, float f, unsigned tok, float tinta, float v,
 // placa acende no lugar (papel claro, ou o acento da pessoa) e o bloco cresce
 // de 77 ate a linha. `vago` e o vao sem grade: o comeco e o fim dele sao as
 // bordas da janela, entao nao mostra horario nem quanto falta.
-static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, float f, time_t agoraT, float a, float texto, int vago) {
+// `rola` e a rolagem no tempo em curso, e `mxf` a largura do texto quando ela
+// assentar: o texto ja vem cortado nela e o bloco o recorta, em vez de as
+// reticencias mudarem a cada quadro. `mxp` e a largura do texto antes desta
+// tecla: quem esta saindo da faixa segue com o que ja tinha na tela.
+static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, float f, time_t agoraT, float a, float texto, int vago,
+                     int rola, float mxf, float mxp) {
   float hb = anim_mistura(77.0f, h, f), top = y + (h - hb) * 0.5f;
   GfxRect r = { x0, top, x1 - x0, hb };
   char s[80];
-  float tinta = ajustes_foco_acento() ? (float)plrui_tinta() / 255.0f : 0.045f, mx = fminf(x1, GR_SEG + 20.0f) - x0 - 40.0f;
+  float tinta = ajustes_foco_acento() ? (float)plrui_tinta() / 255.0f : 0.045f, mxa = fminf(x1, GR_SEG + 20.0f) - x0 - 40.0f;
+  float mx = mxa, sai = 1.0f, minimo = f > 0.0f ? 30.0f : 60.0f;
   float v = anim_clamp((f - 0.42f) * 8.0f, 0.0f, 1.0f);
   if (r.w < 12.0f) return;
   // Encerrado e sem largura para o titulo (o texto pede 100): some, como na
@@ -88,9 +95,18 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
       gfx_cor(r, 16.0f / hb, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), a * f);
     }
   }
-  if (mx < (f > 0.0f ? 30.0f : 60.0f)) return;
-  a *= texto;
+  if (rola) {
+    if (mxf >= minimo) mx = mxf;
+    else {   // vai sair da faixa: apaga junto com o bloco
+      mx = mxp >= minimo ? mxp : fminf((float)(p->fim - p->ini) / 60.0f * GR_PPM - 50.0f, GR_SEG + 20.0f - x0 - 40.0f);
+      sai = anim_clamp((mxa - 20.0f) / 60.0f, 0.0f, 1.0f);
+    }
+  }
+  if (mx < minimo) return;
+  a *= texto * sai;
   if (a <= 0.002f) return;
+  GfxRecorteAnt corte = { 0 };
+  if (rola) corte = gfx_recorte_dentro(x0, top - 2.0f, fmaxf(0.0f, fminf(x1, GR_SEG + 20.0f) - x0), hb + 4.0f);
   // O que ja acabou recua, como na grade.
   unsigned ttl = p->fim <= agoraT ? NV_C_GLASS_FG_66 : NV_C_TEXT_PRIMARY;
   grTitulo(p->titulo, f, ttl, tinta, v, x0 + 20.0f, top + 12.0f, mx, a);
@@ -98,8 +114,8 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
   if (!vago) grHoras(s, sizeof s, p);
   if (!vago && fora > 0.0f && mx > 100.0f)
     grTx(txt_papel_vod(16, 500), s, NV_C_GLASS_FG_66, x0 + 20.0f, top + 44.0f, mx, a * fora);
-  if (em <= 0.0f) return;
-  { float b = a * em * anim_clamp((hb - 96.0f) / 10.0f, 0.0f, 1.0f);   // a terceira linha so quando a caixa cobre
+  if (em > 0.0f) {
+    float b = a * em * anim_clamp((hb - 96.0f) / 10.0f, 0.0f, 1.0f);   // a terceira linha so quando a caixa cobre
     float usado = 0.0f;
     if (!vago) {
       TxtLinha l = txt_linha_corta_bruta(txt_papel_vod(18, 500), s, 255, 255, 255, 255, mx);
@@ -121,12 +137,16 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
       TxtLinha as = txt_linha(txt_papel_vod(18, 600), i18n("Assistir"), 255, 255, 255, 255);
       TxtLinha ok = txt_linha(txt_papel_vod(18, 700), "OK", 255, 255, 255, 255);
       float xv = fminf(x1, GR_SEG + 20.0f) - 20.0f - (float)as.w;
-      txt_desenhar_tom(as, xv, top + 71.0f, tinta, tinta, tinta, b);
-      txt_desenhar_tom(ok, xv - 8.0f - (float)ok.w, top + 71.0f, tinta, tinta, tinta, b);
-    } }
+      // Rolando, a caixa pode estar mais estreita que a final: entra quando cabe.
+      float cabe = rola ? anim_clamp((mxa - usado - 130.0f) / 40.0f, 0.0f, 1.0f) : 1.0f;
+      txt_desenhar_tom(as, xv, top + 71.0f, tinta, tinta, tinta, b * cabe);
+      txt_desenhar_tom(ok, xv - 8.0f - (float)ok.w, top + 71.0f, tinta, tinta, tinta, b * cabe);
+    }
+  }
+  if (rola) gfx_recorte_voltar(corte);
 }
 static void grLinha(GCanal *c, float y, float cresce, int foc, time_t ini, time_t tFoco, time_t agoraT, float a) {
-  static char donoCel;
+  static char donoCel, donoVao;
   EpgProg pr[16];
   char s[120], fn[48];
   float h = 77.0f + GR_CRESCE * cresce, yc = y + GR_CRESCE * 0.5f * cresce;   // o canal fica no meio
@@ -146,6 +166,10 @@ static void grLinha(GCanal *c, float y, float cresce, int foc, time_t ini, time_
     grTx(txt_papel_vod(16, 500), s, NV_C_GLASS_FG_66, 150.0f + GR_ESQ, yc + 44.0f, 214.0f, a); }
   if (c->fav) gfx_icone((GfxRect){ 340.0f + GR_ESQ, yc + 28.0f, 22.0f, 22.0f }, "pl_star-f", GFX_TOK_RGB(NV_C_GOLD), a);
   n = gFaixa(c, ini, fim, pr, 16);
+  // O que falta andar ate a rolagem no tempo assentar (bandaMin chega em
+  // tempoDesloc), e o quanto ja andou desde o alvo anterior.
+  float desl = (bandaMin - tempoDesloc()) * GR_PPM, desp = (bandaMin - grMinAnt) * GR_PPM;
+  int rola = fabsf(desl) > 0.5f;
   { float xl = GR_FX; int focado = 0;
     for (i = 0; i <= n; i++) {
       EpgProg v;
@@ -162,19 +186,31 @@ static void grLinha(GCanal *c, float y, float cresce, int foc, time_t ini, time_
         v.titulo = i18n("Sem programação"); v.ini = de; v.fim = ate;
         // A chave sai de um programa vizinho, nunca de `de`: ele pode ser a
         // borda da janela, que anda a cada quadro da rolagem.
-        f = foco_vivo(&donoCel, (int)(canal ^ (unsigned)(i < n ? pr[i].ini : n ? pr[n - 1].fim : 0) * 2654435761u ^ 1u), alvo);
+        int chave = (int)(canal ^ (unsigned)(i < n ? pr[i].ini : n ? pr[n - 1].fim : 0) * 2654435761u ^ 1u);
+        f = foco_vivo(&donoCel, chave, alvo);
         // Vao estreito fora do foco fica so com o bloco: «Sem…» parece defeito.
+        // Vale a largura de quando a rolagem assenta, e o texto acende no lugar.
+        float s0 = i ? fmaxf(GR_FX, x0 + desl) : GR_FX, s1 = i < n ? x1 + desl : x1;
+        float cabe = foco_vivo(&donoVao, chave, fminf(s1, GR_SEG) - s0 >= 220.0f);
         grCelula(&v, x0, x1, y, h, f, agoraT, a * anim_mistura(0.6f, 1.0f, f),
-                 fminf(x1, GR_SEG) - x0 >= 220.0f ? 1.0f : f, 1);
+                 fmaxf(cabe, f), 1, rola, fminf(s1, GR_SEG + 20.0f) - s0 - 40.0f,
+                 fminf(i < n ? x1 + desp : x1, GR_SEG + 20.0f) - (i ? fmaxf(GR_FX, x0 + desp) : GR_FX) - 40.0f);
       }
       if (i == n) break;
       x0 = fmaxf(xl, GR_FX + (float)(pr[i].ini - ini) / 60.0f * GR_PPM);
       x1 = GR_FX + (float)(pr[i].fim - ini) / 60.0f * GR_PPM;
+      // Largura do texto do programa com a faixa deslocada de `d` pixels.
+      float xi = GR_FX + (float)(pr[i].ini - ini) / 60.0f * GR_PPM, mxd[2];
+      for (int j = 0; j < 2; j++) {
+        float d = j ? desp : desl, s0 = fmaxf(GR_FX, xi + d), s1 = x1 + d;
+        s1 = s1 >= GR_FX + GR_FW ? GR_FX + GR_FW : s1 - 10.0f;
+        mxd[j] = fminf(s1, GR_SEG + 20.0f) - s0 - 40.0f;
+      }
       if (x1 >= GR_FX + GR_FW) x1 = GR_FX + GR_FW; else x1 -= 10.0f;
       alvo = foc && !focado && tFoco >= pr[i].ini && tFoco < pr[i].fim;
       focado |= alvo;
       f = foco_vivo(&donoCel, (int)(canal ^ (unsigned)pr[i].ini * 2654435761u), alvo);
-      grCelula(&pr[i], x0, x1, y, h, f, agoraT, a, 1.0f, 0);
+      grCelula(&pr[i], x0, x1, y, h, f, agoraT, a, 1.0f, 0, rola, mxd[0], mxd[1]);
       xl = x1 + 10.0f;
     } }
 }
@@ -192,11 +228,18 @@ static void grDesenhar(float a, Uint32 agora) {
   pos = grPosicao(); total = grTotal();
   // O foco fica na primeira linha; no fim da lista a janela para e ele desce.
   alvoTopo = (float)(total - GR_N < pos ? (total > GR_N ? total - GR_N : 0) : pos);
-  if (nasce || direto) { bandaMin = tempoDesloc(); bandaMinV = 0.0f; grTopo = alvoTopo; grTopoV = 0.0f; }
+  if (nasce || direto) { bandaMin = grMinAlvo = grMinAnt = tempoDesloc(); bandaMinV = 0.0f; grTopo = grTopoAlvo = alvoTopo; grTopoV = 0.0f; }
   else {
+    if (tempoDesloc() != grMinAlvo) { grMinAnt = grMinAlvo; grMinAlvo = tempoDesloc(); }
     bandaMin = bandaRolar(&bandaMinV, bandaMin / (float)G_L_PASSO_MIN, tempoDesloc() / (float)G_L_PASSO_MIN) * (float)G_L_PASSO_MIN;
     // Salto longo (categoria, volta ao inicio): anda so a ultima linha.
     if (fabsf(alvoTopo - grTopo) > 1.5f) grTopo = alvoTopo + (grTopo < alvoTopo ? -1.0f : 1.0f);
+    // Tecla com a lista parada ou voltando: anda ja no primeiro quadro. Subindo,
+    // a linha nova vem de baixo da regua e a mola parada a mostrava tarde.
+    // Com a tecla presa a velocidade segue.
+    if (alvoTopo != grTopoAlvo && grTopoV * (alvoTopo - grTopo) <= 0.0f)
+      grTopoV = (alvoTopo - grTopo) * NV_MOLA2_SCROLL;
+    grTopoAlvo = alvoTopo;
     grTopo = anim_mola2(&grTopoV, grTopo, alvoTopo, anim_dt_quadro, NV_MOLA2_SCROLL);
     if (fabsf(alvoTopo - grTopo) < 0.002f && fabsf(grTopoV) < 0.02f) { grTopo = alvoTopo; grTopoV = 0.0f; }
   }
@@ -251,7 +294,8 @@ static void grDesenhar(float a, Uint32 agora) {
     for (k = 0; k < n; k++) {
       if (y > NV_TELA_H) break;
       grLinha(linhaItem(ll[k], cc[k]), y, g[k], i0 + k == pos, ini, tFoco, agoraT,
-              ac * anim_clamp((y - GR_Y - dy + 14.0f) / 64.0f, 0.0f, 1.0f));
+              // Cheia assim que a linha cabe inteira abaixo da regua (recorte em 42).
+              ac * anim_clamp((y - GR_Y - dy + 14.0f) / 56.0f, 0.0f, 1.0f));
       y += GR_PASSO + GR_CRESCE * g[k];
     }
     { const float p[2] = { 0.0f, 1.0f };
