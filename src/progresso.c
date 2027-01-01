@@ -546,6 +546,42 @@ void prog_marcar_empurrados(const char *const *chaves, int n) {
   if (mudou) gravarSoltando(0); else DESTRANCAR();
 }
 
+static int antesDe(const ProgRegistro *a, const ProgRegistro *b) {
+  return a->temporada != b->temporada ? a->temporada < b->temporada : a->episodio < b->episodio;
+}
+int prog_gesto(const char *imdb, const VistoPar *pares, int n, int visto, int pctConcluido) {
+  char id[sizeof regs[0].contentId];
+  int i, k, mudou = 0, primeiro = -1, novo = -1, perfil = perfis_ativo();
+  prog_content_id(id, sizeof id, imdb, NULL, NULL);
+  if (!id[0]) return 0;
+  TRANCAR();
+  carregar();
+  for (i = 0; i < nRegs; i++) {
+    ProgRegistro *r = &regs[i];
+    if (r->perfil != perfil || r->episodio < 1 || strcmp(r->contentId, id)) continue;
+    for (k = 0; k < n && !(pares[k].temporada == r->temporada && pares[k].episodio == r->episodio); k++) ;
+    if ((!pares || k < n) && (visto ? r->posSeg <= 0 : r->posSeg > 0 && r->posSeg * 100.0 >= r->durSeg * pctConcluido)) {
+      r->posSeg = visto ? r->durSeg : 0;
+      r->tocou = -1;
+      r->pendente = 1;
+      r->lastWatchedMs++;   // the other devices only take a newer one
+      mudou++;
+      if (!visto && r->temporada > 0 && (primeiro < 0 || antesDe(r, &regs[primeiro]))) primeiro = i;
+    }
+    if (novo < 0 || r->lastWatchedMs > regs[novo].lastWatchedMs) novo = i;
+  }
+  // The latest record of a show says where the person is. Finished, or taken back
+  // as well, it gives way to the first episode not watched; in the middle, it stays.
+  if (primeiro >= 0 && novo != primeiro) {
+    const ProgRegistro *r = &regs[novo];
+    int fim = r->posSeg * 100.0 >= r->durSeg * pctConcluido;
+    if (fim || (r->posSeg <= 0 && antesDe(&regs[primeiro], r))) regs[primeiro].lastWatchedMs = r->lastWatchedMs + 1;
+  }
+  if (mudou) gravarSoltando(0);
+  else DESTRANCAR();
+  return mudou;
+}
+
 void prog_remover(const char *chave) {
   int i;
   if (!chave || !*chave) return;

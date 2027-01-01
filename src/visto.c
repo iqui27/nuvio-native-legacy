@@ -147,6 +147,9 @@ typedef struct {
   NvPerfilSessao sessao; TraktDestino trakt; SimklDestino simkl;
 } Envio;
 
+static void (*aoEnviar)(void);
+void visto_ao_enviar(void (*fn)(void)) { aoEnviar = fn; }
+
 static void *fio(void *u) {
   Envio *e = (Envio *)u;
   // The UI/journal already received the gesture before this worker started.
@@ -194,6 +197,7 @@ static void *fio(void *u) {
   if (e->titulo && enviados) contapend_reenviar_overrides(e->imdb, e->ms);
   nv_perfil_sessao_destravar();
   if (e->destinos & VISTO_CONTA) contapend_enviar(); // each journal record owns its account/profile
+  if ((enviados || (e->destinos & VISTO_CONTA)) && aoEnviar) aoEnviar();
   memset(e, 0, sizeof *e);
   free(e);
   return NULL;

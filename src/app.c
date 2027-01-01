@@ -7609,6 +7609,17 @@ static void dicaComparar(const char *imdb) {
   }
 }
 
+// Marked as watched or not: its saved position says so too (prog_gesto).
+static void gestoVisto(const char *imdb, const VistoPar *pares, int n, int visto) {
+  vistonao_gesto(imdb, pares, n, visto);
+  if (prog_gesto(imdb, pares, n, visto, ajustes_cw_concluido())) sync_sujar_progresso();
+}
+// The whole show: also the episodes its page has not loaded (vistoep_titulo_gesto).
+static void gestoSerie(const char *imdb, const char *tipo, const VistoPar *pares, int n, int visto) {
+  (void)tipo; (void)n;
+  if (!pares && prog_gesto(imdb, NULL, 0, visto, ajustes_cw_concluido())) sync_sujar_progresso();
+}
+
 int app_iniciar(const char *dirArte) {
   juntosui_arte(dirArte);
   aioui_arte(dirArte);
@@ -7684,7 +7695,9 @@ int app_iniciar(const char *dirArte) {
   // DESMARCAR GANHA (vistonao.h): o que a pessoa desmarcou nesta TV fica
   // guardado por perfil e barra o "visto" de qualquer fonte (Trakt, conta,
   // jornal) que nao seja mais novo que o gesto. Antes da primeira leitura.
-  vistoep_lapides(vistonao_barra, vistonao_gesto);
+  vistoep_lapides(vistonao_barra, gestoVisto);
+  visto_ao_marcar(gestoSerie);
+  visto_ao_enviar(desc_refazer_continuar);   // once the services know, not at the next refresh
   // E o "a seguir" do Continuar assistindo recua para o primeiro desmarcado.
   desc_lapides_primeira(vistonao_primeira);
   // AS LISTAS FIXADAS, PELO MESMO MOTIVO E ANTES DA PRIMEIRA HOME. Uma lista do

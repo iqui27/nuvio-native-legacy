@@ -196,7 +196,8 @@ static void confere(const char *o_que, int ok) {
   printf("  %-72s %s\n", o_que, ok ? "ok" : "FALHOU");
   if (!ok) falhas++;
 }
-static long long relogioProg(void) { return 1000000; }
+static long long relogioP = 1000000;
+static long long relogioProg(void) { return relogioP; }
 
 // Desmarca T2E<de>..T2E<ate> da Silo AGORA (relogio da desmarcacao = relogioNao).
 static void desmarcar(int de, int ate) {
@@ -280,6 +281,73 @@ int main(void) {
   limpar(); desmarcar(7, 10);
   skId = SILO ":3:1"; skMs = relogioNao + 3600LL * 1000;
   confere("simkl: visto remoto mais novo -> nao ajusta", eh(primeiro(), 3, 1));
+
+  // Finished HERE, then marked as not watched: the saved 100% kept the show out of
+  // the row, and put the finished episode back on its card.
+  limpar();
+  relogioP = relogioNao - DIA;
+  prog_gravar_local(SILO, 2, 10, 2998, 3000, 1);
+  skId = SILO ":2:10"; skMs = relogioP - DIA;
+  confere("simkl: T2E10 terminado aqui -> fora da fileira", primeiro() == NULL);
+  { VistoPar p = { 2, 10 };
+    desmarcar(10, 10);
+    prog_gesto(SILO, &p, 1, 0, 90); }
+  c = primeiro();
+  confere("simkl: T2E10 desmarcado -> volta como 'a seguir'", eh(c, 2, 10));
+  { CatItem um = c ? *c : (CatItem){0};
+    cat_definir_tudo(&um, 1, NULL, 0);
+    confere("simkl: e o card publicado continua no comeco", eh((CatItem *)cat_item(0), 2, 10)); }
+  prog_remover(SILO "_s2e10");
+  // T2E8 to E10 finished here, then E9 marked as not watched, or E9 and E10: E9 is
+  // next, in the row and on the published card, whatever the service answers. Not
+  // tried: Simkl naming E10 while E10 is finished here later (it has not heard of it).
+  for (int k = 0; k < 24; k++) {
+    int dois = k & 1, antes = k & 2, remoto = k >> 2;   // E9, E10, E11; the account from 3 on
+    if (!dois && !antes && remoto == 1) continue;
+    char o[96];
+    limpar();
+    relogioP = relogioNao - DIA;
+    for (int e = 8; e <= 10; e++) { relogioP += 60000; prog_gravar_local(SILO, 2, e, 2998, 3000, 1); }
+    simklAtivoTeste = remoto < 3; fonteTeste = remoto < 3 ? 3 : 1;
+    skMs = ctMs = relogioP + (antes ? 5000 : -5000);
+    snprintf(o, sizeof o, SILO ":2:%d", 9 + remoto % 3);
+    if (remoto < 3) skId = o; else { ctId = SILO; ctT = 2; ctE = 9 + remoto % 3; }
+    VistoPar p[] = { {2, 9}, {2, 10} };
+    desmarcar(9, 9 + dois);
+    prog_gesto(SILO, p, 1 + dois, 0, 90);
+    c = primeiro();
+    CatItem um = c ? *c : (CatItem){0};
+    cat_definir_tudo(&um, 1, NULL, 0);
+    char q[120];
+    snprintf(q, sizeof q, "%s T2E%d, %s: T2E9%s desmarcado -> T2E9", remoto < 3 ? "simkl" : "conta", 9 + remoto % 3,
+             antes ? "remoto mais novo" : "daqui mais novo", dois ? "-10" : "");
+    confere(q, eh(c, 2, 9) && eh((CatItem *)cat_item(0), 2, 9));
+    for (int e = 8; e <= 10; e++) { char ch[40]; snprintf(ch, sizeof ch, SILO "_s2e%d", e); prog_remover(ch); }
+  }
+  // Marked again after that: the next one, as if nothing had happened.
+  for (int k = 0; k < 8; k++) {
+    int so10 = k & 1, conta = k & 2, antes = k & 4;
+    limpar();
+    relogioP = relogioNao - DIA;
+    for (int e = 8; e <= 10; e++) { relogioP += 60000; prog_gravar_local(SILO, 2, e, 2998, 3000, 1); }
+    simklAtivoTeste = !conta; fonteTeste = conta ? 1 : 3;
+    skMs = ctMs = relogioP + (antes ? 5000 : -5000);
+    if (conta) { ctId = SILO; ctT = 2; ctE = 11; } else skId = SILO ":2:11";
+    VistoPar p = { 2, (short)(so10 ? 10 : 9) };
+    desmarcar(p.episodio, p.episodio);
+    prog_gesto(SILO, &p, 1, 0, 90);
+    vistonao_gesto(SILO, &p, 1, 1);
+    prog_gesto(SILO, &p, 1, 1, 90);
+    c = primeiro();
+    CatItem um = c ? *c : (CatItem){0};
+    cat_definir_tudo(&um, 1, NULL, 0);
+    char q[120];
+    snprintf(q, sizeof q, "%s: T2E%d marcado de novo, %s -> T2E11", conta ? "conta" : "simkl", p.episodio, antes ? "remoto mais novo" : "daqui mais novo");
+    confere(q, eh(c, 2, 11) && eh((CatItem *)cat_item(0), 2, 11));
+    for (int e = 8; e <= 10; e++) { char ch[40]; snprintf(ch, sizeof ch, SILO "_s2e%d", e); prog_remover(ch); }
+  }
+  fonteTeste = 3; simklAtivoTeste = 1;
+  relogioP = 1000000;
 
   // ---------------- CONTA NUVIO ----------------
   fonteTeste = 1; simklAtivoTeste = 0; traktAtivoTeste = 0;;

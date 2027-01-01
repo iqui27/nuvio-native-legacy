@@ -59,6 +59,9 @@ int visto_episodios_ja(const char *imdb, const char *tipo, const VistoPar *pares
 typedef void (*VistoOuvinte)(const char *imdb, const char *tipo,
                              const VistoPar *pares, int n, int visto);
 void visto_ao_marcar(VistoOuvinte fn);
+// Called once the gesture went out (a service took it, or the account was asked), in
+// the thread that sent it.
+void visto_ao_enviar(void (*fn)(void));
 
 // Whole title (movie or series), persisted before dispatch to every destination.
 // `temporadas` (numeros) so importa para desmarcar serie no Simkl.
