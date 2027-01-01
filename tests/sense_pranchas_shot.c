@@ -441,7 +441,7 @@ int main(int argc, char **argv) {
     foto(N[v], v == 2 ? "Fixe este mix" : "Crie um mix para hoje", "20:14", v == 0 || v == 3 ? T_MIX_CARD : v == 1 ? T_MIX_SORTEAR : T_MIX_DESFAZER, v == 0 || v == 3 ? 0 : -1);
   }
   nova(0); B->tipo = SENSE_B_TITULOS; E.janela = 110; FALA("3 filmes que terminam até 23h30"); CAB(R.fala);
-  CORPO("Se começar às 21h40, você tem 110 minutos. As barras mostram a duração de cada filme.");
+  CORPO("Se começar às 21h40, você tem 110 minutos. As barras mostram quanto falta de cada filme.");
   tit(B, "HIAFt", 0, "Talk to Me", "95 min · termina às 23h15"); tit(B, "HIAFt", 1, "Reservoir Dogs", "99 min · termina às 23h19");
   tit(B, "HIAFt", 2, "Past Lives", "106 min · termina às 23h26"); tit(B, "HIAFt", 3, "Ruptura · T2 E5", "Sem duração");
   sug("Só filmes"); sug("Até meia-noite");
