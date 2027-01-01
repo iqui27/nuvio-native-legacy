@@ -457,7 +457,8 @@ static float tx(TxtEstilo e, const char *s, unsigned tok, float x, float y, floa
 static float txFoco(TxtEstilo e, const char *s, float f, float forca, float x, float y, float max, float a);
 static void folha(GfxRect r, float a);
 static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a);
-static void cabecalhoDir(const char *titulo, float a);
+static float folhaEntra(float e);
+static void cabecalhoDir(const char *titulo, float a, float k);
 #include "canaljogo.inc"
 int canallista_evento(const SDL_Event *e) {
   SDL_Keycode k;
@@ -844,13 +845,16 @@ static void quando(char *b, size_t n, time_t t) {
   else if (d < 172800) snprintf(b, n, "%s", i18n("ontem"));
   else snprintf(b, n, i18n("há %d dias"), (int)(d / 86400));
 }
-static void cabecalhoDir(const char *titulo, float a) {
+// Folhas que crescem da capsula do relogio: o conteudo entra nos ultimos 40%
+// (docs/ui-direto/MOVIMENTO.md, regra 6). Antes disso a caixa ainda o cortaria.
+static float folhaEntra(float e) { return anim_clamp((e - 0.6f) / 0.4f, 0.0f, 1.0f); }
+static void cabecalhoDir(const char *titulo, float a, float k) {
   char h[16];
   float x, dx = CL_DX;
   plrilha_hora_atual(h, sizeof h);
   x = rel_desenhar(1872.0f + dx - REL_PAD, REL_YC, h, a);
-  tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a);
-  gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
+  tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a * k);   // a hora fica: e a capsula
+  gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a * k);
 }
 static void linhaDir(int k, float f, const GuiaListaCanal *c, const char *icone, const char *t1, const char *t2, int pino, float a) {
   float y = 115.0f + 92.0f * (float)k, k1 = tomFoco(f);
@@ -879,18 +883,22 @@ static void direitaDesenhar(int m, float a) {
     gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
     folha(r, 1.0f - (1.0f - e) * (1.0f - e));
     gfx_recorte(r.x, r.y, r.w, r.h); }
+  float og = gfx_opacidade_grupo, k = folhaEntra(e);
   if (m == M_OPCOES) {
     if (guia_lista_canal(rec[focoRec], &c)) {
       int fixo = guia_recente_fixo(c.id);
-      cabecalhoDir(c.nome, e);
+      cabecalhoDir(c.nome, e, k);
+      gfx_opacidade_grupo = og * k;
       linhaDir(0, foco_vivo(&donoOpc, 0, focoOpc == 0), NULL, fixo ? "aj_pin-off" : "aj_pin", fixo ? i18n("Tirar do topo") : i18n("Fixar no topo"),
                fixo ? i18n("Volta para a ordem dos recentes") : i18n("Fica sempre no começo dos recentes. Até três canais"), 0, e);
       linhaDir(1, foco_vivo(&donoOpc, 1, focoOpc == 1), NULL, "aj_minus", i18n("Tirar da lista"), i18n("Volta quando você assistir de novo"), 0, e);
     }
     gfx_sem_recorte();
+    gfx_opacidade_grupo = og;
     return;
   }
-  cabecalhoDir(i18n("Recentes"), e);
+  cabecalhoDir(i18n("Recentes"), e, k);
+  gfx_opacidade_grupo = og * k;
   for (i = 0; i < nRec; i++) {
     EpgProg p;
     char q[48], s[200];
@@ -912,6 +920,7 @@ static void direitaDesenhar(int m, float a) {
     ponteiro_alvo(1264.0f + CL_DX, 218.0f, 200.0f, 56.0f, NULL, ativarRec, 0, 0);
   }
   gfx_sem_recorte();
+  gfx_opacidade_grupo = og;
 }
 static char donoPin;   // teclas, duracao e acoes do PIN acendem no lugar
 static void pinTecla(int i, GfxRect r, const char *icone, const char *s, int corpo, float a) {
@@ -937,7 +946,9 @@ static void pinDesenhar(float a) {
     r = (GfxRect){ 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, 716.0f, e) }; }
   folha(r, 1.0f - (1.0f - e) * (1.0f - e));
   gfx_recorte(r.x, r.y, r.w, r.h);
-  cabecalhoDir(i18n("PIN do perfil"), e);
+  float og = gfx_opacidade_grupo, ke = folhaEntra(e);
+  cabecalhoDir(i18n("PIN do perfil"), e, ke);
+  gfx_opacidade_grupo = og * ke;
   snprintf(s, sizeof s, i18n("Liberar %s"), c.nome);
   tx(txt_papel_vod(28, 700), s, NV_C_TEXT_PRIMARY, 1260.0f + CL_DX, 120.0f, 584.0f, e);
   tx(txt_papel_vod(21, 400), pinErro == 1 ? i18n("PIN incorreto") : pinErro ? i18n("Não foi possível verificar o PIN")
@@ -972,6 +983,7 @@ static void pinDesenhar(float a) {
     pinTecla(PIN_CONFIRMAR, q1, "aj_check", ok, 22, e); pinAlvo(PIN_CONFIRMAR, q1);
     pinTecla(14, q2, "aj_x", nao, 22, e); pinAlvo(14, q2); }
   gfx_sem_recorte();
+  gfx_opacidade_grupo = og;
 }
 // O-19: numero, nome e programa no canto de baixo.
 static void faixaDesenhar(float a) {
