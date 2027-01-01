@@ -486,11 +486,22 @@ static void gv_vit_do_canal(const char *s){
     snprintf(t,sizeof t,i18n("A seguir às %s · %s"),h1,n.titulo);gd_tx(GD_PAPEL(20,500),t,NV_C_GLASS_FG_88,128+GV_VX,640+GV_VY,940);}
 }
 /* Mini Guia: a grade de verdade, em quatro canais, sobre o video. */
+/* Texto de uma celula da miniatura (54 px de altura): em duas linhas quando nao
+ * cabe numa, em vez de «Flamengo ×…». */
+static void gv_mini_tx(TxtEstilo e,const char *s,unsigned cor,float x,float y,float w){
+  size_t q=gd_quebra(e,s,w);
+  if(!q){gd_tx(e,s,cor,x,y+16,w);return;}
+  char l[256];snprintf(l,sizeof l,"%.*s",(int)q,s);gd_tx(e,l,cor,x,y+6,w);
+  s+=q;while(*s==' ')s++;gd_tx(e,s,cor,x,y+28,w);
+}
 static void gv_vit_mini(void){
   GfxRect q=GV_VIT;GVCh *c=gd_canal_heroi();EpgProg p;time_t now=time(NULL);
   int viva=guia_preview_no_ar()||gd_video_fixture;
   if(!viva)gv_cartao(q);
   gv_sombra_base(q);
+  /* Sem video, o alto do cartao diz de que canal e o programa. */
+  if(c&&!viva){char nb[160];gv_marca(c->logo,c->nome,128+GV_VX,222+GV_VY,64);
+    gd_tx(GD_PAPEL(22,600),gv_nome_disp(c,nb,sizeof nb),NV_C_GLASS_FG_88,208+GV_VX,240+GV_VY,880);}
   if(c&&guia_programa_agora(c->id,now,&p)&&p.titulo){
     gd_tx(GD_PAPEL(34,700),p.titulo,NV_C_TEXT_PRIMARY,128+GV_VX,326+GV_VY,900);
     gd_cor((GfxRect){128+GV_VX,380+GV_VY,180,4},2,NV_C_GLASS_SEG_ON,1);
@@ -509,11 +520,11 @@ static void gv_vit_mini(void){
   for(int r=0;r<4&&i0+r<gv_n;r++){
     GVCh *g=&gv_ch[i0+r];char nb[160];EpgProg ps[3];float y=448+GV_VY+62.0f*r;
     int n=guia_programas(g->id,now,ps,3),foco=i0+r==gv_lin-gv_off;
-    gd_tx(GD_PAPEL(17,600),gv_nome_disp(g,nb,sizeof nb),NV_C_GLASS_FG,154+GV_VX,y+16,136);
+    gv_mini_tx(GD_PAPEL(17,600),gv_nome_disp(g,nb,sizeof nb),NV_C_GLASS_FG,154+GV_VX,y,136);
     for(int k=0;k<3;k++){
       int f=foco&&!k;GfxRect b={cx[k]+GV_VX,y,cw[k],54};
       gd_cor(b,10,f?GD_PAPEL_COR:NV_C_GLASS_SEG,1);
-      if(k<n||!k)gd_tx(GD_PAPEL(17,f?600:500),k<n&&ps[k].titulo?ps[k].titulo:i18n("Sem programação"),f?NV_C_HOME21_C_0B0D10:NV_C_GLASS_FG,b.x+14,y+16,b.w-26);
+      if(k<n||!k)gv_mini_tx(GD_PAPEL(17,f?600:500),k<n&&ps[k].titulo?ps[k].titulo:i18n("Sem programação"),f?NV_C_HOME21_C_0B0D10:NV_C_GLASS_FG,b.x+14,y,b.w-26);
     }
   }
 }
