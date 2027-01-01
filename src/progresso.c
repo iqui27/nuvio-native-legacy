@@ -642,7 +642,7 @@ static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
 // ficaria presa fora da fileira para sempre.
 #define ARQ_OCULTO "cwoculto.txt"
 #define OCULTOS_MAX 64
-static struct { int perfil; char obra[48]; long long ms; } ocultos[OCULTOS_MAX];
+static struct { int perfil; char obra[48]; long long ms; int inteiro; } ocultos[OCULTOS_MAX];
 static int nOcultos, ocultosCarregado;
 
 static void ocultosCarregar(void) {
@@ -654,11 +654,13 @@ static void ocultosCarregar(void) {
   if (!buf) return;
   for (linha = strtok_r(buf, "\n", &ctx); linha && nOcultos < OCULTOS_MAX;
        linha = strtok_r(NULL, "\n", &ctx)) {
-    int perfil = 0, n = 0; long long ms = 0; char obra[48];
+    int perfil = 0, n = 0, inteiro = 0; long long ms = 0; char obra[48];
     if (sscanf(linha, "%d\t%47[^\t]\t%lld%n", &perfil, obra, &ms, &n) < 3) continue;
+    sscanf(linha + n, "\t%d", &inteiro);
     ocultos[nOcultos].perfil = perfil;
     snprintf(ocultos[nOcultos].obra, sizeof ocultos[nOcultos].obra, "%s", obra);
     ocultos[nOcultos].ms = ms;
+    ocultos[nOcultos].inteiro = inteiro;
     nOcultos++;
   }
   free(buf);
@@ -670,7 +672,8 @@ static void ocultosGravar(void) {
   if (!buf) return;
   p = buf; *p = 0;
   for (i = 0; i < nOcultos; i++)
-    p += sprintf(p, "%d\t%s\t%lld\n", ocultos[i].perfil, ocultos[i].obra, ocultos[i].ms);
+    p += sprintf(p, "%d\t%s\t%lld%s\n", ocultos[i].perfil, ocultos[i].obra, ocultos[i].ms,
+                 ocultos[i].inteiro ? "\t1" : "");
   dados_gravar(ARQ_OCULTO, buf);
   free(buf);
 }
@@ -682,13 +685,16 @@ static int ocultoIndice(int perfil, const char *obra) {
   return -1;
 }
 // Older versions saved the first 23 characters of an ID (a Jellyfin one has 44): such
-// an entry still hides its title. Hiding it again adds the whole ID.
+// an entry still hides its title. Hiding it again adds the whole ID. `inteiro`: saved
+// whole, so it is no other title's beginning.
 #define OCULTO_VELHO 23
 static int ocultoIndiceVelho(int perfil, const char *obra) {
   char velho[OCULTO_VELHO + 1];
+  int i;
   if (strlen(obra) <= OCULTO_VELHO) return -1;
   snprintf(velho, sizeof velho, "%.*s", OCULTO_VELHO, obra);
-  return ocultoIndice(perfil, velho);
+  i = ocultoIndice(perfil, velho);
+  return i >= 0 && !ocultos[i].inteiro ? i : -1;
 }
 
 void prog_ocultar_continuar(const char *imdb) {
@@ -708,6 +714,7 @@ void prog_ocultar_continuar(const char *imdb) {
   ocultos[i].perfil = perfil;
   snprintf(ocultos[i].obra, sizeof ocultos[i].obra, "%s", obra);
   ocultos[i].ms = agora;
+  ocultos[i].inteiro = 1;
   subirRevisao();
   ocultosGravar();
   DESTRANCAR();
