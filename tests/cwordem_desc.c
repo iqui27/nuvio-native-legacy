@@ -170,9 +170,13 @@ char *rede_baixar_com(const char *u, int t, const char *const *c) {
   (void)c; return rede_baixar(u, t); }
 char *rede_baixar_st(const char *u, int t, const char *const *c, int *status) {
   (void)c; if (status) *status = 200; return rede_baixar(u, t); }
-// Fixture sem maratonas: os dubles cobrem os pontos de rewatch.c.
-int rewatch_n_ativas(void) { return 0; }
-int rewatch_ativa_n(int i, char *imdb, size_t tam) { (void)i; (void)imdb; (void)tam; return 0; }
+// Sem maratonas, salvo `revendo`: os dubles cobrem os pontos de rewatch.c.
+static const char *revendo;
+int rewatch_n_ativas(void) { return revendo ? 1 : 0; }
+int rewatch_ativa_n(int i, char *imdb, size_t tam) {
+  if (i || !revendo) return 0;
+  snprintf(imdb, tam, "%s", revendo); return 1;
+}
 int rewatch_parcial_de(const char *imdb, int *t, int *e, int *pct) {
   (void)imdb; (void)t; (void)e; (void)pct; return 0; }
 int rewatch_alvo(const char *imdb, const CatEp *eps, int n, int *t, int *e, int *pct) {
@@ -739,6 +743,20 @@ int main(void) {
     assert(!strcmp(lote[0].imdb, "tt9000") && !strcmp(lote[29].imdb, "tt9029"));
     puts("ok  teto 40: 30 itens de progresso entregam 30 cards (#205)");
     nTabela = 0; tabela = FALSO; fonteTeste = 0; }
+  // A rewatch of a title that is in no catalog row (the app was restarted): the
+  // card still has its artwork. An id without public artwork stays as it was.
+  { static CatItem lote[CONT_MAX];
+    assert(cat_indice_titulo("tt8800001", -1) < 0);
+    revendo = "tt8800001";
+    int nc = montarContinuar(lote, CONT_MAX);
+    assert(nc >= 1 && lote[nc - 1].rewatch && !strcmp(lote[nc - 1].imdb, "tt8800001"));
+    assert(strstr(lote[nc - 1].poster, "/poster/medium/tt8800001/"));
+    assert(strstr(lote[nc - 1].backdrop, "/background/medium/tt8800001/"));
+    revendo = "kitsu:88001";
+    nc = montarContinuar(lote, CONT_MAX);
+    assert(nc >= 1 && lote[nc - 1].rewatch && !lote[nc - 1].poster[0]);
+    revendo = NULL;
+    puts("ok  rewatch of a title outside the catalog keeps its artwork"); }
   puts("cwordem_desc: tudo ok");
   return 0;
 }

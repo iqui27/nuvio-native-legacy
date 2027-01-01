@@ -60,6 +60,7 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "perfis.h"
 #include "perfisessao.h"
 #include "artereserva.h"
+#include "artemetahub.h"
 #include "artefontes.h"
 #include "posterprov.h"
 #include "layout.h"
@@ -4472,6 +4473,9 @@ static int montarContinuar(CatItem *saida, int max) {
       if (!rewatch_parcial_de(id,&t,&e,&p)) { t=1; e=1; }
     }
     snprintf(c->imdb,sizeof c->imdb,"%s",id);
+    // After a restart the title may be in no catalog row: the card is built from
+    // the id alone, and the Library shows this copy too. Give it its artwork.
+    arte_metahub_preencher(c);
     c->rewatch=1; c->temporada=t; c->episodio=e; c->progresso=p;
     c->restanteMin=0; c->nomeEpisodio[0]=0;
     nJ++;
