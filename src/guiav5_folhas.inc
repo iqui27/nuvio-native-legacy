@@ -678,10 +678,12 @@ static void gv_vit_texto_canal(const char *s,char *tit,size_t nt,char *exp,size_
 static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne);
 static void gv_vit_arquivo(char *tit,size_t nt,char *exp,size_t ne);
 static void gv_vit_gravar(char *tit,size_t nt,char *exp,size_t ne),gv_vit_regras(char *tit,size_t nt,char *exp,size_t ne);
-static void gd_vitrine(const char *s,float k){
+static void gd_vitrine(const char *s,float k,int sai){
   static char ult[2][2][260];static int q;static GDTroca troca;static unsigned visto;
   char tit[260]="",exp[260]="";
-  float a=anim_clamp((k-.35f)/.65f,0,1),og=gfx_opacidade_grupo;
+  /* Saindo, o cartao apaga nos primeiros 70 ms, antes de a grade acender por
+   * baixo: dois textos nao ficam a meio tom (MOVIMENTO 5). */
+  float a=sai?anim_clamp((k-.6f)/.4f,0,1):anim_clamp((k-.35f)/.65f,0,1),og=gfx_opacidade_grupo;
   if(a<=.004f)return;
   int reg=gv_reg;gv_reg=0;gfx_opacidade_grupo=og*anim_suave(a);
   if(!strcmp(s,"epg-saude"))gv_vit_cobertura(tit,sizeof tit,exp,sizeof exp);
@@ -707,4 +709,4 @@ static void gd_vitrine(const char *s,float k){
   }
   gfx_opacidade_grupo=og;gv_reg=reg;
 }
-static void gd_vitrine_sai(void){gd_vitrine(screen,gd_vit_k);}
+static void gd_vitrine_sai(void){gd_vitrine(screen,gd_vit_k,1);}
