@@ -2096,9 +2096,10 @@ static void gd_ilha_sync_est(void){
     double atraso=fmin(30.0,gd_ilha_est.dur_ms*.2);
     gd_ilha_k=(float)(gd_ilha_est.origem_frac*f05_ilha_fechar_restante(fmax(0.0,gd_ilha_est.t_ms-atraso),gd_ilha_est.dur_ms-atraso));
   }
-  /* O texto ja nasce no lugar final: antes de a caixa o cobrir ele saia cortado
-   * pela esquerda («pcoes do Guia»). */
-  if(!gd_ilha_est.reduzido)gd_ilha_a*=anim_clamp((gd_ilha_k-.92f)/.06f,0,1);
+  /* Nas folhas o texto ja nasce no lugar final: antes de a caixa o cobrir ele
+   * saia cortado pela esquerda («pcoes do Guia»). A de numero anda junto da
+   * borda (gd_ircanal) e acende desde o comeco. */
+  if(!gd_ilha_est.reduzido&&strcmp(screen,"numero"))gd_ilha_a*=anim_clamp((gd_ilha_k-.92f)/.06f,0,1);
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
@@ -2370,7 +2371,7 @@ static void gd_ircanal(void){
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*gd_ilha_a;
   GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
   const char *id=NULL,*nome=NULL;int alvoi=gv_numero_alvo(&id,&nome);
-  float x=alvo.x+16;
+  float x=r.x+16;   /* o conteudo acompanha a borda que cresce: nunca sai cortado */
   gd_cor((GfxRect){x,40,48,48},24,alvoi>=0?NV_C_EO_TEXT:NV_C_GLASS_SEG,1);
   if(alvoi>=0){const char *logo=NULL;guia_canal_campos(alvoi,NULL,NULL,&logo,NULL,NULL);
     if(logo&&logo[0]&&tex_obter_larg(logo,77))guia_logo_placa(logo,nome,(GfxRect){x,40,48,48},24,.66f,0,1);
@@ -2396,7 +2397,7 @@ static void gd_ircanal(void){
   /* Fio: 460 px a partir de x+40, esvazia em 2 s desde o ultimo digito. */
   float resta=1;
   if(gv_numero_desde){Uint32 agora=SDL_GetTicks(),el=agora>gv_numero_desde?agora-gv_numero_desde:0;resta=(float)(1.0-f05_sat((double)el/(double)GD_IRCANAL_MS));}
-  GfxRect fio={alvo.x+40,alvo.y+70,alvo.w-80,2};
+  GfxRect fio={r.x+40,alvo.y+70,r.w-80,2};
   gd_cor(fio,1,NV_C_GLASS_SEG,1);
   gd_cor((GfxRect){fio.x,fio.y,fio.w*resta,2},1,NV_C_GLASS_FG_88,1);
   gfx_recorte_voltar(clip);
