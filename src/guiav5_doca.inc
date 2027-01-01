@@ -1253,7 +1253,9 @@ static void gd_regua(GfxRect d,float ry){
   {/* Parado com o instante antes da janela, o rotulo sai inteiro: nada fica a meio tom. */
     static float dentro=-1;static unsigned visto;
     float alvo=nx+16>=gx-1;
-    dentro=dentro<0||g5_quadro_seq-visto>2?alvo:anim_rampa(dentro,alvo,gv_dt,120);visto=g5_quadro_seq;
+    if(dentro<0||g5_quadro_seq-visto>2)dentro=alvo;
+    else if(g5_quadro_seq!=visto)dentro=anim_rampa(dentro,alvo,gv_dt,120);   /* a regua que sai desenha no mesmo quadro */
+    visto=g5_quadro_seq;
     na=fminf(na,dentro);
   }
   float og=gfx_opacidade_grupo;
