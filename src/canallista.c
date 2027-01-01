@@ -457,7 +457,7 @@ static float tx(TxtEstilo e, const char *s, unsigned tok, float x, float y, floa
 static float txFoco(TxtEstilo e, const char *s, float f, float forca, float x, float y, float max, float a);
 static void folha(GfxRect r, float a);
 static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a);
-static float folhaEntra(float e);
+static float folhaEntra(float a);
 static void cabecalhoDir(const char *titulo, float a, float k);
 #include "canaljogo.inc"
 int canallista_evento(const SDL_Event *e) {
@@ -650,7 +650,9 @@ static void folha(GfxRect r, float a) {
   const float p[2] = { 0.0f, 1.0f };
   const unsigned k = (unsigned)((ajustes_vidro() ? 0.97f : 1.0f) * a * 255.0f + 0.5f);
   const unsigned c[2] = { (NV_C_HOME21_C_1B2029 & ~255u) | k, (NV_C_GLASS_TINTA & ~255u) | k };
-  gfx_rect((GfxRect){ r.x - 30.0f, r.y - 10.0f, r.w + 60.0f, r.h + 60.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.4f * a);
+  // A sombra so pesa quando a folha ja e quase opaca: por baixo de uma folha
+  // translucida ela aparecia como mancha no meio da caixa.
+  gfx_rect((GfxRect){ r.x - 30.0f, r.y - 10.0f, r.w + 60.0f, r.h + 60.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.4f * a * a * a);
   gfx_degrade(r, 36.0f, 0, 2, p, c);
 }
 static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a) {
@@ -846,8 +848,9 @@ static void quando(char *b, size_t n, time_t t) {
   else snprintf(b, n, i18n("há %d dias"), (int)(d / 86400));
 }
 // Folhas que crescem da capsula do relogio: o conteudo entra nos ultimos 40%
-// (docs/ui-direto/MOVIMENTO.md, regra 6). Antes disso a caixa ainda o cortaria.
-static float folhaEntra(float e) { return anim_clamp((e - 0.6f) / 0.4f, 0.0f, 1.0f); }
+// do tempo (docs/ui-direto/MOVIMENTO.md, regra 6), com a caixa ja no tamanho.
+// Fechando, sai primeiro e a caixa encolhe vazia.
+static float folhaEntra(float a) { return anim_clamp((a - 0.6f) / 0.4f, 0.0f, 1.0f); }
 static void cabecalhoDir(const char *titulo, float a, float k) {
   char h[16];
   float x, dx = CL_DX;
@@ -883,7 +886,7 @@ static void direitaDesenhar(int m, float a) {
     gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
     folha(r, 1.0f - (1.0f - e) * (1.0f - e));
     gfx_recorte(r.x, r.y, r.w, r.h); }
-  float og = gfx_opacidade_grupo, k = folhaEntra(e);
+  float og = gfx_opacidade_grupo, k = folhaEntra(a);
   if (m == M_OPCOES) {
     if (guia_lista_canal(rec[focoRec], &c)) {
       int fixo = guia_recente_fixo(c.id);
@@ -946,7 +949,7 @@ static void pinDesenhar(float a) {
     r = (GfxRect){ 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, 716.0f, e) }; }
   folha(r, 1.0f - (1.0f - e) * (1.0f - e));
   gfx_recorte(r.x, r.y, r.w, r.h);
-  float og = gfx_opacidade_grupo, ke = folhaEntra(e);
+  float og = gfx_opacidade_grupo, ke = folhaEntra(a);
   cabecalhoDir(i18n("PIN do perfil"), e, ke);
   gfx_opacidade_grupo = og * ke;
   snprintf(s, sizeof s, i18n("Liberar %s"), c.nome);

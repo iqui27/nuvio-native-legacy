@@ -361,7 +361,7 @@ static void jgGolDesenhar(void) {
   GfxRect r = { x, 31.0f, w, h };
   folha(r, fminf(1.0f, a * 3.0f)); gfx_recorte(r.x, r.y, r.w, r.h);
   float og = gfx_opacidade_grupo;
-  gfx_opacidade_grupo = og * folhaEntra(e);
+  gfx_opacidade_grupo = og * folhaEntra(a);
   jgEscudo(q, 1256.0f + CL_DX, 57.0f, 60.0f, e);
   dir = 1848.0f + CL_DX;
   if (temCanal) {
@@ -557,7 +557,7 @@ static void jogoDesenhar(float a) {
     if (jgEv.estado == 0 || jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", A->sigla, B->sigla);
     else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", A->sigla, A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0", B->sigla);
   }
-  float og = gfx_opacidade_grupo, ke = folhaEntra(e);
+  float og = gfx_opacidade_grupo, ke = folhaEntra(a);
   cabecalhoDir(t, e, ke);
   gfx_opacidade_grupo = og * ke;
   { float x = JG_X;
@@ -675,7 +675,7 @@ static void juntosDesenhar(float a) {
     tx(txt_papel_vod(24, 400), i18n(jtFoco == JT_TROCAR ? "Quando um time seu marcar, a TV troca 2 segundos depois do aviso. Segurar OK volta." : "Fique em um e deixe a TV avisar, ou trocar, quando sair gol nos outros."), NV_C_GLASS_FG_88, 96.0f, 829.0f, 1080.0f, e); }
   { float w = anim_mistura(REL_W, 640.0f, e), h = anim_mistura(REL_H, 455.0f, e); GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, h };
     folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h); }
-  float og = gfx_opacidade_grupo, ke = folhaEntra(e);
+  float og = gfx_opacidade_grupo, ke = folhaEntra(a);
   cabecalhoDir(i18n("Jogos ao vivo"), e, ke);
   gfx_opacidade_grupo = og * ke;
   tx(txt_papel_vod(17, 600), i18n("Quando sair gol nos outros"), NV_C_GLASS_FG_66, JG_X, 118.0f, JG_W, e);
