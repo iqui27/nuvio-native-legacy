@@ -1417,12 +1417,16 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     if(!some&&f<=0&&gd_cel_parada(d,p)<24&&(gd_px(d,p->ini)<gx||gd_px(d,p->fim)>ge))lasca=anim_clamp((r-l-24)/24,0,1);
     if(lasca<=0)continue;
     resto*=lasca;
-    /* Fora da TV, um programa cortado pela borda e estreito demais para tres
-     * letras fica so com a caixa: o titulo virava «J…». Some junto com o corte. */
+    /* Fora da TV, um programa cortado pela borda e estreito demais para umas
+     * tres letras fica so com a caixa: o titulo virava «J…». Some com o corte. */
     float sobra=1;
     if(!some&&f<=0){
       float fora=fmaxf(0,gx-gd_px(d,p->ini))+fmaxf(0,gd_px(d,p->fim)-ge-10);
-      sobra=fmaxf(anim_clamp((r-l-76)/8,0,1),1-anim_clamp(fora/16,0,1));
+      sobra=1-anim_clamp(fora/16,0,1);
+      if(sobra<1){
+        float cabe=r-l-40,minimo=fminf(gd_larg(GD_BODYL,p->titulo),56.0f);
+        sobra=fmaxf(sobra,anim_clamp((cabe-minimo)/8,0,1));
+      }
     }
     gd_cor((GfxRect){l,y+(h-hb)*.5f,r-l,hb},14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,(1-f)*(1-faixa)*resto);
     gd_papel_foco(gv_ff_ceder((GfxRect){l,y+(h-hb)*.5f,r-l,hb},f),16,f);
