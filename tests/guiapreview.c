@@ -62,7 +62,7 @@ int main(int argc,char **argv){
   CHECK(helper_pixels==0,"guide has no helper text below tabs");
   /* The live picture is the page background now. Without one the background is
    * the flat page colour: no veil, no light, no picture box. */
-  glClearColor(1,1,1,1);glClear(GL_COLOR_BUFFER_BIT);gd_video();
+  glClearColor(1,1,1,1);glClear(GL_COLOR_BUFFER_BIT);gd_video(NULL);
   const int corners[][2]={{8,8},{1900,8},{960,540},{8,1070},{1900,1070}};
   for(unsigned i=0;i<sizeof corners/sizeof *corners;i++){
     glReadPixels(corners[i][0],1079-corners[i][1],1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
@@ -117,26 +117,48 @@ g5ui_open("grade");quadro();
     int zone=gv_zone;
     if(!strcmp(views[i],"grade"))gv_tfoc=0;
     if(!strcmp(views[i],"cartoes"))gd_cart_lado=1;
-    key(SDLK_LEFT);CHECK(!gv_side_open,"view Left never opens the retired sidebar");
-    if(strcmp(views[i],"esportes-ligas")){CHECK(gv_zone==8,"view Left reaches the category row");
+    key(SDLK_LEFT);    CHECK(!gv_side_open,"view Left never opens the retired sidebar");
+    if(!strcmp(views[i],"grade")){CHECK(gv_zone==8,"view Left reaches the category row");
       key(SDLK_DOWN);CHECK(gv_zone==zone,"category row Down restores the view");}
-    {if(!strcmp(views[i],"grade"))gv_lin=0;if(!strcmp(views[i],"cartoes"))gv_card=gv_lin=0;
+    /* 4b4a1f60b redesenhou a aba Cartoes como o proprio navegador de
+     * categorias (sanfona + grade 2x3): nao existe mais fileira de categorias
+     * (zona 8) nem fileira de favoritos separada nela, entao a esquerda na
+     * borda permanece no conteudo. */
+    if(!strcmp(views[i],"cartoes"))CHECK(gv_zone==6,"cards Left at the edge stays in the content");
+    {if(!strcmp(views[i],"grade"))gv_lin=0;if(!strcmp(views[i],"cartoes")){gd_cart_lin=0;gd_cart_lado=1;}
       if(!strcmp(views[i],"esportes-ligas")){
         /* Modalities, agenda, featured game, page actions, tabs. */
         for(int up=0;up<6&&focus>1105;up++)key(SDLK_UP);
         CHECK(focus==1102,"sports Up reaches top tabs");
         key(SDLK_DOWN);CHECK(focus>=2000,"tabs Down returns to view");
-      }else{
+      }else if(!strcmp(views[i],"grade")){
         /* Vertical chain of G-01: tabs, actions, category row, channels. */
-        key(SDLK_UP);CHECK(gv_zone==1||gv_zone==8,"view Up reaches the favourites and category row");
+        key(SDLK_UP);        CHECK(gv_zone==1||gv_zone==8,"view Up reaches the favourites and category row");
         key(SDLK_UP);CHECK(gv_zone==5&&focus>=1104,"category row Up reaches the page actions");
         key(SDLK_UP);CHECK(gv_zone==5&&focus>=1100&&focus<1104,"page actions Up reaches the top tabs");
         key(SDLK_DOWN);CHECK(gv_zone==5&&focus>=1104,"top tabs Down returns to the page actions");
         key(SDLK_DOWN);CHECK(gv_zone==1||gv_zone==8,"page actions Down returns to the favourites and category row");
         key(SDLK_DOWN);CHECK(gv_zone==zone,"category row Down returns to view");
+      }else{
+        /* Cadeia vertical da aba Cartoes no desenho de 4b4a1f60b: o conteudo e
+         * o proprio navegador de categorias, sem fileiras intermediarias, e a
+         * cadeia vai conteudo <-> acoes da pagina <-> abas. As acoes
+         * (1104-1107) precisam ser alcancaveis por D-pad — 4b4a1f60b as pulou
+         * no gk_seta e o conserto do app vem nesta PR. */
+        key(SDLK_UP);CHECK(gv_zone==5&&focus>=1104,"cards content Up reaches the page actions");
+        key(SDLK_UP);CHECK(gv_zone==5&&focus>=1100&&focus<1104,"cards page actions Up reaches the top tabs");
+        key(SDLK_DOWN);CHECK(gv_zone==5&&focus>=1104,"cards top tabs Down returns to the page actions");
+        key(SDLK_DOWN);CHECK(gv_zone==6,"cards page actions Down returns to the content");
       }}
   }
-  g5ui_open("fontes-gerenciar");quadro();focus=100;key(SDLK_UP);CHECK(nav>=0||(focus>=0&&focus<=10),"Sources Up reaches the header or its actions");
+  /* b14840706 redesenhou Gerenciar fontes como pagina cheia: acima da primeira
+   * fonte so ha o titulo; «Adicionar fonte» e a organizacao ficam ABAIXO da
+   * lista. UP parado na primeira linha e o desenho novo; a conectividade do
+   * controle e para baixo, ate «Adicionar fonte». */
+  g5ui_open("fontes-gerenciar");quadro();focus=100;key(SDLK_UP);
+  CHECK(focus==100,"Sources Up on the first row stays (nothing above in the new design)");
+  {int chegou=0;for(int s=0;s<12&&!chegou;s++){key(SDLK_DOWN);chegou=focus==0;}
+   CHECK(chegou,"Sources Down reaches Adicionar fonte below the list");}
   g5ui_open("grade");g5ui_open("vod-filmes");quadro();key(SDLK_LEFT);key(SDLK_ESCAPE);
   CHECK(!strcmp(screen,"vod-filmes")&&!vod_sidebar,"VOD Back closes sidebar only");
   key(SDLK_ESCAPE);CHECK(!strcmp(screen,"vod-filmes")&&nav==3,"VOD Back reaches tab bar");
