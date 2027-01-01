@@ -496,14 +496,19 @@ static void jgFocarItem(int i, int b) { (void)b; if (modo == M_JOGO && i < jgIte
 static void jgClicar(int i, int b) { jgFocarItem(i, b); if (modo == M_JOGO) jgOk(); }
 // O foco acende no lugar (foco_vivo); cada aba tem o seu conjunto de itens.
 static char donoJgItem[JA_N], donoJgAba, donoJgSel, donoJt;
+static int jgSemAlvo;   // o que sai nao recebe ponteiro nem mexe no foco
+static unsigned jgFicam; static float jgFicamA;   // lances que ficam no mesmo lugar nao piscam
+static void jgAlvo(float x, float y, float w, float h, int i) { if (!jgSemAlvo) ponteiro_alvo(x, y, w, h, jgFocarItem, jgClicar, i, 0); }
+// No que sai, o foco fica como estava e apaga junto com o resto.
+static float jgFocoItem(int i) { return jgSemAlvo ? (float)(jgFoco == i) : foco_vivo(&donoJgItem[jgAba], i, jgFoco == i); }
 static float jgBotao(int i, float x, float y, const char *ic, const char *rot, float a) {
-  float f = foco_vivo(&donoJgItem[jgAba], i, jgFoco == i), t = tomFoco(f);
+  float f = jgFocoItem(i), t = tomFoco(f);
   float w = 40.0f + 30.0f + (float)txt_largura(txt_papel_vod(20, 700), rot);   // a largura nao muda com o foco
   GfxRect r = { x, y, w, 52.0f };
   fundoLinha(r, 26.0f, 0.10f, f, a);
   gfx_icone((GfxRect){ x + 20.0f, y + 16.0f, 20.0f, 20.0f }, ic, t, t, t, a);
   txFoco(txt_papel_vod(20, f > 0.5f ? 700 : 600), rot, f, 0.95f, x + 50.0f, y + 13.0f, w, a);
-  ponteiro_alvo(x, y, w, 52.0f, jgFocarItem, jgClicar, i, 0);
+  jgAlvo(x, y, w, 52.0f, i);
   return w + 10.0f;
 }
 static double jgValor(const char *s) { double v = 0; for (; *s && !(*s >= '0' && *s <= '9'); s++); v = strtod(s, NULL); return v; }
@@ -538,39 +543,10 @@ static void jgMensagem(float a) {
     if (s[corte]) tx(txt_papel_vod(18, 500), s + corte + 1, NV_C_GLASS_FG_88, JG_X, y + 25.0f, JG_W, a); }
   jgBotao(0, JG_X, 278.0f - 8.0f, oculto ? "aj_eye" : "aj_rotate-cw", oculto ? i18n("Mostrar neste jogo") : i18n("Tentar de novo"), a);
 }
-static void jogoDesenhar(float a) {
-  static float alt; static int altAba = -1;
-  static const char *const R[JA_N] = { "Lances", "Números", "Tabela", "Outros" };
-  float e = anim_saida(a), h = jgAltura(), hc;
-  char t[220]; int i;
+static void jgCorpo(float e) {
+  char t[260]; int i;
   const EspParticipante *A = &jgEv.participantes[0], *B = &jgEv.participantes[1];
-  // Trocar de aba muda so a altura, na mesma folha.
-  if (altAba < 0 || a < 0.05f || ajustes_animacoes_reduzidas()) alt = h; else alt += (h - alt) * anim_fracao_quadro(0.18f);
-  altAba = jgAba;
-  hc = anim_mistura(REL_H, alt, e);
-  { float w = anim_mistura(REL_W, 640.0f, e); GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, hc };
-    folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h); }
-  if (jgEv.estado == 0 || jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", jgNome(A), jgNome(B));
-  else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", jgNome(A), A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0", jgNome(B));
-  // Nome comprido nao cabe ao lado da hora: ficam as siglas, e o placar inteiro.
-  if (txt_largura(txt_papel_vod(28, 700), t) > 410 && A->sigla[0] && B->sigla[0]) {
-    if (jgEv.estado == 0 || jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", A->sigla, B->sigla);
-    else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", A->sigla, A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0", B->sigla);
-  }
-  float og = gfx_opacidade_grupo, ke = folhaEntra(a);
-  cabecalhoDir(t, e, ke);
-  gfx_opacidade_grupo = og * ke;
-  { float x = JG_X;
-    for (i = 0; i < JA_N; i++) {
-      float f = foco_vivo(&donoJgAba, i, jgAba == i && jgFoco < 0), s = foco_vivo(&donoJgSel, i, jgAba == i); const char *r = i18n(R[i]);
-      float w = 40.0f + (float)txt_largura(txt_papel_vod(20, 700), r); GfxRect q = { x, 117.0f, w, 48.0f };
-      fundoLinha(q, 24.0f, anim_mistura(0.08f, 0.20f, s), f, e);
-      { TxtLinha l = txt_linha(txt_papel_vod(20, f > 0.5f ? 700 : 600), r, 255, 255, 255, 255); float k = tomFoco(f);
-        txt_desenhar_tom(l, x + (w - (float)l.w) * 0.5f, 117.0f + (48.0f - (float)l.h) * 0.5f, k, k, k, e * anim_mistura(0.88f, 1.0f, s)); }
-      ponteiro_alvo(q.x, q.y, q.w, q.h, NULL, jgFocarAba, i, 0);
-      x += w + 8.0f;
-    } }
-  if (jgVazia()) { jgMensagem(e); gfx_sem_recorte(); gfx_opacidade_grupo = og; return; }
+  if (jgVazia()) { jgMensagem(e); return; }
   if (jgAba == JA_NUMEROS) {
     int n = jgNNum; unsigned ca = jgCor(A, NV_C_SENSE_BLUE), cb = jgCor(B, NV_C_PRESSURE_CRIT);
     if (ca == cb) cb = 0xF25C5CFFu;
@@ -610,7 +586,7 @@ static void jogoDesenhar(float a) {
     if (jgFoco >= 0 && jgFoco < jgNOutros) { if (jgFoco < jgTopo) jgTopo = jgFoco; if (jgFoco >= jgTopo + v) jgTopo = jgFoco - v + 1; }
     tx(txt_papel_vod(17, 600), i18n("Outros jogos agora"), NV_C_GLASS_FG_66, JG_X, 181.0f, JG_W, e);
     for (i = 0; i < v; i++) {
-      int k = jgTopo + i; const EspEvento *g = &jgOutro[k]; float y = 212.0f + 112.0f * (float)i, f = foco_vivo(&donoJgItem[JA_OUTROS], k, jgFoco == k); GuiaListaCanal c;
+      int k = jgTopo + i; const EspEvento *g = &jgOutro[k]; float y = 212.0f + 112.0f * (float)i, f = jgFocoItem(k); GuiaListaCanal c;
       fundoLinha((GfxRect){ JG_X, y, JG_W, 104.0f }, 20.0f, 0.05f, f, e);
       jgEscudoTom(&g->participantes[0], JG_X + 20.0f, y + 30.0f, 44.0f, e, tomFoco(f));
       if (jgOculto()) snprintf(t, sizeof t, "\xc3\x97"); else snprintf(t, sizeof t, "%s \xe2\x80\x93 %s", g->participantes[0].pontos, g->participantes[1].pontos);
@@ -621,7 +597,7 @@ static void jogoDesenhar(float a) {
         txFoco(txt_papel_vod(21, 700), t, f, 0.98f, JG_X + 148.0f + larg, y + 26.0f, JG_W - 168.0f - larg, e);
         snprintf(t, sizeof t, "%s, %s", g->detalhe[0] ? g->detalhe : i18n("Ao vivo"), jgOutroCanal[k] >= 0 && guia_lista_canal(jgOutroCanal[k], &c) ? c.nome : jgCursor < 0 ? i18n("sem canal seu") : i18n("procurando o canal"));
         txFoco(txt_papel_vod(18, 500), t, f, 0.88f, JG_X + 148.0f + larg, y + 56.0f, JG_W - 168.0f - larg, e); }
-      ponteiro_alvo(JG_X, y, JG_W, 104.0f, jgFocarItem, jgClicar, k, 0);
+      jgAlvo(JG_X, y, JG_W, 104.0f, k);
     }
     { float x = JG_X, y = 212.0f + 112.0f * (float)v + 8.0f; int b = jgNOutros;
       if (juntos > 1) { snprintf(t, sizeof t, i18n("Ver os %d juntos"), juntos); x += jgBotao(b++, x, y, "aj_layout-grid", t, e); }
@@ -631,28 +607,99 @@ static void jogoDesenhar(float a) {
     if (jgFoco >= 0 && jgFoco < jgNIdx) { if (jgFoco < jgTopo) jgTopo = jgFoco; if (jgFoco >= jgTopo + v) jgTopo = jgFoco - v + 1; }
     if (jgTopo > jgNIdx - v) jgTopo = jgNIdx - v;
     for (i = 0; i < v; i++, y += 72.0f) {
-      int k = jgTopo + i; const EspLance *l = esportes_lance(jgIdx[k]); float f = foco_vivo(&donoJgItem[JA_LANCES], k, jgFoco == k), v2 = viraTinta(f);
+      int k = jgTopo + i, fica = jgFicam >> i & 1u; const EspLance *l = esportes_lance(jgIdx[k]); float f = jgFocoItem(k), v2 = viraTinta(f), g = gfx_opacidade_grupo;
+      if (fica && jgSemAlvo) continue;
+      if (fica) gfx_opacidade_grupo = jgFicamA;
       fundoLinha((GfxRect){ JG_X, y, JG_W, 64.0f }, 16.0f, 0.0f, f, e);
       { float c1 = anim_mistura(1.0f, tinta(), v2); gfx_cor((GfxRect){ JG_X + 12.0f, y + 10.0f, 44.0f, 44.0f }, 13.0f / 44.0f, c1, c1, c1, anim_mistura(0.08f, 1.0f, v2) * e); }
       { float q = anim_mistura(1.0f, 1.0f - tinta(), v2); gfx_icone((GfxRect){ JG_X + 23.0f, y + 21.0f, 22.0f, 22.0f }, jgIcone(l), q, q, q, e); }
       snprintf(t, sizeof t, "%s%s%s", l->tempo, l->tempo[0] ? "  " : "", l->titulo);
       txFoco(txt_papel_vod(21, f > 0.5f ? 700 : 600), t, f, 0.98f, JG_X + 72.0f, y + 9.0f, JG_W - 90.0f, e);
       txFoco(txt_papel_vod(17, 500), jgRevendo == jgIdx[k] ? i18n("Revendo") : l->texto, f, 0.88f, JG_X + 72.0f, y + 36.0f, JG_W - 90.0f, e);
-      ponteiro_alvo(JG_X, y, JG_W, 64.0f, jgFocarItem, jgClicar, k, 0);
+      jgAlvo(JG_X, y, JG_W, 64.0f, k);
+      gfx_opacidade_grupo = g;
     }
     if (!v) { tx(txt_papel_vod(21, 500), i18n("Nenhum gol até agora"), NV_C_GLASS_FG_88, JG_X, y + 18.0f, JG_W, e); y += 72.0f; }
     { float x = JG_X; int q = jgFiltra(); if (q) x += jgBotao(jgNIdx, x, y + 14.0f, jgSoGols ? "aj_list" : "aj_circle-dot", jgSoGols ? i18n("Todos os lances") : i18n("Só gols"), e);
       if (jgRevendo >= 0) jgBotao(jgNIdx + q, x, y + 14.0f, "aj_radio", i18n("Voltar ao vivo"), e); }
   }
-  gfx_sem_recorte();
+}
+// Painel do jogo e varios juntos sao a mesma folha: trocar de um para o outro muda
+// a altura, o conteudo funde e a vitrine escurece a tela aos poucos.
+static float jgAlt; static int jgAltAba = -1;
+// O que a folha mostra (aba, filtro e placar) e o que acabou de sair.
+typedef struct { int aba, foco, soGols, mostra, topo, n, idx[ESP_MAX_LANCES]; } JgVista;
+static JgVista jgVisto = { .aba = -1 }, jgAntes;
+static float jgAbaMs = 1000.0f;   // tempo desde a troca de conteudo
+static void jgVistaPegar(JgVista *v) {
+  v->aba = jgAba; v->foco = jgFoco; v->soGols = jgSoGols; v->mostra = jgMostra; v->topo = jgTopo; v->n = jgNIdx;
+  memcpy(v->idx, jgIdx, sizeof v->idx);
+}
+static void jgVistaPor(const JgVista *v) {
+  jgAba = v->aba; jgFoco = v->foco; jgSoGols = v->soGols; jgMostra = v->mostra; jgTopo = v->topo; jgNIdx = v->n;
+  memcpy(jgIdx, v->idx, sizeof jgIdx);
+}
+static float jogoAltura(float a) {
+  float h = jgAltura();
+  // Trocar de aba muda so a altura, na mesma folha. Encolhendo, o texto antigo
+  // apaga antes de a caixa chegar nele.
+  if (jgAltAba < 0 || a < 0.05f || ajustes_animacoes_reduzidas()) jgAlt = h;
+  else if (h >= jgAlt || jgAbaMs >= 60.0f) jgAlt += (h - jgAlt) * anim_fracao_quadro(0.18f);
+  jgAltAba = jgAba;
+  return jgAlt;
+}
+static void jogoFolha(float a, float alto) {
+  float e = anim_saida(a), w = anim_mistura(REL_W, 640.0f, e);
+  GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, alto, e) };
+  folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h);
+}
+static void jogoConteudo(float a, float k) {
+  static const char *const R[JA_N] = { "Lances", "Números", "Tabela", "Outros" };
+  float e = anim_saida(a);
+  char t[220]; int i;
+  const EspParticipante *A = &jgEv.participantes[0], *B = &jgEv.participantes[1];
+  if (jgEv.estado == 0 || jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", jgNome(A), jgNome(B));
+  else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", jgNome(A), A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0", jgNome(B));
+  // Nome comprido nao cabe ao lado da hora: ficam as siglas, e o placar inteiro.
+  if (txt_largura(txt_papel_vod(28, 700), t) > 410 && A->sigla[0] && B->sigla[0]) {
+    if (jgEv.estado == 0 || jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", A->sigla, B->sigla);
+    else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", A->sigla, A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0", B->sigla);
+  }
+  float og = gfx_opacidade_grupo, ke = folhaEntra(a) * k;
+  cabecalhoDir(t, e, ke);
+  gfx_opacidade_grupo = og * ke;
+  { float x = JG_X;
+    for (i = 0; i < JA_N; i++) {
+      float f = foco_vivo(&donoJgAba, i, jgAba == i && jgFoco < 0), s = foco_vivo(&donoJgSel, i, jgAba == i); const char *r = i18n(R[i]);
+      float w = 40.0f + (float)txt_largura(txt_papel_vod(20, 700), r); GfxRect q = { x, 117.0f, w, 48.0f };
+      fundoLinha(q, 24.0f, anim_mistura(0.08f, 0.20f, s), f, e);
+      { TxtLinha l = txt_linha(txt_papel_vod(20, f > 0.5f ? 700 : 600), r, 255, 255, 255, 255); float k = tomFoco(f);
+        txt_desenhar_tom(l, x + (w - (float)l.w) * 0.5f, 117.0f + (48.0f - (float)l.h) * 0.5f, k, k, k, e * anim_mistura(0.88f, 1.0f, s)); }
+      ponteiro_alvo(q.x, q.y, q.w, q.h, NULL, jgFocarAba, i, 0);
+      x += w + 8.0f;
+    } }
+  // Trocar de aba ou de filtro: o antigo sai em 80 ms e o novo entra em 160
+  // (MOVIMENTO 5), enquanto a folha muda de altura.
+  { float sai = anim_clamp(1.0f - jgAbaMs / 80.0f, 0.0f, 1.0f), entra = anim_suave((jgAbaMs - 40.0f) / 110.0f);
+    jgFicam = 0; jgFicamA = og * ke;
+    if (entra < 1.0f && jgAntes.aba == JA_LANCES && jgAba == JA_LANCES && !jgOculto())
+      for (i = 0; i < 7 && jgTopo + i < jgNIdx && jgAntes.topo + i < jgAntes.n; i++)
+        if (jgAntes.idx[jgAntes.topo + i] == jgIdx[jgTopo + i]) jgFicam |= 1u << i;
+    if (sai > 0.0f) {
+      static JgVista agora;
+      jgVistaPegar(&agora); jgVistaPor(&jgAntes); jgSemAlvo = 1;
+      gfx_opacidade_grupo = og * ke * sai;
+      jgCorpo(e);
+      jgVistaPor(&agora); jgSemAlvo = 0;
+    }
+    gfx_opacidade_grupo = og * ke * entra;
+    jgCorpo(e); jgFicam = 0; }
   gfx_opacidade_grupo = og;
 }
 static void jtFocar(int i, int b) { (void)b; if (modo == M_JUNTOS) jtFoco = i; }
 static void jtClicar(int i, int b) { jtFocar(i, b); if (modo == M_JUNTOS) jtOk(); }
-static void juntosDesenhar(float a) {
-  static const struct { const char *ic, *t, *d; } L[3] = {
-    { "aj_bell", "Só avisar", "Aviso de 8 segundos" }, { "aj_shuffle", "Trocar sozinho no gol", "Só dos times que você segue" }, { "aj_bell-off", "Não fazer nada", "Nenhum aviso de gol" } };
-  float e = anim_saida(a); int o[JG_OUTROS], n = jtOrdem(o), i, k; char t[260];
+static void juntosVitrine(float e) {
+  int o[JG_OUTROS], n = jtOrdem(o), k; char t[260];
   gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, GFX_TOK_RGB(NV_C_HOME21_C_080B12A6), 0.86f * e);
   // Vitrine: os jogos, qual esta na tela e em quais a TV fica de olho.
   gfx_cor((GfxRect){ 96.0f, 150.0f, 1040.0f, 585.0f }, 28.0f / 585.0f, COR(NV_C_HOME21_C_131417) * e);
@@ -673,9 +720,12 @@ static void juntosDesenhar(float a) {
     const char *tit = jtSoAviso ? "Gol nos outros jogos" : conta == 1 ? "Sua conta permite uma transmissão" : "Esta TV mostra um jogo por vez";
     tx(txt_papel_vod(40, 700), i18n(tit), NV_C_TEXT_PRIMARY, 96.0f, 773.0f, 1040.0f, e);
     tx(txt_papel_vod(24, 400), i18n(jtFoco == JT_TROCAR ? "Quando um time seu marcar, a TV troca 2 segundos depois do aviso. Segurar OK volta." : "Fique em um e deixe a TV avisar, ou trocar, quando sair gol nos outros."), NV_C_GLASS_FG_88, 96.0f, 829.0f, 1080.0f, e); }
-  { float w = anim_mistura(REL_W, 640.0f, e), h = anim_mistura(REL_H, 455.0f, e); GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, h };
-    folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h); }
-  float og = gfx_opacidade_grupo, ke = folhaEntra(a);
+}
+static void juntosConteudo(float a, float k) {
+  static const struct { const char *ic, *t, *d; } L[3] = {
+    { "aj_bell", "Só avisar", "Aviso de 8 segundos" }, { "aj_shuffle", "Trocar sozinho no gol", "Só dos times que você segue" }, { "aj_bell-off", "Não fazer nada", "Nenhum aviso de gol" } };
+  float e = anim_saida(a); int i; char t[260];
+  float og = gfx_opacidade_grupo, ke = folhaEntra(a) * k;
   cabecalhoDir(i18n("Jogos ao vivo"), e, ke);
   gfx_opacidade_grupo = og * ke;
   tx(txt_papel_vod(17, 600), i18n("Quando sair gol nos outros"), NV_C_GLASS_FG_66, JG_X, 118.0f, JG_W, e);
@@ -693,6 +743,37 @@ static void juntosDesenhar(float a) {
   { float f = foco_vivo(&donoJt, 3, jtFoco == 3), w = 70.0f + (float)txt_largura(txt_papel_vod(20, 700), t), z = tomFoco(f); GfxRect r = { JG_X, 373.0f, w, 52.0f };
     fundoLinha(r, 26.0f, 0.10f, f, e); gfx_icone((GfxRect){ r.x + 20.0f, r.y + 16.0f, 20.0f, 20.0f }, "aj_tv", z, z, z, e);
     txFoco(txt_papel_vod(20, f > 0.5f ? 700 : 600), t, f, 0.95f, r.x + 50.0f, r.y + 13.0f, w, e); ponteiro_alvo(r.x, r.y, r.w, r.h, jtFocar, jtClicar, 3, 0); }
-  gfx_sem_recorte();
   gfx_opacidade_grupo = og;
+}
+static float jtK, jtTrocaMs = 1000.0f;   // 0 painel, 1 varios juntos; tempo desde a troca
+static void jgPassoFolha(float dt) {
+  static int antes;
+  int red = ajustes_animacoes_reduzidas();
+  float alvo = modo == M_JUNTOS ? 1.0f : 0.0f;
+  if (antes != M_JOGO && antes != M_JUNTOS) { jtK = alvo; jtTrocaMs = 1000.0f; jgVisto.aba = -1; }
+  else if (antes != modo) jtTrocaMs = 0.0f;
+  antes = modo;
+  if (modo != M_JOGO && modo != M_JUNTOS) return;
+  if (jgVisto.aba < 0 || red) jgAbaMs = 1000.0f;
+  else if (jgAba != jgVisto.aba || jgSoGols != jgVisto.soGols || jgMostra != jgVisto.mostra) {   // em sequencia rapida o novo aparece na hora
+    jgAntes = jgVisto; jgAbaMs = jgAbaMs < 220.0f ? fmaxf(jgAbaMs, 80.0f) : 0.0f;
+  }
+  jgVistaPegar(&jgVisto);
+  jgAbaMs += dt * 1000.0f;
+  // A folha so muda de tamanho quando o texto antigo ja saiu quase todo.
+  jtK = red ? alvo : jtTrocaMs < 40.0f ? jtK : anim_rampa(jtK, alvo, dt, 200.0f);
+  jtTrocaMs += dt * 1000.0f;
+}
+static void jogoOuJuntosDesenhar(float a) {
+  int red = ajustes_animacoes_reduzidas(), junto = (modo ? modo : saiModo) == M_JUNTOS;
+  float k = anim_suave(jtK), e = anim_saida(a), alto = jogoAltura(a);
+  // Na troca o antigo sai em 80 ms e o novo entra em 160; fechando, fica o que estava.
+  float sai = !modo || red ? 0.0f : anim_clamp(1.0f - jtTrocaMs / 80.0f, 0.0f, 1.0f);
+  float entra = !modo || red ? 1.0f : anim_suave((jtTrocaMs - 40.0f) / 110.0f);
+  if (k > 0.0f) juntosVitrine(e * k);
+  jogoFolha(a, anim_mistura(alto, 455.0f, k));
+  // O ativo desenha por ultimo: e dele o ponteiro.
+  if (sai > 0.0f) { if (junto) jogoConteudo(a, sai); else juntosConteudo(a, sai); }
+  if (junto) juntosConteudo(a, entra); else jogoConteudo(a, entra);
+  gfx_sem_recorte();
 }

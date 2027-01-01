@@ -70,6 +70,12 @@ static int rec[CL_REC_MAX], nRec, focoRec, focoOpc, recUltimo;
 static char vistoId[80]; static Uint32 vistoDesde; static int vistoFeito;
 static int atalhosLido, atalhosVisto, atalhosPedido;
 static int setasLido, setasTrocam;
+// Trocar de categoria: o que a lista mostrava (linhas e titulo) sai sob a nova.
+#define CL_SAI_N 16
+static int catSai[CL_SAI_N], catSaiN, catSaiFalhou = -1;
+static float catSaiY, catSaiMs = 1000.0f;
+static char catSaiTitulo[120];
+static Uint32 catSaiUlt;
 #define CL_FAIXA_MS 2500u
 static Uint32 faixaDesde, faixaPronta; static float faixaA; static int faixaOn;
 // PIN do perfil (O-25). A conferencia pode ir a rede: corre num fio, e a
@@ -88,7 +94,7 @@ static void prazoEmMs(int p, Uint32 ms) { prazo = p; prazoEm = SDL_GetTicks() + 
 static void avisar(const char *icone, const char *forte) { aviso = avisoTxt; avisoIcone = icone; avisoForte = forte; }
 static void modoIr(int m) {
   if (m == M_NADA && modo) saiModo = modo;
-  if (m && !modo) { vis = 0.0f; saiModo = 0; }
+  if (m && !modo) { vis = 0.0f; saiModo = 0; pinA = 0.0f; }
   modo = m;
   memset(&okGesto, 0, sizeof okGesto);
 }
@@ -145,6 +151,7 @@ static int revisar(void) {
     i = focado[0] ? acharNaLista(focado, focadoBase) : -1;
     if (i >= 0) foco = i;
     falhou = -1;
+    catSaiN = 0; catSaiTitulo[0] = 0;   // os indices guardados sao da lista antiga
     if (modo == M_RECENTES || modo == M_OPCOES) canallista_fechar();
   }
   if (foco >= nLista) foco = nLista ? nLista - 1 : 0;
@@ -193,6 +200,7 @@ static int preparar(void) {
   rolo = roloAlvo(); roloV = 0.0f;
   categorias = 0; catT = 0.0f; rep = 0; prazo = PZ_NADA; aviso = NULL; avisoA = 0.0f;
   falhou = -1; pausaPedida = 0; ultTecla = 0;
+  catSaiN = 0; catSaiTitulo[0] = 0; catSaiMs = 1000.0f; catSaiUlt = 0;
   guardarOrigem();
   snprintf(espiado, sizeof espiado, "%s", idNoAr());
   snprintf(espiadoBase, sizeof espiadoBase, "%s", origemBase);
@@ -395,10 +403,38 @@ static void pinPasso(void) {
 static int ehOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE; }
 static int ehVoltar(SDL_Keycode k) { return k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE; }
 
+static void numeroPontos(char *b, size_t n, int v);
+static void tituloCat(char *s, size_t cap) {
+  char n[24];
+  numeroPontos(n, sizeof n, nLista);
+  if (cat == 0) snprintf(s, cap, "%s, %s", i18n("Todos"), n); else snprintf(s, cap, "%s", catNome(cat));
+}
+// Guarda o que esta a vista antes de a lista mudar (MOVIMENTO 5): as linhas e o
+// titulo antigos saem em 80 ms e os novos entram em 160. Trocas em sequencia
+// rapida mostram a lista nova sem esperar.
+static void catSaiGuardar(int naoAbriu) {
+  Uint32 agora = SDL_GetTicks();
+  int rapido = catSaiUlt && agora - catSaiUlt <= 220u, k = (int)(rolo / CL_LIN);
+  catSaiUlt = agora ? agora : 1u;
+  if (rapido) { catSaiN = 0; catSaiTitulo[0] = 0; catSaiMs = fmaxf(catSaiMs, 80.0f); return; }
+  catSaiMs = 0.0f;
+  catSaiY = CL_Y0 + CL_LIN * (float)k - rolo;
+  catSaiFalhou = naoAbriu;
+  for (catSaiN = 0; catSaiN < CL_SAI_N && k + catSaiN < nLista && catSaiY + CL_LIN * (float)catSaiN < CL_FUNDO; catSaiN++)
+    catSai[catSaiN] = lista[k + catSaiN];
+  tituloCat(catSaiTitulo, sizeof catSaiTitulo);
+}
+// A linha que continua no mesmo lugar nao pisca na troca.
+static int catSaiFica(int g, float y) {
+  int j = (int)lroundf((y - catSaiY) / CL_LIN);
+  return j >= 0 && j < catSaiN && catSai[j] == g && fabsf(catSaiY + CL_LIN * (float)j - y) < 0.5f;
+}
 static void catTrocar(int nova) {
-  int i;
+  int i, g = falhou >= 0 && falhou < nLista ? lista[falhou] : -1;
   if (nova < 0 || nova >= nCatsTela() || nova == cat) return;
+  catSaiGuardar(g);
   cat = nova; montar();
+  for (falhou = -1, i = 0; g >= 0 && i < nLista; i++) if (lista[i] == g) falhou = i;   // o aviso continua no mesmo canal
   i = acharNaLista(espiado, espiadoBase);
   foco = i < 0 ? 0 : i;
   rolo = roloAlvo(); roloV = 0.0f;
@@ -458,6 +494,7 @@ static float txFoco(TxtEstilo e, const char *s, float f, float forca, float x, f
 static void folha(GfxRect r, float a);
 static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a);
 static float folhaEntra(float a);
+static float folhaCurva(float a);
 static void cabecalhoDir(const char *titulo, float a, float k);
 #include "canaljogo.inc"
 int canallista_evento(const SDL_Event *e) {
@@ -593,6 +630,8 @@ void canallista_passo(float dt, Uint32 agora) {
   faixaPasso(dt, agora);
   // Entra em 280 ms e sai em 200 (T22).
   vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : 200.0f);
+  jgPassoFolha(dt);
+  if (modo != M_PIN && pinA > 0.0f) pinA = red ? 0.0f : anim_rampa(pinA, 0.0f, dt, 200.0f);
   if (!modo) { if (vis <= 0.0f) saiModo = 0; return; }
   if (!revisar()) { canallista_fechar(); return; }
   if (okGesto.tecla && !okGesto.feito && aovivo_gesto_passo(&okGesto, agora) == AV_G_SEGURO) okSegurado();
@@ -604,6 +643,7 @@ void canallista_passo(float dt, Uint32 agora) {
   if (modo == M_JOGO || modo == M_JUNTOS) { jgPassoAberta(agora); return; }
   if (modo != M_LISTA) return;
   catT = red ? (float)categorias : anim_mola(catT, (float)categorias, dt, NV_MOLA_FOCO);
+  if (catSaiMs < 1000.0f) catSaiMs += dt * 1000.0f;
   { float alvo = roloAlvo();
     float ac = fmaxf(0.0f, fminf((float)cat - 6.0f, (float)(nCatsTela() - 13 - (int)floorf(CL_DY / 66.0f)))) * 66.0f;
     if (red || fabsf(alvo - rolo) > 8.0f * CL_LIN) { rolo = alvo; roloV = 0.0f; }
@@ -695,13 +735,13 @@ static void ativarCat(int i, int b) { (void)b; catTrocar(i); catEntrar(); }
 static void focarRec(int i, int b) { (void)b; if (modo == M_RECENTES && i < nRec) focoRec = i; }
 static void ativarRec(int i, int b) { focarRec(i, b); recEscolher(); }
 
-static void linhaCanal(int i, float x, float y, float w, float h, float f, time_t t, float a) {
+static void linhaCanal(int g, int naoAbriu, float x, float y, float w, float h, float f, time_t t, float a) {
   GuiaListaCanal c;
   EpgProg p;
   char s[200], n[16];
   float xt = x + 86.0f, wt = w - 86.0f - 18.0f, wn, wNum = 0.0f;
   int tem;
-  if (!guia_lista_canal(lista[i], &c)) return;
+  if (!guia_lista_canal(g, &c)) return;
   fundoLinha((GfxRect){ x, y, w, h }, 18.0f, 0.0f, f, a);
   placa(&c, x + 16.0f, y + 10.0f, f, a);
   if (c.numero > 0) {
@@ -730,7 +770,7 @@ static void linhaCanal(int i, float x, float y, float w, float h, float f, time_
       txFoco(txt_papel_vod(16, 600), sel, f, 0.98f, r.x + 9.0f, r.y + 3.0f, 200.0f, a);
     } }
   tem = !c.bloqueado && guia_programa_agora(c.id, t, &p) && p.titulo;
-  snprintf(s, sizeof s, "%s", c.bloqueado ? i18n("Bloqueado. OK pede o PIN") : i == falhou ? i18n("Não abriu agora")
+  snprintf(s, sizeof s, "%s", c.bloqueado ? i18n("Bloqueado. OK pede o PIN") : naoAbriu ? i18n("Não abriu agora")
                               : tem ? p.titulo : i18n("Sem programação"));
   txFoco(txt_papel_vod(19, 500), s, f, tem ? 0.88f : 0.6f, xt, y + 37.0f, wt, a);
   if (h > 110.0f) {   // os detalhes so entram quando ja cabem na linha
@@ -761,19 +801,24 @@ static float cresce(int i, time_t t) {
 }
 static void listaDesenhar(float a) {
   static char donoFoco, donoAlto, donoCat;
-  float e = anim_saida(a), dx = -32.0f * (1.0f - e), w = anim_mistura(660.0f, 940.0f, catT);
+  float e = folhaCurva(a), dx = -32.0f * (1.0f - e), w = anim_mistura(660.0f, 940.0f, catT);
   float x = 48.0f + dx, xl = x + anim_mistura(20.0f, 296.0f, catT), wl = anim_mistura(620.0f, 624.0f, catT);
   time_t t = time(NULL);
   int i, pri = (int)(rolo / CL_LIN) - 1;
   float ff = 1.0f - catT, extra = 0.0f, xh;
-  char s[96], n[24];
+  // Troca de categoria: o antigo apaga em 80 ms, o novo acende em 160.
+  int red = ajustes_animacoes_reduzidas();
+  float cai = red ? 0.0f : anim_clamp(1.0f - catSaiMs / 80.0f, 0.0f, 1.0f);
+  float cen = red || !catSaiUlt ? 1.0f : anim_suave((catSaiMs - 40.0f) / 110.0f);
+  char s[120], n[24];
   folha((GfxRect){ x, 31.0f, w, CL_FUNDO - 31.0f }, e);
   gfx_recorte(x, 31.0f, w, CL_FUNDO - 31.0f);
   xh = x + 28.0f;
   xh += tx(txt_papel_vod(28, 700), i18n("Canais"), NV_C_TEXT_PRIMARY, xh, 56.0f, 300.0f, e) + 14.0f;
-  numeroPontos(n, sizeof n, nLista);
-  if (cat == 0) snprintf(s, sizeof s, "%s, %s", i18n("Todos"), n); else snprintf(s, sizeof s, "%s", catNome(cat));
-  tx(txt_papel_vod(20, 500), s, NV_C_GLASS_FG_88, xh, 62.0f, 300.0f, e);
+  tituloCat(s, sizeof s);
+  { int mesmo = !strcmp(s, catSaiTitulo);
+    tx(txt_papel_vod(20, 500), s, NV_C_GLASS_FG_88, xh, 62.0f, 300.0f, e * (mesmo ? 1.0f : cen));
+    if (cai > 0.0f && !mesmo && catSaiTitulo[0]) tx(txt_papel_vod(20, 500), catSaiTitulo, NV_C_GLASS_FG_88, xh, 62.0f, 300.0f, e * cai); }
   if (ff > 0.01f) {
     const char *c = i18n("Categorias");
     float wc = (float)txt_largura(txt_papel_vod(19, 500), c), xc = x + 632.0f - wc;
@@ -800,6 +845,14 @@ static void listaDesenhar(float a) {
     }
     gfx_recorte_voltar(col);
   }
+  // As linhas da categoria antiga saem por baixo das novas; a que fica no lugar nao pisca.
+  for (i = 0; cai > 0.0f && i < catSaiN; i++) {
+    float y = catSaiY + CL_LIN * (float)i, b = e * cai * anim_clamp((CL_FUNDO - y) / 90.0f, 0.0f, 1.0f);
+    int k = (int)lroundf((y - CL_Y0 + rolo) / CL_LIN);
+    if (k >= 0 && k < nLista && lista[k] == catSai[i] && fabsf(CL_Y0 + CL_LIN * (float)k - rolo - y) < 0.5f) continue;
+    if (y < CL_Y0) b *= anim_clamp(1.0f - (CL_Y0 - y) / 54.0f, 0.0f, 1.0f);
+    linhaCanal(catSai[i], catSai[i] == catSaiFalhou, xl, y, wl, 72.0f, 0.0f, t, b);
+  }
   if (pri < 0) pri = 0;
   // A linha em foco cresce no lugar (foco_mola) e acende sem salto (foco_vivo);
   // conta desde um pouco acima da tela para as de baixo nao pularem.
@@ -814,14 +867,16 @@ static void listaDesenhar(float a) {
       b *= anim_clamp((CL_FUNDO - y) / 90.0f, 0.0f, 1.0f);
       // A que sai por cima apaga enquanto sobe, em vez de ser fatiada sob o titulo.
       if (y < CL_Y0) b *= anim_clamp(1.0f - (CL_Y0 - y) / 54.0f, 0.0f, 1.0f);
-      linhaCanal(i, xl, y, wl, h, foco_vivo(&donoFoco, lista[i], sel), t, b);
+      if (cen < 1.0f && !catSaiFica(lista[i], y)) b *= cen;
+      linhaCanal(lista[i], i == falhou, xl, y, wl, h, foco_vivo(&donoFoco, lista[i], sel), t, b);
       ponteiro_alvo(xl, y, wl, h, focarLinha, ativarLinha, i, 0);
     } }
   if (!nLista) {
-    gfx_icone((GfxRect){ xl + 16.0f, 147.0f, 36.0f, 36.0f }, "aj_star", COR(NV_C_GLASS_FG_66) * e);
-    tx(txt_papel_vod(28, 700), i18n("Nenhum favorito ainda"), NV_C_TEXT_PRIMARY, xl + 16.0f, 195.0f, 592.0f, e);
+    float b = e * cen;
+    gfx_icone((GfxRect){ xl + 16.0f, 147.0f, 36.0f, 36.0f }, "aj_star", COR(NV_C_GLASS_FG_66) * b);
+    tx(txt_papel_vod(28, 700), i18n("Nenhum favorito ainda"), NV_C_TEXT_PRIMARY, xl + 16.0f, 195.0f, 592.0f, b);
     txt_bloco(txt_papel_vod(21, 500), i18n("Segure OK num canal para marcar. Ele aparece aqui e na faixa do Guia."),
-              GFX_TOK_BYTES(NV_C_GLASS_FG_88), xl + 16.0f, 241.0f, 592.0f, 29.0f, e * 0.88f, 3);
+              GFX_TOK_BYTES(NV_C_GLASS_FG_88), xl + 16.0f, 241.0f, 592.0f, 29.0f, b * 0.88f, 3);
   }
   gfx_sem_recorte();
   if (avisoA > 0.01f && avisoIcone) {
@@ -853,7 +908,14 @@ static void quando(char *b, size_t n, time_t t) {
 // Folhas que crescem da capsula do relogio: o conteudo acende quando a caixa ja
 // passou de ~80% do tamanho, sem texto cortado na borda (MOVIMENTO.md, regra 6).
 // Fechando, sai primeiro e a caixa encolhe vazia.
-static float folhaEntra(float a) { return anim_clamp((a - 0.4f) / 0.4f, 0.0f, 1.0f); }
+// Na ida, anim_saida. Na volta a mesma curva ficaria parada nos primeiros
+// quadros, e a tecla precisa responder ja (MOVIMENTO 7): o texto comeca a sair
+// no primeiro quadro, a caixa encolhe depois, e o que so apaga sai depressa.
+static int folhaSaindo;
+static float folhaCurva(float a) { return folhaSaindo ? a * a : anim_saida(a); }
+static float folhaEntra(float a) {
+  return folhaSaindo ? anim_clamp((a - 0.55f) / 0.45f, 0.0f, 1.0f) : anim_clamp((a - 0.4f) / 0.4f, 0.0f, 1.0f);
+}
 static void cabecalhoDir(const char *titulo, float a, float k) {
   char h[16];
   float x, dx = CL_DX;
@@ -877,34 +939,18 @@ static void linhaDir(int k, float f, const GuiaListaCanal *c, const char *icone,
   if (pino) gfx_icone((GfxRect){ 1796.0f + CL_DX, y + 30.0f, 24.0f, 24.0f }, "aj_pin", k1, k1, k1, a);
 }
 // Recentes e as opcoes de um deles: a folha que cresce da capsula do relogio.
-static void direitaDesenhar(int m, float a) {
-  static char donoRec, donoOpc;   // o foco acende no lugar (foco_vivo)
-  float e = anim_saida(a), h, hc;
+static char opcNome[160];   // o canal das opcoes (os ponteiros da lista so valem ate ela mudar)
+static int opcFixo;
+static void opcoesCorpo(float e) {
+  static char donoOpc;   // o foco acende no lugar (foco_vivo)
+  linhaDir(0, foco_vivo(&donoOpc, 0, focoOpc == 0), NULL, opcFixo ? "aj_pin-off" : "aj_pin", opcFixo ? i18n("Tirar do topo") : i18n("Fixar no topo"),
+           opcFixo ? i18n("Volta para a ordem dos recentes") : i18n("Fica sempre no começo dos recentes. Até três canais"), 0, e);
+  linhaDir(1, foco_vivo(&donoOpc, 1, focoOpc == 1), NULL, "aj_minus", i18n("Tirar da lista"), i18n("Volta quando você assistir de novo"), 0, e);
+}
+static void recentesCorpo(float e, int alvo) {
+  static char donoRec;
   GuiaListaCanal c;
   int i;
-  h = m == M_OPCOES ? 288.0f : nRec ? 92.0f * (float)nRec + 138.0f : 279.0f;
-  hc = anim_mistura(REL_H, h, e);
-  { float w = anim_mistura(REL_W, 640.0f, e);
-    GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, hc };
-    gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
-    folha(r, 1.0f - (1.0f - e) * (1.0f - e));
-    gfx_recorte(r.x, r.y, r.w, r.h); }
-  float og = gfx_opacidade_grupo, k = folhaEntra(a);
-  if (m == M_OPCOES) {
-    if (guia_lista_canal(rec[focoRec], &c)) {
-      int fixo = guia_recente_fixo(c.id);
-      cabecalhoDir(c.nome, e, k);
-      gfx_opacidade_grupo = og * k;
-      linhaDir(0, foco_vivo(&donoOpc, 0, focoOpc == 0), NULL, fixo ? "aj_pin-off" : "aj_pin", fixo ? i18n("Tirar do topo") : i18n("Fixar no topo"),
-               fixo ? i18n("Volta para a ordem dos recentes") : i18n("Fica sempre no começo dos recentes. Até três canais"), 0, e);
-      linhaDir(1, foco_vivo(&donoOpc, 1, focoOpc == 1), NULL, "aj_minus", i18n("Tirar da lista"), i18n("Volta quando você assistir de novo"), 0, e);
-    }
-    gfx_sem_recorte();
-    gfx_opacidade_grupo = og;
-    return;
-  }
-  cabecalhoDir(i18n("Recentes"), e, k);
-  gfx_opacidade_grupo = og * k;
   for (i = 0; i < nRec; i++) {
     EpgProg p;
     char q[48], s[200];
@@ -916,15 +962,59 @@ static void direitaDesenhar(int m, float a) {
     else quando(q, sizeof q, guia_recente_quando(c.id));
     if (tem) snprintf(s, sizeof s, "%s \xc2\xb7 %s", c.nome, q); else snprintf(s, sizeof s, "%s", q);
     linhaDir(i, foco_vivo(&donoRec, i, i == focoRec), &c, NULL, tem ? p.titulo : c.nome, s, guia_recente_fixo(c.id), e);
-    ponteiro_alvo(1260.0f + CL_DX, 115.0f + 92.0f * (float)i, 584.0f, 84.0f, focarRec, ativarRec, i, 0);
+    if (alvo) ponteiro_alvo(1260.0f + CL_DX, 115.0f + 92.0f * (float)i, 584.0f, 84.0f, focarRec, ativarRec, i, 0);
   }
   if (nRec) tx(txt_papel_vod(18, 500), i18n("Segure OK para fixar ou tirar um canal"), NV_C_GLASS_FG_88, 1260.0f + CL_DX, 123.0f + 92.0f * (float)nRec, 584.0f, e);
   else {
     tx(txt_papel_vod(28, 700), i18n("Nenhum canal recente"), NV_C_TEXT_PRIMARY, 1264.0f + CL_DX, 123.0f, 576.0f, e);
     tx(txt_papel_vod(21, 500), i18n("O que você assistir por mais de 10 s fica aqui."), NV_C_GLASS_FG_88, 1264.0f + CL_DX, 170.0f, 576.0f, e);
     plrui_botao(1264.0f + CL_DX, 218.0f, i18n("Ver canais"), "aj_list", 1.0f, e);
-    ponteiro_alvo(1264.0f + CL_DX, 218.0f, 200.0f, 56.0f, NULL, ativarRec, 0, 0);
+    if (alvo) ponteiro_alvo(1264.0f + CL_DX, 218.0f, 200.0f, 56.0f, NULL, ativarRec, 0, 0);
   }
+}
+// De Recentes para as opcoes (e de volta) a folha e a mesma: a altura anda ate
+// o tamanho novo, e o texto antigo sai em 80 ms antes de o novo entrar
+// (MOVIMENTO 5 e 6). Antes ela trocava num corte.
+static void direitaDesenhar(int m, float a) {
+  static int modoAqui, modoAntes;
+  static float altura, troca = 1000.0f;
+  static unsigned visto;
+  float e = anim_saida(a), h, hc;
+  GuiaListaCanal c;
+  if (m == M_OPCOES && guia_lista_canal(rec[focoRec], &c)) {
+    snprintf(opcNome, sizeof opcNome, "%s", c.nome);
+    opcFixo = guia_recente_fixo(c.id);
+  }
+  h = m == M_OPCOES ? 288.0f : nRec ? 92.0f * (float)nRec + 138.0f : 279.0f;
+  if (anim_quadro_id - visto > 2u || a < 0.05f || ajustes_animacoes_reduzidas()) {
+    modoAqui = m; altura = h; troca = 1000.0f;
+  } else if (anim_quadro_id != visto) {
+    if (m != modoAqui) { modoAntes = modoAqui; modoAqui = m; troca = 0.0f; }
+    altura += (h - altura) * anim_fracao_quadro(0.18f);
+    troca += anim_dt_quadro * 1000.0f;
+  }
+  visto = anim_quadro_id;
+  float sai = anim_clamp(1.0f - troca / 80.0f, 0.0f, 1.0f), entra = anim_suave((troca - 40.0f) / 110.0f);
+  hc = anim_mistura(REL_H, altura, e);
+  { float w = anim_mistura(REL_W, 640.0f, e);
+    GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, hc };
+    gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
+    folha(r, 1.0f - (1.0f - e) * (1.0f - e));
+    gfx_recorte(r.x, r.y, r.w, r.h); }
+  float og = gfx_opacidade_grupo, k = folhaEntra(a);
+  { char hora[16];
+    float dx = CL_DX, x;
+    plrilha_hora_atual(hora, sizeof hora);
+    x = rel_desenhar(1872.0f + dx - REL_PAD, REL_YC, hora, e);   // a hora fica: e a capsula
+    if (sai > 0.0f) tx(txt_papel_vod(28, 700), modoAntes == M_OPCOES ? opcNome : i18n("Recentes"), NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, e * k * sai);
+    tx(txt_papel_vod(28, 700), m == M_OPCOES ? opcNome : i18n("Recentes"), NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, e * k * entra);
+    gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * e * k); }
+  if (sai > 0.0f) {
+    gfx_opacidade_grupo = og * k * sai;
+    if (modoAntes == M_OPCOES) opcoesCorpo(e); else recentesCorpo(e, 0);
+  }
+  gfx_opacidade_grupo = og * k * entra;
+  if (m == M_OPCOES) opcoesCorpo(e); else recentesCorpo(e, 1);
   gfx_sem_recorte();
   gfx_opacidade_grupo = og;
 }
@@ -939,7 +1029,8 @@ static void pinTecla(int i, GfxRect r, const char *icone, const char *s, int cor
 }
 static void pinFocar(int i, int b) { (void)b; if (modo == M_PIN) pinFoco = i; }
 static void pinClicar(int i, int b) { pinFocar(i, b); if (modo == M_PIN) pinAtivar(i); }
-static void pinAlvo(int i, GfxRect r) { ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, pinClicar, i, 0); }
+static int pinSemAlvo;   // folha do PIN saindo
+static void pinAlvo(int i, GfxRect r) { if (!pinSemAlvo) ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, pinClicar, i, 0); }
 // O-25: a folha nasce da capsula do relogio, com a lista atras.
 static void pinDesenhar(float a) {
   float e = anim_saida(a);
@@ -1032,7 +1123,7 @@ static void atalhosDesenhar(float a) {
     { "Guia", "o que passa agora e depois", "aj_chevron-down", 960, 702, 940, 608, 0 },
     { "Canais", "a imagem acompanha a lista", "aj_chevron-left", 760, 482, 832, 500, -1 },
     { "Recentes", "os canais que você viu", "aj_chevron-right", 1160, 482, 1048, 500, 1 } };
-  float e = anim_saida(a), mx = CL_DX * 0.5f, my = CL_DY * 0.5f;
+  float e = folhaCurva(a), mx = CL_DX * 0.5f, my = CL_DY * 0.5f;
   int i, troca = canallista_setas_canal();
   gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, 0, 0, 0, 0.78f * e);
   gfx_cor((GfxRect){ 810.0f + mx, 370.0f + my, 300.0f, 300.0f }, 0.5f, COR(NV_C_HOME21_C_292E38) * e);
@@ -1053,16 +1144,18 @@ void canallista_desenhar(Uint32 agora) {
   int m = modo ? modo : saiModo;
   (void)agora;
   if (faixaA > 0.004f && guia_lista_revisao()) { ESCALA_INI(); faixaDesenhar(faixaA); ESCALA_FIM(); }
-  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); jgGolDesenhar(); ESCALA_FIM(); }
+  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); folhaSaindo = 0; jgGolDesenhar(); ESCALA_FIM(); }
   if (!m || vis <= 0.004f || (m != M_ATALHOS && !guia_lista_revisao())) return;
   ESCALA_INI();
   if (modo) ponteiro_camada();
+  folhaSaindo = !modo;
   if (m == M_LISTA || m == M_PIN) listaDesenhar(vis);
-  if (m == M_PIN) { ponteiro_camada(); plrilha_suprimir_quadro(); pinDesenhar(fminf(pinA, vis)); }
+  if (m == M_PIN) ponteiro_camada();
+  // Saindo para a lista, o PIN encolhe de volta para a capsula (sem ponteiro).
+  if (m == M_PIN || (m == M_LISTA && pinA > 0.004f)) { plrilha_suprimir_quadro(); pinSemAlvo = m != M_PIN; folhaSaindo = !modo || m != M_PIN; pinDesenhar(fminf(pinA, vis)); }
   if (m == M_LISTA || m == M_PIN) { ESCALA_FIM(); return; }
   if (m == M_ATALHOS) { plrilha_suprimir_quadro(); atalhosDesenhar(vis); }
-  else if (m == M_JOGO) { plrilha_suprimir_quadro(); jogoDesenhar(vis); }
-  else if (m == M_JUNTOS) { plrilha_suprimir_quadro(); juntosDesenhar(vis); }
+  else if (m == M_JOGO || m == M_JUNTOS) { plrilha_suprimir_quadro(); jogoOuJuntosDesenhar(vis); }
   else { plrilha_suprimir_quadro(); direitaDesenhar(m, vis); }
   ESCALA_FIM();
 }

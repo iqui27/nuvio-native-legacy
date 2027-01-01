@@ -49,6 +49,8 @@ void gfx_sem_recorte(void) {}
 GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int i, int j) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)i; (void)j; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
+float gfx_opacidade_grupo = 1.0f;
+Uint32 SDL_GetTicks(void) { return 1000; }
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_vidro(void) { return 0; }
@@ -87,7 +89,7 @@ void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (voi
 int video_mv_max(void) { return 1; }
 int xtream_canal_limitado(const char *id) { (void)id; return 0; }
 
-static void desenhar(int aba) { jgAba = aba; visto[0] = 0; jogoDesenhar(1.0f); }
+static void desenhar(int aba) { jgAba = aba; visto[0] = 0; jogoOuJuntosDesenhar(1.0f); }
 static void conferir(const char *mod, const char *const *cab, const char *const *num, int esperado) {
   snprintf(jgEv.modalidade, sizeof jgEv.modalidade, "%s", mod);
   desenhar(JA_TABELA);
