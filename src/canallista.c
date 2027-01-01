@@ -544,8 +544,11 @@ static void faixaPasso(float dt, Uint32 agora) {
     if (player_canal_recusa() || (faixaPronta && agora - faixaDesde >= CL_FAIXA_MS && agora - faixaPronta >= 1200u) ||
         (faixaPronta && !player_canal_limpo())) faixaOn = 0;
   }
+  // Saindo do zero, o nome espera 80 ms: quem pediu o canal (o guia rapido, o
+  // numero) ainda esta saindo, e dois textos nao dividem o lugar (MOVIMENTO 5).
+  int entra = canallista_faixa_no_ar() && (faixaA > 0.0f || (Sint32)(agora - faixaDesde) >= 80);
   faixaA = ajustes_animacoes_reduzidas() ? (canallista_faixa_no_ar() ? 1.0f : 0.0f)
-         : anim_rampa(faixaA, canallista_faixa_no_ar() ? 1.0f : 0.0f, dt, faixaOn ? 180.0f : 260.0f);
+         : anim_rampa(faixaA, entra ? 1.0f : 0.0f, dt, faixaOn ? 180.0f : 260.0f);
 }
 // RECENTES: entra quem ficou 10 s no ar. Quem so passou no CH+/- nao suja a lista.
 static void vistoPasso(Uint32 agora) {

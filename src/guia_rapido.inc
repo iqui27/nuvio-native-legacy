@@ -74,9 +74,10 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
   float tinta = ajustes_foco_acento() ? (float)plrui_tinta() / 255.0f : 0.045f, mx = fminf(x1, GR_SEG + 20.0f) - x0 - 40.0f;
   float v = anim_clamp((f - 0.42f) * 8.0f, 0.0f, 1.0f);
   if (r.w < 12.0f) return;
-  // Encerrado e sem largura para o titulo: some, como na grade.
+  // Encerrado e sem largura para o titulo (o texto pede 100): some, como na
+  // grade. Caixa vazia parece defeito.
   if (p->fim <= agoraT && f <= 0.0f) {
-    a *= anim_clamp((r.w - 60.0f) / 40.0f, 0.0f, 1.0f);
+    a *= anim_clamp((r.w - 100.0f) / 40.0f, 0.0f, 1.0f);
     if (a <= 0.002f) return;
   }
   if (f < 1.0f) gfx_cor(r, 14.0f / hb, 1, 1, 1, (p->fim <= agoraT ? 0.028f : 0.05f) * a * (1.0f - f));

@@ -3863,7 +3863,10 @@ int guia_overlay_transparente(void) {
 
 int guia_aberta(void)         { return aberta; }
 int guia_overlay_aberta(void) { return overlay; }
-int guia_overlay_saindo(void) { return bandaNaTela && !guia_visivel() && entrada > 0.01f; }
+// A faixa saindo de cima do player. Vale tambem com o guia completo "aberto" por
+// baixo (quem entrou no canal por ele): sem isto ela sumia num corte.
+static int faixaSaindo(void) { return bandaNaTela && !overlay && (!aberta || player_visivel()); }
+int guia_overlay_saindo(void) { return faixaSaindo() && entrada > 0.01f; }
 int guia_visivel(void)        { return aberta || overlay; }
 int guia_quer_sair(void)      { int q = querSair; querSair = 0; return q; }
 // Testes do ponteiro (#99): o chip da barra de cima em foco, ou -1.
@@ -5880,13 +5883,17 @@ void guia_atualizar(float dt, Uint32 agora) {
     if (fioVivo) recarregarPend=1; else { estado=G_PARADO; iniciarCarga(); }
   }
   if (guia_visivel()) gTopoMedir();
-  if (guia_visivel() && (!overlay || overlayCheio)) bandaNaTela = 0;
-  { float alvo = guia_visivel() ? 1.0f : 0.0f;
+  int faixaSai = faixaSaindo();
+  if (guia_visivel() && (!overlay || overlayCheio) && !faixaSai) bandaNaTela = 0;
+  { float alvo = guia_visivel() && !faixaSai ? 1.0f : 0.0f;
     // No reduzido a faixa nao anda, mas ainda acende e apaga em 120 ms.
     if (anim_politica_reduzida && dt > 0.0f && (bandaNaTela || (overlay && !overlayCheio)))
       entrada = alvo > entrada ? fminf(alvo, entrada + dt / 0.12f) : fmaxf(alvo, entrada - dt / 0.12f);
-    else entrada = anim_mola(entrada, alvo, dt, NV_MOLA_TELA);
-    if (!guia_visivel() && entrada <= 0.01f) bandaNaTela = 0; }
+    // A faixa sai no dobro da velocidade: sair e mais rapido que entrar, e o que
+    // o player traz por baixo nao divide a tela com ela (MOVIMENTO 5 e 6).
+    else entrada = anim_mola(entrada, alvo, dt, alvo < entrada && bandaNaTela ? NV_MOLA_TELA * 2.0f : NV_MOLA_TELA);
+    // Com o guia completo por baixo, ele volta inteiro.
+    if (alvo <= 0.0f && entrada <= 0.01f) { bandaNaTela = 0; if (aberta) entrada = 1.0f; } }
   int prontoPend = atomic_load_explicit(&pendPronto, memory_order_acquire);
   if (recargaDoPainel && !fioVivo && !recarregarPend && !prontoPend) recargaDoPainel = 0;
   int escolha=ajustes_guia_fonte();
@@ -8697,7 +8704,7 @@ void guia_desenhar(Uint32 agora) {
   float a = entrada;
   int l, i, temLinhas;
   if (a < 0.01f || (!guia_visivel() && !guia_overlay_saindo())) return;
-  if (!guia_visivel() || (overlay && !overlayCheio)) { bandaNaTela = 1; desenharBanda(a, agora); return; }
+  if (!guia_visivel() || (overlay && !overlayCheio) || faixaSaindo()) { bandaNaTela = 1; desenharBanda(a, agora); return; }
   if (g5ui_draw()) return;
   gTopoMedir();
   temLinhas = (estado == G_PRONTO || estado == G_BAIXANDO) && nLinhas() > 0;
