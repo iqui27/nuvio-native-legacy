@@ -681,6 +681,15 @@ static int ocultoIndice(int perfil, const char *obra) {
     if (ocultos[i].perfil == perfil && !strcmp(ocultos[i].obra, obra)) return i;
   return -1;
 }
+// Older versions saved the first 23 characters of an ID (a Jellyfin one has 44): such
+// an entry still hides its title. Hiding it again adds the whole ID.
+#define OCULTO_VELHO 23
+static int ocultoIndiceVelho(int perfil, const char *obra) {
+  char velho[OCULTO_VELHO + 1];
+  if (strlen(obra) <= OCULTO_VELHO) return -1;
+  snprintf(velho, sizeof velho, "%.*s", OCULTO_VELHO, obra);
+  return ocultoIndice(perfil, velho);
+}
 
 void prog_ocultar_continuar(const char *imdb) {
   char obra[48];
@@ -708,6 +717,7 @@ void prog_ocultar_continuar(const char *imdb) {
 // Chamar com a trava tomada. 1 = continua oculto.
 static int ocultoVence(int perfil, const char *obra, long long instanteMs) {
   int i = ocultoIndice(perfil, obra), k;
+  if (i < 0) i = ocultoIndiceVelho(perfil, obra);
   if (i < 0) return 0;
   if (instanteMs > ocultos[i].ms) return 0;
   carregar();
@@ -736,13 +746,12 @@ int prog_oculto_soltar(const char *imdb, long long instanteMs) {
   if (!obra[0]) return 0;
   TRANCAR();
   ocultosCarregar();
-  i = ocultoIndice(perfil, obra);
-  if (i >= 0 && !ocultoVence(perfil, obra, instanteMs)) {
-    ocultos[i] = ocultos[--nOcultos];
-    subirRevisao();
-    ocultosGravar();
-    r = 1;
-  }
+  if (!ocultoVence(perfil, obra, instanteMs))
+    while ((i = ocultoIndice(perfil, obra)) >= 0 || (i = ocultoIndiceVelho(perfil, obra)) >= 0) {
+      ocultos[i] = ocultos[--nOcultos];
+      r = 1;
+    }
+  if (r) { subirRevisao(); ocultosGravar(); }
   DESTRANCAR();
   return r;
 }

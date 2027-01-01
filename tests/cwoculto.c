@@ -25,9 +25,19 @@ static long long relogio(void) { return agora; }
 int main(void) {
   prog_definir_relogio(relogio);
   // A saved list, with a long ID: read whole.
-  dados_gravar("cwoculto.txt", "1\taddon:um-titulo-de-id-bem-comprido-ate-o-fim-5\t1757000000000\n1\ttt900\t1757000000000\n");
+  dados_gravar("cwoculto.txt", "1\taddon:um-titulo-de-id-bem-comprido-ate-o-fim-5\t1757000000000\n1\ttt900\t1757000000000\n"
+               "1\tjf:0123abcd.0123456789a\t1756000000000\n");
   assert(prog_oculto_vence("addon:um-titulo-de-id-bem-comprido-ate-o-fim-5", 0) && prog_oculto_vence("tt900", 0));
   assert(!prog_oculto_vence("addon:um-titulo-de-id-bem-comprido-ate-o-fim-6", 0));
+  // Saved by an older version, which kept 23 characters: still hidden, and back with a
+  // newer session, also when it was hidden again since.
+  { const char *jf = "jf:0123abcd.0123456789abcdef0123456789abcdef", *outro = "jf:0123abcd.fedcba98765432100123456789abcdef";
+    assert(prog_oculto_vence(jf, 1755000000000LL) && !prog_oculto_vence(jf, 1756000000001LL));
+    assert(!prog_oculto_vence(outro, 0) && !prog_oculto_vence("jf:0123abcd", 0));
+    assert(!prog_oculto_soltar(jf, 1755000000000LL));
+    prog_ocultar_continuar(jf);
+    assert(prog_oculto_vence(jf, 1756000000001LL));
+    assert(prog_oculto_soltar(jf, agora + 1) && !prog_oculto_vence(jf, 0) && !prog_oculto_soltar(jf, agora + 1)); }
   // Nada oculto: nunca vence.
   assert(!prog_oculto_vence("tt100", 0));
   prog_ocultar_continuar("tt100:2:5");
