@@ -1402,14 +1402,14 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     float f=gv_ff_de(&donoCel,id,k->pf==p),v=fmaxf(gv_ff_tinta(f),faixa),vista=gd_cel_vista(d,p);
     /* Bloco por programa; so o em foco cresce, os outros ficam com 77 no meio da linha. */
     float hb=anim_mistura(GV_ROW_H,h,f);
-    /* O que ja acabou recua a caixa, nao so o texto, e some quando nao ha largura
-     * para o titulo (104): caixa vazia parece defeito. Sobra de poucos pixels de
-     * programa cortado pela borda some aos poucos. */
+    /* O que ja acabou recua a caixa, nao so o texto. A caixa fica mesmo sem
+     * largura para o titulo: sumindo, a linha ficava com um buraco. So a sobra
+     * de poucos pixels de programa cortado pela borda some aos poucos. */
     float resto=1;
     /* So onde o texto curto tambem some (TV): no retrato e no desktop a caixa
      * fica, senao sobra o texto solto. */
     int some=d.w>1200&&gd_sangra();
-    if(!gv_past()&&p->fim<=now)resto=.55f*(some?anim_clamp((r-l-104)/40,0,1):1);
+    if(!gv_past()&&p->fim<=now)resto=.55f*(some?anim_clamp((r-l-12)/36,0,1):1);
     else if(some&&gd_px(d,p->ini)<gx)resto=anim_clamp((r-l-12)/36,0,1);
     /* Fora da TV, a sobra de um programa que a janela cortou nao vira lasca com
      * um ponto solto; programa curto de verdade continua aparecendo. */

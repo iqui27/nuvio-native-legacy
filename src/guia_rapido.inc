@@ -81,12 +81,9 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
   float mx = mxa, sai = 1.0f, minimo = f > 0.0f ? 30.0f : 60.0f;
   float v = anim_clamp((f - 0.42f) * 8.0f, 0.0f, 1.0f);
   if (r.w < 12.0f) return;
-  // Encerrado e sem largura para o titulo (o texto pede 100): some, como na
-  // grade. Caixa vazia parece defeito.
-  if (p->fim <= agoraT && f <= 0.0f) {
-    a *= anim_clamp((r.w - 100.0f) / 40.0f, 0.0f, 1.0f);
-    if (a <= 0.002f) return;
-  }
+  // Encerrado e sem largura para o titulo (o texto pede 100): fica so a caixa
+  // apagada, como na grade. Sumindo o bloco, a linha ficava com um buraco.
+  float cabe = p->fim <= agoraT && f <= 0.0f ? anim_clamp((r.w - 100.0f) / 40.0f, 0.0f, 1.0f) : 1.0f;
   if (f < 1.0f) gfx_cor(r, 14.0f / hb, 1, 1, 1, (p->fim <= agoraT ? 0.028f : 0.05f) * a * (1.0f - f));
   if (f > 0.0f) {
     if (ajustes_foco_acento()) plrui_linha_foco(r, 16.0f, a * f);
@@ -103,7 +100,7 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
     }
   }
   if (mx < minimo) return;
-  a *= texto * sai;
+  a *= texto * sai * cabe;
   if (a <= 0.002f) return;
   GfxRecorteAnt corte = { 0 };
   if (rola) corte = gfx_recorte_dentro(x0, top - 2.0f, fmaxf(0.0f, fminf(x1, GR_SEG + 20.0f) - x0), hb + 4.0f);
