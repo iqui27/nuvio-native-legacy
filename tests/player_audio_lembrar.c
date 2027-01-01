@@ -6,6 +6,7 @@
 static int canal, comVideo = 1, erroFonte, pronto = 1, falhou;
 static int marca, tocando, carregando, chamadas, offset;
 static int retomarDialogo, esperandoFonte, identidade, atualizacoes;
+static int pfSegurando;
 static int identidadeValida(void) { return identidade; }
 static void atualizarIdentidade(void) { atualizacoes++; }
 static FontevoltaAudio salvo;

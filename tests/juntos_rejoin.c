@@ -208,6 +208,8 @@ static uint64_t itemIdentidade;
 #define PLR_AVISO_MAX_S 125.0
 static int duracaoNaoEDoTitulo(void) { return 0; }
 static int retomarMesmaObra(void) { return 0; }
+static void pfSair(void) {}   // ponto pela legenda: desligado aqui
+static void pfFechar(void) {}
 #include "player_close.h"
 static void platformBack(void) {
 #include "player_back.h"

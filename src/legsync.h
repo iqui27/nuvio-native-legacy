@@ -92,6 +92,10 @@ double legsync_posicao(double posSeg);
 void legsync_primaria_externa(const char *url, const char *idioma, const char *origem);
 void legsync_primaria_outra(int embutida);
 
+// A externa que o ajuste automatico ACEITOU (retida; de quem chama, liberar),
+// ou NULL. Para o ponto pela legenda na troca de fonte (pontofalas.h).
+LegendaDocumento *legsync_externa_aceita(void);
+
 // Ajuste local, ligado por padrão. Desligar cancela o plano, preserva o manual.
 void legsync_auto_habilitar(int ligado);
 // Ajustes > Sincronia por audio (Android; local, padrao ligado). Barato; o
