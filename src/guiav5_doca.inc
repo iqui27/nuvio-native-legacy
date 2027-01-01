@@ -1556,6 +1556,8 @@ static void gd_grade(GfxRect d){
     if(inteira)gd_foco_grade=(GfxRect){gd_grade_x(d),cur,gd_grade_fim(d)-gd_grade_x(d)-10,h};
     else if(k.pf)gd_foco_grade=gd_cel_rect(d,k.pf,cur,h);
     float dentro=anim_clamp((bottom+2-cur)/h,0,1),a=sangra||dentro>=1?1:anim_clamp((dentro-frac0)/(1-frac0),0,1);
+    /* A que sai por cima apaga enquanto sobe, em vez de ser fatiada sob a regua. */
+    if(cur<y0)a*=anim_clamp(1-(y0-cur)/(GV_ROW_H*.75f),0,1);
     if(a>.004f){
       gfx_opacidade_grupo=og*(i-i0<GD_SAI_N&&gd_sai_fica&(1u<<(i-i0))?1:entra)*a;
       gd_canal(d,cur,h,c,&k);

@@ -250,7 +250,7 @@ static void grDesenhar(float a, Uint32 agora) {
     for (k = 0; k < n; k++) {
       if (y > NV_TELA_H) break;
       grLinha(linhaItem(ll[k], cc[k]), y, g[k], i0 + k == pos, ini, tFoco, agoraT,
-              ac * anim_clamp((y - GR_Y - dy + 40.0f) / 60.0f, 0.0f, 1.0f));
+              ac * anim_clamp((y - GR_Y - dy + 14.0f) / 64.0f, 0.0f, 1.0f));
       y += GR_PASSO + GR_CRESCE * g[k];
     }
     { const float p[2] = { 0.0f, 1.0f };
