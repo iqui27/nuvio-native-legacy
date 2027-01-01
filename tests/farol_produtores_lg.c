@@ -101,12 +101,13 @@ static int video_falhou(void) { return falhou; }
 static Uint64 nv_ticks64(void) { return clock_ms; }
 static double video_pos_amostra(Uint64 *t) { if (t) *t = 0; return posAmostra; }
 static unsigned SDL_GetTicks(void) { return clock_ms; }
-static int acordados, guiaRapido, listaCanais, faixaNome;
+static int acordados, guiaRapido, listaCanais, faixaNome, aquecerOsd;
 static void acordar(void) { acordados++; }
 static int guia_overlay_aberta(void) { return guiaRapido; }
 static int canallista_aberta(void) { return listaCanais; }
 static int canallista_faixa_no_ar(void) { return faixaNome; }
-static int ehCanal(void) { return 0; }
+static int canalNoAr;
+static int ehCanal(void) { return canalNoAr; }
 static void memlog_evento(const char *e) { (void)e; }
 static int fundoSusp, fundoRet;
 static double fundoAlvo;
@@ -505,17 +506,20 @@ int main(int argc, char **argv) {
 #endif
 
   // A imagem de um canal novo nao levanta os controles com o guia rapido, a
-  // lista de canais ou a faixa do nome na tela; sem nada disso, levanta.
+  // lista de canais ou a faixa do nome na tela; sem nada disso, levanta. Por
+  // baixo de uma camada, eles sao marcados para serem preparados fora da tela.
   {
     int *camada[] = { &guiaRapido, &listaCanais, &faixaNome };
+    canalNoAr = 1;
     for (i = 0; i < 3; i++) {
-      *camada[i] = 1; acordados = 0;
+      *camada[i] = 1; acordados = 0; aquecerOsd = 0;
       farolAbrir(); pronto = 1; quadro_atualizar(400 + (unsigned)i);
-      assert(inicioImagem == 400 + (unsigned)i && acordados == 0);
-      *camada[i] = 0;
+      assert(inicioImagem == 400 + (unsigned)i && acordados == 0 && aquecerOsd == 1);
+      *camada[i] = 0; aquecerOsd = 0;
       farolAbrir(); quadro_atualizar(410 + (unsigned)i);
-      assert(acordados == 1);
+      assert(acordados == 1 && aquecerOsd == 0);
     }
+    canalNoAr = 0;
   }
 
   puts("farol_produtores_lg: harness ok");
