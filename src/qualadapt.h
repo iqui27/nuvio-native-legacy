@@ -1,0 +1,59 @@
+// QUALIDADE ADAPTAVEL, A LIGACAO entre a decisao (qualpolitica.c), o provedor
+// (qualmenor.c) e o player. PROTOTIPO, DESLIGADO: sem NV_QUALIDADE_ADAPTAVEL
+// nada disto e compilado e nenhum pedido sai.
+//
+//   NV_QUALIDADE_ADAPTAVEL=1   so depois de falha real (a regra de hoje);
+//   NV_QUALIDADE_ADAPTAVEL=2   tambem a troca preventiva (muda a regra).
+//
+// Como no burn-in do TorBox (tbqueima.h), video_url_atual() segue sendo o
+// arquivo ORIGINAL: legendas, retomada, capitulos e menus leem ele. So muda o
+// endereco que o player abre, e o relogio dele e corrigido para o tempo do
+// arquivo. A troca NAO passa por escolha de fonte (stream_atual nao muda).
+#ifndef NV_QUALADAPT_H
+#define NV_QUALADAPT_H
+#if NV_QUALIDADE_ADAPTAVEL
+#include <stdint.h>
+#include "streams.h"
+
+typedef struct {
+  uint64_t agoraMs;
+  int permitido;         // filme comum: nem canal, trailer, sala, outro audio ou velocidade
+  int tocando, pronto;   // tocando: sem pausa da pessoa
+  double pos, dur;       // tempo do arquivo, s
+  int vazaoKbps, reservaMs, internet;   // como em QpAmostra
+  int altura, hdr, atmos;
+  int audio, nAudio, canais, legenda;   // legenda embutida ligada; -1 = nenhuma
+  char idioma[8];
+} QaVista;
+
+typedef struct {
+  // Aquece `url` em `ms` (tempo do player). O endereco vazio e o original.
+  int  (*preparar)(const char *url, int ms, int kbps);
+  int  (*estado)(void);          // 0 nada, 1 aquecendo, 2 pronto, -1 falhou
+  void (*cancelar)(void);
+  void (*segurar)(int sim);      // para a carga do video atual, para sobrar conexao
+  // Reabre com qa_url_player(). `ms` no tempo do player, `alvo` no do arquivo.
+  void (*abrir)(int ms, double alvo, int preparado, int audio, int legenda);
+} QaHost;
+
+void qa_ligar(const QaHost *h, int modo);
+// Fonte nova (NULL = nenhuma).
+void qa_abrir(const Stream *s, const char *url, const char *cabecalhos);
+void qa_bombear(const QaVista *v);
+
+// A versao menor esta em cena (ou abrindo).
+int  qa_ativa(void);
+const char *qa_url_player(void);         // NULL = o original
+int  qa_kbps(void);
+int  qa_correcao_ms(void);               // somar ao relogio do player; 0 no original
+void qa_buscou(double alvo);             // a busca muda de trecho: o relogio tambem
+
+// CASO (a), chamado por tentarProximaFonteVOD (app.c) no ponto em que ela
+// trocaria de fonte. 1 = esperando ou trocando; 0 = segue a troca de sempre.
+int  qa_falha_real(int travadoMs, int mesmaQualidade);
+// Erro do player na versao menor. 1 = tratado aqui; 0 = segue a reconexao.
+int  qa_erro_menor(int semInternet);
+// A pessoa escolheu outro audio ou uma legenda embutida: so o original tem.
+void qa_voltar(int audio, int legenda);
+#endif
+#endif

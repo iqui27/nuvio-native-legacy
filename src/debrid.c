@@ -2130,6 +2130,20 @@ char *debrid_tb_api_get_com_chave(const char *rota, int prazo, int *st, const ch
   return resposta;
 }
 
+#if NV_QUALIDADE_ADAPTAVEL
+char *debrid_rd_api_get(const char *rota, int *st) {
+  DebridContexto c;
+  char *r;
+  int aberto;
+  if (st) *st = 0;
+  if (!rota || !*rota || debrid_conta_disponivel(SRD) <= 0) return NULL;
+  aberto = contaEntrar(&c);
+  r = get_auth(RD, rota, SRD, st);
+  contaSair(aberto);
+  return r;
+}
+#endif
+
 void debrid_tb_redigir(char *texto) {
   char chaveTb[200], *trecho;
   if (!texto || !tbChave(chaveTb, sizeof chaveTb)) return;

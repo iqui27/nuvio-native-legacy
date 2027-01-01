@@ -752,6 +752,17 @@ void player_inicio_motivo(PlayMotivo m) {
   pfMesma = durTrocaMesma;
   playinicio_marca(&inicioPlay, SDL_GetTicks(), playmotivo_evento(m));
 }
+#if NV_QUALIDADE_ADAPTAVEL
+// A versao menor (ou a volta) abre outro decoder: uma carga nova da mesma sessao.
+void player_inicio_qualidade(PlayMotivo m) {
+  Uint32 agora = SDL_GetTicks();
+  playinicio_marca(&inicioPlay, agora, playmotivo_evento(m));
+  playinicio_carga(&inicioPlay, agora);
+  if (m == PM_ADAPT_VOLTA) player_toast_ex(i18n("Qualidade original de volta"), 3000, "aj_check", PLR_TOM_FEITO);
+  else player_toast_ex(m == PM_ADAPT_FALHA ? i18n("Fonte falhou. Qualidade reduzida") : i18n("Rede lenta. Qualidade reduzida"),
+                       3500, "aj_refresh-cw", PLR_TOM_LIMITE);
+}
+#endif
 void player_inicio_conferencia(int conferindo) {
   if (inicioPlay.ativo) inicioPlay.conferindo = conferindo;
 }

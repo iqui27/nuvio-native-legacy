@@ -128,6 +128,9 @@ fi
 # Atraso do audio no player, ligado por padrao (decisao do dono);
 # NV_ANDROID_AUDIO_DELAY_EXPERIMENT=0 compila sem ele.
 GR+=(-Pnuvio.audioDelayExperiment="${NV_ANDROID_AUDIO_DELAY_EXPERIMENT:-1}")
+# Prototipo da qualidade adaptavel (src/qualadapt.h), desligado: 1 = so depois
+# de falha real, 2 = tambem antes da travada.
+[ -z "${NV_QUALIDADE_ADAPTAVEL:-}" ] || GR+=(-Pnuvio.qualidadeAdaptavel="$NV_QUALIDADE_ADAPTAVEL")
 TAREFAS=()
 [ "$RELEASE_ONLY" = 1 ] || TAREFAS=(assembleDebug)
 # Chave de release FIXA (o Android so atualiza por cima com a mesma

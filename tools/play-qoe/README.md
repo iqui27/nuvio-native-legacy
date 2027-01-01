@@ -58,7 +58,7 @@ O pedido traz o alvo (`alvo_android`, `alvo_tpk`, `alvo_webos`, `alvo_outro`) e 
 | Campo | Definição |
 |---|---|
 | `com_folha`, `com_sala` | A folha de fontes abriu com o player esperando, ou a sala segurou o vídeo até o horário combinado. Contam em `com_intervencao`. Sem `esperas_ativas` no pedido (captura antiga) o Play direto fica desconhecido. |
-| `cargas_por_motivo` | Cada carga extra pela última decisão antes dela: `troca_falha`, `troca_prazo`, `troca_travou`, `troca_lenta`, `troca_pessoa`, `troca_reparo`, `repete`, `recarga`, `troca_internet` (reabertura depois da queda da internet). Sem decisão registrada fica `sem_motivo`. |
+| `cargas_por_motivo` | Cada carga extra pela última decisão antes dela: `troca_falha`, `troca_prazo`, `troca_travou`, `troca_lenta`, `troca_pessoa`, `troca_reparo`, `repete`, `recarga`, `troca_internet` (reabertura depois da queda da internet), `adaptavel_apos_falha`, `adaptavel_preventiva`, `adaptavel_volta` (qualidade adaptável, desligada por padrão). Sem decisão registrada fica `sem_motivo`. |
 | `troca_quadro_ms` | Da decisão até o quadro da carga extra. |
 | `erros_por_classe` | `erro_rede`, `erro_http`, `erro_formato`, `erro_audio`, `erro_sistema`, `erro_parado`, `erro_outro` (inclui travada e prazo, sem texto do player) e `erro_sem_fonte`. A troca por rede lenta não soma como erro. |
 | `erros_desfeitos` | A fonte voltou a entregar e o cartão saiu. O pedido continua em `com_erro`. |

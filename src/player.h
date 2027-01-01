@@ -40,6 +40,9 @@ void player_inicio_soltar(void);   // a reabertura falhou: conclui a observacao
 void player_inicio_saida(PlaySaida s);
 void player_inicio_folha(void);
 void player_inicio_motivo(PlayMotivo m);
+#if NV_QUALIDADE_ADAPTAVEL
+void player_inicio_qualidade(PlayMotivo m);   // motivo e carga nova, antes de reabrir
+#endif
 // A3: o logo e o Play do detalhe neste quadro; a abertura que comeca logo
 // depois parte deles (o logo vai ao centro, o Play vira o anel).
 void player_morph_de(GfxRect logo, GfxRect play);

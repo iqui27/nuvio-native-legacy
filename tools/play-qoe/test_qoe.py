@@ -363,6 +363,16 @@ class TestQoE(unittest.TestCase):
         self.assertEqual((g["com_erro"], g["erros_por_classe"]), (0, {}))
         self.assertEqual(g["troca_quadro_ms"]["p50"], 1000)
 
+    def test_motivo_das_cargas_da_qualidade_adaptavel(self):
+        g = qoe.analisar([NOVO + [
+            linha("carga", 10, 1), linha("quadro", 100, 1, 90),
+            linha("adaptavel_apos_falha", 500, 1, 490), linha("carga", 500, 2),
+            linha("novo_quadro", 900, 2, 400),
+            linha("adaptavel_volta", 1000, 2, 500), linha("carga", 1000, 3),
+            linha("fim_curto", 1100, 3, 100)]])
+        self.assertFalse(any(g["diagnostico"].values()))
+        self.assertEqual(g["geral"]["cargas_por_motivo"], {"adaptavel_apos_falha": 1, "adaptavel_volta": 1})
+
     def test_primeiro_minuto(self):
         base = NOVO + [linha("carga", 10, 1), linha("quadro", 100, 1, 90)]
         limpo = base + [linha("estavel", 30100, 1, 30090), linha("minuto", 60100, 1, 60090),

@@ -536,6 +536,9 @@ object NvPlayer {
             minMs, maxMs, 2_500, 5_000, bytes, false, 0, false) {
         @Volatile var adotada = !preparando
         @Volatile var cancelada = false
+        // Prototipo da qualidade adaptavel (src/qualadapt.h): so o C compilado
+        // com ele chama segurarCarga. Abaixo de 3 s a carga volta sozinha.
+        @Volatile var segurada = false
         var redeDoPreparo = 0L
         var partida: PartidaPlayer? = null
         fun validarRede() {
@@ -565,7 +568,7 @@ object NvPlayer {
         }
         fun cheio() = allocator.totalBytesAllocated >= tetoPreparo
         override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
-            if (adotada) super.shouldContinueLoading(parameters)
+            if (adotada) !(segurada && parameters.bufferedDurationUs > 3_000_000L) && super.shouldContinueLoading(parameters)
             else parameters.bufferedDurationUs < PREPARO_MAX_US && allocator.totalBytesAllocated < tetoPreparo
         override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
             if (!adotada) return parameters.bufferedDurationUs >= 2_500_000L || cheio()
@@ -1242,6 +1245,9 @@ object NvPlayer {
         principal.postDelayed(observar, TIQUE_MS)
         Log.i(TAG, "[preparo] iniciado tipo=proximo")
     }
+
+    // Sobra conexao para aquecer a outra versao do mesmo arquivo.
+    @JvmStatic fun segurarCarga(sim: Int) { principal.post { recursosAtuais?.carga?.segurada = sim != 0 } }
 
     @JvmStatic fun prepararEstado(token: Int): Int {
         val c = consultaPreparo

@@ -421,6 +421,8 @@ NAO_E_TELA = ("printf", "fprintf", "puts", "fputs", "perror", "marco",
               "curl_", "SDL_Log",
               # motivo de log da fonte guardada (fontevolta.h): nunca tela
               "fontevolta_", "addons_buscar", "cat_indice_por",
+              # qualadapt.c/qualmenor.c: log [qualidade] do prototipo, nunca tela.
+              "qualRegistrar(", "QUAL_LOG(",
               # video_tpk.c: motivo so vai para o log [mkvfix] (#638)
               "mfLigar",
               # JNI method names (miniatura_android.c "tela"), never UI copy.

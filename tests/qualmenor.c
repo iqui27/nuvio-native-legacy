@@ -1,0 +1,238 @@
+// A versao menor do provedor (src/qualmenor.c) e a ligacao com o player
+// (src/qualadapt.c), com a politica real, contra tests/qualmenor_servidor.py.
+// So 127.0.0.1; nenhuma conta, nenhum aparelho.
+#include "badges.h"
+#include "debrid.h"
+#include "partes.h"
+#include "playmotivo.h"
+#include "qualadapt.h"
+#include "qualmenor.h"
+#include "rede.h"
+#include "tbabrir.h"
+#include <arpa/inet.h>
+#include <assert.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static int porta, itemConta, servico = DEBRID_TB;
+static char base[64];
+
+// ---- um cliente HTTP minimo no lugar de rede.c --------------------------------
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  char *b = malloc(9u << 20), *corpo, linha[9000]; size_t n = 0; ssize_t k;
+  struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)porta), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+  int s = socket(AF_INET, SOCK_STREAM, 0), m;
+  memset(r, 0, sizeof *r); r->ms = 1;
+  assert(!strncmp(p->url, base, strlen(base)));
+  if (connect(s, (struct sockaddr *)&a, sizeof a)) { close(s); free(b); return 0; }
+  m = snprintf(linha, sizeof linha, "GET %s HTTP/1.0\r\n", p->url + strlen(base));
+  for (int i = 0; p->cabecalhos && p->cabecalhos[i]; i++) m += snprintf(linha + m, sizeof linha - (size_t)m, "%s\r\n", p->cabecalhos[i]);
+  m += snprintf(linha + m, sizeof linha - (size_t)m, "\r\n");
+  assert(write(s, linha, (size_t)m) == m);
+  while ((k = read(s, b + n, (9u << 20) - 1 - n)) > 0) n += (size_t)k;
+  close(s); b[n] = 0;
+  r->status = atoi(b + 9);
+  corpo = strstr(b, "\r\n\r\n"); assert(corpo); *corpo = 0; corpo += 4;
+  r->cabecalhos = strdup(b); n -= (size_t)(corpo - b);
+  if (strstr(p->url, "lenta")) r->ms = 6000; else r->ms = 600;
+  if (r->status / 100 == 2 && p->receber_corpo) p->receber_corpo(corpo, n, p->corpo_usuario);
+  else { r->corpo = malloc(n + 1); memcpy(r->corpo, corpo, n); r->corpo[n] = 0; r->n_corpo = n; }
+  free(b);
+  return 1;
+}
+void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); free(r->cabecalhos); r->corpo = r->cabecalhos = NULL; }
+void rede_fio_fechar(void) {}
+static char *api(const char *prefixo, const char *rota, int *st) {
+  char u[1500]; const char *cab[] = { "Authorization: Bearer teste", NULL };
+  RedePedido p = { .url = u, .cabecalhos = cab }; RedeResposta r; char *c;
+  snprintf(u, sizeof u, "%s%s%s", base, prefixo, rota);
+  rede_pedir(&p, &r); *st = r.status; c = r.corpo; r.corpo = NULL; rede_resposta_limpar(&r);
+  if (!c) c = strdup("");
+  return c;
+}
+char *debrid_tb_api_get(const char *rota, int prazo, int *st) { (void)prazo; return api("/tb/", rota, st); }
+char *debrid_rd_api_get(const char *rota, int *st) {
+  RedePedido p; char u[600]; const char *cab[] = { "Authorization: Bearer teste", NULL }; RedeResposta r; char *c;
+  memset(&p, 0, sizeof p); snprintf(u, sizeof u, "%s/rd/%s", base, rota); p.url = u; p.cabecalhos = cab;
+  rede_pedir(&p, &r); *st = r.status; c = r.corpo; r.corpo = NULL; rede_resposta_limpar(&r); return c;
+}
+int debrid_eh_sem_plano(int st, const char *corpo) { (void)corpo; return st == 402; }
+int partes_achar_exato(const char *url, const char *hash, const char *arquivo, uint64_t bytes, int *item, int *arq,
+                       int *usenet, char *como, unsigned n, char *hashItem) {
+  (void)url; (void)hash; (void)arquivo; (void)bytes; (void)hashItem;
+  *item = itemConta; *arq = 7; *usenet = 0; snprintf(como, n, "hash");
+  return itemConta > 0;
+}
+int tbabrir_servico(const Stream *s) { (void)s; return servico; }
+int stream_kbps(const Stream *s) { (void)s; return 20000; }
+uint64_t badges_bit(const char *id) { return !strcmp(id, "v-hdr10") ? 1 : 0; }
+
+static QmPedido pedido(void) {
+  QmPedido p; memset(&p, 0, sizeof p);
+  p.servico = DEBRID_TB; p.altura = 1080; p.kbps = 20000; p.vazaoKbps = 12000; p.dur = 600; p.audio = 1; p.nAudio = 2; p.canais = 6;
+  snprintf(p.idioma, sizeof p.idioma, "pt"); p.bytes = 1500000000;
+  return p;
+}
+static int perguntar(QmPedido p, int item, QmVersao *v) {
+  int e; itemConta = item; qm_cancelar(); assert(qm_pedir(&p));
+  while ((e = qm_estado(v)) == QM_PROCURANDO) usleep(1000);
+  return e;
+}
+static int rd(const char *qual, int nAudio, QmVersao *v) {
+  QmPedido p = pedido(); p.servico = DEBRID_RD; p.nAudio = nAudio; p.audio = 0; p.idioma[0] = 0;
+  snprintf(p.url, sizeof p.url, "https://outro.download.example/d/%sID/%s.mkv", qual, qual);
+  return perguntar(p, 0, v);
+}
+static void puro(void) {
+  char id[64];
+  const char *c = "[{\"id\":\"A1\",\"filename\":\"a.mkv\",\"filesize\":10,\"download\":\"https:\\/\\/h\\/d\\/A1\\/a.mkv\"},"
+                  "{\"id\":\"../x\",\"filename\":\"b.mkv\",\"filesize\":20,\"download\":\"https://h/d/B/b.mkv\"}]";
+  assert(qm_tb_indice(2160, 60000, 20000) == 5); assert(qm_tb_indice(1080, 20000, 9000) == 4);
+  assert(qm_tb_indice(1080, 20000, 0) == 4); assert(qm_tb_indice(720, 6000, 1000) == 3);
+  assert(qm_tb_indice(480, 2000, 0) == -1); assert(qm_tb_indice(1080, 4000, 3000) == 3);
+  assert(qm_rd_id(c, "https://z/d/A1/a.mkv", "", 0, id, sizeof id) && !strcmp(id, "A1"));
+  assert(qm_rd_id(c, "https://z/play/xyz", "pasta/a.mkv", 10, id, sizeof id) && !strcmp(id, "A1"));
+  assert(!qm_rd_id(c, "https://z/play/xyz", "a.mkv", 11, id, sizeof id));
+  assert(!qm_rd_id(c, "https://z/d/B/b.mkv", "", 0, id, sizeof id));
+  assert(!qm_rd_id("{\"error\":\"x\"}", "https://z/d/A1/a.mkv", "", 0, id, sizeof id));
+}
+static void transporte(void) {
+  QmVersao v; QmPedido p = pedido(); double player, corr; int k, e, antes;
+  assert(perguntar(p, 1, &v) == QM_PRONTA && v.kbps == 4500 && v.altura == 720 && v.canais == 2);
+  for (int i = 2; i <= 14; i++) {
+    e = perguntar(p, i, &v);
+    if (i == 7) assert(e == QM_PRONTA && v.kbps == 4479);   // sem BANDWIDTH: pelo tamanho do trecho
+    else assert(e == QM_RECUSADA);
+  }
+  assert(perguntar(p, 0, &v) == QM_RECUSADA);   // fora da conta: nunca adiciona
+  p.canais = 2; assert(perguntar(p, 14, &v) == QM_PRONTA); p.canais = 6;   // estereo nao tem o que perder
+  p.dur = 700; assert(perguntar(p, 1, &v) == QM_RECUSADA); p.dur = 600;
+  assert(rd("UM", 1, &v) == QM_PRONTA && v.kbps == 4500);
+  assert(rd("UM", 2, &v) == QM_RECUSADA); assert(rd("DOIS", 1, &v) == QM_RECUSADA);
+  assert(rd("HDR", 1, &v) == QM_RECUSADA); assert(rd("NADA", 1, &v) == QM_RECUSADA);
+  assert(rd("QUEBRA", 1, &v) == QM_RECUSADA); assert(rd("SUMIU", 1, &v) == QM_RECUSADA);
+  // Relogio: em t=302, o trecho 60 comeca em 300 na playlist e em 300,3 no arquivo.
+  assert(perguntar(p, 1, &v) == QM_PRONTA && qm_relogio(302));
+  while (!(e = qm_relogio_pronto(&player, &corr))) usleep(1000);
+  assert(e == 1 && fabs(corr - 0.3) < 0.002 && fabs(player + corr - 302) < 1e-6);
+  assert(qm_relogio(308));   // trecho impar: 61 comeca em 305 e, no arquivo, em 306,306
+  while (!(e = qm_relogio_pronto(&player, &corr))) usleep(1000);
+  assert(e == 1 && fabs(corr - 1.306) < 0.002 && fabs(player - 306.694) < 0.01);
+  antes = qm_sondas(&k);
+  char u[200]; snprintf(u, sizeof u, "%s/original.mkv", base);
+  assert(qm_sondar(u, "X-Fonte: sim\nOutro: 1", 1500000000, 0.5));
+  while (qm_sondas(&k) == antes) usleep(1000);
+  assert(k > 80000);
+}
+
+// ---- o controlador com um player de mentira -------------------------------------
+static struct { int preparos, cancelou, segura, abriu, ms, preparado, audio, legenda, estado, recusa; double alvo; char url[4096]; } h;
+static int hPreparar(const char *u, int ms, int kbps) {
+  assert(kbps > 0); h.preparos++; h.ms = ms; snprintf(h.url, sizeof h.url, "%s", u);
+  h.estado = h.recusa-- > 0 ? 0 : 2; return 1;
+}
+static int hEstado(void) { return h.estado; }
+static void hCancelar(void) { h.cancelou++; h.estado = 0; }
+static void hSegurar(int s) { h.segura = s; }
+static PlayMotivo motivoPlay; static int cargasPlay;
+void player_inicio_qualidade(PlayMotivo m) { motivoPlay = m; cargasPlay++; assert(cargasPlay == h.abriu + 1); }
+static void hAbrir(int ms, double alvo, int preparado, int audio, int legenda) {
+  if (preparado) assert(ms == h.ms);
+  h.abriu++; h.ms = ms; h.alvo = alvo; h.preparado = preparado; h.audio = audio; h.legenda = legenda; h.segura = 0; h.estado = 0;
+}
+static const QaHost hospede = { hPreparar, hEstado, hCancelar, hSegurar, hAbrir };
+static QaVista v0;
+static Stream *fonte;
+static void nova(int modo, int item) {
+  char u[200];
+  memset(&h, 0, sizeof h); motivoPlay = PM_NENHUM; cargasPlay = 0; itemConta = item; servico = DEBRID_TB;
+  snprintf(u, sizeof u, "%s/original.mkv", base);
+  qa_ligar(&hospede, modo);
+  snprintf(fonte->url, sizeof fonte->url, "%s", u); fonte->badges = 0; fonte->tamanhoBytes = 1500000000;
+  qa_abrir(fonte, u, "X-Fonte: sim");
+  v0 = (QaVista){ .agoraMs = v0.agoraMs + 1000, .permitido = 1, .tocando = 1, .pronto = 1, .pos = 100, .dur = 600,
+    .vazaoKbps = 60000, .reservaMs = 40000, .internet = 1, .altura = 1080, .audio = 1, .nAudio = 2, .canais = 2, .legenda = -1, .idioma = "pt" };
+}
+// Um segundo de filme; a rede de mentira e a reserva quem diz e o teste.
+static void seg(int n) { while (n-- > 0) { v0.agoraMs += 1000; v0.pos += 1; qa_bombear(&v0); usleep(3000); } }
+static void deficit(void) {
+  v0.vazaoKbps = 12000; v0.reservaMs = 24000;
+  for (int i = 0; i < 40 && !h.segura && !h.abriu; i++) { v0.reservaMs -= 400; seg(1); }
+}
+
+static void preventiva(void) {
+  nova(1, 1); deficit(); assert(!h.preparos && !h.abriu && !h.segura);        // caso (a) so: nada
+  nova(2, 2); deficit(); assert(!h.preparos && !h.abriu);                     // plano recusado
+  nova(2, 1); v0.hdr = 1; deficit(); assert(!h.preparos && !h.abriu);
+  nova(2, 1); v0.legenda = 0; deficit(); assert(!h.preparos && !h.abriu);
+  nova(2, 1); v0.atmos = 1; deficit(); assert(!h.preparos && !h.abriu);
+  nova(2, 1); v0.permitido = 0; deficit(); assert(!h.preparos && !h.abriu);
+  nova(2, 1); fonte->badges = 1; qa_abrir(fonte, fonte->url, ""); deficit(); assert(!h.preparos && !h.abriu);
+
+  // Antes de falhar, 5.1 (ou canais sem prova) nao vira estereo; mono nao perde nada.
+  nova(2, 1); v0.canais = 6; deficit(); assert(!h.preparos && !h.abriu && !h.segura);
+  v0.reservaMs = 2000; seg(5); assert(!h.abriu);
+  nova(2, 1); v0.canais = 0; deficit(); assert(!h.preparos && !h.abriu);
+  nova(2, 1); v0.canais = 1; deficit(); assert(h.segura);
+
+  nova(2, 1); h.recusa = 2;   // as duas primeiras tentativas ficam sem conexao
+  deficit(); assert(h.segura && !qa_ativa() && !qa_url_player() && !qa_correcao_ms());
+  double ini = v0.pos; v0.vazaoKbps = -1;
+  while (!h.abriu && v0.pos < ini + 20) { v0.reservaMs -= 1000; seg(1); }
+  assert(h.abriu == 1 && h.preparado && h.preparos == 3 && !h.segura && qa_ativa());
+  assert(motivoPlay == PM_ADAPT_PREVENTIVA && cargasPlay == 1);
+  assert(strstr(qa_url_player(), "/hls/ok/4/") && qa_kbps() == 4500);
+  assert(v0.reservaMs >= 3000 && v0.pos >= h.alvo && v0.pos - h.alvo <= 1.0);
+  assert(abs(h.ms + qa_correcao_ms() - (int)(h.alvo * 1000)) <= 2);
+  // Buscar na menor muda o trecho e a correcao.
+  int c0 = qa_correcao_ms();
+  v0.pos = c0 > 800 ? 302 : 308; qa_buscou(v0.pos); usleep(50000); seg(1); assert(qa_correcao_ms() != c0);
+  // Estavel: tres sondas boas e volta aquecida ao original.
+  v0.vazaoKbps = 60000; v0.reservaMs = 40000; v0.dur = 6000;
+  for (int i = 0; i < 400 && h.abriu < 2; i++) { seg(1); if (h.segura) v0.reservaMs -= 1000; }
+  assert(h.abriu == 2 && h.preparado && !h.url[0] && !qa_ativa() && !qa_correcao_ms() && h.ms == (int)(h.alvo * 1000));
+  assert(motivoPlay == PM_ADAPT_VOLTA && cargasPlay == 2);
+
+  // Outro audio na menor: volta na hora, com a escolha.
+  nova(2, 1); deficit(); while (!h.abriu) { v0.reservaMs -= 500; seg(1); }
+  qa_voltar(0, -1); assert(h.abriu == 2 && h.audio == 0 && !qa_ativa() && motivoPlay == PM_ADAPT_VOLTA);
+  // Erro na menor: sem internet nao e com ela; com internet volta ao original e nao tenta mais.
+  nova(2, 1); deficit(); while (!h.abriu) { v0.reservaMs -= 500; seg(1); }
+  assert(!qa_erro_menor(1) && qa_ativa()); assert(qa_erro_menor(0) && !qa_ativa() && h.abriu == 2);
+  v0.vazaoKbps = 12000; v0.reservaMs = 24000; for (int i = 0; i < 60; i++) { if (v0.reservaMs > 500) v0.reservaMs -= 400; seg(1); } assert(h.abriu == 2);
+  // Busca durante o aquecimento: larga e solta a carga.
+  nova(2, 1); deficit(); assert(h.segura); qa_buscou(300); assert(!h.segura && !h.abriu);
+}
+
+static void falhaReal(void) {
+  int i;
+  for (int m = 1; m <= 2; m++) {
+    nova(m, 1); v0.canais = 6; seg(3); v0.vazaoKbps = -1;   // depois da falha, perder o 5.1 vale v0.reservaMs = 0; v0.pronto = 0; v0.nAudio = 0; v0.altura = 0; v0.dur = 0;
+    double pos = v0.pos;
+    assert(!qa_falha_real(0, 1));                       // ha outra de mesma qualidade
+    for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
+    assert(h.abriu == 1 && !h.preparado && h.alvo == pos && qa_ativa() && motivoPlay == PM_ADAPT_FALHA);
+    assert(!qa_falha_real(0, 0));                       // ja na menor: a regra de sempre
+    assert(!qa_erro_menor(0) && !qa_ativa() && h.abriu == 1);   // ela tambem falhou: segue a troca de fonte
+    assert(!qa_falha_real(0, 0));
+  }
+  nova(1, 1); seg(2); v0.internet = 0; seg(1); assert(!qa_falha_real(31000, 0) && !h.abriu);
+  nova(1, 1); seg(2); assert(!qa_falha_real(5000, 0));  // travada curta
+  nova(1, 2); seg(2);                                   // recusa do plano: solta a troca de sempre
+  for (i = 0; i < 2000 && qa_falha_real(0, 0); i++) usleep(1000);
+  assert(i > 0 && i < 2000 && !h.abriu && !qa_falha_real(0, 0));
+  nova(0, 1); deficit(); assert(!qa_falha_real(0, 0) && !h.abriu && !h.preparos);
+}
+
+int main(int argc, char **argv) {
+  assert(argc > 1); setvbuf(stdout, NULL, _IONBF, 0);
+  porta = atoi(argv[1]); snprintf(base, sizeof base, "http://127.0.0.1:%d", porta);
+  fonte = calloc(1, sizeof *fonte);
+  puro(); transporte(); preventiva(); falhaReal();
+  qa_abrir(NULL, NULL, NULL); free(fonte);
+  puts("qualmenor: ok");
+  return 0;
+}

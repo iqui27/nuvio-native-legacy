@@ -18,7 +18,8 @@ ENTRADAS = {"assistir", "retomar", "proximo", "retido", "episodio", "pela_sala",
 ALVOS = {"alvo_android", "alvo_tpk", "alvo_webos", "alvo_outro"}
 # Vocabulario de src/playmotivo.h.
 MOTIVOS = {"troca_falha", "troca_prazo", "troca_travou", "troca_lenta", "troca_pessoa",
-           "troca_reparo", "repete", "recarga", "troca_internet"}
+           "troca_reparo", "repete", "recarga", "troca_internet",
+           "adaptavel_apos_falha", "adaptavel_preventiva", "adaptavel_volta"}
 SAIDAS = {"saida_outra", "saida_voltar", "saida_fim", "saida_proximo", "saida_externo",
           "saida_desistiu", "saida_suspensa", "saida_app"}
 CLASSES = {"erro_rede", "erro_http", "erro_formato", "erro_audio", "erro_sistema",

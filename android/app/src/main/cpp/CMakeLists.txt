@@ -140,6 +140,13 @@ if(NV_ANDROID_AUDIO_DELAY_EXPERIMENT)
   target_compile_definitions(main PRIVATE NV_ANDROID_AUDIO_DELAY_EXPERIMENT=1)
 endif()
 
+# PROTOTIPO da qualidade adaptavel (src/qualadapt.h): 0 fora, 1 so depois de
+# falha real, 2 tambem a troca preventiva. Em 0 nada e compilado.
+set(NV_QUALIDADE_ADAPTAVEL 0 CACHE STRING "lower-bitrate version of the same file (prototype)")
+if(NV_QUALIDADE_ADAPTAVEL GREATER 0)
+  target_compile_definitions(main PRIVATE NV_QUALIDADE_ADAPTAVEL=${NV_QUALIDADE_ADAPTAVEL})
+endif()
+
 # Chaves (-D) do tools/env.sh. Sem o arquivo, ou com chave vazia, o build sai
 # com strings vazias, como o tools/build-local.sh.
 set(NV_KEYS NV_SUPABASE_URL NV_SUPABASE_ANON_KEY NV_TV_LOGIN_BASE NV_TRAKT_CLIENT_ID
