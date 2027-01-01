@@ -911,8 +911,8 @@ static void direitaDesenhar(int m, float a) {
   }
   gfx_sem_recorte();
 }
+static char donoPin;   // teclas, duracao e acoes do PIN acendem no lugar
 static void pinTecla(int i, GfxRect r, const char *icone, const char *s, int corpo, float a) {
-  static char donoPin;
   float f = foco_vivo(&donoPin, i, pinFoco == i), t = tomFoco(f), raio = i < 12 ? 12.0f : 28.0f;
   TxtLinha l = txt_linha(txt_papel_vod(corpo, f > 0.5f ? 700 : 500), s, 255, 255, 255, 255);
   float x = r.x + (r.w - (float)l.w - (icone ? 27.0f : 0.0f)) * 0.5f;
@@ -955,7 +955,7 @@ static void pinDesenhar(float a) {
     pinAlvo(i, q);
   }
   { GfxRect q = { 1260.0f + CL_DX, 579.0f, 584.0f, 64.0f };
-    float f = pinFoco == 12 ? 1.0f : 0.0f, t = f > 0.5f ? tinta() : 0.95f;
+    float f = foco_vivo(&donoPin, 12, pinFoco == 12), t = tomFoco(f);
     fundoLinha(q, 16.0f, 0.0f, f, e);
     gfx_cor((GfxRect){ 1272.0f + CL_DX, 589.0f, 44.0f, 44.0f }, 13.0f / 44.0f, t, t, t, 0.1f * e);
     gfx_icone((GfxRect){ 1283.0f + CL_DX, 600.0f, 23.0f, 23.0f }, "aj_clock-3", t, t, t, e);
