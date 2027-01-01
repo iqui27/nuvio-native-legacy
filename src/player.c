@@ -4343,6 +4343,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
   recolhidosPorVoltar = 0;
   tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; seekAnim = 0.0f;
+  veuDoGuia = 0.0f;
   seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0};
   skipCurva = (PlrCurvaAnim){0}; rebufCurva = (PlrCurvaAnim){0};
   erroCurva = (PlrCurvaAnim){0}; retomarCurva = (PlrCurvaAnim){0};
