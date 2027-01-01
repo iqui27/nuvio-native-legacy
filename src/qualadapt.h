@@ -45,13 +45,16 @@ void qa_bombear(const QaVista *v);
 int  qa_ativa(void);
 const char *qa_url_player(void);         // NULL = o original
 int  qa_kbps(void);
+// Quantas vezes o player ja foi reaberto por uma troca. app.c renova o prazo de
+// abertura quando muda: a fonte ja tocava e nao pode vencer pelo relogio antigo.
+unsigned qa_trocas(void);
 int  qa_correcao_ms(void);               // somar ao relogio do player; 0 no original
 void qa_buscou(double alvo);             // a busca muda de trecho: o relogio tambem
 
 // CASO (a), chamado por tentarProximaFonteVOD (app.c) no ponto em que ela
 // trocaria de fonte. 1 = esperando ou trocando; 0 = segue a troca de sempre.
 int  qa_falha_real(int travadoMs, int mesmaQualidade);
-// Erro do player na versao menor. 1 = tratado aqui; 0 = segue a reconexao.
+// Erro do player na versao menor, ou ela nao abriu no prazo. 1 = tratado aqui; 0 = segue a reconexao.
 int  qa_erro_menor(int semInternet);
 // A pessoa escolheu outro audio ou uma legenda embutida: so o original tem.
 void qa_voltar(int audio, int legenda);

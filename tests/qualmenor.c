@@ -178,12 +178,13 @@ static void preventiva(void) {
   nova(2, 1); v0.canais = 0; deficit(); assert(!h.preparos && !h.abriu);
   nova(2, 1); v0.canais = 1; deficit(); assert(h.segura);
 
+  unsigned antes = qa_trocas();
   nova(2, 1); h.recusa = 2;   // as duas primeiras tentativas ficam sem conexao
   deficit(); assert(h.segura && !qa_ativa() && !qa_url_player() && !qa_correcao_ms());
   double ini = v0.pos; v0.vazaoKbps = -1;
   while (!h.abriu && v0.pos < ini + 20) { v0.reservaMs -= 1000; seg(1); }
   assert(h.abriu == 1 && h.preparado && h.preparos == 3 && !h.segura && qa_ativa());
-  assert(motivoPlay == PM_ADAPT_PREVENTIVA && cargasPlay == 1);
+  assert(motivoPlay == PM_ADAPT_PREVENTIVA && cargasPlay == 1 && qa_trocas() == antes + 1);
   assert(strstr(qa_url_player(), "/hls/ok/4/") && qa_kbps() == 4500);
   assert(v0.reservaMs >= 3000 && v0.pos >= h.alvo && v0.pos - h.alvo <= 1.0);
   assert(abs(h.ms + qa_correcao_ms() - (int)(h.alvo * 1000)) <= 2);
@@ -194,7 +195,7 @@ static void preventiva(void) {
   v0.vazaoKbps = 60000; v0.reservaMs = 40000; v0.dur = 6000;
   for (int i = 0; i < 400 && h.abriu < 2; i++) { seg(1); if (h.segura) v0.reservaMs -= 1000; }
   assert(h.abriu == 2 && h.preparado && !h.url[0] && !qa_ativa() && !qa_correcao_ms() && h.ms == (int)(h.alvo * 1000));
-  assert(motivoPlay == PM_ADAPT_VOLTA && cargasPlay == 2);
+  assert(motivoPlay == PM_ADAPT_VOLTA && cargasPlay == 2 && qa_trocas() == antes + 2);
 
   // Outro audio na menor: volta na hora, com a escolha.
   nova(2, 1); deficit(); while (!h.abriu) { v0.reservaMs -= 500; seg(1); }
