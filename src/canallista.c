@@ -590,7 +590,10 @@ static void faixaPasso(float dt, Uint32 agora) {
   // Saindo do zero, o nome espera 48 ms: quem pediu o canal (o guia rapido, o
   // numero) ainda esta saindo, e dois textos nao dividem o lugar (MOVIMENTO 5).
   // Com 80 ms o guia ja tinha sumido antes de o nome chegar e a tela piscava vazia.
-  int entra = canallista_faixa_no_ar() && (faixaA > 0.0f || (Sint32)(agora - faixaDesde) >= 48);
+  // Vindo da lista de canais, que ocupa o mesmo canto de baixo, ele espera a
+  // lista quase sumir.
+  int lista = !modo && saiModo == M_LISTA && vis > 0.35f;
+  int entra = canallista_faixa_no_ar() && (faixaA > 0.0f || ((Sint32)(agora - faixaDesde) >= 48 && !lista));
   faixaA = ajustes_animacoes_reduzidas() ? (canallista_faixa_no_ar() ? 1.0f : 0.0f)
          : anim_rampa(faixaA, entra ? 1.0f : 0.0f, dt, faixaOn ? 180.0f : 260.0f);
 }
