@@ -134,12 +134,13 @@ static void testar(void) {
     assert(spainel_pediu_abrir()==NULL && !spainel_pediu_explorar() && !spainel_pediu_simkl()); }
   teclaPainel(SDLK_ESCAPE);assert(!spainel_aberto());
   // Salvos vazio: OK na lista leva a Explorar. Abaixo fica o convite do Simkl,
-  // e OK nele tambem nao inventa titulo.
+  // e OK nele pede a ligacao e fecha o painel, sem inventar titulo.
   painelPronto(0);teclaPainel(SDLK_RETURN);
   assert(spainel_pediu_abrir()==NULL && spainel_pediu_explorar() && !spainel_aberto());
   painelPronto(0);teclaPainel(SDLK_DOWN);assert(spainel_foco_indice()==1);
   teclaPainel(SDLK_RETURN);
   assert(spainel_pediu_abrir()==NULL && !spainel_pediu_explorar());
+  assert(spainel_pediu_simkl() && !spainel_aberto());
   teclaPainel(SDLK_ESCAPE);assert(!spainel_aberto());
   // ESQUERDA na primeira aba (Sense, a que abre num perfil novo) para na ponta;
   // quem fecha e o Voltar. A passagem entre abas desenha e esta em
