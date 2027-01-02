@@ -82,7 +82,12 @@ extern __attribute__((weak)) void farol_registrar_vista(const char *chaveFil);
 extern __attribute__((weak)) void farol_registrar_aberta(const char *chaveFil, int coluna, const CatItem *ci);
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "curadoria.h"
+#include "hero_acoes.h"
 #include "progresso.h"
+// Os testes isolados da Home nao ligam a ilha nem a biblioteca.
+extern __attribute__((weak)) int ilhasalvar_perguntar(const CatItem *, int);
+extern __attribute__((weak)) void ilhasalvar_executar(const CatItem *, int);
+extern __attribute__((weak)) void biblioteca_alternar_lista(int);
 #include "continuar.h"
 #include "trava.h"
 #include "travaui.h"
@@ -2692,8 +2697,57 @@ static int homeRtl(void) {
 static int fileiraRtl(int r) {
   return homeRtl() && r >= 0 && r < nFileiras;
 }
+static int heroBotoesTV(void) {
+  return layout_tv_ativo() && ajustes_hero_acoes() && ajustes_hero_ligado();
+}
 static int heroDinamicoRtl(void) {
-  return homeRtl() && ajustes_home_layout() == HOME_LAYOUT_DINAMICA;
+  return homeRtl() && (ajustes_home_layout() == HOME_LAYOUT_DINAMICA || heroBotoesTV());
+}
+
+// #797. O foco e a acao, nao a coluna: uma serie sem episodio pula Play.
+enum { HB_PLAY, HB_TITULO, HB_LISTA, HB_N };
+static struct {
+  GfxRect alvo[HB_N];
+  int foco, armado, indice, fonte, limite;
+  char imdb[sizeof ((CatItem *)0)->imdb];
+  unsigned revisao;
+  HeroAcoes acoes;
+} hb = { .indice = -1, .armado = -1 };
+
+static int heroMoverBotao(int dir) {
+  if (!heroBotoesTV()) return 0;
+  for (int i = hb.foco + dir; i >= 0 && i < HB_N; i += dir) {
+    if (hb.alvo[i].w > 0) {
+      hb.foco = i;
+      // Mexer nos botoes e navegacao manual como a seta de titulo: o carrossel
+      // para. Se ele virasse com o foco em Ver titulo/Minha lista, o foco cairia
+      // em Assistir de OUTRA obra e o OK reproduziria o titulo errado.
+      heroAutoDesligado = 1;
+      bt_seta(homeRtl() ? -dir : dir);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void heroConfirmarBotao(void) {
+  HomeItem it;
+  if (hb.armado != hb.foco || hb.indice != heroAtual || !hb.alvo[hb.foco].w ||
+      !home_item_focado(&it) || it.indice != heroAtual) return;
+  const CatItem *ci = cat_item_exato(heroAtual);
+  if (!ci || strcmp(ci->imdb, hb.imdb)) return;
+  int fonte = ajustes_fonte_biblioteca();
+  HeroAcoes a = hero_acoes_tv(ci, 1, 1, fonte, ajustes_cw_concluido());
+  if (hb.foco == HB_TITULO) pedidoAbrir = 1;
+  else if (hb.foco == HB_PLAY) pedidoTocar = a.reproducao != HERO_SEM_PLAY;
+  else if (a.biblioteca && fonte == hb.fonte && a.biblioteca == hb.acoes.biblioteca &&
+           ilhasalvar_perguntar && ilhasalvar_executar) {
+    int entrar = a.biblioteca == HERO_SALVAR;
+    if (!ilhasalvar_perguntar(ci, entrar)) {
+      ilhasalvar_executar(ci, entrar);
+      if (biblioteca_alternar_lista) biblioteca_alternar_lista(heroAtual);
+    }
+  }
 }
 
 // Para elementos com desenho próprio, espelhe o retângulo já dimensionado.
@@ -3670,6 +3724,8 @@ static void home_evento_(const SDL_Event *e) {
     int ehOk = (kk == SDLK_RETURN || kk == SDLK_KP_ENTER || kk == SDLK_SPACE);
     if (e->type == SDL_KEYDOWN && ehOk) {
       if (!okPressionando) {
+        hb.armado = focoHero && heroBotoesTV() ? hb.foco : -1;
+        if (hb.armado >= 0) bt_ok();
         okPressionando = 1;
         okLongDisparado = 0;
         okConsumirSoltura = 0;
@@ -3702,7 +3758,11 @@ static void home_evento_(const SDL_Event *e) {
       if (focoHero) {
         okDesde = 0; okPressionando = 0; okLongDisparado = 0; okHold = 0.0f;
         if (dur >= NV_HOLD_MS) abrirMenuCartaz();
-        else if (layout_desktop_ativo()) {
+        else if (heroBotoesTV()) {
+          farolAlvoLimpar();
+          if (farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
+          heroConfirmarBotao();
+        } else if (layout_desktop_ativo()) {
           const CatItem *ci = cat_item_exato(heroAtual);
           farolAlvoLimpar();
           if (farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
@@ -3908,6 +3968,7 @@ static void home_evento_(const SDL_Event *e) {
     const int rtl = heroDinamicoRtl();
     if (rtl && (k == SDLK_LEFT || k == SDLK_RIGHT))
       k = k == SDLK_LEFT ? SDLK_RIGHT : SDLK_LEFT;
+    if ((k == SDLK_LEFT || k == SDLK_RIGHT) && heroMoverBotao(k == SDLK_RIGHT ? 1 : -1)) return;
     if (k == SDLK_RIGHT) { heroPasso(1); return; }
     if (k == SDLK_LEFT) {
       // A seta de retorno na primeira posição chama o menu
@@ -3934,6 +3995,7 @@ static void home_evento_(const SDL_Event *e) {
           foco.colunaLembrada[foco.fileira] = cMin;
         }
       }
+      hb.foco = HB_PLAY;
       focoHero = 0; return;
     }
     // Up reaches the top menu or focuses the clock until OK is pressed.
@@ -5177,6 +5239,7 @@ int home_fileira_artes(const char *chave, int deitada, const char **url, int max
 // reaplicaria por chave (Continuar assistindo, Em alta...) no perfil novo.
 void home_ir_topo(void) {
   int r;
+  hb.foco = HB_PLAY;
 #ifdef NV_TOUCH_UI
   toqueHomeLimpar();
   toqueHeroCancelar();
@@ -7249,6 +7312,57 @@ static void heroTrailerAtualizaRect(GfxRect r, float saida) {
     trailer_rect(r);
 }
 #endif
+// Estado dos botoes por titulo, separado do desenho para o harness cobrir a
+// regra de foco sem GL. A consulta por titulo percorre copias do catalogo:
+// so refazer na mudanca.
+static void heroBotoesSincronizar(const CatItem *ci) {
+  unsigned rev = cat_revisao_itens();
+  int fonte = ajustes_fonte_biblioteca();
+  int limite = ajustes_cw_concluido();
+  if (hb.indice != heroAtual || hb.revisao != rev || hb.fonte != fonte || hb.limite != limite) {
+    if (hb.indice != heroAtual || strcmp(hb.imdb, ci->imdb)) {
+      snprintf(hb.imdb, sizeof hb.imdb, "%s", ci->imdb);
+      // O foco NAO volta para Assistir na virada: na rotacao automatica o OK
+      // reproduzia outra obra enquanto a pessoa lia a sinopse. O botao focado
+      // que nao existir no titulo novo cai no fallback ao fim.
+      hb.armado = -1;
+    }
+    hb.indice = heroAtual;
+    hb.revisao = rev;
+    hb.fonte = fonte;
+    hb.limite = limite;
+    hb.acoes = hero_acoes_tv(ci, 1, 1, fonte, limite);
+  }
+  if ((hb.foco == HB_PLAY && !hb.acoes.reproducao) || (hb.foco == HB_LISTA && !hb.acoes.biblioteca))
+    hb.foco = hb.acoes.reproducao ? HB_PLAY : HB_TITULO;
+}
+
+static void heroDesenharBotoes(const CatItem *ci, float x, float y, float h, float alpha, int ativo) {
+  static char dono;
+  heroBotoesSincronizar(ci);
+  HeroAcoes a = hb.acoes;
+  char play[128];
+  const char *verbo = i18n(a.reproducao == HERO_CONTINUAR ? "Continuar" : "Assistir");
+  if (ci->episodio > 0)
+    snprintf(play, sizeof play, i18n("%s T%d:E%d"), verbo, ci->temporada, ci->episodio);
+  else snprintf(play, sizeof play, "%s", verbo);
+  const char *rot[HB_N] = { a.reproducao ? play : NULL,
+                            i18n("Ver título"), a.biblioteca ? i18n("Minha lista") : NULL };
+  const char *ico[HB_N] = { "pl_play-f", NULL, a.biblioteca == HERO_SALVO ? "pl_check" : "aj_plus" };
+  // Preserva a ancora da sinopse. Em RTL a primeira acao fica a direita do grupo.
+  int rtl = homeRtl();
+  y += (h - BT_ACAO) * 0.5f;
+  for (int j = 0; j < HB_N; j++) {
+    int i = rtl ? HB_N - 1 - j : j;
+    if (!rot[i]) continue;
+    float f = foco_vivo(&dono, i, focoHero && i == hb.foco);
+    float w = bt(x, y, BT_ACAO, ico[i], rot[i], NULL, 0, NULL, f, BT_PAGINA, alpha);
+    if (ativo) hb.alvo[i] = (GfxRect){ x, y, w, BT_ACAO };
+    x += w + NV_SP_BUTTONS;
+  }
+  heroBaseTexto = y + BT_ACAO;
+}
+
 static void alvoAcaoHero(GfxRect r, float saida, float cin, float alpha) {
   float primeira = topoFileiras() - scrollY;
   if (homeRetratoTelefone() && (r.x < homeConteudoX() || r.x + r.w > homeConteudoDireita())) return;
@@ -8076,7 +8190,15 @@ static void desenhaHero(Uint32 agora, float saida) {
     { const char *u = ci ? artehero_logo_sessao_larg(ci, 380.0f) : NULL;
       GLuint tl = u ? tex_obter_logo_larg(u, 380.0f) : 0;
       if (tl && tex_aspecto(u) > 0.0f) { h.logo = tl; h.logoAsp = tex_aspecto(u); h.logoEscuro = tex_marca_escura(u); } }
+    int botoes = heroBotoesTV() && ci;
+    float botoesY = h.base - BT_ACAO;
+    if (botoes) {
+      h.semBotao = 1;
+      h.base = botoesY - NV_SP_ITEMS;
+    }
     m6_hero_coluna(&h);
+    if (botoes && aT > 0.004f)
+      heroDesenharBotoes(ci, M6_X, botoesY, BT_ACAO, aT, aT > 0.25f);
     { int p = heroPosDe(heroIntencao());
       m6_pager(heroNLista(), p < 0 ? 0 : p, aT, m6_dinamica() ? 470.0f + r.y : 488.0f); }
     if (!telefoneui_ativo() && focoHero && ci) {
@@ -8232,7 +8354,13 @@ static void desenhaHero(Uint32 agora, float saida) {
       // meio tom ficava por tras do titulo da fileira que sobe.
       float aBtn = (lay == HOME_LAYOUT_MODERNA && !retomada ? anim_clamp((aBotao - 0.4f) / 0.6f, 0.0f, 1.0f) : aBotao) *
                    (1.0f - cin) * heroVisivelToque();
-      if (aBtn > 0.004f) {
+      if (aBtn > 0.004f && heroBotoesTV() && ci) {
+        float h = ANC(btnH);
+        heroDesenharBotoes(ci, x, actionY, h, aBtn, saida <= 0.001f && cin <= 0.005f && aBtn > 0.25f);
+        int p = heroPosDe(heroIntencao());
+        if (focoHero || retomada)
+          desenhaPontosHero(NV_TELA_W - homeConteudoX(), actionY + h * 0.5f, n, p < 0 ? 0 : p, aBtn);
+      } else if (aBtn > 0.004f) {
         // Na Moderna a rolagem ja apaga o botao inteiro. Nos demais layouts
         // o foco troca o vidro pelo acetinado, como nas outras acoes da pagina.
         static char donoBotao;
@@ -8354,7 +8482,8 @@ static void ponteiroCard(int r, int c) {
   sairPerguntadoEm = 0;
 }
 static void ponteiroHero(int a, int b) {
-  (void)a; (void)b;
+  (void)b;
+  hb.foco = a;
   if (layout_desktop_ativo()) menu_fechar();
 #ifdef NV_TOUCH_UI
   toqueHomeLimpar();
@@ -11258,6 +11387,7 @@ static void home_desenhar_(Uint32 agora) {
   const int querHero = (ajustes_hero_ligado() || dinPalcoSplit() || palcoFundoModo != PALCO_ATUAL) &&
                        !vazioQr && (layout_desktop_ativo() || palcoFundoAlpha > 0.004f);
   m6FundoPendente = (m6_ativo() && !m6_padrao() && querHero && gfx_opt_a3_ativo()) ? 1 : 0;
+  memset(hb.alvo, 0, sizeof hb.alvo);
   if (!m6FundoPendente) desenhaFundo(agora);
 #ifdef NV_TOUCH_UI
   memset(retAlvoOk, 0, sizeof retAlvoOk);
@@ -11294,7 +11424,11 @@ static void home_desenhar_(Uint32 agora) {
 #else
                     ponteiroHero,
 #endif
-                    NULL, 0, 0);
+                    NULL, HB_TITULO, 0);
+    for (int i = 0; i < HB_N; i++) {
+      GfxRect r = hb.alvo[i];
+      if (r.w > 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroHero, NULL, i, 0);
+    }
 #ifdef NV_TOUCH_UI
     // Os botoes do destaque em pe ficam por cima do alvo amplo dele.
     for (int i = 0; i < RET_N; i++)
@@ -12694,6 +12828,7 @@ void home_abrir_sessao(void) {
   memset(tempoEntraEm, 0, sizeof tempoEntraEm); memset(tempoUlt, 0, sizeof tempoUlt);
   fileirasVistasEm = 0;
   expZerar();
+  hb.indice = -1;
   heroAtual = heroAnterior = heroPendente = 0;
   heroDesejado = heroTardeItem = heroPreItem = heroPreLogado = heroInfoItem = -1;
   heroPendenteEm = heroUltTecla = agora;

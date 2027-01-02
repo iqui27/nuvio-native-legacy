@@ -432,6 +432,7 @@ static const Item TELA[] = {
         OPC(AJ_FUNDO_DIN_COR),
       GRU("Destaque", "O bloco grande no topo da Home.", "aj_panel-top", "destaque"),
         OPC(AJ_HERO),
+        OPC(AJ_HERO_ACOES),
         OPC(AJ_HERO_CHEIO),
         OPC(AJ_HERO_CATALOGOS),
         OPC(AJ_HERO_TAMANHO),

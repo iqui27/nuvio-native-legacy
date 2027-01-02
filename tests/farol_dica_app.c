@@ -108,6 +108,9 @@ int ajustes_vidro(void) { return 1; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_home_layout(void) { return 0; }
 int ajustes_home_rtl(void) { return 0; }
+int ajustes_hero_acoes(void) { return 0; }
+const char *detail_fala_pendente(void) { return NULL; }
+static void falaAoAbrir(const char *texto, int consultarAddons) { (void)texto; (void)consultarAddons; }
 int ajustes_hero_ligado(void) { return 1; }
 int ajustes_cw_ligado(void) { return 1; }
 int ajustes_cw_estilo(void) { return 0; }

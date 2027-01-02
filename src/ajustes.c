@@ -1110,6 +1110,7 @@ typedef enum {
   // Quando a fonte falha e so resta outro corte: Perguntar | Automatico |
   // Manual. LOCAL desta TV, append-only.
   AJ_OUTRO_CORTE,
+  AJ_HERO_ACOES,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2526,6 +2527,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Home da direita para a esquerda", V_LIGA, 2),
   ESC("Fundo da Biblioteca", V_BIB_FUNDO, 2),           // local: bibFundoLocal (PR 13b)
   ESC("Quando só restar outro corte", V_OUTRO_CORTE, 3),   // local: outroCorteLocal
+  ESC("Botões do destaque", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -3010,6 +3012,7 @@ static const char *CHAVE[] = {
   "homeRtlLocal",
   "bibFundoLocal",
   "outroCorteLocal",
+  "heroAcoesLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3392,6 +3395,7 @@ static int valor[] = {
   1, /* homeRtlLocal: Desligado */
   0, /* bibFundoLocal: Preto (de fabrica) */
   0, /* outroCorteLocal: Perguntar */
+  1, /* heroAcoesLocal: Desligado */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3436,6 +3440,7 @@ static const int valorPadrao[] = {
   1, /* homeRtlLocal: Desligado */
   0, /* bibFundoLocal: Preto (de fabrica) */
   0, /* outroCorteLocal: Perguntar */
+  1, /* heroAcoesLocal: Desligado */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4724,7 +4729,7 @@ static int ajOpcoesListaIdx(int op, int v) {
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (v == 1 ? 1 : 0) : v;
 }
 static int ajOpcaoDisponivel(int op) {
-  if (op == AJ_HOME_RTL || op == AJ_PLR_BOTOES_LADO || op == AJ_PLR_INFO_POS) return layout_tv_ativo();
+  if (op == AJ_HOME_RTL || op == AJ_HERO_ACOES || op == AJ_PLR_BOTOES_LADO || op == AJ_PLR_INFO_POS) return layout_tv_ativo();
   if (op == AJ_MENU_ESPORTES && foraDestaPlataforma(op)) return 0;
 #ifdef NV_DESKTOP_UI
   if (ajDesktopOculta(op)) return 0;
@@ -5457,6 +5462,7 @@ int ajustes_hero_sinopse_grande(void) { return valor[AJ_HERO_SINOPSE_TAM] == 1 |
 float ajustes_hero_escala_logo(void) { static const float e[3] = { 1.0f, 1.25f, 1.5f }; return e[ajustes_hero_tamanho()]; }
 float ajustes_hero_escala_info(void) { static const float e[3] = { 1.0f, 1.15f, 1.3f }; return e[ajustes_hero_tamanho()]; }
 int ajustes_hero_tamanho(void) { int v = valor[AJ_HERO_TAMANHO]; return v >= 0 && v <= 2 ? v : 0; }
+int ajustes_hero_acoes(void) { return lig(AJ_HERO_ACOES); }
 int ajustes_home_rtl(void) { return lig(AJ_HOME_RTL); }
 
 int ajustes_home_layout(void) {
@@ -8701,6 +8707,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
     case AJ_GUIA_PREVIA_GRANDE: /* tamanho do preview do guia: so este port tem */
     case AJ_HOME_LAYOUT:    /* a Dinamica nao tem par na conta (selected_layout) */
+    case AJ_HERO_ACOES:
     case AJ_HOME_RTL:       /* direcao das fileiras nesta TV */
     case AJ_PERFIL_PESQ:    /* estado em recomenda.c, por conta: nunca no blob */
     case AJ_PERFIL_EDITAR:
@@ -10530,6 +10537,7 @@ static int inativa(int op) {
     case AJ_RAIL:         return ajustes_rail_moderna();
     case AJ_MENU_TOPO:    return ajustes_home_layout() == HOME_LAYOUT_DINAMICA;
     case AJ_RAIL_BLUR:    return !ajustes_rail_moderna();
+    case AJ_HERO_ACOES:
     case AJ_HERO_CATALOGOS: return !ajustes_hero_ligado();
     // O fundo em tela cheia e da Moderna: no Padrao o destaque e um banner e na
     // Dinamica ele e sempre de ponta a ponta e rola junto com as fileiras.
@@ -11529,6 +11537,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_POSTER_TESTAR: return "Baixa o cartaz de um filme conhecido com a configuração atual e mostra se deu certo. O primeiro cartaz de cada título é montado no servidor e pode levar alguns segundos.";
     case AJ_COLECAO_EXIBICAO: return "Vale para coleções sem escolha própria neste perfil. Automático mantém a exibição original. Em Exibição, escolha Padrão para seguir este ajuste novamente.";
     case AJ_MURAL_TITULOS: return "Ligado (padrão): cada ladrilho do Mural mostra o nome do título. Desligado: o nome fica só no painel da direita. Vale só nesta TV.";
+    case AJ_HERO_ACOES: return "Mostra Assistir ou Continuar e Minha lista ao lado de Ver título.";
     case AJ_HOME_RTL: return "Os títulos começam à direita. Use a seta para a esquerda para avançar.";
     case AJ_HOME_LAYOUT: return "Moderna: destaque atrás das fileiras. Padrão: destaque num banner no topo. Dinâmica: estilo Apple TV, com destaques grandes e Top 10.";
     case AJ_VIDRO:
@@ -15557,7 +15566,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_FONTE_REGEX: case AJ_FONTE_REGEX_PADRAO: case AJ_FONTE_REGEX_MODELO:
     case AJ_FONTE_ORDEM: case AJ_FONTE_ORDEM_USO:
       return AJPV_REPRO;
-    case AJ_HOME_LAYOUT: case AJ_HOME_RTL:
+    case AJ_HOME_LAYOUT: case AJ_HOME_RTL: case AJ_HERO_ACOES:
     case AJ_PALCO_FUNDO:
     case AJ_HERO_SINOPSE_TAM: case AJ_HERO_TAMANHO: case AJ_HERO_PASTA_DETALHES:
     case AJ_LANDSCAPE: case AJ_HERO_CHEIO: case AJ_FUNDO_DIN: case AJ_FUNDO_DIN_COR: case AJ_HERO_FUNDO:

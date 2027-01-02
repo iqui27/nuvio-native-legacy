@@ -521,6 +521,7 @@ enum { HOME_LAYOUT_MODERNA = 0, HOME_LAYOUT_PADRAO = 1, HOME_LAYOUT_DINAMICA = 2
        HOME_LAYOUT_N = 3 };
 int   ajustes_home_layout(void);
 int   ajustes_home_rtl(void);
+int   ajustes_hero_acoes(void);
 int   ajustes_hero_fonte(void);         // origem local da arte do hero (ARTEHERO_*)
 // 1 = destaque/detalhe com foto diferente da do card (regra em artehero.h).
 int   ajustes_hero_arte_diferente(void);
