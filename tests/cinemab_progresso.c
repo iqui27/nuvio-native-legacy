@@ -67,6 +67,32 @@ static void igualAoPlay(void) {
   assert(proximoDosVistos(cat_item(idx), &pt, &pe) && e && e->temporada == pt && e->episodio == pe);
 }
 
+// A show of `n` episodes in seasons of `porTemp`, the first `vistos` watched: all
+// of them count, and the bar stays inside its line with every episode in it.
+static void longa(int n, int porTemp, int vistos, int junto) {
+  static CatEp e[1100];
+  static VistoPar v[1100];
+  static long long ms[1100];
+  static float x[CB_PR_MAX], w[CB_PR_MAX];
+  static CbProg p;
+  float mx;
+  memset(e, 0, sizeof e);
+  for (int i = 0; i < n; i++) {
+    v[i].temporada = e[i].temporada = 1 + i / porTemp;
+    v[i].episodio = e[i].episodio = 1 + i % porTemp;
+  }
+  vistoep_esquecer();
+  cat_definir_episodios(0, e, n);
+  assert(vistoep_simkl("tt0000777", v, NULL, ms, vistos, NULL, nv_perfil_sessao_ler()) == vistos);
+  cbProgDados(&p); mx = cbProgX(&p, x, w);
+  printf("  %d episodes, %d watched: %d counted, %d left, at %d, together %d\n", n, vistos, p.n, p.faltaEp, p.atual, p.junto);
+  assert(p.n == n && p.faltaEp == n - vistos && p.atual == (vistos < n ? vistos : -1) && p.junto == junto);
+  for (int i = 0; i < n; i++) assert(w[i] > 0.5f && (!i || x[i] >= x[i - 1] + w[i - 1] - 0.05f));
+  assert(x[0] == CB_XE(120.0f) && fabsf(x[n - 1] + w[n - 1] - CB_XD(1800.0f)) < 1.0f);
+  assert(vistos < n ? mx == x[vistos] : mx == CB_XD(1800.0f));
+  espera("long show", vistos > 0);
+}
+
 int main(void) {
   static CatItem t[2];
   const VistoPar especial[] = {{0, 1}}, fora[] = {{9, 9}}, dois[] = {{1, 1}, {1, 2}};
@@ -160,6 +186,13 @@ int main(void) {
       conta("TMDB has one long season", 7, 3, 4); igualAoPlay();
       agT = agE = 0; }
     for (int k = 1; k < 8; k++) data(k, SEM);
+    longa(60, 20, 30, 0);
+    longa(200, 50, 180, 0);
+    longa(300, 25, 270, 1);
+    longa(1100, 50, 990, 1);    // was 400 of 400: 100%, and nothing to play
+    longa(1100, 50, 1100, 1);
+    longa(1100, 1100, 990, 1);  // one season only
+    vistoep_esquecer();
     // Another show on the same page asks for itself.
     cat_definir_episodios(1, eps, 8);
     idx = 1; snprintf(idxImdb, sizeof idxImdb, "%s", t[1].imdb);

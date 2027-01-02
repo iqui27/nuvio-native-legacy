@@ -1634,9 +1634,13 @@ static float cbFilaPasso(float *pos, float *v, int foco) {
 #define CB_PR_REGUA_Y  CB_Y(948.0f)
 #define CB_PR_VAO      6.0f
 #define CB_PR_VAO_TEMP 23.0f
-#define CB_PR_MAX      400
+#define CB_PR_MIN      2.0f       // an episode narrower than this does not fit the bar
+#define CB_PR_FOCO_MIN 8.0f
+#define CB_PR_VIZ      12        // neighbours of the one in focus that may still be going down
+#define CB_PR_MAX      CAT_EP_MAX // no show is cut: one with 1100 episodes was at 100% by its first 400
 typedef struct {
   int n, min[CB_PR_MAX], visto[CB_PR_MAX], temp[CB_PR_MAX], abs[CB_PR_MAX];
+  int junto;   // bar without gaps between episodes (cbProgX)
   int total, vistoMin, faltaEp, atual, atualPct;
 } CbProg;
 // Not aired yet, by the rule of Play's episode (proximoDosVistosContar): the date
@@ -1685,18 +1689,22 @@ static void cbProgDados(CbProg *p) {
     for (i = 0; i < p->n; i++) if (!p->visto[i]) { p->atual = i; break; }
 }
 // x da regua onde a pessoa esta (o marcador e a divisa).
-static float cbProgX(const CbProg *p, float *segX, float *segW) {
-  float escala, x = CB_XE(120.0f), mx = CB_XD(1800.0f);
+static float cbProgX(CbProg *p, float *segX, float *segW) {
+  float escala, x = CB_XE(120.0f), mx = CB_XD(1800.0f), vao = CB_PR_VAO, vaoTemp = CB_PR_VAO_TEMP;
   int i, trocas = 0;
   // CB-04 (20/12): 6 entre episodios e 23 entre temporadas (T1 E9 acaba em 888,
   // T2 E1 comeca em 911, sob o rotulo "Temporada 2").
   for (i = 1; i < p->n; i++) trocas += p->temp[i] != p->temp[i - 1];
-  escala = p->total > 0 ? (CB_LARG - CB_PR_VAO * (float)(p->n - 1 - trocas) - CB_PR_VAO_TEMP * (float)trocas) /
+  // Hundreds of episodes: the gaps alone are wider than the bar. Only the seasons
+  // keep one, and the episodes between them are drawn as blocks (cbPrBlocos).
+  p->junto = CB_LARG - vao * (float)(p->n - 1 - trocas) - vaoTemp * (float)trocas < CB_PR_MIN * (float)p->n;
+  if (p->junto) { vao = 0.0f; vaoTemp = trocas ? fminf(CB_PR_VAO, CB_LARG * 0.25f / (float)trocas) : 0.0f; }
+  escala = p->total > 0 ? (CB_LARG - vao * (float)(p->n - 1 - trocas) - vaoTemp * (float)trocas) /
                           (float)p->total : 0.0f;
   for (i = 0; i < p->n; i++) {
-    if (i && p->temp[i] != p->temp[i - 1]) x += CB_PR_VAO_TEMP - CB_PR_VAO;
+    if (i && p->temp[i] != p->temp[i - 1]) x += vaoTemp - vao;
     segX[i] = x; segW[i] = (float)p->min[i] * escala;
-    x += segW[i] + CB_PR_VAO;
+    x += segW[i] + vao;
   }
   if (p->atual >= 0) mx = segX[p->atual] + segW[p->atual] * (float)p->atualPct / 100.0f;
   return mx;
@@ -1779,6 +1787,29 @@ static void cbProgFilme(float a) {
   { GfxRect tr = { CB_XE(120.0f), CB_PR_REGUA_Y, CB_LARG, 8.0f };
     gfx_cor(tr, 0.5f, 1, 1, 1, 0.3f * a); tr.w = mx - CB_XE(120.0f);
     gfx_cor(tr, 0.5f, m->cima[0], m->cima[1], m->cima[2], a); cbPrMarcador(mx, a); }
+}
+// The bar of a show that does not fit one piece per episode: one block for the
+// neighbours in the same state.
+static void cbPrBlocos(const CbProg *p, const float *segX, const float *segW, float a) {
+  int i, ini = 0;
+  for (i = 0; i < p->n; i++) {
+    int v = p->visto[i] && i != p->atual;
+    if (i + 1 < p->n && p->temp[i + 1] == p->temp[i] && (p->visto[i + 1] && i + 1 != p->atual) == v) continue;
+    gfx_cor((GfxRect){ segX[ini], CB_PR_REGUA_Y, segX[i] + segW[i] - segX[ini], 8.0f }, 0.5f, 1, 1, 1, a * (v ? 0.95f : 0.3f));
+    ini = i + 1;
+  }
+}
+// The episode in focus (`foco`, or the one that had it, still going down) over
+// those blocks and over the marker, which would hide the ones next to it.
+static void cbPrBlocoFoco(const CbProg *p, const float *segX, const float *segW, int foco, const void *dono, float a) {
+  const Acetinado *m = cbAcet();
+  int i;
+  for (i = foco - CB_PR_VIZ < 0 ? 0 : foco - CB_PR_VIZ; i < p->n && i <= foco + CB_PR_VIZ; i++) {
+    float fo = foco_vivo(dono, i, i == cbPrFoco), w = fmaxf(segW[i], CB_PR_FOCO_MIN), h = 8.0f + 20.0f * fo;
+    if (fo <= 0.002f) continue;
+    gfx_cor((GfxRect){ anim_clamp(segX[i] + (segW[i] - w) * 0.5f, CB_XE(120.0f), CB_XD(1800.0f) - w),
+                       CB_PR_REGUA_Y + 4.0f - h * 0.5f, w, h }, 0.5f * fminf(1.0f, w / h), m->cima[0], m->cima[1], m->cima[2], a * fo);
+  }
 }
 static CbProg cbPrD;
 static int cbPrTecla(SDL_Keycode k, int ok) {
@@ -1875,17 +1906,22 @@ static void cbProgresso(float a) {
   { float fimRot = 0.0f;
     static char dono;
     for (i = 0; i < p->n; i++) {
-      float fo = foco_vivo(&dono, i, i == cbPrFoco);
-      GfxRect sg = { segX[i], CB_PR_REGUA_Y - 6.0f * fo, segW[i], 8.0f + 12.0f * fo };
+      float fo;
+      GfxRect sg;
       if (i == 0 || p->temp[i] != p->temp[i - 1]) {
         snprintf(l, sizeof l, i18n("Temporada %d"), p->temp[i]);
         if (segX[i] >= fimRot + 24.0f && segX[i] + cbTextoLarg(TXT_CB_22M, l) < CB_XD(1240.0f))
           fimRot = segX[i] + cbTexto(TXT_CB_22M, l, p->atual >= 0 && p->temp[i] == p->temp[p->atual] ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, segX[i], CB_Y(974.0f), a);
       }
+      if (p->junto) continue;
+      fo = foco_vivo(&dono, i, i == cbPrFoco);
+      sg = (GfxRect){ segX[i], CB_PR_REGUA_Y - 6.0f * fo, segW[i], 8.0f + 12.0f * fo };
       gfx_cor(sg, 0.5f, 1, 1, 1, a * (p->visto[i] && i != p->atual ? 0.95f : anim_mistura(0.3f, 1.0f, fo)));
       if (i == p->atual && fo < 1.0f) { sg.w *= (float)p->atualPct / 100.0f; if (sg.w > 1.0f) gfx_cor(sg, 0.5f, m->cima[0], m->cima[1], m->cima[2], a * (1.0f - fo)); }
     }
-    cbPrMarcador(mx, a); }
+    if (p->junto) cbPrBlocos(p, segX, segW, a);
+    cbPrMarcador(mx, a);
+    if (p->junto) cbPrBlocoFoco(p, segX, segW, ult < 0 ? p->atual : ult, &dono, a); }
 }
 
 
