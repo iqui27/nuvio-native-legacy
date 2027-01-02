@@ -10099,6 +10099,8 @@ static PlrRecuperacao senseEspera;
 static int senseConsertoMotivo;
 static int senseConsertoTitulo = -1;
 static double senseConsertoPosAudio = -1.0;
+static int senseEscalarDepois;   // motivo da folha, enquanto o debrid refaz o link
+static int senseEscalarDepoisTitulo = -1;
 
 static int senseReabrindoAutomatico(void) {
   return farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO;
@@ -10107,7 +10109,7 @@ static int senseReabrindoAutomatico(void) {
 static void senseCancelarConserto(void) {
   if (farol_conserto_estado(&senseConserto) != FCS_OCIOSO)
     farol_conserto_cancelar(&senseConserto);
-  senseConsertoMotivo = 0;
+  senseConsertoMotivo = senseEscalarDepois = 0;
   senseEspera = (PlrRecuperacao){0};
   senseConsertoTitulo = -1;
   senseConsertoPosAudio = -1.0;
@@ -10244,7 +10246,33 @@ static void senseEscalarErroVOD(int motivo) {
                 stream_n(), motivo);
 }
 
+// A fonte que o reparo escolheu tambem pode voltar com um link novo do debrid.
+// Abrir a folha antes disso a deixava sobre o filme ja retomado.
+static void senseFalharConserto(void) {
+  int m = senseConsertoMotivo;
+  senseCancelarConserto();
+  if (tbRecuperarComecar(1, video_erro_texto()[0] ? video_erro_texto() : "player error")) {
+    fonteVODAutomatica = 0;   // como em senseEscalarErroVOD
+    senseEscalarDepois = m;
+    senseEscalarDepoisTitulo = player_indice();
+    return;
+  }
+  if (!resolverOutroCorte(m)) senseEscalarErroVOD(m);
+}
+static void senseDecidirAdiada(void) {
+  if (!senseEscalarDepois || tbRec.fase) return;
+  int m = senseEscalarDepois;
+  if (player_aberto() && !player_quer_sair() && !player_id_canal()[0] &&
+      player_indice() == senseEscalarDepoisTitulo && !stream_folha_aberta() && !fonteProvouTocar()) {
+    if (!player_fonte_falhou() || aguardandoFonte) return;   // o link novo ainda abre
+    senseEscalarDepois = 0;
+    if (!resolverOutroCorte(m)) senseEscalarErroVOD(m);
+  }
+  senseEscalarDepois = 0;
+}
+
 static void senseAvancarConserto(Uint32 agora) {
+  senseDecidirAdiada();
   int st = farol_conserto_estado(&senseConserto);
   if (st == FCS_OCIOSO) return;
   if ((!player_aberto() && !player_retido()) || player_id_canal()[0] ||
@@ -10267,16 +10295,8 @@ static void senseAvancarConserto(Uint32 agora) {
     if (senseExecutarConserto(altAcao)) {
       if (!senseEspera.ativa)
         player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
-    } else {
-      int m = senseConsertoMotivo;
-      senseCancelarConserto();
-      if (!resolverOutroCorte(m)) senseEscalarErroVOD(m);
-    }
-  } else if (passo == FCP_ESCALAR) {
-    int m = senseConsertoMotivo;
-    senseCancelarConserto();
-    if (!resolverOutroCorte(m)) senseEscalarErroVOD(m);
-  }
+    } else senseFalharConserto();
+  } else if (passo == FCP_ESCALAR) senseFalharConserto();
 }
 
 static int senseTentarAutoHeal(int motivo) {
@@ -10377,7 +10397,8 @@ static void orientarFalhaVOD(void) {
     return;
   }
   if (!player_aberto() || falhaVODOrientada || aguardandoFonte || tbRec.fase || video_reconectando() ||
-      vodPreparo == PREPARO_ESPERANDO || farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO) return;
+      vodPreparo == PREPARO_ESPERANDO || senseEscalarDepois ||
+      farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO) return;
   falhaVODOrientada = 1;
   if (!stream_folha_aberta() && !addonguia_aberto()) addonguia_falha();
 }
@@ -14761,7 +14782,10 @@ void app_atualizar(float dt, Uint32 agora) {
   atenderOutroCorte();
   if (!semInternetVOD) renovarVodInterrompido();
   vigiarTbRecuperar();
-  if (!semInternetVOD) {
+  // O reparo ja escolheu a saida e ela abre adiante, neste mesmo quadro. Outra
+  // conferencia aqui a deixava esperando: sem achar nada, abria a folha de
+  // Fontes, e a escolhida tocava por baixo dela (TCL, 02/01/2027).
+  if (!semInternetVOD && !stream_farol_troca_pendente() && !farolacao_rede_reabertura_pendente()) {
     vigiarTravadaGuardada();
     tentarProximaFonteVOD();
   }

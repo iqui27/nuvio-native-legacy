@@ -744,6 +744,7 @@ int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, i
 // app.c consome com stream_farol_troca_escolheu no quadro seguinte.
 int stream_farol_trocar(int indice, unsigned geracao);
 int stream_farol_troca_escolheu(int *indice);
+int stream_farol_troca_pendente(void);   // pedida e ainda nao consumida
 // Series memory of the audio from another version: an add-on the person turned
 // off for it (audioextaddons.h) is never picked.
 void stream_audioext_filtro_addon(int (*fn)(const char *chave));

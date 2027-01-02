@@ -29,7 +29,12 @@ start = app.index('static FarolConserto senseConserto;')
 end = app.index('// WATCH TOGETHER:', start)
 startTroca = app.index('  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte))')
 endTroca = app.index('\n  }', startTroca) + len('\n  }')
+startVigia = app.index('  if (!semInternetVOD', app.index('  vigiarTbRecuperar();\n  // O reparo'))
+endVigia = app.index('\n  }', startVigia) + len('\n  }')
+if not app.index('  validarEntregaVOD();\n  if (') < startVigia < startTroca:
+    raise SystemExit('The source watchdog must run between the delivery and the pending swap')
 Path(sys.argv[1]).write_text(app[start:end] +
+    '\nstatic void vigiarQuadro(int semInternetVOD) {\n' + app[startVigia:endVigia] + '\n}\n' +
     '\nstatic void despacharTrocaFonte(void) {\n  int fonte;\n' +
     app[startTroca:endTroca] + '\n}\n')
 PY_APP

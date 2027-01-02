@@ -74,6 +74,8 @@ static void pedirReabertura(void) {
   atomic_store(&reabrirPedido, 1);
 }
 
+int farolacao_rede_reabertura_pendente(void) { return atomic_load(&reabrirPedido); }
+
 int farolacao_rede_reabertura_pedida(double *posSeg, int *fonte) {
   if (!atomic_exchange(&reabrirPedido, 0)) return 0;
   pthread_mutex_lock(&trava);

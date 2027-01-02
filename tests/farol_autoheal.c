@@ -253,6 +253,20 @@ static void tocarFonteInterno(int i, int manual, int reabrir, double pos) {
 static void __attribute__((unused)) tocarFonteEscolhida(int i, int manual) {
   tocarFonteInterno(i, manual, 0, -1.0);
 }
+static int vigias, reaberturaPendente;
+static int temLinkNovo, recuperacoes, provouTocar;
+static const char *video_erro_texto(void) { return ""; }
+static int fonteProvouTocar(void) { return provouTocar; }
+static int tbRecuperarComecar(int manual, const char *porque) {
+  assert(manual == 1 && porque && !tbRec.fase);
+  if (!temLinkNovo) return 0;
+  recuperacoes++; temLinkNovo = 0;   // o mesmo arquivo so e refeito uma vez
+  return tbRec.fase = 1;
+}
+static int stream_farol_troca_pendente(void) { return fonteTrocada; }
+static int farolacao_rede_reabertura_pendente(void) { return reaberturaPendente; }
+static void vigiarTravadaGuardada(void) { vigias++; }
+static void tentarProximaFonteVOD(void) { vigias++; }
 static int stream_farol_troca_escolheu(int *i) {
   *i = 0;
   return fonteTrocada;
@@ -486,7 +500,19 @@ static void testa_autoheal_apos_exaurir_fontes(void) {
   playerAberto = 1;
   assert(senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, 1));
   assert(aguardandoFonte == 0 && fonteTrocada && fonteVODDesde == gAgora);
+  // O vigia roda entre o reparo e a troca, no mesmo quadro. Uma conferencia
+  // nova aqui prendia a troca e abria a folha sobre o filme.
+  vigias = 0;
+  vigiarQuadro(0);
+  assert(!vigias);
   despacharTrocaFonte();
+  fonteTrocada = 0;
+  vigiarQuadro(1);
+  assert(!vigias);
+  reaberturaPendente = 1; vigiarQuadro(0);
+  assert(!vigias);
+  reaberturaPendente = 0; vigiarQuadro(0);
+  assert(vigias == 2);
   assert(nParadas == paradasAntes + 1 && videoAtivo && posAberta == 42.0);
   assert(!avisos && !plr_recuperacao_mostrar(esperaTV, gAgora));
   assert(plr_recuperacao_mostrar(esperaTV, gAgora + 1u));
@@ -596,6 +622,38 @@ static void testa_escalada_sem_internet(void) {
   foraDoCache = fonteAtual.foraCache = fonteAtual.cacheNativo = 0;
 }
 
+// A fonte do reparo deu erro, mas o debrid ainda pode refazer o link dela: a
+// folha so abre se isso tambem falhar. Antes ela ficava sobre o filme.
+static void testa_folha_espera_link_novo(void) {
+  for (int caso = 0; caso < 5; caso++) {   // 0 toca, 1 desiste, 2 link novo falha, 3 cancelado, 4 pessoa abriu Fontes
+    farolanel_zerar();
+    nGuias = folhaParaTocar = recuperacoes = provouTocar = playerFalhou = 0;
+    temLinkNovo = 1; fonteVODAutomatica = 1; videoAmostra = 42.0; videoAtivo = 1;
+    acaoPrincipal = FAROL_A_TROCAR_FAIXA; acaoAlternativa = FAROL_A_NENHUMA;
+    assert(senseTentarAutoHeal(4));
+    playerFalhou = 1;
+    senseAvancarConserto(gAgora += FAROL_CONSERTO_PRAZO_MS);
+    assert(recuperacoes == 1 && !folhaParaTocar && !fonteVODAutomatica);
+    senseAvancarConserto(++gAgora); orientarFalhaVOD();
+    assert(!folhaParaTocar && !nGuias);
+    tbRec.fase = 0;                          // respondeu
+    if (caso != 1) playerFalhou = 0;         // reabriu no link novo
+    if (caso != 1) { senseAvancarConserto(++gAgora); assert(!folhaParaTocar); }
+    if (!caso) provouTocar = 1;
+    if (caso == 2) playerFalhou = 1;
+    if (caso == 3) senseCancelarConserto();
+    if (caso == 4) folhaAberta = 1;
+    orientarFalhaVOD();
+    senseAvancarConserto(++gAgora);
+    assert(folhaParaTocar == (caso == 1 || caso == 2) && !nGuias);
+    folhaParaTocar = provouTocar = folhaAberta = 0; playerFalhou = 1;
+    senseAvancarConserto(++gAgora);          // uma vez so
+    assert(!folhaParaTocar && recuperacoes == 1);
+    playerFalhou = 0;
+  }
+  assert(farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
+}
+
 // O Sense nao resolveu e so resta outro corte: pergunta, sem cartao nem folha.
 static void testa_escalada_vira_pergunta(void) {
   for (int fila = 0; fila < 2; fila++) {
@@ -650,6 +708,7 @@ int main(void) {
   testa_esgotamento_da_verificacao_vod();
   testa_causa_da_fila_esgotada();
   testa_escalada_sem_internet();
+  testa_folha_espera_link_novo();
   testa_escalada_vira_pergunta();
   testa_troca_incompativel();
   printf("farol_autoheal: ok\n");

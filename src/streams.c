@@ -12571,6 +12571,12 @@ int stream_farol_trocar(int indice, unsigned geracao) {
   pthread_mutex_unlock(&verTrava);
   return ok;
 }
+int stream_farol_troca_pendente(void) {
+  pthread_mutex_lock(&verTrava);
+  int tem = trocaFarol >= 0;
+  pthread_mutex_unlock(&verTrava);
+  return tem;
+}
 int stream_farol_troca_escolheu(int *indice) {
   int i, ok;
   pthread_mutex_lock(&verTrava);

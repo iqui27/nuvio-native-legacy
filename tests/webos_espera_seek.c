@@ -83,6 +83,10 @@ enum { PF_NADA, VOD_FONTE_MAX_TENTATIVAS=3 };
 #define esperarOutroCorte() 0
 #define resolverOutroCorte(m) 0
 static int outroCorteResolvido;
+/* A troca adaptavel so existe no Android. */
+static int fonteLeveAgora;
+#define renovarPrazoAdaptavel() ((void)0)
+#define menorNaoAbriu() 0
 #define player_erro_fonte_motivo(...) abort()
 #define nomeParaFolha() abort()
 #define stream_folha_abrir() abort()
