@@ -1907,7 +1907,10 @@ static int64_t seek_range(void *opaque,int64_t offset,int whence) {
       if(target->state==1) __atomic_store_n(&target->urgent,2,__ATOMIC_RELAXED);
       for(int i=0;i<RANGE_SLOTS_MAX;i++) {
         DtsRangeJob *j=&e->ranges[i];
-        if(!j->state || j==target || (j->start>e->pos && j->state!=2)) continue;
+        /* Native cache: the blocks ahead are the next ones the player reads.
+         * Cancelling them left a hole behind range_next, and reaching it threw
+         * the whole read-ahead away. */
+        if(!j->state || j==target || (j->start>e->pos && (e->source_range || j->state!=2))) continue;
         __atomic_store_n(&j->cancel,1,__ATOMIC_RELAXED);
         if(j->state!=2) { free(j->data); j->data=NULL; j->state=0; }
       }

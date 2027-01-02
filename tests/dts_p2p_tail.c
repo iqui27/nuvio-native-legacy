@@ -39,6 +39,12 @@ char *rede_baixar_trecho64_final(const char *u,const char *h,int64_t s,int64_t e
   if(f) *f=0; if(cross) *cross=0;
   return rede_baixar_trecho64_cab(u,h,s,end,n,t,st,c);
 }
+char *rede_baixar_trecho64_aovivo(const char *u,const char *h,int64_t s,int64_t end,
+    long *n,int64_t *t,int *st,volatile int *c,char *f,int *cross,volatile int *urgent,unsigned idle,
+    int *stalled,void (*retry)(void *,int),void *arg,const RedeAoVivo *live) {
+  (void)urgent;(void)idle;(void)stalled;(void)retry;(void)arg;(void)live;
+  return rede_baixar_trecho64_final(u,h,s,end,n,t,st,c,f,cross);
+}
 char *rede_range_headers(const char *raw,int public_only) {
   (void)public_only;return strdup(raw?raw:"");
 }

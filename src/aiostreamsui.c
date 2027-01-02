@@ -3315,6 +3315,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
           snap.configAccess = AIO_FAILED;
           snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), 403);
         } else if((configAuth[0] || authMode != AIO_AUTH_NONE) && snap.configAccess==AIO_RESTRICTED) {
+          snap.accessRefused = 1;
           clearAuthorization();
           editRefreshCache();
           snprintf(mensagem,sizeof mensagem,"%s",i18n("Acesso recusado. Confira UUID e senha."));
@@ -5135,8 +5136,9 @@ static const HubPeca *hubCenaFechado(const char *atras, int busca) {
   snprintf(p->t1, sizeof p->t1, "%s", atras); p->est = busca;
   return p;
 }
-// Sem a senha a configuracao responde 400 ou 401: falta entrar, a instancia nao falhou.
-static int saudeSemAcesso(int i) { return i == 2 && !snap.configurada && (snap.http[2] == 400 || snap.http[2] == 401 || snap.http[2] == 403); }
+// Sem a senha a configuracao responde 400 ou 401: falta entrar, a instancia nao
+// falhou. Com uma senha recusada a falha e real e continua em vermelho.
+static int saudeSemAcesso(int i) { return i == 2 && !snap.configurada && !snap.accessRefused && (snap.http[2] == 400 || snap.http[2] == 401 || snap.http[2] == 403); }
 static const HubPeca *hubCenaTempos(void) {
   const char *nm[] = {i18n("Manifesto"), i18n("Status da instância"), i18n("Configuração"), i18n("Consulta de fontes"), i18n("Legendas"), i18n("Inspeção do título")};
   HubPeca *p = hubPeca(HP_SAUDE);

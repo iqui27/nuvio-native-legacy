@@ -1170,6 +1170,14 @@ static int leveFila(int sessao, int teto, int surround, int *tem) {
   }
   if (stream_falha_verificar_pedido(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url, -3) != FONTEFALHA_PROXIMA) idx = -1;
   fontefalha_sessao_liberar(s);
+  // Com o filme tocando: so as leves. Sem nenhuma, nenhuma rota e gasta.
+  s = fontefalha_sessao_nova(&cfg, 0, -1);
+  assert(s && stream_falha_semear_manual(s, 0, ger, stream_item(0)->url));
+  { int so = -1, antes = fontefalha_tentativas(s);
+    int r = stream_falha_verificar_pedido(s, ger, -1, NULL, NULL, &so, &serv, url, sizeof url, FONTE_LEVE_SO);
+    assert((r == FONTEFALHA_PROXIMA) == *tem && (!*tem || so == idx));
+    assert(fontefalha_tentativas(s) == antes + *tem); }
+  fontefalha_sessao_liberar(s);
   return idx;
 }
 static void verificar_fonte_leve(void) {

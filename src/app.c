@@ -953,6 +953,7 @@ static void largarFonteParcial(void) {
 static int fonteFalhaAutoHealMotivo;
 // Este pedido prefere uma fonte mais leve, que caiba na rede, com o 5.1 dela.
 static int fonteLeve, fonteLeveAgora;
+static int fonteLeveAntes;   // o que valia para a fonte que segue tocando durante a conferencia
 static unsigned fonteLevePedido;
 // A falha real que esgotou a fila no worker: o cartao mostra ela, e nao um
 // palpite sobre a lista (cache do debrid, conta sem plano).
@@ -1069,6 +1070,9 @@ static void definirFonteVOD(const char *url) {
   vodPreparo = PREPARO_LIVRE;
   vodRenovou = 0;
   bingeDaFonteAtual();
+#if defined(NV_ANDROID) && NV_QUALIDADE_ADAPTAVEL
+  if (!fonteLeve) video_rede_fraca(NULL);   // a marca e da fonte leve, nao da proxima
+#endif
   provaZerar(); player_definir_fonte(url);
   // The early TorBox lookup at Play (tbabrir.h): the item is known if this
   // file never shows a picture. Nothing for a source that is not TorBox's.
@@ -1313,7 +1317,7 @@ static void *escolherFonteFalha(void *u) {
       job->resultado = stream_primeira_boa_sessao(8, job->sessaoPerfil);
   } else job->falhaEstado = stream_falha_verificar_pedido(job->falha, job->listaGeracao, job->escolhida,
                       fonteJobCancelado, job, &job->resultado, &job->servico,
-                      job->url, sizeof job->url, job->leve ? -3 : job->origemCurta);
+                      job->url, sizeof job->url, job->leve ? FONTE_LEVE_SO : job->origemCurta);
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
   return NULL;
@@ -3209,6 +3213,7 @@ static void recusarTrocaCurta(void) {
   if (fonteCurtaMantida && !origemCurtaMudou()) {
     // A fonte original continua abrindo. Não reiniciar seu relógio nem
     // tentar outra previsão a cada quadro até o prazo normal.
+    fonteLeve = fonteLeveAntes;
     limparTrocaCurta();
     return;
   }
@@ -4658,6 +4663,7 @@ static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   if (motivo != 2 && !(motivo == 4 && fonteLeveAgora)) limparTrocaCurta();
   if (!fonteCurtaMantida) juntos_preferir_reserva();
   fonteFalhaAutoHealMotivo = motivo;
+  fonteLeveAntes = fonteLeve;
   fonteLeve = fonteLeveAgora; fonteLeveAgora = 0;
   fonteLevePedido = geracao;
   fonteEsgotadaMotivo = 0;
@@ -5964,8 +5970,9 @@ static void lembrarTocando(void) {
 static void guardarPosicaoFonteFalha(void) {
   // Keep the last valid position for both manual and automatic VOD. A
   // reopening backend may temporarily report zero, so skip recovery frames.
+  // While a lighter source is being checked the current one keeps playing.
   if (player_aberto() && !player_quer_sair() && !player_id_canal()[0] &&
-      aguardandoFonte == 0 && video_pronto() && !video_reconectando() &&
+      (aguardandoFonte == 0 || (fonteCurtaMantida && leveNoPedido())) && video_pronto() && !video_reconectando() &&
       !video_falhou() && !player_fonte_falhou()) {
     double pos = posicaoRecuperacaoVOD(video_pos(), 0);
     if (pos >= 0.0 && isfinite(pos)) fonteFalhaPos = pos;
