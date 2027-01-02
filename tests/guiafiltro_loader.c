@@ -50,6 +50,7 @@ void g5ui_update(void) {}
 void desc_remontar_fileiras(void) {}
 void desc_repetir(void) {}
 int player_aberto(void) { return 0; }
+int player_visivel(void) { return 0; }
 int segurar_venceu(Uint32 now, Uint32 since, const char *screen) {
   (void)now; (void)since; (void)screen; return 0;
 }

@@ -244,8 +244,10 @@ static void psCenaAtualizar(float dt, int red) {
   clPasso();
   float alvo = psCenaTipo() || srvsetup_na_pagina() ? 1.0f : 0.0f;
   int et = psCenaTipo() == PC_CTA || srvsetup_na_pagina() == 2;
-  // O teclado fechou sem chave: o QR volta, porque a pagina diz que espera o celular.
-  if (psCenaTipo() == PC_DEB && !teclado_aberto() && !stCampo && celb_disponivel() && !celb_embutido(CELB_ADDON) && debrid_origem(DEB_SERV[debIdx(debFolhaOp)]) <= 0) {
+  // O teclado fechou sem chave: o QR volta, exceto quando ha celular pareado.
+  if (psCenaTipo() == PC_DEB && !teclado_aberto() && !stCampo && celb_disponivel() && !celb_embutido(CELB_ADDON) &&
+      !(teclado_celular_conectado() && ajustes_busca_celular() != 2) &&
+      debrid_origem(DEB_SERV[debIdx(debFolhaOp)]) <= 0) {
     static Uint32 tentou;
     if (SDL_GetTicks() - tentou > 1500) { tentou = SDL_GetTicks(); celb_abrir_embutido(CELB_ADDON, debQrTitulo(debFolhaOp)); }
   }

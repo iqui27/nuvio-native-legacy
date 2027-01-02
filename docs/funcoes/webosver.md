@@ -19,6 +19,7 @@ fios via mutex. Fora de `NV_WEBOS` devolve 0 sem abrir arquivos.
 | Função | Linha | O que faz | Pré-condições | Fio | Efeitos colaterais |
 |---|---|---|---|---|---|
 | `int nv_webos_major(void)` | 207 | Devolve a versão maior do webOS (0 = desconhecida). | Nenhuma; cacheia no primeiro uso. | Qualquer | Pode abrir/ler arquivos webOS. |
+| `int nv_webos_minor(void)` | 228 | Segundo número de `webos_release` (10 em `4.10.2`; -1 = desconhecido, sempre -1 pelo starfish). | Nenhuma; usa o mesmo cache. | Qualquer | Pode abrir/ler arquivos webOS. |
 | `const char *nv_webos_fonte(void)` | 215 | `"nyx"`, `"starfish"` ou `"-"`. | `nv_webos_major` deve ter sido chamado (ou chama internamente). | Qualquer | — |
 | `void nv_webos_starfish_linha(char *out, size_t cap)` | 223 | Copia a linha bruta do starfish-release. | Principalmente log. | Qualquer | Escreve em `out`. |
 | `int nv_webos_parse_nyx(const char *json)` | 91 | Parser puro do JSON do nyx. | Testes e produção. | Qualquer | Não lê arquivo. |

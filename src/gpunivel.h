@@ -141,6 +141,7 @@ extern int gpun_n_descartes;
 // O arquivo de bancada que desliga otimizacoes por nome (NUVIO_OPT_OFF). Varios
 // pontos o abrem uma vez por QUADRO; o Android nao tem /tmp, entao la e sempre NULL.
 #include <stdio.h>
+#include "alfareto.h"
 static inline FILE *nv_opt_arquivo(void) {
 #ifdef NV_ANDROID
   return NULL;

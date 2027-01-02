@@ -13,6 +13,7 @@
 #include "catalogo.h"
 #include "celular.h"
 #include "celbotao.h"
+#include "debrid.h"
 #include "descoberta.h"
 #include "fileiras.h"
 #include "fontefalha.h"
@@ -40,7 +41,6 @@
 #include "streams.h"
 #include "addonsui.h"
 #include "sync.h"
-#include "contacache.h"
 #include "jsw.h"
 #include "linguas.h"
 #include <math.h>
@@ -188,6 +188,7 @@ static void hub4RevisarNotificarDesfeito(Uint32 agora);
 static void hub4RevisarNotificarConflito(Uint32 agora);
 static void hub4RevisarNotificarErroEnvio(void);
 static void hub4RevisarAbrirModalAplicar(void);
+static int  hub4RevisarEnvioEmVoo(void);
 static void hub4RevisarAbrirModalConflito(void);
 static void hub4RevisarDispararEnvioUnico(int op, int forceOverwrite);
 static void hub4PairReset(void);
@@ -481,7 +482,8 @@ static float detalheA(void) {
 /* A CENA no alto do inspetor. Correndo a lista, a cena antiga segura 140 ms antes de trocar:
  * o foco responde na hora e so se pinta a cena em que a pessoa parou. */
 #define HUB_CENA_Y       148.0f
-#define HUB_CENA_TEXTO   512.0f   /* onde o texto comeca, embaixo dela */
+#define HUB_CENA_K       ((HUB_INSP_W - 2.0f * HUB_INSP_PAD) / HP_W)   /* a arte nasceu mais larga que a ilha */
+#define HUB_CENA_TEXTO   (HUB_CENA_Y + HP_H * HUB_CENA_K + 24.0f)   /* onde o texto comeca, embaixo dela */
 #define HUB_CENA_ESPERA  140u
 // A cena e uma textura feita no tamanho em que aparece: sai em px da tela real, ja multiplicada,
 // em vez de ser pintada maior e reduzida.
@@ -517,7 +519,7 @@ static void hubCenaDesenhar(const HubPeca *p, float a) {
   if (hubShotId) ja = 1;
 #endif
   if (ja) atual = alvo;
-  { GfxRect r = {HUB_INSP_X + HUB_INSP_PAD, HUB_CENA_Y, HP_W, HP_H};
+  { GfxRect r = {HUB_INSP_X + HUB_INSP_PAD, HUB_CENA_Y, HP_W * HUB_CENA_K, HP_H * HUB_CENA_K};
     HUB_CENA_INI(r); hubpeca_desenhar(&atual, r, a); HUB_CENA_FIM(); }
   hubInspY = HUB_CENA_TEXTO;
 }
@@ -632,6 +634,8 @@ typedef struct {
   int cachedDiffN;
   int cachedPendingCount;
   int cachedExcludeUncached;
+  int cachedLeveIdx, cachedLeveLigada, cachedLeveChaves, cachedLimiteGlobal; /* aiostreamsui_leve.inc */
+  int cachedLeveServidor, cachedLeveHerda;
   int cachedCleanResults;
   int cachedPresetActive[AIO_MAX];
   int hasConflict, conflictOp;
@@ -662,6 +666,10 @@ static char usuario[96], base[2048], host[256], apiBase[1024], alvo[128], tipo[3
 static char configure[1280], configAuth[2048], configUuid[128], configOrigin[256], configApiBase[1024], sessScope[96];
 static AioIdentidade identidade;
 static int authMode, searchNeedsAuth, pendingSessionUpgrade;
+/* Resultado da tentativa do Companion, publicado pela UI ao aplicar a resposta. */
+static unsigned celGeracao, celTentativa;
+static int celEstado, celDireto, celSalvo;
+enum { CEL_AIO_TEMPORARIO, CEL_AIO_INSTALADO, CEL_AIO_LOCAL, CEL_AIO_CONTA, CEL_AIO_SINCRONIZANDO, CEL_AIO_NAO_SALVO };
 static char buscaTermo[128];
 // 1,8 MiB: so existe depois do primeiro historico lido (loadHistory). Quem le
 // passa por histCount, que so deixa de ser 0 com o vetor alocado.
@@ -673,6 +681,13 @@ static AddonAioRequest (*histGarantir(void))[10] {
 #define histCache (*histGarantir())
 static int histCount, histSel = -1;
 static int nuvioSyncState;
+static unsigned nuvioSyncGeracao, nuvioSyncPedido;
+typedef struct {
+  unsigned geracao, pedido;
+  char token[3000], usuario[96];
+  char *payload;
+  int local;
+} AioEnvio;
 static atomic_int nuvioSyncBusy;
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
@@ -703,6 +718,7 @@ typedef struct {
   int hasUserData;
   AioUsenetDiag fallbackUsenet;
   char base[2048], host[256], apiBase[1024], id[128], tipo[32];
+  char instalarUuid[128];
   char auth[2048], authOrigin[256], authApiBase[1024], scope[96], scopeUser[128], createPassword[768];
   char *r0Json, *payloadJson;
   size_t r0Len, payloadLen;
@@ -886,7 +902,74 @@ static int editSchemaSecretPath(const char *path) {
   }
   return 0;
 }
+#define LEVE_MARCA "Nuvio: rede fraca"
+static void leveAbrir(void);
+static void leveAposAplicar(Uint32 agora);
+/* Instância que esconde a chave devolve vazio, máscara ou {{modelo}}. */
+static int leveChaveValida(const char *k) {
+  size_t n = strlen(k);
+  if (n < 20 || n >= 199) return 0;
+  for (; *k; k++) if (!isalnum((unsigned char)*k) && *k != '-' && *k != '_') return 0;
+  return 1;
+}
+/* Filha de outra configuração: com "inherit" (o padrão) o AIOStreams troca as
+ * nossas regras pelas da principal. O ajuste do campo vence o do grupo. */
+static int leveHerda(const AioJsonNode *root, const char *grupo, const char *campo) {
+  const AioJsonNode *p = aiojson_path(root, "parentConfig");
+  char v[16] = "inherit", c[112];
+  if (!p || p->type != AIOJSON_OBJECT) return 0;
+  snprintf(c, sizeof c, "parentConfig.mergeStrategies.%s", grupo);
+  const AioJsonNode *m = aiojson_path(root, c);
+  if (m) aiojson_node_str(m, v, sizeof v);
+  snprintf(c, sizeof c, "parentConfig.mergeStrategies.fieldOverrides.%s", campo);
+  m = aiojson_path(root, c);
+  if (m) aiojson_node_str(m, v, sizeof v);
+  return !strcmp(v, "inherit");
+}
+static int leveRegra(const AioJsonNode *root, int *idx) {
+  const AioJsonNode *a = aiojson_path(root, "excludedStreamExpressions");
+  int i = 0, b;
+  if (a && a->type == AIOJSON_ARRAY) for (const AioJsonElem *e = a->u.arr.first; e; e = e->next, i++) {
+    char x[512];
+    const AioJsonNode *o = e->val && e->val->type == AIOJSON_OBJECT ? aiojson_obj_get(e->val, "expression") : e->val;
+    if (!aiojson_node_str(o, x, sizeof x) || !strstr(x, LEVE_MARCA)) continue;
+    b = 1;
+    if (e->val->type == AIOJSON_OBJECT) aiojson_node_bool(aiojson_obj_get(e->val, "enabled"), &b);
+    if (idx) *idx = i;
+    return b;
+  }
+  return 0;
+}
+/* O que está gravado no servidor (r0), nunca o rascunho: regra valendo e chaves. */
+static void leveRefreshServidor(const AioJsonDoc *d) {
+  editState.cachedLeveServidor = leveRegra(d->root, NULL);
+  /* Serviços herdados: a chave que vale é a da principal, não a daqui. */
+  const AioJsonNode *a = leveHerda(d->root, "services", "services") ? NULL : aiojson_path(d->root, "services");
+  if (a && a->type == AIOJSON_ARRAY) for (const AioJsonElem *e = a->u.arr.first; e; e = e->next) {
+    char id[32] = "", k[200] = "";
+    int b = 0;
+    if (!e->val || e->val->type != AIOJSON_OBJECT) continue;
+    aiojson_node_str(aiojson_obj_get(e->val, "id"), id, sizeof id);
+    aiojson_node_bool(aiojson_obj_get(e->val, "enabled"), &b);
+    int s = !strcasecmp(id, "realdebrid") ? 1 : !strcasecmp(id, "torbox") ? 2 : 0;
+    if (!b || !s) continue;
+    if (aiojson_node_str(aiojson_path(e->val, "credentials.apiKey"), k, sizeof k) && leveChaveValida(k))
+      editState.cachedLeveChaves |= s;
+    wipeBuf(k, sizeof k);
+  }
+}
+static void leveRefresh(const AioJsonDoc *d) {
+  int64_t g = 0;
+  editState.cachedLeveLigada = leveRegra(d->root, &editState.cachedLeveIdx);
+  editState.cachedLeveHerda = leveHerda(d->root, "filters", "excludedStreamExpressions");
+  if (!leveHerda(d->root, "sorting", "resultLimits") &&
+      aiojson_node_int64(d, aiojson_path(d->root, "resultLimits.global"), &g) && g > 0 && g < 100000)
+    editState.cachedLimiteGlobal = (int)g;
+}
 static void editRefreshCache(void) {
+  editState.cachedLeveIdx = -1;
+  editState.cachedLeveLigada = editState.cachedLeveChaves = editState.cachedLimiteGlobal = 0;
+  editState.cachedLeveServidor = editState.cachedLeveHerda = 0;
   editState.cachedPendingCount = 0;
   editState.cachedDiffN = 0;
   editState.cachedExcludeUncached = snap.regraUncached;
@@ -908,11 +991,18 @@ static void editRefreshCache(void) {
     int b = 0;
     if (aiojson_node_bool(aiojson_path(dV.root, "excludeUncached"), &b)) editState.cachedExcludeUncached = b;
     if (aiojson_node_bool(aiojson_path(dV.root, "cleanResults"), &b)) editState.cachedCleanResults = b;
+    leveRefresh(&dV);
+    if (!editState.draftJson) leveRefreshServidor(&dV);
     for (int i = 0; i < snap.addons && i < AIO_MAX; i++) {
       if (snap.addon[i].legenda) continue;
       char pPath[48]; snprintf(pPath, sizeof pPath, "presets.%d.enabled", i);
       if (aiojson_node_bool(aiojson_path(dV.root, pPath), &b)) editState.cachedPresetActive[i] = b;
     }
+  }
+  if (editState.r0Json && editState.draftJson) {
+    AioJsonDoc dS;
+    aiojson_arena_reset(&editState.arena);
+    if (aiojson_parse(&editState.arena, editState.r0Json, editState.r0Len, &dS) == AIOJSON_OK && dS.root) leveRefreshServidor(&dS);
   }
   if (editState.r0Json && editState.draftJson && editState.nTouched > 0) {
     aiojson_arena_reset(&editState.arena);
@@ -1053,6 +1143,14 @@ static void pedirJson(const char *metodo, const char *u, const char *auth, const
   if (hdrOut && r.cabecalhos) { *hdrOut = r.cabecalhos; r.cabecalhos = NULL; }
   if (bodyOut && r.erro == REDE_OK && r.status >= 200 && r.status < 300 && r.corpo) { *bodyOut = r.corpo; r.corpo = NULL; }
   rede_resposta_limpar(&r);
+}
+/* O servidor le o Authorization antes do cookie e responde 401 sem olhar a
+ * sessao: o manifesto traz a senha cifrada, que /user recusa. Com login pelo
+ * celular vai so a sessao, como na leitura. */
+static void credencialSessao(const char *url, const char *scope, const char **auth) {
+  char cookie[512] = "";
+  if (scope && *scope && rede_aio_sessao_cabecalho(scope, url, cookie, sizeof cookie)) *auth = NULL;
+  wipeBuf(cookie, sizeof cookie);
 }
 static int manifestConfig(AioSnapshot *s, const char *manifest) {
   char *expanded = nv_longa_expandir(manifest);
@@ -1225,7 +1323,15 @@ static void *worker(void *arg) {
       const char *scopeUse = (p->scope[0] && !strncmp(ep, "https://", 8)) ? p->scope : NULL;
       snprintf(url, sizeof url, "%s/api/v1/user?raw=true", ep);
       int st = 0, rt = 0;
+      const char *authBasic = authUse;
+      credencialSessao(url, scopeUse, &authUse);
       pedirJson("GET", url, authUse, scopeUse, NULL, 0, &st, &rt, &body, NULL);
+      /* 400/401 é sessão recusada; 403 ou 5xx passa sozinho e não a apaga. */
+      if (authBasic && !authUse && (st == 400 || st == 401)) {
+        authUse = authBasic; scopeUse = NULL;
+        pedirJson("GET", url, authUse, NULL, NULL, 0, &st, &rt, &body, NULL);
+        if (body) { rede_aio_sessao_limpar(p->scope); wMode = AIO_AUTH_BASIC; }
+      }
       s->http[2] = st; s->retry[2] = rt;
       char *r1Data = NULL; size_t r1DataLen = 0;
       if (body && extractRawUserData(body, strlen(body), &r1Data, &r1DataLen, &wParent, &wVariants, wVarSum, sizeof wVarSum)) {
@@ -1330,6 +1436,7 @@ static void *worker(void *arg) {
                 built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
             }
             if (built && reqBody) {
+              credencialSessao(url, scopeUse, &authUse);
               pedirJson("POST", url, authUse, scopeUse, reqBody, reqLen, &wOpHttp, &wOpRetry, &body, NULL);
               if (body) {
                 if (p->op == AIO_OP_FETCH_CATALOGS) {
@@ -1371,8 +1478,12 @@ static void *worker(void *arg) {
         }
       }
     } else {
-      buscarComScope(s, p->base, NULL, NULL, 0, &body, NULL);
-      if (body) { aio_manifesto(s, body); free(body); body = NULL; }
+      /* Na primeira instalacao o manifesto so existe depois do GET autenticado.
+       * Nunca consultar a base vazia ou aproveitar o manifesto de outra conta. */
+      if (p->base[0]) {
+        buscarComScope(s, p->base, NULL, NULL, 0, &body, NULL);
+        if (body) { aio_manifesto(s, body); free(body); body = NULL; }
+      }
       int embedded = s->valida && manifestConfig(s, p->base);
       snprintf(url, sizeof url, "%s/api/v1/status", ep);
       buscarComScope(s, url, NULL, NULL, 1, &body, NULL);
@@ -1386,7 +1497,7 @@ static void *worker(void *arg) {
       char manifestOrigin[256] = "";
       int authorized = 0;
       int authFromManifest = 0;
-      if (p->auth[0] && aio_url_mesma_origem(p->host, p->authOrigin))
+      if (p->auth[0] && aio_url_mesma_origem(p->host, p->authOrigin) && mesmoApiBase(ep, p->authApiBase))
         authorized = !!snprintf(auth, sizeof auth, "%s", p->auth);
       else if (aio_url(p->base, manifestOrigin, sizeof manifestOrigin) && aio_url_mesma_origem(p->host, manifestOrigin)) {
         authorized = aio_autorizacao(p->base, auth, sizeof auth);
@@ -1404,45 +1515,58 @@ static void *worker(void *arg) {
       }
 
       int hasSessionCookie = 0;
-      if (s->valida && !strncmp(ep, "https://", 8) && p->scope[0]) {
+      if (p->pendingSessionUpgrade && authorized && p->scope[0]) {
+        /* Um cookie anterior nao pode autenticar as credenciais recem-digitadas. */
+        rede_aio_sessao_limpar(p->scope);
+        wMode = AIO_AUTH_NONE;
+      } else if (s->valida && !strncmp(ep, "https://", 8) && p->scope[0]) {
         char probeCookie[512] = "";
         snprintf(url, sizeof url, "%s/api/v1/user", ep);
         hasSessionCookie = rede_aio_sessao_cabecalho(p->scope, url, probeCookie, sizeof probeCookie);
         wipeBuf(probeCookie, sizeof probeCookie);
       }
 
-      if (s->valida && p->pendingSessionUpgrade && authorized && !strncmp(ep, "https://", 8) && aio_transporte_permite_edicao()) {
+      int podeEntrar = (s->valida || p->instalarUuid[0]) && !strncmp(ep, "https://", 8);
+      if (podeEntrar && p->pendingSessionUpgrade && authorized && aio_transporte_permite_edicao()) {
         snprintf(url, sizeof url, "%s/api/v1/user/session", ep);
         static const char sessJson[] = "{\"remember\":false}";
-        int sst = 0;
-        pedirJson("POST", url, auth, p->scope, sessJson, sizeof sessJson - 1, &sst, NULL, &body, &hdrs);
-        if (sst >= 200 && sst < 300 && aio_session_response_valid(body)) {
+        int sst = 0, retry = 0;
+        pedirJson("POST", url, auth, p->scope, sessJson, sizeof sessJson - 1, &sst, &retry, &body, &hdrs);
+        if (sst == 429) {
+          s->http[2] = sst; s->retry[2] = retry;
+          aio_capability(&s->configAccess, sst);
+          podeEntrar = 0;
+        } else if (sst >= 200 && sst < 300 && aio_session_response_valid(body)) {
           char cookieVal[256] = "";
           if (hdrs && aio_extrair_cookie_sessao(hdrs, strlen(hdrs), cookieVal, sizeof cookieVal)) {
-            rede_aio_sessao_definir(p->scope, url, cookieVal, -1);
+            hasSessionCookie = rede_aio_sessao_definir(p->scope, url, cookieVal, -1);
             wipeBuf(cookieVal, sizeof cookieVal);
           }
-          hasSessionCookie = 1;
         }
         free(body); body = NULL; free(hdrs); hdrs = NULL;
       }
 
-      if (s->valida && (authorized || hasSessionCookie) && !strncmp(ep, "https://", 8)) {
+      if (podeEntrar && (authorized || hasSessionCookie)) {
         snprintf(url, sizeof url, "%s/api/v1/user?raw=true", reqEp);
         const char *hdrAuth = hasSessionCookie ? NULL : auth;
         buscarComScope(s, url, hdrAuth, p->scope[0] ? p->scope : NULL, 2, &body, NULL);
-        if (!body && hasSessionCookie && authorized) {
-          hasSessionCookie = 0;
-          if (p->scope[0]) rede_aio_sessao_limpar(p->scope);
+        if (!body && hasSessionCookie && authorized && (s->http[2] == 400 || s->http[2] == 401)) {
           buscarComScope(s, url, auth, NULL, 2, &body, NULL);
+          if (body) { hasSessionCookie = 0; if (p->scope[0]) rede_aio_sessao_limpar(p->scope); }
         }
         if (body) {
           aio_configuracao(s, body);
           extractRawUserData(body, strlen(body), &rawCopy, &rawLen, &wParent, &wVariants, wVarSum, sizeof wVarSum);
+          if (s->configurada && rawCopy && p->instalarUuid[0])
+            aio_manifesto_usuario(ep, p->instalarUuid, body, p->base, sizeof p->base);
           if (s->configurada && hasSessionCookie) { wMode = AIO_AUTH_SESSION; wDiscard = 1; }
           else if (s->configurada && authorized) { wMode = AIO_AUTH_BASIC; }
           if (!s->configurada && embedded) { manifestConfig(s, p->base); s->configAccess = AIO_FAILED; }
           wipeBuf(body, strlen(body)); free(body); body = NULL;
+        }
+        if (p->instalarUuid[0] && p->base[0]) {
+          buscarComScope(s, p->base, NULL, NULL, 0, &body, NULL);
+          if (body) { aio_manifesto(s, body); wipeBuf(body, strlen(body)); free(body); body = NULL; }
         }
         if (p->diagnostic && p->id[0] && s->searchAtiva) {
           char encoded[512];
@@ -1564,12 +1688,16 @@ static void iniciarRede(void) {
   if (ocupado) { pthread_mutex_unlock(&trava); return; }
   Pedido *p = calloc(1, sizeof *p);
   if (!p) { pthread_mutex_unlock(&trava); return; }
+  int loginCelular = celEstado == 1 && celGeracao == geracao;
   p->op = AIO_OP_INSPECT; p->geracao = ++geracao; p->instalar = install;
+  if (loginCelular) celGeracao = p->geracao;
   p->diagnostic = pagina == TITULO || pagina == TITULO_BUSCA || pagina == SAUDE; pendente = 0;
   int prevUpgrade = pendingSessionUpgrade;
   p->authMode = authMode; p->pendingSessionUpgrade = prevUpgrade;
   pendingSessionUpgrade = 0;
   snprintf(p->base, sizeof p->base, "%s", base);
+  if (install && prevUpgrade && !base[0])
+    snprintf(p->instalarUuid, sizeof p->instalarUuid, "%s", identidade.config_id);
   snprintf(p->host, sizeof p->host, "%s", host);
   snprintf(p->apiBase, sizeof p->apiBase, "%s", ep);
   snprintf(p->id, sizeof p->id, "%s", alvo);
@@ -1580,69 +1708,89 @@ static void iniciarRede(void) {
   snprintf(p->scope, sizeof p->scope, "%s", sessScope);
   if (!dispatchPedido(p)) {
     pendingSessionUpgrade = prevUpgrade;
+    if (loginCelular) celEstado = 0;
   }
   pthread_mutex_unlock(&trava);
 }
+static void liberarEnvio(AioEnvio *envio) {
+  if (envio->payload) { wipeBuf(envio->payload, strlen(envio->payload)); free(envio->payload); }
+  wipeBuf(envio, sizeof *envio);
+  free(envio);
+}
+
 static void *nuvioSyncThread(void *arg) {
-  char *payload = arg;
-  char token[3000];
-  int ok = 0;
-  if (payload && sessao_logada() && nuvem_pronta() && sessao_token_copiar(token, sizeof token)) {
-    int st = 0;
-    char *resp = nuvem_post("/rest/v1/addons", payload, token, &st);
-    if (st >= 200 && st < 300) ok = 1;
-    else if (st == 401) sessao_token_recusado(token);
-    free(resp);
-    wipeBuf(token, sizeof token);
+  AioEnvio *envio = arg;
+  int st = 0;
+  for (int tentativa = 0; tentativa < 2; tentativa++) {
+    char *resp = nuvem_post("/rest/v1/addons", envio->payload, envio->token, &st);
+    if (resp) { wipeBuf(resp, strlen(resp)); free(resp); }
+    if (st != 401 || tentativa) break;
+    // Somente uma recusa explicita permite repetir o POST. Nao repetir
+    // timeouts, que podem ja ter gravado a linha, nem trocar a identidade.
+    sessao_token_recusado(envio->token);
+    char atual[sizeof envio->usuario];
+    if (!sessao_identidade_local_copiar(atual, sizeof atual, envio->token, sizeof envio->token) ||
+        strcmp(atual, envio->usuario)) break;
   }
   pthread_mutex_lock(&trava);
-  nuvioSyncState = ok ? 1 : 2;
+  if (envio->pedido == nuvioSyncPedido) {
+    nuvioSyncGeracao = envio->geracao;
+    nuvioSyncState = st >= 200 && st < 300 ? CEL_AIO_CONTA : envio->local;
+  }
   atomic_fetch_sub_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
   pthread_mutex_unlock(&trava);
-  free(payload);
+  liberarEnvio(envio);
   return NULL;
 }
-static void guardarInstalacao(void) {
-  static AddonRemoto lista[128];
-  int n = addons_exportar(lista, 128);
-  Jsw w; jsw_iniciar(&w); jsw_arr_ini(&w);
-  for (int i = 0; i < n; i++) {
-    const char *longa = nv_longa_bruto(lista[i].url);
-    jsw_obj_ini(&w);
-    jsw_cs(&w, "url", longa ? longa : lista[i].url);
-    jsw_cs(&w, "name", lista[i].nome);
-    jsw_cb(&w, "enabled", lista[i].ativo);
-    jsw_obj_fim(&w);
-  }
-  jsw_arr_fim(&w);
-  const char *body = jsw_texto_final(&w);
-  if (body) contacache_gravar(CC_ADDONS_APLICADOS, perfis_ativo_addons(), sessao_usuario()[0] ? sessao_usuario() : "@local", body);
-  jsw_livre(&w); memset(lista, 0, sizeof lista);
 
-  if (indice >= 0 && sessao_logada() && nuvem_pronta()) {
-    const char *rawUrl = addons_base(indice);
-    const char *longa = nv_longa_bruto(rawUrl);
-    const char *dono = perfis_dono();
-    Jsw nw; jsw_iniciar(&nw); jsw_obj_ini(&nw);
-    if (dono && *dono) jsw_cs(&nw, "user_id", dono);
-    jsw_ci(&nw, "profile_id", perfis_ativo_addons());
-    jsw_cs(&nw, "name", addons_nome(indice)[0] ? addons_nome(indice) : "AIOStreams");
-    jsw_cs(&nw, "url", longa ? longa : rawUrl);
-    jsw_cb(&nw, "enabled", 1);
-    jsw_ci(&nw, "sort_order", indice);
-    jsw_obj_fim(&nw);
-    const char *nb = jsw_texto_final(&nw);
-    char *copy = nb ? strdup(nb) : NULL;
-    jsw_livre(&nw);
-    if (copy) {
-      atomic_fetch_add_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
-      pthread_t nt;
-      if (pthread_create(&nt, NULL, nuvioSyncThread, copy)) {
-        atomic_fetch_sub_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
-        free(copy);
-      } else pthread_detach(nt);
+/* Salvar a lista aplicada no mesmo perfil que sync.c restaura. O envio leva
+ * somente a instalacao nova e a sessao capturada antes da troca de perfil. */
+static int guardarInstalacao(void) {
+  if (indice < 0 || indice >= addons_n() || perfil != perfis_ativo() ||
+      strcmp(usuario, sessao_usuario())) return CEL_AIO_NAO_SALVO;
+  int perfilAddons = perfis_ativo_addons();
+  const char *dono = perfis_dono();
+  int local = sync_guardar_addon_instalado(indice) ? CEL_AIO_LOCAL : CEL_AIO_NAO_SALVO;
+
+  AioEnvio *envio = NULL;
+  if (sessao_logada() && nuvem_pronta() && dono && *dono) {
+    envio = calloc(1, sizeof *envio);
+    if (envio && sessao_identidade_local_copiar(envio->usuario, sizeof envio->usuario, envio->token, sizeof envio->token) &&
+        !strcmp(envio->usuario, usuario)) {
+      // A lista local exporta bases sem /manifest.json. Os demais clientes
+      // recebem o link de instalacao inteiro que acabou de ser validado.
+      const char *longa = nv_longa_bruto(addons_base(indice));
+      const char *nome = addons_nome(indice);
+      Jsw nw; jsw_iniciar(&nw); jsw_obj_ini(&nw);
+      jsw_cs(&nw, "user_id", dono);
+      jsw_ci(&nw, "profile_id", perfilAddons);
+      jsw_cs(&nw, "name", *nome ? nome : "AIOStreams");
+      jsw_cs(&nw, "url", longa ? longa : base);
+      jsw_cb(&nw, "enabled", addons_ativo(indice));
+      jsw_ci(&nw, "sort_order", indice);
+      jsw_obj_fim(&nw);
+      const char *nb = jsw_texto_final(&nw);
+      if (nb) envio->payload = strdup(nb);
+      jsw_livre(&nw);
     }
   }
+  if (!envio) return local;
+  if (!envio->payload) { liberarEnvio(envio); return local; }
+  envio->geracao = geracao;
+  envio->local = local;
+  pthread_mutex_lock(&trava);
+  envio->pedido = ++nuvioSyncPedido;
+  nuvioSyncState = 0;
+  pthread_mutex_unlock(&trava);
+  atomic_fetch_add_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
+  pthread_t nt;
+  if (pthread_create(&nt, NULL, nuvioSyncThread, envio)) {
+    atomic_fetch_sub_explicit(&nuvioSyncBusy, 1, memory_order_seq_cst);
+    liberarEnvio(envio);
+    return local;
+  }
+  pthread_detach(nt);
+  return CEL_AIO_SINCRONIZANDO;
 }
 static void secLiberar(void);
 static void subEditReset(void);
@@ -1672,11 +1820,14 @@ static void hubSaidaRascunhoCb(int acaoId, void *ctx) {
   if (acaoId == 1) {
     mudar(REVISAR);
   } else if (acaoId == 2) {
+    if (hub4RevisarEnvioEmVoo()) { hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks()); return; }
     editDiscard();
     fechar();
   }
 }
 static void tentarFechar(void) {
+  /* Gravação já pedida: descartar aqui mentiria. A resposta chega em segundos. */
+  if (hub4RevisarEnvioEmVoo()) { hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks()); return; }
   if (editPendingCount() > 0 && !hubReadOnlyWgt()) {
     hub4PerguntaAbrirSaidaRascunho(editPendingCount(), hubSaidaRascunhoCb, NULL);
     return;
@@ -1976,7 +2127,8 @@ void aioui_abrir(int i) {
   clearAuthorization();
   aberto=1; geracao++; foco=0; lateral=0; entrada=pendente=0; indice=i;
   if (i >= 0) { instanciaSelecionada = i; instanciaVersao = addons_versao(); }
-  alvo[0]=0; proximaConsulta=0; proximaEp[0]=0; buscaTermo[0]=0; histCount=0; histSel=-1; nuvioSyncState=0;
+  alvo[0]=0; proximaConsulta=0; proximaEp[0]=0; buscaTermo[0]=0; histCount=0; histSel=-1;
+  celEstado = celDireto = celSalvo = 0;
   regraSelecionada=linkSelecionado=-1; linkInstQr=0; evidenciaSelecionada=0; soManifesto=0; ultimaAtualizacao=0;
   memset(dashboardLinha,0,sizeof dashboardLinha);
   memset(dashboardScroll,0,sizeof dashboardScroll); memset(dashboardVel,0,sizeof dashboardVel);
@@ -2051,6 +2203,7 @@ static void campo(int qual) {
     : "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/?&=._-%+@!~#";
   int lim = (qual==3 || qual==7) ? (qual==7 ? 768 : TECLADO_LONGO) : TECLADO_MAX;
   const char *inicial = (qual == 3 && importarDraftLink[0]) ? importarDraftLink : NULL;
+  teclado_contexto("AIOStreams");
   teclado_abrir_com(titulo, dica, lim, alfa, inicial);
   int secreto = (qual==3 || qual==7);
   teclado_mascarar(secreto);
@@ -2130,7 +2283,7 @@ static int nConteudo(void) {
   if(pagina==LINKS) return nLinksVisiveis()+1;
   if(pagina==FILTROS) {
     if(regraSelecionada>=0) { int n=2; for(int i=0;i<snap.detalhes;i++) if(regraPertence(&snap.detalhe[i])) n++; return n; }
-    return 11;
+    return 12;
   }
   if(pagina==SAUDE) return 4 + (histCount > 0 ? histCount : 0);
   if(pagina==AVANCADO) return 14;
@@ -2206,6 +2359,19 @@ static void hubAbrirPareamento(int salvarRetorno) {
   hub4PairDefinirCallbackAutorizado(hubPairAutorizadoCb, NULL);
   (void)hub4PairIniciar(host, apiBase);
 }
+static int faltaLinkCompanion(void) {
+  return celGeracao == geracao && celEstado == 4;
+}
+static int semManifestoCompanion(void) {
+  return celTentativa && celGeracao == geracao && !base[0] && !snap.valida;
+}
+static void tentarNovamente(void) {
+  if (!snap.valida && rateMaxActive(apiBase[0] ? apiBase : host, SDL_GetTicks()) > 0) return;
+  if (semManifestoCompanion()) { hubAbrirPareamento(0); return; }
+  geracao++;
+  hubSkeletonIniciar(SDL_GetTicks());
+  atualizarRede(indice < 0 && base[0] && !snap.valida);
+}
 static void acao(void) {
   if (entrada == 30) return;
   if(lateral) {
@@ -2249,6 +2415,8 @@ static void acao(void) {
           hubWizardAnimTrocar(&hubWizAnim, pagina, -1);
         }
         if(pagina==PAINEL) dashboardReturn=0;
+      } else if (faltaLinkCompanion()) {
+        tentarFechar();
       } else {
         hubWizardAnimTrocar(&hubWizAnim, SERVICOS, -1);
         mudar(SERVICOS);
@@ -2259,9 +2427,7 @@ static void acao(void) {
     if(foco<6) {
       static const int pages[]={FONTES, FILTROS, CATALOGOS, SAUDE, CONTA, AVANCADO};
       if(!snap.valida && foco!=4 && foco!=3) {
-        int cool = rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks());
-        if (cool > 0) return;
-        geracao++; hubSkeletonIniciar(SDL_GetTicks()); atualizarRede(0);
+        tentarNovamente();
       } else if(!snap.configurada && (foco==0 || foco==1 || foco==5)) {
         hubAbrirPareamento(0);
       } else {
@@ -2269,10 +2435,7 @@ static void acao(void) {
       }
     }
     else if(foco==6) campo(2);
-    else if(foco==7) {
-      if (!snap.valida && rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks()) > 0) return;
-      geracao++; hubSkeletonIniciar(SDL_GetTicks()); atualizarRede(0);
-    }
+    else if(foco==7) tentarNovamente();
     else if(foco==8) tentarFechar();
     else if(foco==9) { hubAbrirPareamento(0); }
     else {
@@ -2280,7 +2443,7 @@ static void acao(void) {
         tentarFechar();
         return;
       }
-      geracao++; hubSkeletonIniciar(SDL_GetTicks()); atualizarRede(0);
+      tentarNovamente();
     }
   } else if(pagina==CONTA) {
     int inst[64], ni = aioui_instancias(inst, 64);
@@ -2293,6 +2456,7 @@ static void acao(void) {
       else if (btn == 2) startLogoutSession();
       else if (btn == 3 && editPendingCount() > 0) mudar(REVISAR);
       else if (btn == 4 && editUndoAvailable(SDL_GetTicks())) startMutationPedido(AIO_OP_UNDO_SAVE, 0);
+      else if (btn == 5 && hub4RevisarEnvioEmVoo()) hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks());
       else if (btn == 5) { editDiscard(); snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho")); }
       else if (btn == 6) campo(1);
       else if (btn == 7) openSub(SUB_CONTA_STATUS, 0, foco);
@@ -2352,6 +2516,7 @@ static void acao(void) {
     if(regraSelecionada<0 && foco==0) {
       if (editCycleTriBool("excludeUncached")) snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho"));
     } else if(regraSelecionada<0 && foco>=1 && foco<=10) { regraSelecionada=foco-1; foco=0; }
+    else if(regraSelecionada<0 && foco==11) leveAbrir();
     else if(regraSelecionada>=0 && foco==nConteudo()-2) openRegraEditor(regraSelecionada, foco);
     else if(foco==nConteudo()-1) mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
   } else if(pagina==AVANCADO) {
@@ -2726,7 +2891,7 @@ static void eventoHub(const SDL_Event *e) {
     else if(pagina==TITULO) { first=2;total=evidenciaSelecionada?snap.evidencias:snap.resultados; }
     else if(pagina==FONTES) total=hubFontesFechada()?1:(snap.addons-nLegendas()+hubFontesServicosVisiveis()+7);
     else if(pagina==LINKS) total=nConteudo();
-    else if(pagina==FILTROS) total=regraSelecionada>=0?nConteudo()-1:11;
+    else if(pagina==FILTROS) total=regraSelecionada>=0?nConteudo()-1:12;
     else if(pagina==LEGENDAS) total=nConteudo();
     else if(pagina==SAUDE) total=nConteudo();
     else if(pagina==AVANCADO) total=nConteudo();
@@ -2779,25 +2944,46 @@ static void eventoHub(const SDL_Event *e) {
   else if(k==SDLK_DOWN && foco<(lateral?7:nLinhas())-1) foco++;
   else if((k==SDLK_RETURN || k==SDLK_KP_ENTER) && !e->key.repeat) acao();
 }
+static int uuidValido(const char *uuid) {
+  return uuid && uuid[0] && strlen(uuid) < sizeof configUuid &&
+    strspn(uuid, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == strlen(uuid);
+}
+
+/* O Companion ja entregou os dois campos. Abrir o teclado pareado aqui
+ * roubaria a tela do celular no meio da confirmacao. */
+static int entrarUsuario(const char *uuid, const char *senha) {
+  char cred[1024];
+  if (!uuidValido(uuid) || !senha || !*senha || strlen(senha) >= 768 || strncmp(host, "https://", 8)) return 0;
+  int n = snprintf(cred, sizeof cred, "%s:%s", uuid, senha);
+  int ok = n > 0 && (size_t)n < sizeof cred && aio_basic(cred, configAuth, sizeof configAuth);
+  wipeBuf(cred, sizeof cred);
+  if (!ok) return 0;
+  snprintf(configOrigin, sizeof configOrigin, "%s", host);
+  snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
+  if (!base[0]) {
+    snprintf(identidade.config_id, sizeof identidade.config_id, "%s", uuid);
+    updateScope();
+  }
+  pendingSessionUpgrade = 1;
+  geracao++;
+  atualizarRede(!base[0]);
+  return 1;
+}
+
 static void receber(const char *texto) {
   if (entrada >= 20) { subReceber(texto); entrada = subInputKind = 0; return; }
   char origem[256] = "", api[1024] = "";
   if(entrada==4) {
-    if(!texto[0] || strlen(texto)>=sizeof configUuid || strspn(texto,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")!=strlen(texto)) return;
+    if (!uuidValido(texto)) return;
     snprintf(configUuid,sizeof configUuid,"%s",texto);
     entrada=5;
+    teclado_contexto("AIOStreams");
     teclado_abrir_com(i18n("Senha do AIOStreams"),i18n("Credenciais ocultas"),768, AIO_ALFA_SENHA, NULL);
     teclado_mascarar(1); teclado_tipo(TECLADO_TIPO_SENHA); return;
   } else if(entrada==5) {
-    char credentials[1024];
-    snprintf(credentials,sizeof credentials,"%s:%s",configUuid,texto);
-    if(texto[0] && !strncmp(host,"https://",8) && aio_basic(credentials,configAuth,sizeof configAuth)) {
-      snprintf(configOrigin,sizeof configOrigin,"%s",host);
-      snprintf(configApiBase,sizeof configApiBase,"%s",apiBase[0]?apiBase:host);
-      pendingSessionUpgrade = 1;
-      geracao++; atualizarRede(0);
-    }
-    wipeBuf(credentials,sizeof credentials); wipeBuf(configUuid,sizeof configUuid);
+    if (!entrarUsuario(configUuid, texto))
+      snprintf(mensagem, sizeof mensagem, "%s", i18n("Acesso recusado. Confira UUID e senha."));
+    wipeBuf(configUuid,sizeof configUuid);
   } else if(entrada==7) {
     if (!texto[0] || strlen(texto) >= 768) snprintf(mensagem, sizeof mensagem, "%s", i18n("Mínimo de caracteres inválido para senha."));
     else startCreateAccount(texto);
@@ -2877,7 +3063,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
       if(!phoneSubInput) celular_fechar();
     }
   }
-  int syncPendente = 0;
+  int syncPendente = 0, pedirLink = 0;
   pthread_mutex_lock(&trava);
   if(entregue && !entregaMem) entregaMem=calloc(1,sizeof *entregaMem);   // fio sem memoria: retrato vazio
   if(entregue && entregaMem) {
@@ -2997,11 +3183,13 @@ void aioui_atualizar(float dt,Uint32 agora) {
           memcpy(snap.resumo, entrega.resumo, sizeof snap.resumo);
           snap.usenet = entrega.usenet;
           editRefreshCache();
+          authMode = entregaAuthMode;
           desc_repetir(); desc_remontar_fileiras();
-          if (entregaOp == AIO_OP_APPLY_DRAFT) hub4RevisarNotificarAplicado(agora);
+          if (entregaOp == AIO_OP_APPLY_DRAFT) { hub4RevisarNotificarAplicado(agora); leveAposAplicar(agora); }
           else hub4RevisarNotificarDesfeito(agora);
         } else {
           hub4RevisarNotificarErroEnvio();
+          authMode = entregaAuthMode;
           snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entrega.http[2]);
         }
       } else if (entregaOp != AIO_OP_LOGOUT_SESSION) {
@@ -3054,6 +3242,17 @@ void aioui_atualizar(float dt,Uint32 agora) {
         }
         authMode = entregaAuthMode;
         searchNeedsAuth = entregaSearchNeedsAuth;
+        int peloCelular = entregaOp == AIO_OP_INSPECT && celEstado == 1 && celGeracao == entregaGeracao;
+        if (peloCelular) {
+          /* A sessao apaga o Basic. A resposta validada confirma a entrada. */
+          int autenticada = snap.configAccess == AIO_AVAILABLE && snap.configurada && authMode != AIO_AUTH_NONE;
+          if (!celDireto && snap.configAccess == AIO_RESTRICTED) celEstado = 3;
+          else if (!celDireto && autenticada && entregaInstalar && !snap.valida && snap.http[0] != 429) {
+            celEstado = 4;
+            pedirLink = 1;
+          }
+          else celEstado = snap.valida && (celDireto || autenticada) ? 2 : 0;
+        }
         if (entregaDiscardPass) { wipeBuf(configAuth, sizeof configAuth); }
         else if (entregaCreatedAuth[0]) { snprintf(configAuth, sizeof configAuth, "%s", entregaCreatedAuth); }
         wipeBuf(entregaCreatedAuth, sizeof entregaCreatedAuth);
@@ -3111,21 +3310,23 @@ void aioui_atualizar(float dt,Uint32 agora) {
           rateCooldownSet(ep, k, (int)wait, agora);
           pendente = 0; // Stop spinner immediately on HTTP 429!
         }
-        if((configAuth[0] || authMode != AIO_AUTH_NONE) && snap.configAccess==AIO_RESTRICTED) {
+        if (snap.http[2] == 403 && editState.r0Json) {
+          /* Acesso que já abriu a configuração: 403 pode passar sozinho. Fica o login, o rascunho e o desfazer. */
+          snap.configAccess = AIO_FAILED;
+          snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), 403);
+        } else if((configAuth[0] || authMode != AIO_AUTH_NONE) && snap.configAccess==AIO_RESTRICTED) {
           clearAuthorization();
           editRefreshCache();
           snprintf(mensagem,sizeof mensagem,"%s",i18n("Acesso recusado. Confira UUID e senha."));
         }
-        if(!snap.valida && entregaOp != AIO_OP_CREATE_USER) snprintf(mensagem,sizeof mensagem,"%s",i18n("Manifesto indisponível, inválido ou ainda exige configuração."));
-        else if(entregaInstalar) {
-          if(addons_adicionar("AIOStreams",entregaBase)) {
-            indice=addons_n()-1; instanciaSelecionada = indice; versao=addons_versao(); instanciaVersao = versao;
-            syncPendente = 1; desc_repetir(); mudar(PRONTO);
-          } else snprintf(mensagem,sizeof mensagem,"%s",i18n("AIOStreams já instalado ou lista cheia."));
+        if (!snap.valida && !pedirLink && entregaOp != AIO_OP_CREATE_USER &&
+            snap.configAccess != AIO_RESTRICTED && snap.http[2] != 429 && snap.http[0] != 429)
+          snprintf(mensagem,sizeof mensagem,"%s",i18n("Manifesto indisponível, inválido ou ainda exige configuração."));
+        if (entregaInstalar && snap.valida && (!peloCelular || celEstado == 2)) {
+          snprintf(base, sizeof base, "%s", entregaBase);
+          syncPendente = 1;
         }
       }
-      if (nuvioSyncState == 1) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Sincronizado na conta Nuvio.")); }
-      else if (nuvioSyncState == 2) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Salvo localmente; não foi possível sincronizar na conta Nuvio.")); }
     }
     if (entregaRawJson) { wipeBuf(entregaRawJson, entregaRawLen); free(entregaRawJson); entregaRawJson = NULL; entregaRawLen = 0; }
     if (entregaAfterJson) { wipeBuf(entregaAfterJson, entregaAfterLen); free(entregaAfterJson); entregaAfterJson = NULL; entregaAfterLen = 0; }
@@ -3139,14 +3340,42 @@ void aioui_atualizar(float dt,Uint32 agora) {
     memset(&entregaFmtPreview, 0, sizeof entregaFmtPreview);
     entregaHasFmtPreview = entregaOpHttp = entregaOpRetry = 0;
     memset(&entrega,0,sizeof entrega); free(entregaMem); entregaMem=NULL; memset(entregaBase,0,sizeof entregaBase); entregue=0;
-  } else {
-    if (nuvioSyncState == 1) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Sincronizado na conta Nuvio.")); }
-    else if (nuvioSyncState == 2) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Salvo localmente; não foi possível sincronizar na conta Nuvio.")); }
+  }
+  if (nuvioSyncState) {
+    if (nuvioSyncGeracao == geracao) {
+      if (celGeracao == geracao) celSalvo = nuvioSyncState;
+      const char *aviso = nuvioSyncState == CEL_AIO_CONTA ? i18n("Sincronizado na conta Nuvio.") :
+                          nuvioSyncState == CEL_AIO_LOCAL ? i18n("Salvo localmente; não foi possível sincronizar na conta Nuvio.") :
+                          i18n("Não foi possível salvar");
+      snprintf(mensagem, sizeof mensagem, "%s", aviso);
+    }
+    nuvioSyncState = 0;
   }
   pthread_mutex_unlock(&trava);
-  // guardarInstalacao toma addonTrava: chamar FORA de `trava` para nao
-  // deadlock com addonsui/addons_tentar_de_novo (ordem inversa de travas).
-  if (syncPendente) guardarInstalacao();
+  if (pedirLink) {
+    /* Login confirmado. Sem um manifesto validado, os dois aparelhos pedem o
+     * link e Voltar sai da configuracao em vez de revelar um painel vazio. */
+    mudar(IMPORTAR);
+    historyCount = 0;
+    foco = 2;
+    hubWizardAnimReset(&hubWizAnim, IMPORTAR);
+  }
+  // As operacoes de add-on tomam addonTrava e precisam ficar fora de trava.
+  if (syncPendente) {
+    int peloCelular = celGeracao == geracao && celEstado == 2;
+    if (addons_adicionar("AIOStreams", base)) {
+      indice = addons_n()-1; instanciaSelecionada = indice; versao = addons_versao(); instanciaVersao = versao;
+      aio_identidade_url(base, &identidade);
+      updateScope();
+      int salvo = guardarInstalacao();
+      if (peloCelular) celSalvo = salvo;
+      desc_repetir();
+      if (!peloCelular) mudar(PRONTO);
+    } else {
+      if (peloCelular) celEstado = 0;
+      snprintf(mensagem,sizeof mensagem,"%s",i18n("AIOStreams já instalado ou lista cheia."));
+    }
+  }
   iniciarRede();
 }
 
@@ -3407,9 +3636,8 @@ static float hubTabButton(int id, const char *nome, const char *ic, float x, flo
   return w;
 }
 // Acao secundaria: chapa discreta em repouso, o foco dos Ajustes por cima.
-static float hubGhostButton(int id, const char *nome, const char *ic, float x, float y, float h, float focusVal, float alpha, int clickable) {
+static float hubGhostButtonMedido(int id, const char *nome, const char *ic, float x, float y, float h, float tw, float focusVal, float alpha, int clickable) {
   TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
-  float tw = largura(est, nome);
   float w = tw + (ic ? 72.0f : 44.0f);
   GfxRect r = {x, y, w, h};
   hubCor(r, NV_R_PILL, hubChipTok(), alpha);
@@ -3422,6 +3650,10 @@ static float hubGhostButton(int id, const char *nome, const char *ic, float x, f
   hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f, NV_C_TEXT_PRIMARY, alpha * (0.86f + 0.14f * focusVal), 0);
   if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
   return w;
+}
+static float hubGhostButton(int id, const char *nome, const char *ic, float x, float y, float h, float focusVal, float alpha, int clickable) {
+  float tw = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nome);
+  return hubGhostButtonMedido(id, nome, ic, x, y, h, tw, focusVal, alpha, clickable);
 }
 static unsigned hubMeio(unsigned repouso, unsigned foco, float f) {
   unsigned r = 0;
@@ -3709,6 +3941,7 @@ static const char *setupApoio(int p) {
   if (p == INSTANCIA) return "É o servidor onde o seu AIOStreams vai morar.";
   if (p == SERVICOS) return "Quando terminar, traga o link de instalação para cá.";
   if (p == PRONTO) return "Aperte Assistir em qualquer filme ou série.";
+  if (p == IMPORTAR && !mensagem[0] && faltaLinkCompanion()) return "Sessão iniciada nesta TV";
   if (p == IMPORTAR && mensagem[0] && (!importarDraftLink[0] || strstr(importarDraftLink, "/configure"))) return "Este abre a página de configuração, não o add-on.";
   return NULL;
 }
@@ -4087,7 +4320,7 @@ static int dashboardTotal(int card) {
 static const char *valorRegra(const char *value);
 static void dashboardLabel(const char *key,char *out,size_t n) {
   const char *prefix[]={"excluded","required","included","preferred"};
-  const char *verb[]={"Excluir","Exigir","Incluir","Preferir"};
+  const char *verb[]={"Excluído","Exigir","Incluir","Preferir"};
   const char *suffix[]={"Resolutions","Qualities","VisualTags","AudioTags","Languages","Subtitles","StreamTypes","Encodes","AudioChannels","ReleaseGroups","RegexPatterns","Keywords","StreamExpressions"};
   const char *label[]={"resolução","qualidade","vídeo","áudio","idiomas","legendas","tipo de fonte","codec","canais de áudio","grupo de lançamento","regex","palavras-chave","expressão"};
   for(int i=0;i<4;i++) for(int j=0;j<13;j++) {
@@ -4190,24 +4423,27 @@ static int cabecalhoIds(int *ids) {
   if (dashboardCompleto()) ids[n++] = 9;
   return n;
 }
-static int dashboardCta(void) { return dashboardCompleto() ? -1 : snap.valida ? 9 : 10; }
+static int dashboardCta(void) { return dashboardCompleto() ? -1 : snap.valida ? 9 : semManifestoCompanion() ? 8 : 10; }
 static const char *botaoNome(int id) {
   if (id == 6) return i18n("Inspecionar título");
-  if (id == 9) return i18n("Conectar pelo celular");
+  if (id == 8) return i18n("Voltar");
+  if (id == 9 || (id == 7 && semManifestoCompanion())) return i18n("Conectar pelo celular");
   if (id == 10) return i18n(rateMaxActive(apiBase[0] ? apiBase : host, SDL_GetTicks()) > 0 ? "Voltar ao Gerenciar add-ons" : "Tentar de novo");
   return i18n(!snap.valida ? "Tentar de novo" : "Atualizar");
 }
 static const char *botaoIcone(int id) {
   if (id == 6) return "aj_search";
-  if (id == 9) return "aj_smartphone";
+  if (id == 8) return "aj_arrow-left";
+  if (id == 9 || (id == 7 && semManifestoCompanion())) return "aj_smartphone";
   if (id == 10) return rateMaxActive(apiBase[0] ? apiBase : host, SDL_GetTicks()) > 0 ? "aj_arrow-left" : "aj_rotate-cw";
   return "aj_rotate-cw";
 }
-static void botaoPrimario(int i, float xd, float y) {
+static float botaoPrimario(int i, float xd, float y) {
   const char *nome = botaoNome(i), *ic = botaoIcone(i);
   TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
   float w = largura(est, nome) + 76.0f;
   hubPillButton(i, nome, ic, xd - w, y, 56.0f, 1, focoDe(i, 0), 1.0f, 1);
+  return xd - w;
 }
 static void dashboardLinhaDesenhar(int c, int row, float x, float y, float w, int inv) {
   char t[192], v[384];
@@ -4284,7 +4520,8 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
   }
   if (compacto) {
     if (travado) {
-      gfx_icone((GfxRect){r.x + r.w - 44.0f, r.y + 25.0f, 20.0f, 20.0f}, "aj_lock", 1, 1, 1, 0.48f);
+      float lk = inv ? 0.1f : 1.0f;   /* papel claro em foco: cadeado escuro, senao some */
+      gfx_icone((GfxRect){r.x + r.w - 44.0f, r.y + 25.0f, 20.0f, 20.0f}, "aj_lock", lk, lk, lk, inv ? 0.72f : 0.48f);
       hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 68.0f, r.y + 20.0f, r.w - 122.0f, inv ? NV_C_SOLID_SEG_ON : NV_C_TEXT_DIM, 1.0f, 0);
       hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(!snap.valida ? "Instância indisponível" : "Acesso à configuração necessário"), r.x + 24.0f, r.y + 82.0f, r.w - 48.0f, hMutTok, 1.0f, 0);
     } else {
@@ -4303,7 +4540,8 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
         hubCor((GfxRect){r.x + 24.0f, r.y + 100.0f, 9.0f, 9.0f}, NV_R_PILL, snap.valida ? NV_C_PRESSURE_OK : NV_C_PRESSURE_CRIT, 1.0f);
         hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Manifesto"), r.x + 44.0f, r.y + 92.0f, r.w - 140.0f, hTxtTok, 1.0f, 0);
         char msBuf[32];
-        if (!snap.valida) snprintf(msBuf, sizeof msBuf, "HTTP %d", snap.http[0] ? snap.http[0] : 503);
+        if (!snap.valida && !snap.http[0]) snprintf(msBuf, sizeof msBuf, "—");
+        else if (!snap.valida) snprintf(msBuf, sizeof msBuf, "HTTP %d", snap.http[0]);
         else if (snap.ms[0] > 0) hubFormatMs(snap.ms[0], msBuf, sizeof msBuf);
         else snprintf(msBuf, sizeof msBuf, "%s", "OK");
         hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), msBuf, r.x + r.w - 24.0f, r.y + 95.0f, 100.0f, hMutTok, 1.0f, 1);
@@ -4347,10 +4585,8 @@ static int hubSkeletonAtivo(Uint32 agora) {
   if (hubShotId && hubShotCfg.skeleton) return 1;
 #endif
   if (!agora) agora = SDL_GetTicks();
-  if (hubDashSkel.carregando) {
-    return pendente != 0;
-  }
-  return 0;
+  /* A fila esvazia quando o worker parte, antes de a tela receber o resultado. */
+  return hubDashSkel.carregando && (pendente || (celEstado == 1 && celGeracao == geracao));
 }
 static void dashboardSkeleton(float colXs[3], float rowYs[2]) {
   for (int c = 0; c < 6; c++) {
@@ -4374,6 +4610,9 @@ static void dashboard(void) {
   Uint32 agora = SDL_GetTicks();
   int skel = hubSkeletonAtivo(agora);
   int completo = dashboardCompleto();
+  int http = snap.http[0] ? snap.http[0] : snap.http[2];
+  int recusado = !snap.valida && snap.configAccess == AIO_RESTRICTED;
+  int cool = !snap.valida ? rateMaxActive(apiBase[0] ? apiBase : host, agora) : 0;
 
   hubCor((GfxRect){DASH_X, 152.0f, 68.0f, 68.0f}, NV_R_CARD, hubKeyTok(), 1.0f);
   GLuint logo = tex_obter(arteLogo);
@@ -4386,11 +4625,30 @@ static void dashboard(void) {
   if (hubShotId && hubShotCfg.hostOverride && hubShotCfg.hostOverride[0]) rawHost = hubShotCfg.hostOverride;
 #endif
   hubHostCurto(rawHost, dom, sizeof dom);
-  float hw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), dom, DASH_X + 84.0f, 152.0f, 680.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-
   unsigned stDot = skel ? NV_C_TEXT_DIM : !snap.valida ? NV_C_PRESSURE_CRIT : snap.configurada ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN;
-  const char *stLabel = skel ? i18n("Sincronizando…") : !snap.valida ? i18n("Indisponível") : snap.configurada ? i18n("Conectado") : i18n("Só streams");
-  hubSelo(DASH_X + 84.0f + hw + 16.0f, 154.0f, stLabel, stDot, 1, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 0, 0);
+  const char *stLabel = skel ? i18n("Sincronizando…") : recusado ? i18n("Acesso recusado") :
+    cool > 0 ? i18n("Aguarde…") : !snap.valida ? i18n("Indisponível") : snap.configurada ? i18n("Conectado") : i18n("Só streams");
+  float tx = DASH_X + 84.0f, bx = island.x + island.w - 36.0f;
+  float seloW = largura(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), stLabel) + 42.0f;
+  if (!skel) {
+    int ids[3], n = cabecalhoIds(ids);
+    /* Reserve espaco para dominio e selo. Rotulos longos dividem o restante. */
+    float tw[3], total = 0.0f;
+    for (int i = 0; i < n; i++) {
+      tw[i] = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), botaoNome(ids[i]));
+      total += tw[i];
+    }
+    float livre = bx - tx - 180.0f - 16.0f - seloW - n * (72.0f + 12.0f);
+    float k = total > 0.0f ? anim_clamp(livre / total, 0.0f, 1.0f) : 1.0f;
+    for (int i = n - 1; i >= 0; i--) {
+      bx -= tw[i] * k + 72.0f;
+      float bAlpha = (cool > 0 && ids[i] == 7) ? 0.42f : 1.0f;
+      hubGhostButtonMedido(ids[i], botaoNome(ids[i]), botaoIcone(ids[i]), bx, 164.0f, 44.0f, tw[i] * k, focoDe(ids[i], 0), bAlpha, 1);
+      bx -= 12.0f;
+    }
+  }
+  float hw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), dom, tx, 152.0f, fminf(680.0f, bx - tx - seloW - 16.0f), NV_C_TEXT_PRIMARY, 1.0f, 0);
+  hubSelo(tx + hw + 16.0f, 154.0f, stLabel, stDot, 1, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 0, 0);
 
   char sub[256];
   const char *ver = snap.versaoInstancia[0] ? snap.versaoInstancia : (snap.versao[0] ? snap.versao : "");
@@ -4406,7 +4664,8 @@ static void dashboard(void) {
       struct tm lt; localtime_r(&ultimaAtualizacao, &lt);
       strftime(hhmm, sizeof hhmm, "%H:%M", &lt);
     }
-    snprintf(sub, sizeof sub, "HTTP %d · %s %s", snap.http[0] ? snap.http[0] : 503, i18n("última resposta às"), hhmm);
+    if (http) snprintf(sub, sizeof sub, "HTTP %d · %s %s", http, i18n("última resposta às"), hhmm);
+    else snprintf(sub, sizeof sub, "%s", i18n("Sem resposta"));
   } else if (snap.configurada && snap.configEmbedded) {
     if (ver[0]) snprintf(sub, sizeof sub, "%s · %s", ver, configStatus());
     else snprintf(sub, sizeof sub, "%s", configStatus());
@@ -4417,21 +4676,7 @@ static void dashboard(void) {
     if (ver[0]) snprintf(sub, sizeof sub, "%s · %s", ver, i18n("manifesto lido · configuração fechada"));
     else snprintf(sub, sizeof sub, "%s", i18n("manifesto lido · configuração fechada"));
   }
-  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub, DASH_X + 84.0f, 194.0f, 800.0f, NV_C_GLASS_MUT, 1.0f, 0);
-
-  if (!skel) {
-    int ids[3], n = cabecalhoIds(ids);
-    int inCool = !snap.valida && rateMaxActive(apiBase[0] ? apiBase : host, agora) > 0;
-    float bx = 1836.0f + HUB_DIR;
-    for (int i = n - 1; i >= 0; i--) {
-      const char *nm = botaoNome(ids[i]), *ic = botaoIcone(ids[i]);
-      float bw = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nm) + 72.0f;
-      bx -= bw;
-      float bAlpha = (inCool && ids[i] == 7) ? 0.42f : 1.0f;
-      hubGhostButton(ids[i], nm, ic, bx, 164.0f, 44.0f, focoDe(ids[i], 0), bAlpha, 1);
-      bx -= 12.0f;
-    }
-  }
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub, tx, 194.0f, fminf(800.0f, bx - tx), NV_C_GLASS_MUT, 1.0f, 0);
 
   float colXs[3] = {DASH_X, DASH_X + DASH_W + 16.0f, DASH_X + 2.0f * (DASH_W + 16.0f)};
   float skelA = hubSkeletonAlfaEsqueleto(&hubDashSkel);
@@ -4466,20 +4711,26 @@ static void dashboard(void) {
   } else {
     GfxRect ban = {DASH_X, 240.0f, HUB_WIDE_W - 72.0f, 104.0f};
     hubCardSurface(ban, NV_R_TILE, 1.0f);
-    hubCor((GfxRect){222.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
-    gfx_icone((GfxRect){234.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
+    hubCor((GfxRect){ban.x + 22.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+    gfx_icone((GfxRect){ban.x + 34.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
               snap.valida ? GFX_TOK_R(NV_C_GLASS_FG) : hubR(NV_C_PRESSURE_CRIT),
               snap.valida ? GFX_TOK_G(NV_C_GLASS_FG) : hubG(NV_C_PRESSURE_CRIT),
               snap.valida ? GFX_TOK_B(NV_C_GLASS_FG) : hubB(NV_C_PRESSURE_CRIT), 1.0f);
     int cta = dashboardCta();
-    botaoPrimario(cta, 1810.0f + HUB_DIR, 264.0f);
-    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(snap.valida ? "Veja sua configuração completa" : "A instância não respondeu"), DASH_X + 92.0f, 258.0f, 1120.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    float inicio = botaoPrimario(cta, ban.x + ban.w - 22.0f, 264.0f);
+    float textoW = inicio - (ban.x + 92.0f) - 22.0f;
+    const char *titulo = snap.valida ? i18n("Veja sua configuração completa") :
+      recusado ? i18n("Acesso recusado") : cool > 0 ? i18n("Aguarde antes de tentar de novo") :
+      http ? i18n("Não foi possível conectar") : i18n("A instância não respondeu");
+    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), titulo, ban.x + 92.0f, 258.0f, textoW, NV_C_TEXT_PRIMARY, 1.0f, 0);
     char bsub[256];
-    int cool = !snap.valida ? rateMaxActive(apiBase[0] ? apiBase : host, agora) : 0;
     if (snap.valida) snprintf(bsub, sizeof bsub, "%s", i18n("Add-ons, serviços e regras aparecem depois de entrar pelo celular com UUID e senha."));
+    else if (recusado) snprintf(bsub, sizeof bsub, "%s", i18n("Acesso recusado. Confira UUID e senha."));
+    else if (cool > 0 && indice < 0) snprintf(bsub, sizeof bsub, i18n("Aguarde antes de tentar de novo (%d s)."), cool);
     else if (cool > 0) snprintf(bsub, sizeof bsub, i18n("Aguarde antes de tentar de novo (%d s). Suas fontes salvas continuam tocando."), cool);
-    else snprintf(bsub, sizeof bsub, i18n("O servidor devolveu HTTP %d. Suas fontes salvas continuam tocando."), snap.http[0] ? snap.http[0] : 503);
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), bsub, DASH_X + 92.0f, 298.0f, 1180.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    else if (http >= 400 && indice >= 0) snprintf(bsub, sizeof bsub, i18n("O servidor devolveu HTTP %d. Suas fontes salvas continuam tocando."), http);
+    else snprintf(bsub, sizeof bsub, "%s", i18n("Manifesto indisponível, inválido ou ainda exige configuração."));
+    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), bsub, ban.x + 92.0f, 298.0f, textoW, NV_C_GLASS_MUT, 1.0f, 0);
 
     float rowYs[2] = {370.0f, 536.0f};
     for (int c = 0; c < 6; c++) dashboardCartao(c, (GfxRect){colXs[c % 3], rowYs[c / 3], DASH_W, 150.0f}, 1);
@@ -4488,7 +4739,7 @@ static void dashboard(void) {
         const char *k[] = {"OK", "▼", "Voltar"}, *l[] = {"Conectar pelo celular", "Cartões", "Gerenciar add-ons"};
         hubDicas(k, l, 3, DASH_X, 952.0f + HUB_PE, 0, 1.0f);
       } else {
-        const char *k[] = {"OK", "Voltar"}, *l[] = {cool > 0 ? "Voltar ao Gerenciar add-ons" : "Tentar de novo", "Gerenciar add-ons"};
+        const char *k[] = {"OK", "Voltar"}, *l[] = {cta == 8 ? "Voltar" : cool > 0 ? "Voltar ao Gerenciar add-ons" : "Tentar de novo", "Gerenciar add-ons"};
         hubDicas(k, l, 2, DASH_X, 952.0f + HUB_PE, 0, 1.0f);
       }
     }
@@ -4564,7 +4815,7 @@ static void secMoldura(void) {
 }
 static void secCena(const HubPeca *p) {
   hubCenaDesenhar(p, 1.0f);
-  secFY = HUB_CENA_TEXTO;
+  secFY = hubInspY;
 }
 /* O QR ocupa o lugar da cena: cartao no alto, titulo e explicacao embaixo. */
 static float secCenaQr(const char *url, float lado) {
@@ -4827,6 +5078,7 @@ static void catalogoPreenche(SecLinha *e) {
 #include "aiostreamsui_hub2.inc"
 #include "aiostreamsui_hub3.inc"
 #include "aiostreamsui_hub4.inc"
+#include "aiostreamsui_leve.inc"
 /* Tamanho escrito no nome da fonte ("58 GB", "940 MB"). 0 = nao diz. */
 static float hubTamanhoGb(const char *s) {
   for (const char *p = s; p && *p; p++) {
@@ -4883,6 +5135,8 @@ static const HubPeca *hubCenaFechado(const char *atras, int busca) {
   snprintf(p->t1, sizeof p->t1, "%s", atras); p->est = busca;
   return p;
 }
+// Sem a senha a configuracao responde 400 ou 401: falta entrar, a instancia nao falhou.
+static int saudeSemAcesso(int i) { return i == 2 && !snap.configurada && (snap.http[2] == 400 || snap.http[2] == 401 || snap.http[2] == 403); }
 static const HubPeca *hubCenaTempos(void) {
   const char *nm[] = {i18n("Manifesto"), i18n("Status da instância"), i18n("Configuração"), i18n("Consulta de fontes"), i18n("Legendas"), i18n("Inspeção do título")};
   HubPeca *p = hubPeca(HP_SAUDE);
@@ -4890,7 +5144,8 @@ static const HubPeca *hubCenaTempos(void) {
   snprintf(p->t1, sizeof p->t1, "%s · ms", hubFrase(i18n("TEMPO DE RESPOSTA")));
   for (int i = 0; i < 6; i++) {
     tem += snap.http[i] != 0;
-    hubPecaItem(p, nm[i], NULL, snap.http[i] ? (float)snap.ms[i] : 0.0f, !snap.http[i] ? 3 : snap.http[i] >= 400 ? 2 : snap.ms[i] >= 2000 ? 1 : 0);
+    int vazio = !snap.http[i] || saudeSemAcesso(i);
+    hubPecaItem(p, nm[i], NULL, vazio ? 0.0f : (float)snap.ms[i], vazio ? 3 : snap.http[i] >= 400 ? 2 : snap.ms[i] >= 2000 ? 1 : 0);
   }
   return tem ? p : NULL;
 }
@@ -5377,11 +5632,19 @@ static void secoes(void) {
       if (i == 0) e->grupoR = i18n("10 grupos");
       e->tipo = SV_SETA;
     }
+    SecLinha *lv = secAdd(11, i18n("REDE"), "aj_gauge", NULL, i18n("Preparar para rede fraca"),
+                          i18n("Mantém fontes leves com som 5.1 na lista"));
+    lv->tipo = SV_TEXTO; lv->h = 76.0f;
+    snprintf(lv->val, sizeof lv->val, "%s", leveEstado());
     secLista(976.0f + HUB_PE);
     secCena(hubCenaFiltro(exUnc));
-    secTopo(foco >= 1 && foco <= 10 ? i18n(gruposNome[foco - 1]) : i18n("Excluir fora de cache"), NULL, NULL, 0,
-            foco >= 1 && foco <= 10 ? i18n("Toque em Editar nativamente para configurar neste aparelho.") :
-            i18n("Ativado: só aparecem fontes já em cache no debrid. Não informado: vale o padrão da instância."));
+    if (foco == 11)
+      secTopo(i18n("Preparar para rede fraca"), NULL, NULL, 0,
+              i18n("Guarda fontes leves para quando a rede cair e copia a chave do debrid para esta TV. Você vê o que muda antes."));
+    else
+      secTopo(foco >= 1 && foco <= 10 ? i18n(gruposNome[foco - 1]) : i18n("Excluir fora de cache"), NULL, NULL, 0,
+              foco >= 1 && foco <= 10 ? i18n("Toque em Editar nativamente para configurar neste aparelho.") :
+              i18n("Ativado: só aparecem fontes já em cache no debrid. Não informado: vale o padrão da instância."));
     char n[16], rp[32];
     snprintf(n, sizeof n, "%d", snap.detalhes); secFato(i18n("Filtros"), n, NULL);
     snprintf(rp, sizeof rp, "%d", editState.cachedPendingCount);
@@ -5405,6 +5668,7 @@ static void secoes(void) {
     const char *names[] = {i18n("Manifesto"), i18n("Status da instância"), i18n("Configuração"), i18n("Consulta de fontes"), i18n("Legendas"), i18n("Inspeção do título")};
     int mx = 1, falhas = 0, lento = 0;
     for (int i = 0; i < 6; i++) {
+      if (saudeSemAcesso(i)) continue;
       if (snap.ms[i] > mx) mx = snap.ms[i];
       falhas += snap.http[i] >= 400;
       lento += snap.ms[i] >= 2000;
@@ -5412,10 +5676,11 @@ static void secoes(void) {
     for (int i = 0; i < 6; i++) {
       SecLinha *e = secAdd(-1, i18n("TEMPO DE RESPOSTA"), NULL, NULL, names[i], NULL);
       int ok = snap.http[i] >= 200 && snap.http[i] < 400;
-      e->ponto = !snap.http[i] ? 3 : (!ok || snap.ms[i] >= 2000) ? 2 : snap.ms[i] >= 500 ? 4 : 1;
+      int vazio = !snap.http[i] || saudeSemAcesso(i);
+      e->ponto = vazio ? 3 : (!ok || snap.ms[i] >= 2000) ? 2 : snap.ms[i] >= 500 ? 4 : 1;
       e->tipo = SV_BARRA; e->on = ok;
-      e->frac = snap.http[i] ? anim_clamp((float)snap.ms[i] / mx, 0, 1) : 0;
-      if (snap.http[i]) hubFormatMs(snap.ms[i], e->val, sizeof e->val);
+      e->frac = !vazio ? anim_clamp((float)snap.ms[i] / mx, 0, 1) : 0;
+      if (!vazio) hubFormatMs(snap.ms[i], e->val, sizeof e->val);
     }
     secAdd(2, i18n("INSPEÇÃO DO TÍTULO"), "aj_search", NULL, i18n("Buscar título"), buscaTermo[0] ? buscaTermo : i18n("Digite o nome do filme ou série"))->tipo = SV_SETA;
     secAdd(3, i18n("INSPEÇÃO DO TÍTULO"), "aj_funnel", NULL, i18n("Inspecionar título"), alvo[0] ? alvo : i18n("Escolha um título para consultar as fontes"))->tipo = SV_SETA;
@@ -5596,7 +5861,7 @@ static void workspace(void) {
       subTxt = dynaSub;
     } else if (pagina == SAUDE) {
       int falhas = 0, lento = 0, cooldown = rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks());
-      for (int i = 0; i < 6; i++) { falhas += snap.http[i] >= 400; lento += snap.ms[i] >= 2000; }
+      for (int i = 0; i < 6; i++) { if (saudeSemAcesso(i)) continue; falhas += snap.http[i] >= 400; lento += snap.ms[i] >= 2000; }
       int usenetWarn = (editState.healthResult && editState.healthResult->failed > 0) ||
                        editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE ||
                        editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN;
@@ -5659,7 +5924,7 @@ static void workspace(void) {
       const char *k[] = {"OK", "▶", "Voltar"}, *l[] = {"Ligar ou desligar", "Detalhes", "Visão geral"};
       hubDicas(k, l, 3, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
     } else if (pagina == FILTROS && regraSelecionada < 0) {
-      const char *k[] = {"OK", "Voltar"}, *l[] = {foco == 0 ? "Trocar valor" : "Abrir grupo", "Visão geral"};
+      const char *k[] = {"OK", "Voltar"}, *l[] = {foco == 0 ? "Trocar valor" : foco == 11 ? "Preparar" : "Abrir grupo", "Visão geral"};
       hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
     } else if (pagina == SAUDE) {
       const char *k[] = {"OK", "Voltar"}, *l[] = {"Atualizar", "Visão geral"};
@@ -6297,6 +6562,13 @@ void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg) {
       hub3ShotProxy(2);
       break;
 
+    case AIO_HUB_SHOT_LEVE_LINHA:
+    case AIO_HUB_SHOT_LEVE_PERGUNTA:
+      pagina = FILTROS; regraSelecionada = -1; foco = 11;
+      editState.cachedLeveChaves = 3; editState.cachedLimiteGlobal = 20;   /* o texto mais longo */
+      if (specId == AIO_HUB_SHOT_LEVE_PERGUNTA) { leveAbrir(); hub4ShotPerguntaOverride(1.0f, 1, 0); }
+      break;
+
     case AIO_HUB_SHOT_HF03:
     case AIO_HUB_SHOT_HF06: {
       pagina = SAUDE;
@@ -6363,6 +6635,22 @@ void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg) {
       hub4ShotRevisarEstado(0, "21:33", "21:48", 15, 0);
       break;
 
+    case AIO_HUB_SHOT_SEM_LOGIN:
+      pagina = PAINEL;
+      snap.configurada = 0;
+      snap.configAccess = AIO_RESTRICTED;
+      break;
+
+    case AIO_HUB_SHOT_ENVIO_FALHOU: {
+      char m[256];
+      pagina = REVISAR;
+      (void)editArrInsertRaw("excludedStreamExpressions", 0, "{\"expression\":\"" LEVE_EXPR "\",\"enabled\":true}");
+      hub4ShotRevisarEstado(0, "21:33", "21:48", 15, 0);
+      snprintf(m, sizeof m, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), 500);
+      hub4ShotToastOverride(m, 0, 1.0f);
+      break;
+    }
+
     case AIO_HUB_SHOT_HT06:
       pagina = REVISAR;
       editState.hasUndo = 1;
@@ -6405,25 +6693,139 @@ void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg) {
 }
 #endif
 
-static int celTentou;
-int aioui_celular_conectar(const char *origem, const char *uuid, const char *senha) {
-  int idx = -1;
-  if (!uuid || !uuid[0] || !senha || !senha[0]) return 0;
-  if (!aberto || saindo) { if (!aioui_instancias(&idx, 1)) idx = -1; aioui_abrir(idx); }
+/* A ordem dos add-ons pertence ao perfil. O par versao/indice impede que
+ * um toque atrasado abra uma instancia que ocupou o lugar de outra. */
+static int listaDoPerfil(void) {
+  int dono = addons_perfil_da_lista();
+  return !dono || dono == perfis_ativo();
+}
+int aioui_celular_abrir(int addon, unsigned revisao, int perfilAtual) {
+  if (!listaDoPerfil() || perfilAtual != perfis_ativo() || revisao != addons_versao() ||
+      addon < 0 || addon >= addons_n() || !aioui_detectar(addon)) return 0;
+  if (aberto && !saindo && indice == addon && versao == revisao &&
+      perfil == perfilAtual && !strcmp(usuario, sessao_usuario())) return 1;
+  if (aberto && editPendingCount()) return 0;
   if (teclado_aberto()) teclado_fechar_imediato();
-  hub4PairCancelar(); aiopair_close();
-  celTentou = 0;
-  if (origem && origem[0]) { mensagem[0] = 0; entrada = 1; receber(origem); if (mensagem[0]) return 0; }
-  entrada = 4; receber(uuid);
-  if (entrada != 5) { entrada = 0; return 0; }
-  teclado_fechar_imediato();           // a senha ja veio: nao precisa da modal
-  configAuth[0] = 0;
-  receber(senha);
-  celTentou = configAuth[0] != 0;
-  return celTentou;
+  aioui_abrir(addon);
+  return 1;
+}
+
+static int instalada(const char *api, const char *uuid, const char *link) {
+  char chave[128] = "";
+  if (link) nv_addon_chave(link, chave, sizeof chave);
+  for (int i = 0; i < addons_n(); i++) {
+    if (!aioui_detectar(i)) continue;
+    const char *b = addons_base(i);
+    if (!b || !*b) continue;
+    if (link) {
+      char outra[128];
+      nv_addon_chave(b, outra, sizeof outra);
+      if (*chave && !strcmp(chave, outra)) return i;
+    } else {
+      AioIdentidade id;
+      if (aio_identidade_url(b, &id) && mesmoApiBase(api, id.api_base) &&
+          !strcmp(uuid, id.config_id)) return i;
+    }
+  }
+  return -1;
+}
+
+int aioui_celular_conectar(const char *origem, const char *uuid, const char *senha) {
+  char api[1024] = "";
+  if (!uuid || !*uuid || !listaDoPerfil() || (aberto && editPendingCount())) return 0;
+  const char *mf = strstr(uuid, "/manifest.json");
+  if (mf) {
+    if (strlen(uuid) >= sizeof base || (mf[14] && mf[14] != '?') || strchr(uuid, '#') ||
+        (strchr(uuid, '?') && strchr(uuid, '?') < mf) || !aio_api_base(uuid, api, sizeof api)) return 0;
+  } else {
+    if (!uuidValido(uuid) || !senha || !*senha || strlen(senha) >= 768) return 0;
+    if (origem && *origem) {
+      if (strpbrk(origem, "?#") || !aio_api_base(origem, api, sizeof api)) return 0;
+    } else {
+      // Nunca enviar a senha de uma configuracao nova ao ultimo servidor
+      // selecionado. Aceitar uma origem instalada so se o UUID for univoco.
+      for (int i = 0; i < addons_n(); i++) {
+        AioIdentidade id;
+        if (!aioui_detectar(i) || !aio_identidade_url(addons_base(i), &id) ||
+            strcmp(uuid, id.config_id)) continue;
+        if (*api && !mesmoApiBase(api, id.api_base)) return 0;
+        snprintf(api, sizeof api, "%s", id.api_base);
+      }
+      if (!*api) snprintf(api, sizeof api, "%s", hosts[0]);
+    }
+  }
+  if (strncmp(api, "https://", 8)) return 0;
+  int idx = instalada(api, uuid, mf ? uuid : NULL);
+  if (teclado_aberto()) teclado_fechar_imediato();
+  aioui_abrir(idx);
+  if (idx < 0) {
+    instanceHost(api);
+    qrAtual();
+    pagina = PAINEL;
+    hubSkeletonIniciar(SDL_GetTicks());
+  }
+  celDireto = mf != NULL;
+  celSalvo = idx >= 0 ? CEL_AIO_INSTALADO : CEL_AIO_TEMPORARIO;
+  if (mf) {
+    if (idx < 0) {
+      snprintf(base, sizeof base, "%s", uuid);
+      aio_identidade_url(base, &identidade);
+      updateScope();
+      atualizarRede(1);
+    }
+  } else if (!entrarUsuario(uuid, senha)) return 0;
+  celGeracao = geracao;
+  celTentativa++;
+  celEstado = 1;
+  return 1;
 }
 int aioui_celular_estado(void) {
-  if (!celTentou || !aberto) return 0;
-  if (pendente || ocupado) return 1;
-  return snap.configAccess == AIO_RESTRICTED || !configAuth[0] ? 3 : 2;
+  if (!aberto || saindo || celGeracao != geracao || perfil != perfis_ativo() ||
+      strcmp(usuario, sessao_usuario())) return 0;
+  return celSalvo == CEL_AIO_SINCRONIZANDO ? 1 : celEstado;
+}
+
+/* Resposta exclusiva do cofre. Nao usar o rotulo da TV aqui: pode incluir
+ * origem, nome personalizado ou variante. A ordem e a da lista nos Ajustes. */
+int aioui_celular_resumo(char *dst, size_t n, int listar) {
+  if (!dst || !n) return 0;
+  dst[0] = 0;
+  if (listar && !listaDoPerfil()) return 0;
+  int atual = aberto && !saindo && perfil == perfis_ativo() && !strcmp(usuario, sessao_usuario());
+  int tentativa = atual && celGeracao == geracao;
+  int http = tentativa ? (snap.http[2] >= 400 ? snap.http[2] : snap.http[0]) : 0;
+  unsigned rev = addons_versao();
+  Jsw w;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "e", aioui_celular_estado());
+  jsw_ci(&w, "tentativa", celTentativa);
+  jsw_ci(&w, "salvo", tentativa ? celSalvo : 0);
+  jsw_ci(&w, "http", http);
+  if (listar) {
+    jsw_ci(&w, "v", rev);
+    jsw_ci(&w, "perfil", perfis_ativo());
+    jsw_ci(&w, "aberta", atual && rev == versao ? indice : -1);
+    jsw_chave(&w, "l");
+    jsw_arr_ini(&w);
+    for (int i = 0; i < addons_n(); i++) {
+      if (!aioui_detectar(i)) continue;
+      jsw_obj_ini(&w);
+      jsw_ci(&w, "i", i);
+      jsw_ci(&w, "a", !!addons_ativo(i));
+      jsw_obj_fim(&w);
+    }
+    jsw_arr_fim(&w);
+  }
+  jsw_obj_fim(&w);
+  const char *json = jsw_texto_final(&w);
+  int ok = json && w.n > 2 && w.n <= n && (!listar || rev == addons_versao());
+  if (ok) {
+    // O cofre ja escreve o objeto de resposta. Acrescentar so os campos.
+    dst[0] = ',';
+    memcpy(dst + 1, json + 1, w.n - 2);
+    dst[w.n - 1] = 0;
+  }
+  jsw_livre(&w);
+  return ok;
 }

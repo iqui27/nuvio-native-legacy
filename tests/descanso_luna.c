@@ -71,6 +71,14 @@ static void fakeRodar(void *l) {
   aoPedidoScreensaver(NULL,
       (LSMessage *)(uintptr_t)"{\"state\":\"Active\",\"timestamp\":1730000000000}",
       NULL);
+  // webOS 4: o pedido chega SEM "state" (#1758) — vale como Active.
+  aoPedidoScreensaver(NULL,
+      (LSMessage *)(uintptr_t)"{\"timestamp\":\"1730000000001\",\"instantBoot\":\"on\"}",
+      NULL);
+  // Controle negativo: state presente e diferente de Active nao e pedido.
+  aoPedidoScreensaver(NULL,
+      (LSMessage *)(uintptr_t)"{\"state\":\"Inactive\",\"timestamp\":1730000000002}",
+      NULL);
   while (!quit) usleep(1000);
 }
 static void fakeParar(void *l) { (void)l; quit = 1; }
@@ -106,7 +114,7 @@ int main(void) {
   assert(liberado && !liberouComCallback);
   assert(bus == NULL && !ligado);
   // O ACK saiu do retrato publicado: filme tocando -> ack:false (segurar).
-  assert(respostas == 1 && strstr(ackVisto, "\"ack\":false"));
+  assert(respostas == 2 && strstr(ackVisto, "\"ack\":false"));   // com e sem state; o Inactive nao responde
   assert(strstr(ackVisto, "\"timestamp\":1730000000000"));
   puts("descanso luna: encerrar espera o fio do laco e so entao libera o barramento");
 

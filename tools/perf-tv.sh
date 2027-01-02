@@ -83,7 +83,7 @@ with open(source, encoding="utf-8", errors="replace") as stream:
             r"\[perf-tv-ms\] screen=[a-z0-9-]+ (?:win=\d+ n=\d+ )?ms=[0-9]+(?:\.[0-9]+)?(?:,[0-9]+(?:\.[0-9]+)?)*|"
             r"\[perf-tv\] screen=[a-z0-9-]+ frames=\d+ (?:win=\d+ )?"
             r"p50_ms=\d+\.\d+ p95_ms=\d+\.\d+ max_ms=\d+\.\d+ over33=\d+ "
-            r"uploads_pf=\d+\.\d+ text_pf=\d+\.\d+ blur_pf=\d+\.\d+ glass_pf=\d+\.\d+", line, re.ASCII
+            r"uploads_pf=\d+\.\d+ text_pf=\d+\.\d+ blur_pf=\d+\.\d+ glass_pf=\d+\.\d+(?: over1p5=\d+)?", line, re.ASCII
         ):
             print(line, flush=True)
 ' "$marker" "$tmp/logcat" >"$out/perf.log" &

@@ -666,9 +666,9 @@ static void plFalaLinha(PlFala *f, float dir, float cy, float t, float a) {
 static void plDesenharFalas(void) {
   GfxRect tela = telaReal(), ir;
   float topo = 31.0f + 64.0f + 14.0f + f10.cantoY, dir = tela.x + tela.w - 48.0f * (1.0f + f10.margem), dt, maxW = 0, veu = 0, baixo = 0;
-  static Uint32 antes;
+  static AnimRelogio antes;
   int i, j, ordem[PL_FALAS], n = 0;
-  dt = antes ? fminf((float)(Uint32)(agoraUlt - antes) / 1000.0f, 0.05f) : 0; antes = agoraUlt;
+  dt = anim_passo_peca(&antes, agoraUlt, 0, 0.0f, 0.05f);
   // Sob a Ilha, na altura em que ela estiver (a pilula, a regua ou uma folha).
   if (plrilha_rect(&ir) && ir.x + ir.w > 960.0f) topo = tela.y + ir.y + ir.h + 14.0f;
   for (i = 0; i < PL_FALAS; i++) {
@@ -728,10 +728,9 @@ int juntosui_shot_conversa_n(void) { int o[PL_ESPERA_N]; return plConversa(o); }
 // `base`: onde termina a ultima linha. Com quatro pessoas ou mais, a fileira de
 // rostos chega ali embaixo e a conversa sobe para cima dela.
 static void plDesenharConversa(float base, float topo, float a) {
-  static Uint32 antes;
+  static AnimRelogio antes;
   int ordem[PL_ESPERA_N], i, n = plConversa(ordem);
-  float dt = antes ? fminf((float)(Uint32)(agoraUlt - antes) / 1000.0f, 0.05f) : 0, pe = 0, maxW = 0, alto = 0, dir = 1872;
-  antes = agoraUlt;
+  float dt = anim_passo_peca(&antes, agoraUlt, 0, 0.0f, 0.05f), pe = 0, maxW = 0, alto = 0, dir = 1872;
   if (!n || a <= 0.01f) return;
   for (i = 0; i < n; i++) {
     PlFala *f = &plSala[ordem[i]];
@@ -1487,9 +1486,9 @@ static void plPilulaSala(const JsMotor *m, float a) {
   w += (pw > 0 ? pw + 12 : 0) + l.w + 24;
   const int cel = plCelEu(m);
   if (cel) w += 34;
-  { static float W, V; static Uint32 ant; float dt = ant ? fminf((Uint32)(agoraUlt - ant) / 1000.0f, .05f) : 0;
-    if (!ant || agoraUlt - ant > 500) W = w;
-    ant = agoraUlt; W = mov_mola(&V, W, w, dt, 16, 0.84f);
+  { static float W, V; static AnimRelogio ant; int novo = !ant.ms || agoraUlt - ant.ms > 500; float dt = anim_passo_peca(&ant, agoraUlt, 0, 0.0f, .05f);
+    if (novo) W = w;
+    W = mov_mola(&V, W, w, dt, 16, 0.84f);
     x = 1872 - W;
     plVidro((GfxRect){ x, 31, W, 64 }, a);
     { GfxRecorteAnt r = gfx_recorte_dentro(x, 31, W, 64);
@@ -2278,16 +2277,16 @@ static int plIlhaModo(void) {
 static int plIlhaViva(void) { return plIlhaModo() || plIlhaW > ilhaCompactaW() + 6 || plIlhaH > 67; }
 static void plIlhaEspera(float a) {
   static float V, VH;
-  static Uint32 ant, em[4];
+  static AnimRelogio ant; static Uint32 em[4];
   static int antes;
-  const float dt = ant ? fminf((Uint32)(agoraUlt - ant) / 1000.0f, .05f) : 0;
+  const int novo = !ant.ms || agoraUlt - ant.ms > 500;
+  const float dt = anim_passo_peca(&ant, agoraUlt, 0, 0.0f, .05f);
   const int modo = plIlhaModo();
   const float rw = plReguaW() - (plPodeDigitar() ? 0 : 65);
   float W = modo == 1 ? 16 + rw + 24 + 150 : modo >= 2 ? 640 : ilhaCompactaW();
   float H = modo == 2 ? 164 + plEscItens() * 52.0f : modo == 3 ? 208 : 64;
   float x;
-  if (!ant || agoraUlt - ant > 500) { plIlhaW = ilhaCompactaW(); plIlhaH = 64; V = VH = 0; antes = 0; }
-  ant = agoraUlt;
+  if (novo) { plIlhaW = ilhaCompactaW(); plIlhaH = 64; V = VH = 0; antes = 0; }
   if (modo != antes) { if (modo) em[modo] = agoraUlt ? agoraUlt : 1; antes = modo; }
   plIlhaW = mov_mola(&V, plIlhaW, W, dt, 16, 0.84f);
   plIlhaH = mov_mola(&VH, plIlhaH, H, dt, 16, 0.86f);

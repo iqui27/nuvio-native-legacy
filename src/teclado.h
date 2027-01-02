@@ -110,6 +110,9 @@ int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
 // fecha le o que a pessoa escolheu.
 void teclado_mascarar(int liga);
+// Depois de teclado_abrir_com: o campo nao se preenche pelo celular (sem QR e
+// sem o celular pareado). Vale ate fechar.
+void teclado_so_na_tv(void);
 // Modo segredo estrito (BYOK): sem revelacao de caracteres, sem ditado e sem IME/historico.
 void teclado_segredo(int liga);
 // Depois de teclado_abrir_com: o texto que chega do CELULAR ou do teclado do
@@ -204,6 +207,7 @@ typedef struct {
   int  (*conectado)(void);    // 1 = celular pareado/conectado pronto para abrir direto sem teclado na tela
 } TecladoCel;
 void teclado_ligar_celular(const TecladoCel *c);
+int  teclado_celular_conectado(void);   // 1 = celular pareado pronto para chamar direto
 void teclado_folha_salvar(void);   // conclui com o que esta no campo
 void teclado_qr_rede(void);        // o QR da rede de casa, dentro da folha do teclado
 // O que foi digitado. Continua valido depois de teclado_resultado(); so a

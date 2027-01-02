@@ -582,7 +582,7 @@ static void r2Miniatura(GfxRect r, int emb, const char *ic, const char *tit, con
   if (emb && !r2SemEmblema) emDesenhar(emb, q, 13.0f, a);
   else if (!emb) { ajNeutro(q, 13.0f, 0.07f, AJ_CHIP_SOL, a); ajIcone(ic, q.x + 34.0f, yc - 14.0f, 28.0f, 0.88f * a); }
   txt_desenhar_alpha(t, tx, yc - 1.0f - t.h, a);
-  txt_desenhar_alpha(s, tx, yc + 3.0f, 0.62f * a);
+  txt_desenhar_alpha(s, tx, yc + 3.0f, AJ_A_APOIO * a);   // a coluna em espera (74%) ainda passa de 4,5:1
   ajIcone("aj_chevron-right", xd - 20.0f, yc - 10.0f, 20.0f, 0.5f * a);
 }
 // "Mais N opcoes" e o que ela guarda.

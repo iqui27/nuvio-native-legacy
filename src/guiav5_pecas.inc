@@ -74,12 +74,18 @@ static float gd_larg_f(const char *s,float f){
   return f>=1?b:anim_mistura(gd_larg(GD_BODYL,s),b,f);
 }
 /* Titulo que cresce do papel e0 ao e1: uma linha so, escalada; o peso troca no
- * meio e a largura desenhada continua a mesma dos dois lados da troca. */
+ * meio e a largura desenhada continua a mesma dos dois lados da troca. Quando so
+ * o papel maior corta (a celula perde o foco e a janela anda), vai o titulo
+ * inteiro nos dois, o maior encolhido ate caber: esticar o cortado ate a largura
+ * media deforma a letra. */
 static float gd_tx_cresce(TxtEstilo e0,TxtEstilo e1,float f,const char *s,unsigned cor,float x,float y,float maxw){
   if(f<=0||f>=1)return gd_tx(f>=1?e1:e0,s,cor,x,y,maxw);
   if(!s||!*s||maxw<8)return 0;
-  TxtLinha a=txt_linha_corta_bruta(e0,s,255,255,255,255,maxw),b=txt_linha_corta_bruta(e1,s,255,255,255,255,maxw);
-  float w=anim_mistura(a.w,b.w,f),h=anim_mistura(a.h,b.h,f);
+  int inteiro=gd_larg(e0,s)<=maxw&&gd_larg(e1,s)>maxw;
+  TxtLinha a=txt_linha_corta_bruta(e0,s,255,255,255,255,maxw);
+  TxtLinha b=inteiro?txt_linha_bruta(e1,s,255,255,255,255):txt_linha_corta_bruta(e1,s,255,255,255,255,maxw);
+  float k=inteiro&&b.w>0?maxw/(float)b.w:1;
+  float w=anim_mistura(a.w,(float)b.w*k,f),h=anim_mistura(a.h,(float)b.h*k,f);
   float ty=anim_mistura(gd_tx_y(e0,&a,0),gd_tx_y(e1,&b,0),f);
   txt_desenhar_rect(f>.5f?b:a,(GfxRect){x,y+ty,w,h},GFX_TOK_RGB(cor),GFX_TOK_A(cor));
   return w;

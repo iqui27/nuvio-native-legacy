@@ -65,7 +65,7 @@ static float aj2Meta(const char *k, const char *v, float x, float y, float w, fl
   TxtLinha lk = ajTxt(TXT_V3_INSP, k);
   TxtLinha lv = ajTxtC(TXT_V3_INSP, v, w - lk.w - 24);
   gfx_cor((GfxRect){ x, y, w, 1 }, 0, 1, 1, 1, 0.07f * a);
-  txt_desenhar_alpha(lk, x, y + 14 + (29 - lk.h) * 0.5f, 0.45f * a);
+  txt_desenhar_alpha(lk, x, y + 14 + (29 - lk.h) * 0.5f, AJ_A_ROTULO * a);
   txt_desenhar_alpha(lv, x + w - lv.w, y + 14 + (29 - lv.h) * 0.5f, 0.85f * a);
   return 14 + 29 + 14;
 }
@@ -74,7 +74,7 @@ static float aj2MetaRecomendado(const char *v, float x, float y, float w, float 
   TxtLinha lk = ajTxt(TXT_V3_INSP, "Recomendado");
   TxtLinha lv = ajTxtC(TXT_V3_INSP, v, w - lk.w - 60);
   gfx_cor((GfxRect){ x, y, w, 1 }, 0, 1, 1, 1, 0.07f * a);
-  txt_desenhar_alpha(lk, x, y + 14 + (29 - lk.h) * 0.5f, 0.45f * a);
+  txt_desenhar_alpha(lk, x, y + 14 + (29 - lk.h) * 0.5f, AJ_A_ROTULO * a);
   txt_desenhar_alpha(lv, x + w - lv.w - 34, y + 14 + (29 - lv.h) * 0.5f, 0.85f * a);
   { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
     gfx_icone((GfxRect){ x + w - 24, y + 14 + 2.5f, 24, 24 }, "aj_check", 0.55f + 0.45f * ar, 0.55f + 0.45f * ag, 0.55f + 0.45f * ab, a); }
@@ -87,7 +87,7 @@ static float aj2MetaCusto(int op, float x, float y, float w, float a) {
   TxtLinha lk = ajTxt(TXT_V3_INSP, "Custo");
   TxtLinha lv = ajTxtC(TXT_V3_INSP, ajCustoTexto(c), w - lk.w - 70);
   gfx_cor((GfxRect){ x, y, w, 1 }, 0, 1, 1, 1, 0.07f * a);
-  txt_desenhar_alpha(lk, x, y + 14 + (29 - lk.h) * 0.5f, 0.45f * a);
+  txt_desenhar_alpha(lk, x, y + 14 + (29 - lk.h) * 0.5f, AJ_A_ROTULO * a);
   txt_desenhar_alpha(lv, x + w - lv.w, y + 14 + (29 - lv.h) * 0.5f, 0.85f * a);
   ajIcone(ic, x + w - lv.w - 34, y + 14 + 2.5f, 24, 0.7f * a);
   return 14 + 29 + 14;
@@ -332,7 +332,7 @@ static void ajDesenharMais(int item, float y, float f, float a) {
     txt_desenhar_alpha(r, ln.x + 58, yc - r.h * .5f, aTx);
     aj2Chevron(xDir, yc, .5f * aTx);
     v = ajTxtC(TXT_V2_18, aberto ? i18n("Esconder") : resumo, ln.w - 80);
-    txt_desenhar_alpha(v, ln.x + 28, y + AJ2_LN_H + 10, .5f * aTx);
+    txt_desenhar_alpha(v, ln.x + 28, y + AJ2_LN_H + 10, AJ_A_ROTULO * aTx);
     return;
   }
 #endif
@@ -341,7 +341,7 @@ static void ajDesenharMais(int item, float y, float f, float a) {
   aj2Chevron(xDir, yc, (f > 0.5f ? 0.7f : 0.32f) * aTx);
   x = xDir - 22.0f - 12.0f;
   v = ajTxtC(TXT_V2_24, aberto ? i18n("Esconder") : resumo, x - (ln.x + 58.0f + r.w + 40.0f));
-  txt_desenhar_alpha(v, x - v.w, yc - v.h * 0.5f, (f > 0.5f ? 0.75f : 0.45f) * aTx);
+  txt_desenhar_alpha(v, x - v.w, yc - v.h * 0.5f, (f > 0.5f ? 0.75f : AJ_A_ROTULO) * aTx);
 }
 
 static float ajAlturaItem(int i) {
@@ -376,7 +376,7 @@ static float ajMascara(float yc, float topo, float base) {
 static float aj2Cabecalho(GfxRect fr, const char *kick, const char *titulo, const char *sub,
                           float reservaDir, float a) {
   float x = fr.x + 50.0f, y = fr.y + 42.0f;
-  ajCaps(TXT_V2_KICK, kick, 2.52f, x, y + (21.8f - 19.0f * 1.21f) * 0.5f, 0.45f * a);
+  ajCaps(TXT_V2_KICK, kick, 2.52f, x, y + (21.8f - 19.0f * 1.21f) * 0.5f, AJ_A_DISCRETO * a);
   y += 21.8f + 4.0f;
   { TxtLinha t = ajTxtC(TXT_V2_TIT, titulo, fr.w - 96.0f - reservaDir);
     txt_desenhar_alpha(t, x, y + (62.9f - t.h) * 0.5f, a); }
@@ -1086,7 +1086,7 @@ static void desenhaVinculo(const char *servico, const char *codigo,
           TxtLinha lc;
           snprintf(c, sizeof c, i18n("Expira em %d:%02d"), rest / 60, rest % 60);
           lc = ajTxt(TXT_AJ_ESTADO, c);
-          txt_desenhar_alpha(lc, x + 20 + l.w + 28, by + (30 - lc.h) * 0.5f, rest < 60 ? 0.95f : 0.45f);
+          txt_desenhar_alpha(lc, x + 20 + l.w + 28, by + (30 - lc.h) * 0.5f, rest < 60 ? 0.95f : AJ_A_ROTULO);
         }
       }
     }
@@ -1116,7 +1116,7 @@ static float aj2CabecalhoEditor(GfxRect m) {
   float x = m.x + 52, y = m.y + 40;
   if (b[0]) snprintf(k, sizeof k, "%s · %s", i18n(uxCaminho(uxOp)), i18n(b));
   else snprintf(k, sizeof k, "%s", i18n(uxCaminho(uxOp)));
-  ajCaps(TXT_V2_KICK, k, 2.52f, x, y + (21.8f - 19.0f * 1.21f) * 0.5f, 0.45f);
+  ajCaps(TXT_V2_KICK, k, 2.52f, x, y + (21.8f - 19.0f * 1.21f) * 0.5f, AJ_A_DISCRETO);
   y += 21.8f + 4.0f;
   { TxtLinha t = ajTxtC(TXT_V2_TIT, rotuloOpcao(uxOp), m.w - 104);
     txt_desenhar(t, x, y + (62.9f - t.h) * 0.5f); y += 62.9f + 8.0f; }
@@ -1195,7 +1195,7 @@ static float aj2OrdemHome(float x, float y, float w) {
   if (lim > 13) lim = 13;
   corte = pend < salvo ? pend : salvo;
   h = 20 * 2 + lim * 44 + (corte < lim ? 40 : 0);
-  ajCaps(TXT_V2_KICK, "Ordem da Home", 2.52f, x, y + (21.8f - 19.0f * 1.21f) * 0.5f, 0.45f);
+  ajCaps(TXT_V2_KICK, "Ordem da Home", 2.52f, x, y + (21.8f - 19.0f * 1.21f) * 0.5f, AJ_A_DISCRETO);
   y += 21.8f + 14.0f;
   ajNeutro((GfxRect){ x, y, w, h }, 16, 0.04f, 0.106f, 0.110f, 0.129f, 1);
   y += 20;
@@ -1210,15 +1210,15 @@ static float aj2OrdemHome(float x, float y, float w) {
       { float dw = ajCaps(TXT_G16B, t, 1.92f, -1, 0, 0), cx = rx + (rw - dw) * 0.5f;
         gfx_cor((GfxRect){ rx, y + 20, cx - 12 - rx, 1 }, 0, 1, 1, 1, 0.14f);
         gfx_cor((GfxRect){ cx + dw + 12, y + 20, rx + rw - cx - dw - 12, 1 }, 0, 1, 1, 1, 0.14f);
-        ajCaps(TXT_G16B, t, 1.92f, cx, y + 20 - 10, 0.4f); }
+        ajCaps(TXT_G16B, t, 1.92f, cx, y + 20 - 10, AJ_A_DISCRETO); }
       y += 40;
     }
     snprintf(num, sizeof num, "%d", i + 1);
     l = ajTxt(TXT_V2_18, num);
-    txt_desenhar_alpha(l, rx + 26 - l.w, y + (44 - l.h) * 0.5f, 0.35f);
+    txt_desenhar_alpha(l, rx + 26 - l.w, y + (44 - l.h) * 0.5f, AJ_A_ROTULO);
     ajIcone(fil_origem_icone(fil_linha_origem(f)), rx + 26 + 14, y + 11, 22, 0.45f);
     l = ajTxtC(TXT_V2_24, fil_titulo(f)[0] ? fil_titulo(f) : fil_chave(f), rw - 26 - 14 - 22 - 14 - 3 * 24 - 2 * 6 - 14);
-    txt_desenhar_alpha(l, rx + 26 + 14 + 22 + 14, y + (44 - l.h) * 0.5f, sai ? 0.35f : (novo || i >= salvo) ? 1.0f : 0.62f);
+    txt_desenhar_alpha(l, rx + 26 + 14 + 22 + 14, y + (44 - l.h) * 0.5f, sai ? AJ_A_DISCRETO : (novo || i >= salvo) ? 1.0f : 0.62f);
     for (k = 0; k < 3; k++)
       ajIcone("aj_image", rx + rw - 3 * 24 - 2 * 14 + k * 38, y + 10, 24, sai ? 0.4f : 1.0f);
     y += 44;
@@ -1267,7 +1267,7 @@ static void aj2EditorNumero(GfxRect m) {
         u = ajTxtC(TXT_V2_36B, uni, livre); ls = ajTxtC(TXT_V2_26, sv, livre);
       }
       txt_desenhar(u, bx, cy - bh * 0.5f + (43.6f - u.h) * 0.5f);
-      txt_desenhar_alpha(ls, bx, cy - bh * 0.5f + 43.6f + 6 + (29 - ls.h) * 0.5f, 0.5f); }
+      txt_desenhar_alpha(ls, bx, cy - bh * 0.5f + 43.6f + 6 + (29 - ls.h) * 0.5f, AJ_A_ROTULO); }
     if (ajPontEditor) {
       ponteiro_alvo(r.x, r.y, r.w, r.h, ajPontEdNumero, NULL, 0, 0);
       ponteiro_alvo(r.x + r.w - 40 - 48, cy - 28, 56, 56, NULL, ajPontEdPasso, 1, 0);
@@ -1290,15 +1290,15 @@ static void aj2EditorNumero(GfxRect m) {
     if (fp >= 0) gfx_cor((GfxRect){ tx + tw * fp - 1.5f, ty - 11, 3, 32 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.6f);
     { char t[64]; TxtLinha l;
       float lc = ty + 10 + 14 + 13.5f;
-      snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_24, t); txt_desenhar_alpha(l, tx, lc - l.h * 0.5f, 0.5f);
+      snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_24, t); txt_desenhar_alpha(l, tx, lc - l.h * 0.5f, AJ_A_ROTULO);
       if (uxOp == AJ_FIL_LIMITE && fil_limite_ilimitado(o->max)) snprintf(t, sizeof t, "%s", i18n("Ilimitado"));
       else snprintf(t, sizeof t, "%d", o->max);
-      l = ajTxt(TXT_V2_24, t); txt_desenhar_alpha(l, tx + tw - l.w, lc - l.h * 0.5f, 0.5f);
+      l = ajTxt(TXT_V2_24, t); txt_desenhar_alpha(l, tx + tw - l.w, lc - l.h * 0.5f, AJ_A_ROTULO);
       if (fp >= 0) {
         char pv[64];
         uxValorTexto(uxOp, ajPadraoVisual(uxOp), pv, sizeof pv);
         snprintf(t, sizeof t, i18n("padrão %s"), pv); l = ajTxt(TXT_V2_24, t);
-        txt_desenhar_alpha(l, tx + tw * fp - l.w * 0.5f, lc - l.h * 0.5f, 0.5f);
+        txt_desenhar_alpha(l, tx + tw * fp - l.w * 0.5f, lc - l.h * 0.5f, AJ_A_ROTULO);
       }
       if (risco >= o->min && risco < o->max && uxPendente > uxValorAtual(uxOp)) {
         snprintf(t, sizeof t, "%d", uxPendente);
@@ -1505,19 +1505,19 @@ static void aj2DesenharDiferencas(void) {
     }
     ajIcone("aj_chevron-right", xd - 20, yc - 10, 20, 0.35f * a);
     xd -= 20 + 12;
-    txt_desenhar_alpha(lp, xd - lp.w, yc - lp.h * 0.5f, 0.4f * a);
+    txt_desenhar_alpha(lp, xd - lp.w, yc - lp.h * 0.5f, (foco ? AJ_A_FOCO : AJ_A_ROTULO) * a);
     gfx_cor((GfxRect){ xd - lp.w, yc, lp.w, 2 }, 0, 0.953f, 0.949f, 0.937f, 0.25f * a);
     xd -= lp.w;
     lr = ajTxtC(foco ? TXT_V2_LN_B : TXT_V2_LN, rotuloOpcao(op), xd - x - 44);
     snprintf(det, sizeof det, "%s · %s", i18n(uxCaminho(op)), i18n(uxEscopo(op)));
     ls = ajTxtC(TXT_V2_18, det, xd - x - 44);
     txt_desenhar_alpha(lr, x + 22, y + 12 + (32.0f - lr.h) * 0.5f, (foco ? 1.0f : 0.88f) * a);
-    txt_desenhar_alpha(ls, x + 22, y + 12 + 32.0f + 4 + (22.0f - ls.h) * 0.5f, 0.5f * a);
+    txt_desenhar_alpha(ls, x + 22, y + 12 + 32.0f + 4 + (22.0f - ls.h) * 0.5f, (foco ? AJ_A_FOCO : AJ_A_ROTULO) * a);
     y += 78;
   }
   if (y < base - 60) {
     TxtLinha n = ajTxt(TXT_V2_24, "Seus serviços e credenciais não entram nesta lista.");
-    txt_desenhar_alpha(n, x + 22, y + 24, 0.42f);
+    txt_desenhar_alpha(n, x + 22, y + 24, AJ_A_ROTULO);
   }
     gfx_recorte_voltar(ra); }
   if (triUtil == TRI_U_DIF) triUtilRolar(fl0, fl1, topo, base, total);
@@ -1562,7 +1562,7 @@ static void aj2InspetorDiferencas(void) {
       TxtLinha c;
       snprintf(t, sizeof t, i18n("Padrão · %s"), padrao);
       c = ajTxtC(TXT_V2_24, t, cw);
-      txt_desenhar_alpha(c, x, y + ph + 10, 0.45f);
+      txt_desenhar_alpha(c, x, y + ph + 10, AJ_A_ROTULO);
       snprintf(t, sizeof t, i18n("Atual · %s"), atual);
       c = ajTxtC(TXT_V2_24, t, cw);
       txt_desenhar(c, x + cw + 16, y + ph + 10);
@@ -1572,7 +1572,7 @@ static void aj2InspetorDiferencas(void) {
     { char k[40];
       snprintf(k, sizeof k, i18n("%d de %d"), uxDifFoco + 1, uxNDifs);
       ajIcone("aj_rotate-ccw-clock", x, y, 24, 0.45f);
-      ajCaps(TXT_V2_KICK, k, 2.52f, x + 36, y + 0.5f, 0.45f);
+      ajCaps(TXT_V2_KICK, k, 2.52f, x + 36, y + 0.5f, AJ_A_DISCRETO);
       y += 34; }
     y += ajBloco(TXT_V2_A3TIT, rotuloOpcao(op), x, y, w, 56, 1, 2) + 10;
     y += ajBloco(TXT_V2_24, uxResumo(op), x, y, w, 32.0f, 0.68f, 3) + 18;
@@ -1822,7 +1822,7 @@ static void ajSubCabecalho(const char *ic, const char *kick, const char *titulo,
   x += tile + 26.0f;
   { TxtLinha lv = ajTxtC(TXT_V2_28, valor, h.w * 0.30f), lq = ajTxtC(TXT_V2_24, sub, h.w * 0.30f);
     if (valor[0]) txt_desenhar_alpha(lv, direita - lv.w, h.y + h.h * 0.5f - lv.h - (sub[0] ? 0 : -lv.h * 0.5f), 0.85f);
-    if (sub[0]) txt_desenhar_alpha(lq, direita - lq.w, h.y + h.h * 0.5f + 4.0f, 0.5f);
+    if (sub[0]) txt_desenhar_alpha(lq, direita - lq.w, h.y + h.h * 0.5f + 4.0f, AJ_A_ROTULO);
     direita -= (lv.w > lq.w ? lv.w : lq.w) + 40.0f; }
   ajKickerAcento(kick, x + 2.0f, h.y + h.h * 0.5f - 44.0f, 1);
   { TxtLinha tt = ajTxtC(TXT_V2_TIT, titulo, direita - x); txt_desenhar(tt, x, h.y + h.h * 0.5f - 18.0f); }
@@ -1884,7 +1884,7 @@ static void ajSubListaEx(const AjSubLinha *L, int n, int foco, int scrollFoco, c
     c = ajTxtC(TXT_V3_BEN, L[i].apoio ? L[i].apoio : "", tw);
     { float bh = t.h + (c.w ? 4 + c.h : 0), ty = yc - bh * 0.5f;
       txt_desenhar_alpha(t, tx, ty, (f ? 1.0f : 0.88f) * a);
-      if (c.w) txt_desenhar_alpha(c, tx, ty + t.h + 4, 0.55f * a); }
+      if (c.w) txt_desenhar_alpha(c, tx, ty + t.h + 4, (f ? AJ_A_FOCO : AJ_A_ROTULO) * a); }
   }
   gfx_sem_recorte();
   if (aviso && aviso[0]) {
@@ -1983,7 +1983,7 @@ static void ajDesenharAddonFolha(int a) {
     bh = t.h + (c.w > 0.0f ? 4.0f + c.h : 0.0f);
     ty = yc - bh * 0.5f;
     txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
-    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 4.0f, 0.55f);
+    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 4.0f, f ? AJ_A_FOCO : 0.55f);
   }
   gfx_sem_recorte();
   { TxtLinha fechar = ajTxt(TXT_V2_SEG, "Fechar");
@@ -2078,7 +2078,7 @@ static void desenhaFolhaDebrid(void) {
     bh = t.h + (c.w > 0.0f ? 3.0f + c.h : 0.0f);
     ty = yc - bh * 0.5f;
     txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
-    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 3.0f, (i == 3 && debRemoverArmado == debFolhaOp) ? 0.92f : 0.55f);
+    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 3.0f, (i == 3 && debRemoverArmado == debFolhaOp) ? 0.92f : f ? AJ_A_FOCO : 0.55f);
   }
   if (acoesBase < base - 0.5f) {
     float ix = m.x + m.w - 58.0f;
@@ -2263,7 +2263,7 @@ static void desenhaFolhaPermitidos(void) {
       TxtLinha c = ajTxtC(TXT_ILHA_GENERO, apoio, tw);
       float ty = y + 40 - (t.h + (apoio[0] ? 4 + c.h : 0)) * 0.5f;
       txt_desenhar_alpha(t, r.x + 22 + 48 + 16, ty, f ? 1.0f : 0.86f);
-      if (apoio[0]) txt_desenhar_alpha(c, r.x + 22 + 48 + 16, ty + t.h + 4, 0.42f); }
+      if (apoio[0]) txt_desenhar_alpha(c, r.x + 22 + 48 + 16, ty + t.h + 4, AJ_A_ROTULO); }
   }
   gfx_sem_recorte();
   { AjDica d[2] = { { "OK", "Ligar ou desligar" }, { "Voltar", "Fechar" } };
@@ -2385,7 +2385,7 @@ static void desenhaFolhaHeroCat(void) {
           TxtLinha c = ajTxtC(TXT_ILHA_GENERO, apoio, tw);
           float ty = y + 40 - (tl.h + (apoio[0] ? 4 + c.h : 0)) * 0.5f;
           txt_desenhar_alpha(tl, r.x + 22 + 48 + 16, ty, f ? 1.0f : 0.86f);
-          if (apoio[0]) txt_desenhar_alpha(c, r.x + 22 + 48 + 16, ty + tl.h + 4, 0.42f); }
+          if (apoio[0]) txt_desenhar_alpha(c, r.x + 22 + 48 + 16, ty + tl.h + 4, AJ_A_ROTULO); }
         if (marcado) ajChipLiga(r.x + r.w - 22, y + 40, 1, 1);
       }
     }
@@ -2450,7 +2450,7 @@ static void desenhaFolhaOrdem(void) {
       snprintf(pos, sizeof pos, "%d", i);
       ajRosto(nome, r.x + 22, y + 16, 48, 14, 0.09f, 0.85f, TXT_ILHA_INICIAL);
       txt_desenhar_alpha(t, r.x + 22 + 48 + 16, ty, f ? 1.0f : 0.86f);
-      if (apoio[0]) txt_desenhar_alpha(cap, r.x + 22 + 48 + 16, ty + t.h + 4, 0.42f);
+      if (apoio[0]) txt_desenhar_alpha(cap, r.x + 22 + 48 + 16, ty + t.h + 4, AJ_A_ROTULO);
       for (c = 0; c < 2; c++) {
         GfxRect b = { bx + c * (bw + 8.0f), y + 12, bw, bw };
         int bf = f && frCol == c, sem = (c == 0 && i == 1) || (c == 1 && i == frN);
@@ -2510,7 +2510,7 @@ static void desenhaFolhaFalha(void) {
     TxtLinha ap = ajTxtC(TXT_ILHA_GENERO, faItem[i].apoio, tw);
     float ty = y + 40.0f - (t.h + (faItem[i].apoio[0] ? 4.0f + ap.h : 0.0f)) * 0.5f;
     txt_desenhar_alpha(t, r.x + 36.0f, ty, f ? 1.0f : 0.86f);
-    if (faItem[i].apoio[0]) txt_desenhar_alpha(ap, r.x + 36.0f, ty + t.h + 4.0f, 0.42f);
+    if (faItem[i].apoio[0]) txt_desenhar_alpha(ap, r.x + 36.0f, ty + t.h + 4.0f, AJ_A_ROTULO);
     for (int col = 0; col < (contas?2:3); col++) {
       GfxRect b = {bx + col * (bw + 8.0f), y + 12.0f, bw, bw};
       int bf = f && faCol == col, sem = (col == 0 && i == 0) || (col == 1 && i + 1 == faN);
@@ -2617,7 +2617,7 @@ static void desenhaFolhaFiltros(void) {
       TxtLinha valorFiltro = txt_linha_corta(TXT_ILHA_GENERO, ffValor(i), AJ_TX, r.w - 100.0f);
       float ty = y + (r.h - nome.h - 4.0f - valorFiltro.h) * 0.5f;
       txt_desenhar_alpha(nome, r.x + 36.0f, ty, 0.86f + 0.14f * f);
-      txt_desenhar_alpha(valorFiltro, r.x + 36.0f, ty + nome.h + 4.0f, 0.52f);
+      txt_desenhar_alpha(valorFiltro, r.x + 36.0f, ty + nome.h + 4.0f, AJ_A_ROTULO);
       ajIcone("aj_chevron-right", r.x + r.w - 54.0f, y + 28.0f, 24.0f, 0.65f + 0.35f * f);
     }
   }
@@ -2833,7 +2833,7 @@ float ajustes_ui_antes_depois(const char *rot, int a, int b, const char *unid, i
     TxtLinha la;
     snprintf(s, sizeof s, "%d → ", a);
     la = ajTxt(TXT_AJ_ESTADO, s);
-    txt_desenhar_alpha(la, x + w - lv.w - la.w, y, 0.45f);
+    txt_desenhar_alpha(la, x + w - lv.w - la.w, y, AJ_A_ROTULO);
   }
   y += lr.h + (compacto ? 7.0f : 10.0f);
   if (max <= 0) max = 1;
@@ -2891,7 +2891,7 @@ static void ajGraficoMemoria(const long *hist, int nh, long teto, float x, float
       float ly = y + h * (1 - F[k]), dx;
       TxtLinha l = ajTxt(TXT_AJ_MINI12, N[k]);
       for (dx = 0; dx < w; dx += 10) gfx_cor((GfxRect){ x + dx, ly, 4, 1 }, 0, 1, 1, 1, 0.22f);
-      txt_desenhar_alpha(l, x + 8, ly + 4, 0.45f);
+      txt_desenhar_alpha(l, x + 8, ly + 4, AJ_A_ROTULO);
     } }
 }
 #ifdef AJUSTES_TESTE

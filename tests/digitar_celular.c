@@ -26,12 +26,17 @@ static int t_iniciar(int casa) {
 static int t_confirmar(const char *id, int sim) {
   (void)id; resposta = sim; servidor.estado = sim ? COMP_PAR_CONFIRMADO : COMP_PAR_RECUSADO; return 1;
 }
+// Os dois botoes de sempre; os tres (Celular de visita) estao em celular_visita.c.
+#include "celbotao.h"
+static int t_celdig(void) { return 0; }
+#define celb_digitar_disponivel t_celdig
 #define companion_iniciar_pareamento t_iniciar
 #define companion_confirmar_pareamento t_confirmar
 #define companion_estado_pareamento(out) (*(out) = servidor)
 #define companion_cancelar_pareamento() (cancelados++, servidor.estado = COMP_PAR_NENHUM)
 #define companion_recarregar_dispositivos() ((void)0)
 #include "../src/companionui.c"
+#undef celb_digitar_disponivel
 
 static SDL_Window *janela;
 static const char *saida;
@@ -83,8 +88,10 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN); assert(pedidos == 2 && companionui_aberta());   // outro codigo, no lugar
   tecla(SDLK_RIGHT); assert(U.parCol == 1); espera(400); foto("voltar");
   tecla(SDLK_RIGHT); assert(U.parCol == 1);
-  servidor.estado = COMP_PAR_EXPIRADO; espera(300); assert(!U.parCol); foto("venceu");
-  servidor.estado = COMP_PAR_ERRO; espera(200); foto("erro");
+  // Expirar ou falhar nao tira o foco de Voltar (#1831).
+  servidor.estado = COMP_PAR_EXPIRADO; espera(300); assert(U.parCol == 1); foto("venceu");
+  servidor.estado = COMP_PAR_ERRO; espera(200); assert(U.parCol == 1); foto("erro");
+  tecla(SDLK_LEFT); assert(U.parCol == 0);
   tecla(SDLK_RETURN); espera(100); assert(pedidos == 3 && U.parInfo.estado == COMP_PAR_PRONTO);
   // um celular pede para entrar: a tecla que ia para o QR nao autoriza ninguem
   strcpy(servidor.celId, "x"); strcpy(servidor.celNome, "Pixel 8"); servidor.estado = COMP_PAR_PENDENTE; espera(500);

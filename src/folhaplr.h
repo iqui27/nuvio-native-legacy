@@ -5,6 +5,7 @@
 #ifndef NV_FOLHAPLR_H
 #define NV_FOLHAPLR_H
 #include <SDL2/SDL.h>
+#include "anim.h"
 #include "gfx.h"
 #include "text.h"
 typedef struct { float x, v; } FtvMola;
@@ -34,7 +35,7 @@ typedef struct {
   float f[FTV_LV_MAX], v[FTV_LV_MAX];   // 0 fechada .. 1 aberta
   float rol, vrol, fechada, aberta, vao;
   int n, foco, chave;                   // `chave`: mudou, a lista recomeca sem animar
-  Uint32 t;
+  AnimRelogio t;
 } FtvViva;
 // Um passo por quadro. `foco` < 0 = nenhuma aberta. `janela` = altura visivel.
 void ftv_viva_passo(FtvViva *l, int chave, int n, int foco, float janela);

@@ -19,6 +19,7 @@ typedef struct {
   uint64_t agoraMs;
   int permitido;         // filme comum: nem canal, trailer, sala, outro audio ou velocidade
   int tocando, pronto;   // tocando: sem pausa da pessoa
+  int esperando;         // a imagem parou esperando a rede
   double pos, dur;       // tempo do arquivo, s
   int vazaoKbps, reservaMs, internet;   // como em QpAmostra
   int altura, hdr, atmos;
@@ -61,6 +62,11 @@ int  qa_falha_real(int travadoMs, int mesmaQualidade);
 // Rede lenta com o filme ainda andando (motivo 4 de app.c): a preventiva, com as
 // regras dela (nao perde o 5.1). 1 = esperando ou trocando; 0 = segue a troca de sempre.
 int  qa_rede_lenta(void);
+// Sem versao menor que sirva (o provedor nao converte, ou o 5.1 viraria estereo):
+// app.c procura na lista outra FONTE que caiba na rede. Vale em qualquer servico.
+int  qa_quer_fonte_leve(void);           // a preventiva pede agora; some ao ler
+// O teto de taxa para ela e se precisa de 5.1. 0 = nao da para dizer, ou nao e a rede.
+int  qa_fonte_leve(int falha, int *tetoKbps, int *surround);
 // Erro do player na versao menor, ou ela nao abriu no prazo. 1 = tratado aqui; 0 = segue a reconexao.
 int  qa_erro_menor(int semInternet);
 // A pessoa escolheu outro audio ou uma legenda embutida: so o original tem.

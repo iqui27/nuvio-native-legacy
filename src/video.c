@@ -2704,8 +2704,10 @@ static void registroScreensaver(const char *p, unsigned g, int peloApp) {
 static void pedidoScreensaver(const char *p, int peloApp) {
   char estado[24], ts[64], b[192];
   int e, segurar, midiaSegura;
-  if (__atomic_load_n(&encerrando, __ATOMIC_ACQUIRE) || !ligado || (!peloApp && !bus) || !p ||
-      !js_texto_raiz(p, "state", estado, sizeof estado) || strcmp(estado, "Active")) return;
+  // webOS 4 nao manda "state" no pedido (so timestamp): vale como Active.
+  // Com state presente e diferente de Active, nao e pedido de descanso.
+  if (__atomic_load_n(&encerrando, __ATOMIC_ACQUIRE) || !ligado || (!peloApp && !bus) || !p) return;
+  if (js_texto_raiz(p, "state", estado, sizeof estado) && strcmp(estado, "Active")) return;
   // Preserva o token recebido, inclusive quando string, sem arredondar numeros
   // grandes ou responder com timestamp truncado.
   if (!js_bruto(p, NULL, "timestamp", ts, sizeof ts)) return;
@@ -2745,10 +2747,9 @@ static int aoPedidoScreensaver(LSHandle *h, LSMessage *m, void *u) {
 static int aoHubScreensaver(LSHandle *h, LSMessage *m, void *u) {
   const char *p = lsPayload(m);
   unsigned g = (unsigned)(uintptr_t)u;
-  char estado[24], timestamp[64];
+  char timestamp[64];
   if (g != __atomic_load_n(&protetorGeracao, __ATOMIC_ACQUIRE)) return 1;
-  if (p && js_texto_raiz(p, "state", estado, sizeof estado) &&
-      js_bruto(p, NULL, "timestamp", timestamp, sizeof timestamp))
+  if (p && js_bruto(p, NULL, "timestamp", timestamp, sizeof timestamp))
     return aoPedidoScreensaver(h, m, u);
   registroScreensaver(p, g, 0);
   return 1;
@@ -2756,10 +2757,9 @@ static int aoHubScreensaver(LSHandle *h, LSMessage *m, void *u) {
 
 static void aoHubScreensaverApp(const char *p, void *u) {
   unsigned g = (unsigned)(uintptr_t)u;
-  char estado[24], timestamp[64];
+  char timestamp[64];
   if (g != __atomic_load_n(&protetorGeracao, __ATOMIC_ACQUIRE)) return;
-  if (p && js_texto_raiz(p, "state", estado, sizeof estado) &&
-      js_bruto(p, NULL, "timestamp", timestamp, sizeof timestamp)) {
+  if (p && js_bruto(p, NULL, "timestamp", timestamp, sizeof timestamp)) {
     pedidoScreensaver(p, 1);
     return;
   }

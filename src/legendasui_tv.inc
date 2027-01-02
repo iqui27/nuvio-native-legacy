@@ -8,7 +8,7 @@ typedef struct { int tipo, i, n, versao, emUso; } LtvLinha;
 #define LTV_JAN 812.0f
 static struct {
   int modo, foco, n, aba, nAba; char id[24]; LtvLinha l[LTV_MAX]; float f[LTV_MAX], v[LTV_MAX], rol, vrol; int novo;
-  Uint32 t; FtvMola fa; char abas[3][16]; int pediu;
+  AnimRelogio t; FtvMola fa; char abas[3][16]; int pediu;
 } ltv;
 static int ltvLigada(void) { return ltv.modo && aberto && player_osd_novo() && layout_tv_ativo(); }
 static float ltvFechada(int i) { return ltv.l[i].tipo == LT_CAB ? 48.0f : 60.0f; }
@@ -310,8 +310,7 @@ static void ltvLinhaDes(int i, GfxRect r, float f, float a) {
       else if (!arqJa || nao) ftv_texto(TXT_G20M, nao ? i18n(c->embutida ? "Embutida como secundária: indisponível" : "ASS como secundária: indisponível") : arq[0] ? arq : "", r.x + 22, y + 112, r.w - 44, 0, fc, .66f, k); } }
 }
 static void ltvCorpo(GfxRect c, float a) {
-  Uint32 t = SDL_GetTicks(); float dt = ltv.t && t - ltv.t < 200 ? (t - ltv.t) / 1000.0f : .016f, X = c.x + c.w - 760, y = c.y + 12, jan, tot, alvoR, y0 = 0; int pt = aberto && a > .9f && ponteiro_ativo(), busca = addons_legendas_busca_manual(0) == 2, red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
-  ltv.t = t; if (dt > .05f) dt = .05f;
+  Uint32 t = SDL_GetTicks(); float dt = anim_passo_peca(&ltv.t, t, 200, .016f, .05f), X = c.x + c.w - 760, y = c.y + 12, jan, tot, alvoR, y0 = 0; int pt = aberto && a > .9f && ponteiro_ativo(), busca = addons_legendas_busca_manual(0) == 2, red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   ltvMontar();
   if (pt && ltv.modo == LTV_IDIOMAS) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, NULL, 0, 0);
   if (ltv.modo == LTV_BUSCA && ltv.nAba) { const char *rot[3]; for (int i = 0; i < ltv.nAba; i++) { float w = 704.0f / ltv.nAba; rot[i] = nomeGrupo(ltv.abas[i]); if (pt) ponteiro_alvo(X + 28 + i * w, y, w, 60, NULL, ltvPtAba, i, 0); }

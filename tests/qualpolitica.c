@@ -63,7 +63,7 @@ static Res rodar(Cena rede, QpModo modo, int dur, int prov) {
     if (menor) r.menorS++;
     if (candidato == 1 && s - candEm >= 3) candidato = !n.internet ? -1 : prov;
     if (sondaEm > 0 && s > sondaEm) { sondaEm = -1; sondas++; sondaK = n.kbps; }
-    QpAmostra m = { .agoraMs = (uint64_t)s * 1000, .tocando = 1, .vazaoKbps = vazao, .reservaMs = (int)reserva,
+    QpAmostra m = { .agoraMs = (uint64_t)s * 1000, .tocando = 1, .esperando = parado && s > 5, .vazaoKbps = vazao, .reservaMs = (int)reserva,
       .kbps = KBPS, .kbpsMenor = candidato == 2 ? KBPS_MENOR : 0, .internet = n.internet, .restanteS = dur - s,
       .demoraMs = candidato == 2 && conversaoS ? 12000 : 0, .reservaTetoMs = conversaoS ? 10000 : 0,
       .candidato = candidato, .preparo = !aquecendo ? 0 : aquecido >= 2500 ? 2 : 1, .noPonto = aquecendo && pos >= ponto,
@@ -129,6 +129,76 @@ static void falhaReal(void) {
   assert(qp_menor_falhou(&q, 6000) == QP_NADA);
 }
 
+// Pronta, mas a rede caiu mais e ela nao cabe: pede outra, se ainda vale pedir.
+static void naoCabe(void) {
+  for (int pode = 0; pode < 2; pode++) {
+    Qp q; int pediu = 0, outra = 0;
+    QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = 9000, .podeMenor = pode, .internet = 1, .restanteS = 3000,
+                    .candidato = 2, .vazaoKbps = 10000, .reservaMs = 26000 };
+    qp_zerar(&q, QP_PREVENTIVA);
+    for (int s = 1; s < 50; s++) {
+      a.agoraMs = (uint64_t)s * 1000; a.reservaMs -= 500;
+      QpAcao r = qp_passo(&q, &a, NULL);
+      // Sem nenhuma que caiba, a saida e outra fonte, e so com a reserva no fim.
+      assert(r == QP_NADA || (pode && r == QP_PEDIR) || (!pode && r == QP_OUTRA_FONTE && a.reservaMs < QP_RESERVA_OUTRA_MS));
+      pediu += r == QP_PEDIR; outra += r == QP_OUTRA_FONTE;
+    }
+    assert(pode ? pediu > 0 && !outra : !pediu && outra > 0);
+    assert(qp_rede_lenta(&q, &a) == (pode ? QP_PEDIR : QP_DESISTIR));
+    a.podeMenor = 0; a.buscaMenor = 1; assert(qp_rede_lenta(&q, &a) == QP_NADA);   // a pergunta ja foi
+  }
+}
+
+// Quem nao converte (ou perderia o 5.1): outra fonte, so na preventiva, com a
+// rede abaixo do filme, a internet de pe e 60 s depois da ultima troca.
+static int quantasOutras(QpModo modo, int kbps, int internet, uint64_t troca, int trocas) {
+  Qp q; int outra = 0;
+  QpAmostra a = { .tocando = 1, .kbps = KBPS, .internet = internet, .restanteS = 3000, .candidato = -1, .vazaoKbps = kbps, .reservaMs = 26000 };
+  qp_zerar(&q, modo); q.ultimaTroca = troca; q.trocas = trocas;
+  for (int s = 1; s < 50; s++) {
+    a.agoraMs = (uint64_t)s * 1000; a.reservaMs -= 500;
+    QpAcao r = qp_passo(&q, &a, NULL);
+    assert(r == QP_NADA || r == QP_OUTRA_FONTE); outra += r == QP_OUTRA_FONTE;
+    assert(q.fase == QP_ORIGINAL && q.trocas == trocas);
+  }
+  return outra;
+}
+static void outraFonte(void) {
+  assert(quantasOutras(QP_PREVENTIVA, 10000, 1, 0, 0) > 0);
+  assert(quantasOutras(QP_PREVENTIVA, 10000, 1, 0, QP_TROCAS_MAX) > 0);   // as trocas da mesma fonte acabaram
+  assert(!quantasOutras(QP_PREVENTIVA, 10000, 1, 1000, 1));
+  assert(!quantasOutras(QP_PREVENTIVA, KBPS * 2, 1, 0, 0));
+  assert(!quantasOutras(QP_PREVENTIVA, 0, 0, 0, 0));
+  assert(!quantasOutras(QP_SO_FALHA, 10000, 1, 0, 0) && !quantasOutras(QP_DESLIGADA, 10000, 1, 0, 0));
+}
+
+// Rede lenta depois de uma troca: espera o intervalo se ele acaba no prazo; senao, outra fonte ja.
+static void lentaCedo(void) {
+  Qp q; QpAmostra a = { .agoraMs = 100000, .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1,
+                       .restanteS = 3000, .candidato = 2, .reservaMs = 2000, .prazoMs = 50000 };
+  qp_zerar(&q, QP_PREVENTIVA); q.trocas = 2; q.ultimaTroca = 90000;
+  assert(qp_rede_lenta(&q, &a) == QP_NADA && q.trocas == 2);
+  a.prazoMs = 49999;   // faltam 50 s
+  for (a.candidato = 0; a.candidato <= 2; a.candidato++) assert(qp_rede_lenta(&q, &a) == QP_DESISTIR);
+  a.prazoMs = 50000; a.candidato = 0; assert(qp_rede_lenta(&q, &a) == QP_PEDIR);       // a pergunta ja pode ir
+  a.candidato = -1; assert(qp_rede_lenta(&q, &a) == QP_DESISTIR);   // sem versao menor nao ha o que esperar
+  a.candidato = 2; a.agoraMs = 90000 + QP_ENTRE_TROCAS_MS; a.prazoMs = 0;
+  assert(qp_rede_lenta(&q, &a) == QP_DESCER && q.causa == QP_C_PREVENTIVA);
+}
+
+// O ciclo visto na TCL: trava 8 s (a reserva enche), toca 4 s. Devolve quando desceu.
+static int cicloTravado(int avisa) {
+  Qp q; QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1, .restanteS = 3000,
+                       .candidato = 2, .vazaoKbps = KBPS * 9 / 10, .demoraMs = 12000 };
+  qp_zerar(&q, QP_PREVENTIVA);
+  for (int s = 1; s < 300; s++) {
+    int f = s % 12;
+    a.agoraMs = (uint64_t)s * 1000; a.esperando = avisa && f < 8; a.reservaMs = f < 8 ? 500 + f * 500 : 4500 - (f - 7) * 1000;
+    if (qp_passo(&q, &a, NULL) == QP_DESCER) return s;
+  }
+  return 0;
+}
+
 // Aquecendo e a internet cai: larga e fica no original.
 static void cairAquecendo(void) {
   Qp q; QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1, .restanteS = 3000,
@@ -144,7 +214,7 @@ static void cairAquecendo(void) {
 int main(void) {
   Res r, z;
   setvbuf(stdout, NULL, _IONBF, 0);
-  falhaReal(); cairAquecendo();
+  falhaReal(); lentaCedo(); naoCabe(); outraFonte(); assert(!cicloTravado(0) && cicloTravado(1) > 0 && cicloTravado(1) <= 15); cairAquecendo();
   assert(!strcmp(qp_causa_nome(QP_C_FALHA), "adaptavel_apos_falha"));
   assert(!strcmp(qp_causa_nome(QP_C_PREVENTIVA), "adaptavel_preventiva"));
   assert(!strcmp(qp_causa_nome(QP_C_ESTAVEL), "adaptavel_volta") && !strcmp(qp_causa_nome(QP_C_MENOR_FALHOU), "adaptavel_volta"));

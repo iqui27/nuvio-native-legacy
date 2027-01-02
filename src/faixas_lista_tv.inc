@@ -1,9 +1,9 @@
 // AS LISTAS DE AUDIO NA TV (Fluxo 11, 28/12/2026). Incluido por faixas.c. Faixas, outra versao e
 // sincronia fina seguem com as linhas e acoes de sempre; saem o titulo repetido, os ajustes que ja
 // estao na folha Audio e as dicas de tecla. Em "outra versao" a linha em foco cresce.
-static struct { FtvViva l; float rol, vrol; Uint32 t; FtvMola ep, fx[AUDIOEXT_FAIXAS_MAX], ab; } auv = { .l = { .fechada = 72.0f, .aberta = 148.0f, .vao = 4.0f } };
+static struct { FtvViva l; float rol, vrol; AnimRelogio t; FtvMola ep, fx[AUDIOEXT_FAIXAS_MAX], ab; } auv = { .l = { .fechada = 72.0f, .aberta = 148.0f, .vao = 4.0f } };
 static int auvLigada(void) { return hubDeOnde() == HB_AUDIO && !hub.regua; }
-static float auvDt(void) { Uint32 t = SDL_GetTicks(); float d = auv.t && t - auv.t < 200 ? (t - auv.t) / 1000.0f : .016f; auv.t = t; return d > .05f ? .05f : d; }
+static float auvDt(void) { return anim_passo_peca(&auv.t, SDL_GetTicks(), 200, .016f, .05f); }
 static float auvListaH(void) { float h = nLinhas(0) * 92.0f - 4; if (h < 60) h = 60; return h < 824 ? h : 824; }
 #if defined(NV_TPK) || defined(NV_WEBOS)
 static float auvTopo(void) { return 0; }

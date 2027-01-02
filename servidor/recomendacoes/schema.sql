@@ -195,6 +195,7 @@ CREATE TABLE IF NOT EXISTS companion_tv (
   perfil_nome  TEXT NOT NULL DEFAULT '',
   inf          INTEGER NOT NULL DEFAULT 0,
   geracao      INTEGER NOT NULL DEFAULT 1,
+  removida_em  INTEGER NOT NULL DEFAULT 0, -- 031: fora do inventario ate novo pareamento
   criado       INTEGER NOT NULL,
   atualizado   INTEGER NOT NULL
 );

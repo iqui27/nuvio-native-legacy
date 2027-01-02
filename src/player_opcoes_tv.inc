@@ -9,7 +9,7 @@ enum { OPN_CHAMAR = 90, OPN_REAGIR, OPN_SEM, OPN_CENA = 100 };          // OPN_C
 #define OP_T_FOCO_ -1
 #endif
 typedef struct { int id, lin; GfxRect r; } OpnCel;
-static struct { int id; FtvMola f[OPN_MAX]; int fid[OPN_MAX]; Uint32 t; MarcaCena cena[2]; } opn;
+static struct { int id; FtvMola f[OPN_MAX]; int fid[OPN_MAX]; AnimRelogio t; MarcaCena cena[2]; } opn;
 
 static int opnTem(int id) {
   int it[OP_N], n = opcoesItensVisiveis(it);
@@ -215,13 +215,11 @@ static void opnFoto(GfxRect r, float raio, const char *url, float f, float escur
 }
 
 static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
-  OpnCel c[OPN_MAX]; float h, yC, yF, dt = opn.t && agora - opn.t < 200 ? (float)(agora - opn.t) / 1000.0f : 0.016f, grupo = 0.0f;
+  OpnCel c[OPN_MAX]; float h, yC, yF, dt = anim_passo_peca(&opn.t, agora, 200, 0.016f, 0.05f), grupo = 0.0f;
   int n = opnMontar(c, &h, &yC, &yF), pass, sel;
   const CatItem *ct = item();
   const char *cena = ct ? ct->backdrop : "";
   float X = m->curRect.x + m->curRect.w - OPN_W + dx, Y = m->curRect.y;
-  opn.t = agora;
-  if (dt > 0.05f) dt = 0.05f;
   sel = opnAchar(c, n); opn.id = c[sel].id;
   for (int i = 0; i < n; i++) { FtvMola *q = opnMola(c[i].id); ftv_foco(q, i == sel, dt); if ((c[i].id == OP_MARCAR || c[i].id == OP_CENAS || c[i].id >= OPN_CENA) && q->x > grupo) grupo = q->x; }
   grupo = anim_clamp(grupo, 0, 1);

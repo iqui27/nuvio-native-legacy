@@ -71,9 +71,9 @@ static void epTvLinha(int i, const CatItem *ci, GfxRect r, float f, float topo, 
 static void epTvCorpo(GfxRect c, float a, void *u) {
   (void)u;
   const CatItem *ci; int ptr, n, i, ns = 0, ini, sel = 0; const char *rot[4]; char nomes[4][40];
-  GfxRect ilha = { c.x, c.y - 64.0f, c.w, c.h + 64.0f }; float X = c.x + c.w - EPT_W, topo = c.y + 84.0f, jan, dt; static Uint32 t0; Uint32 t = SDL_GetTicks();
+  GfxRect ilha = { c.x, c.y - 64.0f, c.w, c.h + 64.0f }; float X = c.x + c.w - EPT_W, topo = c.y + 84.0f, jan, dt; static AnimRelogio t0;
   revalidar();
-  dt = t0 && t - t0 < 200 ? (float)(t - t0) / 1000.0f : .016f; t0 = t; if (dt > .05f) dt = .05f;
+  dt = anim_passo_peca(&t0, SDL_GetTicks(), 200, .016f, .05f);
   ci = cat_item(titulo); n = nLinhas(); jan = epTvJanela();
   ptr = aberto && a > .5f && !vmAberto && ponteiro_ativo();
   plrilha_rect(&ilha);

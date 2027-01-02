@@ -1,6 +1,6 @@
 // COMO FOI? NO PLAYER DA TV (Fluxo 11, 26/12/2026). Incluido por reacao.c. A mesma pergunta, as
 // mesmas notas e envios; aqui so o desenho nasce da Ilha e as setas andam por linhas.
-static struct { int lin; FtvMola m[20]; float nota; Uint32 t; } rtv;   // lin: 0 cartoes, 1 estrelas, 2 agora nao
+static struct { int lin; FtvMola m[20]; float nota; AnimRelogio t; } rtv;   // lin: 0 cartoes, 1 estrelas, 2 agora nao
 static void rtvZerar(void) { memset(&rtv, 0, sizeof rtv); }
 static int rtvLigada(void) { return !c.modoDetalhe && !c.modoPainel && player_osd_novo() && layout_tv_ativo(); }
 static int rtvEp(void) { return strchr(c.alvo, ':') != NULL; }
@@ -71,7 +71,7 @@ static void corpoReacaoTv(GfxRect g, float a, void *u) {
   static const char *const IC[3] = { "pl_thumbs-up", "pl_meh", "pl_thumbs-down" };
   float X = g.x + g.w - 760, y = g.y + 12, dt; Uint32 t = SDL_GetTicks(); int pt = c.aberto && !c.escrevendo && a > .9f && ponteiro_ativo();
   (void)u;
-  dt = rtv.t && t - rtv.t < 200 ? (t - rtv.t) / 1000.0f : .016f; if (dt > .05f) dt = .05f; rtv.t = t;
+  dt = anim_passo_peca(&rtv.t, t, 200, .016f, .05f);
   rtv.nota = ajustes_animacoes_reduzidas() ? (float)c.nota : anim_mola(rtv.nota, (float)c.nota, dt, 16.0f);
   if (c.passo == 1) {
     static const char *const IM[3] = { "aj_send", "aj_sliders-horizontal", "aj_x" };

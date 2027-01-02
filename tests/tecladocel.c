@@ -49,8 +49,9 @@ int main(void) {
   assert(teclado_campo_receber(teclado_campo_id(), "http://outro.exemplo.com", 1)); anda(1.0f);
   assert(fase("chegou")); tecla(SDLK_RETURN);
   assert(!teclado_aberto() && !tecladocel_aberta() && teclado_resultado() == TECLADO_PRONTO && !strcmp(teclado_texto(), "http://outro.exemplo.com"));
-  // Ja pareado: chama sozinho; o celular abre; senha so mostra o fim.
-  campoNovo(1, NULL); teclado_celular_abrir(); assert(fase("chamando")); monta();
+  // Ja pareado: abre a folha do celular automaticamente e chama sozinho; senha so mostra o fim.
+  campoNovo(1, NULL); assert(tecladocel_aberta() && fase("chamando")); monta();
+  teclado_celular_abrir(); assert(tecladocel_aberta() && fase("chamando"));   // chamar de novo nao reinicia
   FK.abertos++; anda(0.05f); assert(fase("escrevendo"));
   assert(teclado_campo_receber(teclado_campo_id(), "segredoABCD", 1)); anda(1.0f);
   assert(fase("chegou") && !strstr(mostra(), "segredo") && !strcmp(mostra() + strlen(mostra()) - 4, "ABCD"));

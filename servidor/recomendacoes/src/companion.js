@@ -460,7 +460,8 @@ const veTvsDaConta = (conta, escopo) => escopo === "casa" && String(conta || "")
 // A sessao Nuvio comprova a conta sem eleger um perfil social. O login nao
 // substitui a autorizacao da TV nem fornece bilhetes para aparelhos existentes.
 export async function rotaCompanionConta(rota, req, env, quem, h, limitar) {
-  if (rota !== "/v1/companion/conta/tvs" && rota !== "/v1/companion/conta/tvs/vincular")
+  if (rota !== "/v1/companion/conta/tvs" && rota !== "/v1/companion/conta/tvs/vincular" &&
+      rota !== "/v1/companion/conta/tvs/remover")
     return noStore(h.erro("rota desconhecida", 404));
   const conta = contaDe(quem?.id);
   if (!/^nuvio:[^:]+$/.test(conta)) return noStore(h.erro("nao autenticado", 401));
@@ -471,6 +472,21 @@ export async function rotaCompanionConta(rota, req, env, quem, h, limitar) {
   if (falha) return falha;
   const ip = req.headers.get("cf-connecting-ip") || "0.0.0.0";
   try {
+    if (rota.endsWith("/remover")) {
+      const t = h.agora();
+      if (!(await limitar(env, "comp-remover-ip:" + ip, 60, 600, t)) ||
+          !(await limitar(env, "comp-remover:" + conta, 30, 600, t))) return noStore(h.erro("limite", 429));
+      const { tvId, atualizado } = corpo;
+      if (typeof tvId !== "string" || !ID_HEX_32.test(tvId) || !Number.isSafeInteger(atualizado) || atualizado < 1)
+        return noStore(h.erro("tv invalida", 400));
+      // Remocao da lista da conta, sem revogar controles em uso. Uma TV que
+      // mudou desde a confirmacao exige nova leitura. Conta vem so do login.
+      const r = await env.DB.prepare(
+        "UPDATE companion_tv SET removida_em = ? WHERE conta = ? AND tv_id = ? AND atualizado = ? AND removida_em = 0"
+      ).bind(t, conta, tvId, atualizado).run();
+      if (!r.meta?.changes) return noStore(h.erro("atualize a lista de TVs", 409));
+      return noStore(h.json({ ok: 1 }));
+    }
     return await tvsDaConta(env, h, limitar, ip, corpo, end, rota.endsWith("/vincular"), conta);
   } catch (err) {
     if (tabelaAusente(err)) return noStore(h.erro("companion indisponivel", 503));
@@ -498,7 +514,7 @@ async function tvsDaConta(env, h, limitar, ip, corpo, end, vincular, conta = "")
       "SELECT tv.tv_id, tv.nome_tv, tv.perfil_nome, tv.perfil_ativo, tv.inf, tv.atualizado, " +
       "EXISTS (SELECT 1 FROM companion_codigo c WHERE c.tv_id = tv.tv_id AND c.conta = tv.conta " +
       "AND c.cel_id IS NULL AND c.expira > ? AND c.perfil_dono = CAST(tv.perfil_ativo AS TEXT)) AS pareamento_aberto " +
-      "FROM companion_tv tv WHERE tv.conta = ? ORDER BY tv.atualizado DESC, tv.tv_id"
+      "FROM companion_tv tv WHERE tv.conta = ? AND tv.removida_em = 0 ORDER BY tv.atualizado DESC, tv.tv_id"
     ).bind(t, conta).all();
     const tvs = (r.results || []).map((x) => {
       const perfilAtivo = Number(x.perfil_ativo) || 0;
@@ -526,7 +542,7 @@ async function tvsDaConta(env, h, limitar, ip, corpo, end, vincular, conta = "")
     return noStore(h.erro("limite", 429));
   }
   const alvo = await env.DB.prepare(
-    "SELECT tv_id, conta, nome_tv, perfil_ativo, inf FROM companion_tv WHERE tv_id = ? AND conta = ?"
+    "SELECT tv_id, conta, nome_tv, perfil_ativo, inf FROM companion_tv WHERE tv_id = ? AND conta = ? AND removida_em = 0"
   ).bind(alvoTvId, conta).first();
   if (!alvo) return noStore(h.erro("tv desconhecida", 404));
   if (alvo.inf || !(Number(alvo.perfil_ativo) >= 1 && Number(alvo.perfil_ativo) <= 32)) {
@@ -540,7 +556,7 @@ async function tvsDaConta(env, h, limitar, ip, corpo, end, vincular, conta = "")
     env.DB.prepare(
       "UPDATE companion_codigo SET cel_id = ? WHERE codigo = ? AND tv_id = ? AND conta = ? " +
       "AND cel_id IS NULL AND expira > ? " +
-      "AND EXISTS (SELECT 1 FROM companion_tv tv WHERE tv.tv_id = companion_codigo.tv_id " +
+      "AND EXISTS (SELECT 1 FROM companion_tv tv WHERE tv.tv_id = companion_codigo.tv_id AND tv.removida_em = 0 " +
       "AND tv.conta = companion_codigo.conta AND tv.inf = 0 " +
       "AND CAST(tv.perfil_ativo AS TEXT) = companion_codigo.perfil_dono)"
     ).bind(celId, codigo, alvoTvId, conta, t),
@@ -1051,6 +1067,9 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
         try {
           const [gravacao] = await loteComRevogacao(env, t, [
             registrarTv(env, tvId, conta, nomeTv, perfil, principal, perfilNome, inf, null, t),
+            // So o gesto explicito de abrir um novo codigo restaura a TV.
+            env.DB.prepare("UPDATE companion_tv SET removida_em = 0 WHERE tv_id = ? AND conta = ? AND removida_em <> 0")
+              .bind(tvId, conta),
             env.DB.prepare("DELETE FROM companion_codigo WHERE codigo = ? AND expira <= ? AND tv_id <> ?").bind(codigo, t, tvId),
             // Inserir antes de apagar o anterior tambem impede sortear os mesmos seis digitos.
             env.DB.prepare(

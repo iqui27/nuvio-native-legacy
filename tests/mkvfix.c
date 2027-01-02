@@ -50,6 +50,16 @@ int main(void) {
   MkvfixCab c;
   uint32_t id[MKVFIX_ENTRADAS]; int64_t pos[MKVFIX_ENTRADAS];
 
+  // #1403: the pick by Tizen version — Void on 4-6 (the damage is theirs),
+  // Hidden elsewhere. The QN90B of the report is Tizen 6.5 (major 6).
+  ok(mkvfix_modo_ass_tizen(4) == MKVFIX_ASS_ANULAR, "modo: Tizen 4 -> Void");
+  ok(mkvfix_modo_ass_tizen(5) == MKVFIX_ASS_ANULAR, "modo: Tizen 5 -> Void");
+  ok(mkvfix_modo_ass_tizen(6) == MKVFIX_ASS_ANULAR, "modo: Tizen 6 (a QN90B 6.5) -> Void");
+  ok(mkvfix_modo_ass_tizen(7) == MKVFIX_ASS_ESCONDER, "modo: Tizen 7 -> Hidden");
+  ok(mkvfix_modo_ass_tizen(9) == MKVFIX_ASS_ESCONDER, "modo: Tizen 9 -> Hidden");
+  ok(mkvfix_modo_ass_tizen(0) == MKVFIX_ASS_ESCONDER, "modo: unknown version -> Hidden");
+  ok(mkvfix_modo_ass_tizen(3) == MKVFIX_ASS_ESCONDER, "modo: Tizen 3 (no such .tpk) -> Hidden");
+
   // THE CASE (logs 21/24, Baka and Test [KH] S1-01): one entry, to a second
   // SeekHead at the end; 70-byte SeekHead + Void region.
   { uint32_t i1[] = { ID_SEEKHEAD }, p1[] = { 900000 };

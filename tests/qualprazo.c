@@ -27,6 +27,15 @@ static int menor, originalVivo, erros;
 unsigned qa_trocas(void) { return trocas; }
 int qa_ativa(void) { return menor; }
 int qa_falha_real(int ms, int mesma) { (void)ms; (void)mesma; falhasReais++; return 0; }
+static int querLeve, temLeve, surroundOrig = 1, leves;
+int qa_quer_fonte_leve(void) { int q = querLeve; querLeve = 0; return q; }
+int qa_fonte_leve(int falha, int *teto, int *surround) { (void)falha; *teto = 9000; *surround = surroundOrig; return temLeve; }
+int stream_tem_leve(const FonteFalhaSessao *s, unsigned g, int origem, int teto, int surround) {
+  (void)s; (void)g; (void)origem; assert(teto == 9000 && surround == surroundOrig); leves++; return temLeve;
+}
+static int leveServe;
+int stream_troca_leve(unsigned g, int origem, int destino) { (void)g; (void)origem; (void)destino; return leveServe; }
+void video_rede_fraca(const char *url) { assert(url); }
 int qa_rede_lenta(void) { esperas++; return esperaLenta; }
 int qa_erro_menor(int semInternet) {
   assert(menor && !semInternet); erros++; menor = 0;
@@ -70,6 +79,52 @@ int main(int argc, char **argv) {
   tentarProximaFonteVOD(); assert(esperas == 1 && !worker && !paradas && !largadas);
   esperaLenta = 0; tentarProximaFonteVOD(); assert(esperas == 2 && worker && !falhasReais);
   lenta = 0; concluirWorker(); processarFonteJob();
+  // Rede fraca sem versao menor que sirva: outra fonte, com um intervalo.
+  comecar(1); menor = 0; tentarProximaFonteVOD();
+  tocou = pronto = 1; carregando = 0; falhasReais = largadas = esperas = leves = 0;
+  tentarProximaFonteVOD(); assert(!worker && !leves);              // ninguem pediu
+  querLeve = 1; tentarProximaFonteVOD(); assert(!worker && !paradas);   // pediu, mas nenhuma cabe
+  // O filme segue tocando durante a conferencia. Se a fonte conferida nao serve,
+  // nada muda; se serve, so ai ele para.
+  for (leveServe = 0; leveServe < 2; leveServe++) {
+    int antes = paradas;
+    Uint32 desdeAntes = fonteVODDesde;
+    leveTrocou = 0; querLeve = temLeve = 1; tentarProximaFonteVOD();
+    assert(worker && fonteJob.leve && fonteJob.origemCurta == stream_atual() && !falhasReais && !esperas);
+    assert(paradas == antes && fonteCurtaMantida && aguardandoFonte == 2);
+    observarOrigemCurta(); assert(trocaCurtaPendente() && !atomic_load(&fonteJob.cancelarReserva));
+    fonteVODDesde += 5;                       // o prazo anda sem cancelar a troca
+    concluirWorker(); processarFonteJob(); validarEntregaVOD();
+    assert(!fonteCurtaMantida && paradas == antes + leveServe);
+    assert(aguardandoFonte == (leveServe ? 2 : 0) && (fonteEscolhida >= 0) == leveServe);
+    fonteVODDesde = desdeAntes;
+  }
+  comecar(1); menor = 0; agora = leveTrocou + 19000; fonteVODDesde = agora; tentarProximaFonteVOD();
+  tocou = pronto = 1; carregando = 0;
+  querLeve = 1; tentarProximaFonteVOD(); assert(!worker);
+  agora += 2000; querLeve = 1; tentarProximaFonteVOD(); assert(worker && fonteJob.leve);
+  concluirWorker(); processarFonteJob(); limparTrocaCurta();
+  // Ja na fonte leve e a rede segue curta: so outra mais leve serve. A proxima
+  // da ordem de sempre seria mais pesada.
+  comecar(1); menor = 0; tentarProximaFonteVOD();
+  tocou = pronto = 1; carregando = esperaLenta = 0; fonteLeve = lenta = 1; temLeve = 0; leveTrocou = 0;
+  { int antes = paradas; tentarProximaFonteVOD(); assert(!worker && paradas == antes); }
+  temLeve = 1; tentarProximaFonteVOD(); assert(worker && fonteJob.leve);
+  lenta = 0; concluirWorker(); processarFonteJob(); limparTrocaCurta();
+  // Outro filme nao herda nada disso.
+  fonteLeve = 1; limparFonteVOD(); assert(!fonteLeve);
+  // Depois de uma falha real: outra com 5.1 antes da convertida em estereo. Se
+  // o original ja e estereo, a mesma fonte convertida continua primeiro.
+  for (surroundOrig = 1; surroundOrig >= 0; surroundOrig--) {
+    comecar(1); menor = 0; fonteVODRetentou = 1; tentarProximaFonteVOD();
+    tocou = 1; falhasReais = 0; falhou = 1;
+    tentarProximaFonteVOD(); assert(worker && falhasReais == !surroundOrig);
+    assert(!fonteJob.leve && fonteJob.origemCurta == (surroundOrig ? -3 : -1));
+    falhou = 0; concluirWorker(); processarFonteJob();
+  }
+  // O pedido seguinte nao herda a preferencia.
+  temLeve = 0; comecar(0); tentarProximaFonteVOD(); assert(worker && !fonteJob.leve && fonteJob.origemCurta != -3);
+  concluirWorker(); processarFonteJob();
   limparFonteVOD(); puts("qualprazo: ok");
   return 0;
 }

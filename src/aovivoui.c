@@ -181,6 +181,7 @@ static const char *iconeDe(const AoVivoOsd *o, int b) {
 #define AV_BTN_Y    (AV_OSD_Y + 238.0f)   // 944 em 1080
 #define AV_BTN_D    60.0f
 
+static int osdAquecendo;   // aovivo_osd_aquecer: so para criar as texturas
 #ifdef NV_TOUCH_UI
 static AoVivoToqueFn toqueAcao;
 static int toqueQuadro;
@@ -211,7 +212,7 @@ static int toqueRolar(const PonteiroRolagem *e) {
 // (tests/animacoes205.c) dirigir os quadros que quiser.
 static float    osdFoco[AV_B_N], erroFocoA[3];
 static unsigned char osdFocoPronto[AV_B_N], erroFocoPronto[3];
-static Uint32 osdUlt, erroUlt;
+static AnimRelogio osdUlt, erroUlt;
 static unsigned osdQuadro, erroQuadro;
 static int osdFocoAlvo = -1, erroFocoAlvo = -1;
 // D-05 / D-06: a fileira em repouso tem quatro acoes. As demais (faixas,
@@ -250,12 +251,10 @@ static void erroPasso(float dt) {
 // reaparecer e nao ter desenhado no quadro anterior (gfx_quadro_n), nao um
 // buraco de relogio — um engasgo de 250 ms com o OSD na tela nao pode virar um
 // salto, e o cartao de erro desenhado todo quadro nao mexe no OSD.
-static float tic(Uint32 *ult, unsigned *quadro, int *reapareceu) {
-  Uint32 agora = SDL_GetTicks();
-  float dt = *ult ? (float)(agora - *ult) / 1000.0f : 0.0f;
+static float tic(AnimRelogio *ult, unsigned *quadro, int *reapareceu) {
   *reapareceu = gfx_quadro_n - *quadro > 1u;
-  *ult = agora; *quadro = gfx_quadro_n;
-  return dt > 0.05f ? 0.05f : dt;
+  *quadro = gfx_quadro_n;
+  return anim_passo_peca(ult, SDL_GetTicks(), 0, 0.0f, 0.05f);
 }
 static void osdTic(void) {
   int reapareceu;
@@ -375,7 +374,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
   int i, clipped = 0;
   if (rowW < 120.0f) rowW = 120.0f;
 #ifdef NV_TOUCH_UI
-  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f;
+  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f && !osdAquecendo && !o->saindo;
   GfxRect faixa = { AV_OSD_X, y, rowW, AV_BTN_D };
   if (phone) {
     osdExtra = 1.0f;
@@ -392,7 +391,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
       if (fx + fw > toqueRol + faixa.w) toqueRol = fx + fw - faixa.w;
     }
     toqueRol = toquerol_clamp(toqueRol, 0, max);
-    toquerol_vincular(&toqueLista, faixa, gfx_escala(), 0, max, 0, &toqueRol);
+    if (!osdAquecendo && !o->saindo) toquerol_vincular(&toqueLista, faixa, gfx_escala(), 0, max, 0, &toqueRol);
     if (pont) ponteiro_rolagem(toqueRolar);
     gfx_recorte(faixa.x, faixa.y, faixa.w, faixa.h); x -= toqueRol; clipped = 1;
   }
@@ -634,6 +633,17 @@ void aovivo_osd_desenhar(const AoVivoOsd *o, float a) {
   aovivo_osd_desenharCorpo_(o, a);
   ESCALA_FIM();
 }
+// Quando a imagem chega por baixo do nome, da lista ou do guia os controles nao
+// aparecem; desenhados uma vez fora da tela, o primeiro OK nao envia textura no
+// meio da animacao (MOVIMENTO 9).
+void aovivo_osd_aquecer(const AoVivoOsd *o) {
+  GfxTransforma t = gfx_transforma_ler();
+  gfx_transformar(0.0f, 0.0f, 1.0f, 0.0f, 4096.0f);
+  osdAquecendo = 1;
+  aovivo_osd_desenhar(o, 1.0f);
+  osdAquecendo = 0;
+  gfx_transforma_por(t);
+}
 static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   const AoVivoEpg *e = &o->epg;
   time_t agoraT = time(NULL);
@@ -646,7 +656,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   osdTic();
 
   // Passa o tempo restante do programa para a ilha do relogio unica (relogiocap.h).
-  if (e->temAgora && e->agoraFim > agoraT)
+  if (e->temAgora && e->agoraFim > agoraT && !osdAquecendo && !o->saindo)
     plrilha_relogio(a, (double)(e->agoraFim - agoraT));
 
   // A sombra inferior e a do OSD do filme (plrVeuBase, M1): a rampa antiga dava 22%
@@ -765,7 +775,7 @@ typedef struct {
 } AvTroca;
 static AvTroca troca;
 static F05Ilha trocaIlha;
-static Uint32  trocaTic;
+static AnimRelogio trocaTic;
 static float   trocaW, trocaH;   // a caixa aberta: muda de tamanho em mola
 static float   trocaDt;          // passo deste quadro, em segundos
 static int     trocaPedida;
@@ -778,12 +788,8 @@ void aovivo_numero_contexto(const char *logo, float resta) {
 }
 static int trocaReduzida(void) { return anim_politica_reduzida || ajustes_animacoes_reduzidas(); }
 static void trocaPasso(void) {
-  Uint32 agora = SDL_GetTicks();
-  float dt = trocaTic ? (float)(agora - trocaTic) : 0.0f;
-  trocaTic = agora;
-  if (dt > 100.0f) dt = 100.0f;
-  trocaDt = dt / 1000.0f;
-  f05_ilha_avancar(&trocaIlha, (double)dt);
+  trocaDt = anim_passo_peca(&trocaTic, SDL_GetTicks(), 0, 0.0f, 0.1f);
+  f05_ilha_avancar(&trocaIlha, (double)(trocaDt * 1000.0f));
 }
 static void trocaCorpo(float a) {
   const AvTroca *t = &troca;
@@ -808,7 +814,10 @@ static void trocaCorpo(float a) {
                              GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 420.0f)
      : txt_linha_corta(txt_papel_vod(18, 500), t->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, 420.0f);
   { float quer = 78.0f + (num[0] ? (float)ld.w + 28.0f : 0.0f) + (float)ln.w + 14.0f + relW;
-    w = quer < AV_TR_W ? AV_TR_W : quer > AV_TR_WMAX ? AV_TR_WMAX : quer; }
+    /* Numero ainda incompleto: a ilha abraca os digitos e so cresce quando o
+     * canal aparece. Nos 540 da prancha o meio ficava vazio. */
+    float min = !t->zap && ln.w <= 0 ? 0.0f : AV_TR_W;
+    w = quer < min ? min : quer > AV_TR_WMAX ? AV_TR_WMAX : quer; }
   // Outro nome ou a linha do zapping com a ilha ja aberta: a caixa vai em mola.
   if (trocaW <= 0.0f || trocaReduzida()) { trocaW = w; trocaH = h; }
   else {
@@ -845,11 +854,14 @@ static void trocaCorpo(float a) {
     tx = x + 78.0f;
     if (num[0]) {
       txt_desenhar_alpha(ld, tx, yc - (float)ld.h * 0.5f, ca);
-      tx += (float)ld.w + 12.0f;
-      gfx_cor((GfxRect){ tx, yc - 2.0f, 4.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ca);
-      tx += 16.0f;
+      tx += (float)ld.w + 28.0f;
     }
-    txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, ca * GFX_TOK_A(t->achou ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66));
+    /* O nome e o ponto acendem quando a caixa ja tem espaco para eles
+     * (MOVIMENTO 6): com a ilha ainda crescendo, o nome encostava no relogio.
+     * Sem nome (digitos no meio do caminho) o ponto nao fica solto. */
+    float cabe = anim_clamp((dirX - tx - (float)ln.w) / 12.0f, 0.0f, 1.0f);
+    if (num[0] && ln.w > 0) gfx_cor((GfxRect){ tx - 16.0f, yc - 2.0f, 4.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ca * cabe);
+    txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, ca * cabe * GFX_TOK_A(t->achou ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66));
     gfx_cor((GfxRect){ dirX, AV_TR_Y + 19.0f, 1.0f, 28.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ca);
     if (t->zap) {
       char s[64];
@@ -883,7 +895,7 @@ static void trocaDesenhar(float a) {
 }
 static void trocaPedir(const AvTroca *n, float a) {
   // Tempo parado (a ilha fechada ha um tempo) nao conta para a entrada nova.
-  if (!trocaIlha.ativa) { trocaTic = 0; trocaW = trocaH = 0.0f; }
+  if (!trocaIlha.ativa) { trocaTic.ms = 0; trocaW = trocaH = 0.0f; }
   if (n->zap && trocaPedida && !troca.zap) return;   // o numero digitado manda no quadro
   if (!trocaIlha.ativa || !trocaIlha.abrindo) {
     // Reabrir no meio do fechamento segue da largura em que ela esta.
@@ -902,7 +914,7 @@ void aovivo_troca_fechar(float a) {
   if (trocaPedida) { trocaPedida = 0; return; }
   if (!trocaIlha.ativa) return;
   // O player fechou com a ilha aberta: nao encolher a de outra sessao.
-  if (trocaTic && SDL_GetTicks() - trocaTic > 1000u) { trocaIlha.ativa = 0; return; }
+  if (trocaTic.ms && SDL_GetTicks() - trocaTic.ms > 1000u) { trocaIlha.ativa = 0; return; }
   if (trocaIlha.abrindo) f05_ilha_iniciar_fechar(&trocaIlha, trocaReduzida());
   trocaPasso();
   if (trocaIlha.ativa) trocaDesenhar(a);
@@ -923,12 +935,13 @@ void aovivo_numero_desenhar(const char *digitos, const char *nome, const char *f
   if (!digitos || !digitos[0]) return;
   memset(&n, 0, sizeof n);
   for (; *digitos && u + 1 < sizeof n.dig; digitos++) if (*digitos != ' ') n.dig[u++] = *digitos;
-  n.achou = nome != NULL;
+  // nome "" = os digitos ainda podem virar um canal: disco neutro, sem frase.
+  n.achou = nome && nome[0];
   n.resta = numResta;
   if (!nome) snprintf(n.nome, sizeof n.nome, "%s", i18n("Nenhum canal com esse número"));
-  else if (fonte && fonte[0]) snprintf(n.nome, sizeof n.nome, "%s  \xc2\xb7  %s", nome, fonte);
+  else if (n.achou && fonte && fonte[0]) snprintf(n.nome, sizeof n.nome, "%s  \xc2\xb7  %s", nome, fonte);
   else snprintf(n.nome, sizeof n.nome, "%s", nome);
-  if (nome) snprintf(n.logo, sizeof n.logo, "%s", numLogo);
+  if (n.achou) snprintf(n.logo, sizeof n.logo, "%s", numLogo);
   trocaPedir(&n, a);
 }
 

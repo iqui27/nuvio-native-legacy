@@ -122,10 +122,10 @@ static struct {
   F07Folha           folha;
 
   /* Folha "Digitar pelo celular" (companionui_digitar.inc) */
-  int                digitar, digConectou;
+  int                digitar, digConectou, digVisita;
   Uint32             digDesde;
   char               digOnde[64];
-  NvMola             digForma, digFoco[2], digToque;
+  NvMola             digForma, digFoco[3], digToque;
 
   int                folhaSaindo;
   int                tipoSaida, listaSaindo, perfilP5;
@@ -349,7 +349,7 @@ static void voltar_lista(void) {
 }
 
 static int  digitarSemEscopo(void);
-static int  digitar_estado(void);
+static int  digitar_estado(CompParEstado antes);
 static int  digitar_evento(SDL_Keycode k);
 static void digitar_passo(float dt, Uint32 agora);
 
@@ -1053,7 +1053,7 @@ void companionui_atualizar(float dt, Uint32 agora) {
     companion_estado_pareamento(&U.parInfo);
     if (anterior.estado == COMP_PAR_PENDENTE && U.parInfo.estado == COMP_PAR_PENDENTE &&
         !mesmo_pedido(&anterior, &U.parInfo)) abrir_pedido();
-    else if (anterior.estado != U.parInfo.estado && !digitar_estado()) t8_estado(anterior);
+    else if (anterior.estado != U.parInfo.estado && !digitar_estado(anterior.estado)) t8_estado(anterior);
     if (!U.aberta) return;
     f07_seg_passo(&U.parSeg, dt);
   }

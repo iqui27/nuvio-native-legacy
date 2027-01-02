@@ -66,6 +66,6 @@ int  ilhasinais_pediu_amigos(void);
 // -1 = nada. A politica de quando falar mora em farolilha.h.
 int  ilhasinais_pediu_farol(void);
 
-// Botao do aviso "Digitar no celular", uma vez: 1 = chamar de novo, 2 = teclado da TV.
+// Botao do aviso "Digitar no celular", uma vez: 1 = chamar de novo, 2 = teclado da TV, 3 = celular de visita.
 int ilhasinais_pediu_digitar(void);
 #endif

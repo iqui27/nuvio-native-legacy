@@ -112,7 +112,7 @@ static char  mostraChave[80];
 // de DS_CARTAO_MAX.
 static int dsMostra, dsVez, dsCartao;
 #define DS_CARTAO_MAX 1180.0f
-static Uint32 ultQuadro;
+static AnimRelogio ultQuadro;
 // O ULTIMO QUADRO EM QUE A PILULA APARECEU DE FATO. ultQuadro anda a cada
 // ilha_desenhar, ate coberta; ultDesenho so anda depois de passar pelo
 // `if (coberta) ... return` e zera enquanto ela esta coberta ou apagada.
@@ -240,9 +240,10 @@ static int perguntaPronta(void) {
          !d12.inicio && !d12.folha.dir && d12.folha.v >= 1.0f);
 }
 
-static void passoPergunta(Uint32 delta, int reduz) {
+// `delta` conta o prazo de leitura; `passoMs` anda a folha.
+static void passoPergunta(Uint32 delta, float passoMs, int reduz) {
   F07Folha *f = &d12.folha;
-  if (d12.inicio || d12.pausada || janelaSuspensa) delta = 0;
+  if (d12.inicio || d12.pausada || janelaSuspensa) { delta = 0; passoMs = 0.0f; }
   d12.pausada = coberta || janelaSuspensa;
   if (d12.pausada) modalOkFoco = -1;
   if (modalAberto) {
@@ -254,7 +255,7 @@ static void passoPergunta(Uint32 delta, int reduz) {
     f07_folha_ir(f, modalAberto, reduz);
     d12.faseMs = f->q * duracao;
     d12.inicio = 0;
-  } else d12.faseMs += (float)delta;
+  } else d12.faseMs += passoMs;
   // A expo arredonda para 1 antes de 320 ms. O foco só nasce no fim
   // do tempo, mesmo com um quadro perdido ou o cronômetro perto de virar.
   if (f->dir) {
@@ -845,14 +846,16 @@ static int modalBotaoDesabilitado(int idx) {
 // A folha com opcoes: lista vertical, entao cima e baixo tambem andam.
 static int modalLista(void) { return folhaTV() && modalM.opcoes > 0; }
 // O botao da linha de cima (dir -1) ou de baixo (1) mais perto do foco; -1 = nao ha.
+// A linha vizinha e a mais proxima naquele lado: a folha de 640 usa botao de 60, nao
+// os 56 do modal, e o passo fixo deixava cima/baixo parados nela.
 static int modalBotaoNaLinha(int dir) {
   int n = nBotoes(), melhor = -1;
-  float md = 0.0f, cf = modalBotaoR[modalFoco].x + modalBotaoR[modalFoco].w * 0.5f;
-  float yq = modalBotaoR[modalFoco].y + (float)dir * (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP);
+  float md = 0.0f, ml = 0.0f, cf = modalBotaoR[modalFoco].x + modalBotaoR[modalFoco].w * 0.5f;
   for (int i = 0; i < n; i++) {
+    float l = (float)dir * (modalBotaoR[i].y - modalBotaoR[modalFoco].y);
     float d = fabsf(modalBotaoR[i].x + modalBotaoR[i].w * 0.5f - cf);
-    if (modalBotaoDesabilitado(i) || fabsf(modalBotaoR[i].y - yq) > 1.0f) continue;
-    if (melhor < 0 || d < md) { melhor = i; md = d; }
+    if (modalBotaoDesabilitado(i) || l <= 1.0f) continue;
+    if (melhor < 0 || l < ml - 1.0f || (l <= ml + 1.0f && d < md)) { melhor = i; md = d; ml = l; }
   }
   return melhor;
 }
@@ -1854,16 +1857,15 @@ static float sensePrefixoW(void) {
 }
 // A LUZ E O SIMBOLO (senseluz.h): cada estado e um conjunto de medidas e a luz
 // caminha de um para o outro. Reduzido: parada, com troca de 120 ms.
-static Uint32 senseLuzEm;
+static AnimRelogio senseLuzEm;
 // Um passo por quadro desenhado: o estado do pedido vira o estado da luz.
 static void senseLuzAndar(void) {
   static const SenseLuzEstado MAPA[6] = { SL_REPOUSO, SL_PENSANDO, SL_PRONTO, SL_ERRO, SL_OUVINDO, SL_FEITO };
   Uint32 agora = SDL_GetTicks();
   SenseLuzEstado e = MAPA[senseEst >= 0 && senseEst < 6 ? senseEst : 0];
-  if (!senseLuzEm || agora - senseLuzEm > 1000u) sense_luz_zera(&senseLuz);   /* voltou a aparecer */
+  if (!senseLuzEm.ms || agora - senseLuzEm.ms > 1000u) sense_luz_zera(&senseLuz);   /* voltou a aparecer */
   if (e != senseLuz.estado) sense_luz_estado(&senseLuz, e, 0.0f);
-  sense_luz_passo(&senseLuz, senseLuzEm ? (float)(agora - senseLuzEm) / 1000.0f : 0.0f, 0.0f, ajustes_animacoes_reduzidas());
-  senseLuzEm = agora ? agora : 1u;
+  sense_luz_passo(&senseLuz, anim_passo_peca(&senseLuzEm, agora ? agora : 1u, 0, 0.0f, 0.05f), 0.0f, ajustes_animacoes_reduzidas());
 }
 static void senseGlifo(float x, float yc, float a) {
   int red = ajustes_animacoes_reduzidas();
@@ -3827,16 +3829,14 @@ void ilha_desenhar(Uint32 agora) {
   gfx_opacidade_grupo = grupo;
 }
 static void ilha_desenharCorpo_(Uint32 agora) {
-  float dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
+  Uint32 antes = ultQuadro.ms;
+  float dt = anim_passo_peca(&ultQuadro, agora, 0, 1.0f / 60.0f, 0.1f);
   int alvo, vis, dir, trocando = 0;
   int reduz = layout_tv_ativo() && (anim_politica_reduzida || ajustes_animacoes_reduzidas());
   float alvoW, alvoH, x, y, alfaModal = 0.0f, alfaCorpo = 0.0f;
   TxtLinha t1, t2;
   GfxRect vooPf;
-  Uint32 antes = ultQuadro;
-  ultQuadro = agora;
-  if (dt > 0.1f) dt = 0.1f;
-  ilhaDtQuadro = anim_dt_quadro > 0.0f ? (anim_dt_quadro > 0.1f ? 0.1f : anim_dt_quadro) : dt;
+  ilhaDtQuadro = dt;
 
   // Aviso vencido sai; o prazo so comeca a contar quando ele aparece.
   vezNaTela(agora, antes);
@@ -3864,7 +3864,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   // abriu pelo "Retomar", outra camada entrou): some seco, sem recolher por
   // cima dela. O de AVISO nao depende do relogio — o aviso que o abriu aparece
   // em qualquer tela fora do player, e o modal dele tambem.
-  if (perguntaDiario()) passoPergunta(agora - antes, reduz);
+  if (perguntaDiario()) passoPergunta(agora - antes, anim_dt_quadro > 0.0f ? dt * 1000.0f : (float)(agora - antes), reduz);
   else if (modalAviso && modalAberto && modalM.prazoMs > 0 && SDL_GetTicks() - modalDesde >= modalM.prazoMs) {
     ilha_modal_fechar(0);
   }
@@ -4372,7 +4372,7 @@ void ilha_abrir_sessao(void) {
   cartaoCiclo = -1; cartaoMudouEm = conteudoDesde = 0;
   fadeVis = fadeModal = fadeCorpo = (IlhaFade){0}; reduziu = 0;
   modalOkFoco = -1;
-  W = vW = H = vH = A = conteudoA = 0.0f; ultQuadro = ultDesenho = 0;
+  W = vW = H = vH = A = conteudoA = 0.0f; ultQuadro.ms = ultDesenho = 0;
   dsMostra = dsVez = dsCartao = 0;
 #ifdef NV_TOUCH_UI
   modalToqueReiniciar();

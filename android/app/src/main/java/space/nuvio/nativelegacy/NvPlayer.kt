@@ -182,6 +182,7 @@ object NvPlayer {
     // --- natives (src/video_android.c, Java_space_nuvio_nativelegacy_NvPlayer_*) ---
     @JvmStatic external fun nativeIniciar()
     @JvmStatic external fun nativeLimitedStatus(): Int
+    @JvmStatic external fun nativeRedeFraca(url: String): Boolean
     @JvmStatic external fun nativeTunneling(): Boolean
     @JvmStatic external fun nativeAudioAtrasoMs(): Int
 
@@ -1981,6 +1982,8 @@ object NvPlayer {
                                   else CacheMidia.criar(act.cacheDir, pedidoCache, aoFalhar)
                 r.cache = c; r.cacheEstado = estado
             }
+            val fraca = progressivo && !preparando &&
+                try { nativeRedeFraca(url.substringBefore('#')) } catch (_: UnsatisfiedLinkError) { false }
             r.rede = { token ->
                 val rede: DataSource.Factory = if (limited || live) serialHttp
                     else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.semRange,
@@ -1989,7 +1992,7 @@ object NvPlayer {
                         onOrigin = { origem ->
                             if (token == medidorToken)
                                 r.carga.partida?.resposta(origem, SystemClock.elapsedRealtime())
-                        }, destinos = r.destinos)
+                        }, destinos = r.destinos, umaConexao = fraca)
                 r.cache?.fabrica(rede) ?: rede
             }
             val origemPreparo = if (preparando) {

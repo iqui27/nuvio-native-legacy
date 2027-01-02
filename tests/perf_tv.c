@@ -80,6 +80,32 @@ static void check_emit(void) {
   assert(perf.frames.n == 1 && perf.frames.ms[0] == 20 && !strcmp(perf.screen, "detail"));
 }
 
+static void check_late(void) {
+  PerfTv p = {0};
+  char line[320];
+  static const struct { int hz; double normal, late; int over33; } panel[] = {
+    {24, 41.7, 62.6, 3}, {30, 33.4, 50.1, 3}, {50, 20, 30.1, 0}, {60, 16.7, 25.1, 0}, {120, 8.4, 12.6, 0},
+  };
+  for (size_t i = 0; i < sizeof panel / sizeof panel[0]; i++) {
+    char want[64];
+    perftv_hz = panel[i].hz;
+    perftv_frame(&p, "home", panel[i].normal, 0, 0, 0, 0, line, sizeof line);
+    perftv_frame(&p, "home", 1499.0 / panel[i].hz, 0, 0, 0, 0, line, sizeof line);
+    perftv_frame(&p, "home", panel[i].late, 0, 0, 0, 0, line, sizeof line);
+    assert(perftv_flush(&p, line, sizeof line));
+    snprintf(want, sizeof want, "over33=%d ", panel[i].over33);
+    assert(strstr(line, want));
+    assert(!strcmp(strstr(line, "glass_pf="), "glass_pf=0.000 over1p5=1"));
+  }
+  // A window that began before the rate was known reports no count.
+  perftv_hz = 0;
+  perftv_frame(&p, "home", 40, 0, 0, 0, 0, line, sizeof line);
+  perftv_hz = 60;
+  perftv_frame(&p, "home", 40, 0, 0, 0, 0, line, sizeof line);
+  assert(perftv_flush(&p, line, sizeof line) && !strstr(line, "over1p5"));
+  perftv_hz = 0;
+}
+
 int main(void) {
   PerfTv p = {0};
   char line[320], small[8];
@@ -105,6 +131,7 @@ int main(void) {
   perftv_frame(&p, "home", 20, 0, 0, 0, 0, line, sizeof line);
   assert(perftv_flush(&p, small, sizeof small) && small[7] == '\0');
   check_emit();
+  check_late();
   puts("perf-tv formatter/aggregator: PASS");
   return 0;
 }

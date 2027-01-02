@@ -46,6 +46,9 @@ void celb_botao(int dono, GfxRect r, int focado, PonteiroFn focar, int a, int b,
 // OK no botao: sobe o servidor e mostra o cartao. `titulo` vai para a pagina
 // do celular (passa por i18n). 1 = cartao aberto.
 int  celb_abrir(int dono, const char *titulo);
+// O mesmo cartao para o "Celular de visita" (ilha "Digitar no celular"): endereco
+// novo a cada abertura, um texto so. 0 onde nao ha como digitar pelo celular.
+int  celb_abrir_visita(int dono, const char *titulo);
 void celb_fechar(void);
 // Fecha so se o cartao for desse dono (a tela dele fechou).
 void celb_fechar_dono(int dono);

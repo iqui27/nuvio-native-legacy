@@ -308,8 +308,8 @@ static float ajPreviaCartaz(int op, float x, float y, float w) {
     snprintf(a, sizeof a, "%d%s", o->min, o->sufixo ? o->sufixo : "");
     snprintf(b, sizeof b, "%d%s", valor[op], o->sufixo ? o->sufixo : "");
     snprintf(c, sizeof c, "%d%s", o->max, o->sufixo ? o->sufixo : "");
-    l = ajTxt(TXT_ILHA_APOIO, a); txt_desenhar_alpha(l, x, y, 0.45f);
-    l = ajTxt(TXT_ILHA_APOIO, c); txt_desenhar_alpha(l, x + w - l.w, y, 0.45f);
+    l = ajTxt(TXT_ILHA_APOIO, a); txt_desenhar_alpha(l, x, y, AJ_A_ROTULO);
+    l = ajTxt(TXT_ILHA_APOIO, c); txt_desenhar_alpha(l, x + w - l.w, y, AJ_A_ROTULO);
     l = txt_linha(TXT_AJ_16B, b, AJ_TX); txt_desenhar(l, x + (w - l.w) * 0.5f, y - 1);
     y += 21 + 8;
     gfx_cor((GfxRect){ x, y, w, 6 }, 0.5f, 1, 1, 1, 0.12f);
@@ -317,10 +317,10 @@ static float ajPreviaCartaz(int op, float x, float y, float w) {
     gfx_cor((GfxRect){ x + w * fp - 1, y - 7, 2, 20 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.5f);
     y += 6 + 8;
     snprintf(t, sizeof t, i18n("padrão %d"), uxValorPadrao(op));
-    l = ajTxt(TXT_AJ_MINI14, t); txt_desenhar_alpha(l, x + w * fp - l.w * 0.5f, y + 2, 0.45f);
+    l = ajTxt(TXT_AJ_MINI14, t); txt_desenhar_alpha(l, x + w * fp - l.w * 0.5f, y + 2, AJ_A_ROTULO);
     y += 22 + 6;
     snprintf(t, sizeof t, i18n("%d px de largura · canto de %d px, como na home"), dp * 2, (int)ajustes_raio_poster_px());
-    l = ajTxtC(TXT_ILHA_APOIO, t, w); txt_desenhar_alpha(l, x, y, 0.45f);
+    l = ajTxtC(TXT_ILHA_APOIO, t, w); txt_desenhar_alpha(l, x, y, AJ_A_ROTULO);
     y += 20; }
   return y - (y - 0) + 330 + 18 + 29 + 14 + 28 + 20;
 }
@@ -417,15 +417,15 @@ static float ajPainelMemoria(float x, float y, float w) {
         float ly = y + gh * (1 - F[k]), dx;
         TxtLinha l = ajTxt(TXT_AJ_MINI12, N[k]);
         for (dx = 0; dx < gw; dx += 10) gfx_cor((GfxRect){ ix + dx, ly, 4, 1 }, 0, 1, 1, 1, 0.22f);
-        txt_desenhar_alpha(l, ix + 8, ly + 4, 0.45f);
+        txt_desenhar_alpha(l, ix + 8, ly + 4, AJ_A_ROTULO);
       } }
     y += gh + 8; }
   { TxtLinha l = ajTxt(TXT_AJ_MINI14, "há 2 min");
-    txt_desenhar_alpha(l, ix, y, 0.42f);
+    txt_desenhar_alpha(l, ix, y, AJ_A_ROTULO);
     l = ajTxt(TXT_AJ_MINI14, "escala do teto · uma coluna por segundo");
-    txt_desenhar_alpha(l, ix + (iw - l.w) * 0.5f, y, 0.42f);
+    txt_desenhar_alpha(l, ix + (iw - l.w) * 0.5f, y, AJ_A_ROTULO);
     l = ajTxt(TXT_AJ_MINI14, "agora");
-    txt_desenhar_alpha(l, ix + iw - l.w, y, 0.42f);
+    txt_desenhar_alpha(l, ix + iw - l.w, y, AJ_A_ROTULO);
     y += 17 + 14; }
   snprintf(a, sizeof a, i18n("%d imagens · %.1f MB"), quentes, bytesQ / 1048576.0);
   y += ajMeta(i18n("Na tela agora"), ajDec(a), ix, y, iw, 1) - 4;
@@ -896,15 +896,15 @@ static float ajOrdemHome(float x, float y, float w) {
       { float dw = ajCaps(TXT_AJ_CAPS13, t, 1.56f, -1, 0, 0), cx = x + 20 + (w - 40 - dw) * 0.5f;
         gfx_cor((GfxRect){ x + 20, y + 16, cx - 10 - x - 20, 1 }, 0, 1, 1, 1, 0.14f);
         gfx_cor((GfxRect){ cx + dw + 10, y + 16, x + w - 20 - cx - dw - 10, 1 }, 0, 1, 1, 1, 0.14f);
-        ajCaps(TXT_AJ_CAPS13, t, 1.56f, cx, y + 8, 0.4f); }
+        ajCaps(TXT_AJ_CAPS13, t, 1.56f, cx, y + 8, AJ_A_DISCRETO); }
       y += 32;
     }
     snprintf(num, sizeof num, "%d", i + 1);
     l = ajTxt(TXT_AJ_MINI13, num);
-    txt_desenhar_alpha(l, x + 20 + 20 - l.w, y + (36 - l.h) * 0.5f, 0.35f);
+    txt_desenhar_alpha(l, x + 20 + 20 - l.w, y + (36 - l.h) * 0.5f, AJ_A_ROTULO);
     ajIcone(fil_origem_icone(fil_linha_origem(f)), x + 20 + 32, y + 9, 18, 0.45f);
     l = ajTxtC(TXT_ILHA_GENERO, fil_titulo(f)[0] ? fil_titulo(f) : fil_chave(f), w - 40 - 62 - 80);
-    txt_desenhar_alpha(l, x + 20 + 62, y + (36 - l.h) * 0.5f, sai ? 0.35f : novo ? 1.0f : 0.62f);
+    txt_desenhar_alpha(l, x + 20 + 62, y + (36 - l.h) * 0.5f, sai ? AJ_A_DISCRETO : novo ? 1.0f : 0.62f);
     for (k = 0; k < 3; k++)
       { float mr, mg, mb;   // 2.0.2: cartaz abstrato (bloco de cor), sem foto
         ajc_matiz(f * 3 + k, &mr, &mg, &mb);
@@ -920,7 +920,7 @@ static float ajPreviaEditor(int op, float x, float y, float w) {
     float h;
     ajKicker("Resoluções que passam", x, y, 1);
     h = ajBarrasQualidade(x, y + 36, w);
-    return 36 + h + 16 + ajBloco(TXT_ILHA_APOIO, ajudaOpcao(op), x, y + 36 + h + 16, w, 21, 0.45f, 4);
+    return 36 + h + 16 + ajBloco(TXT_ILHA_APOIO, ajudaOpcao(op), x, y + 36 + h + 16, w, 21, AJ_A_ROTULO, 4);
   }
   return ajPrevia(op, x, y, w);
 }
