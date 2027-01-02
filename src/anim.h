@@ -7,6 +7,7 @@
 #ifndef NV_ANIM_H
 #define NV_ANIM_H
 #include <math.h>
+#include <stdint.h>
 #include "nv_tokens.h"
 
 // POLITICA DE ANIMACOES REDUZIDAS, num lugar so.
@@ -63,6 +64,24 @@ static inline float anim_fracao60(float dt, float k) {
 // Sem roteador vai direto ao alvo; o quadro de dt zero (volta do segundo plano) fica onde esta.
 static inline float anim_fracao_quadro(float c) {
   return anim_dt_quadro > 0.0f ? anim_fracao60(anim_dt_quadro, c * 60.0f) : anim_quadro_id ? 0.0f : 1.0f;
+}
+// O INTERVALO DE UMA PECA que guarda o proprio relogio (ilha, folhas, OSD). Em ms
+// inteiros a curva treme; aqui vale o passo do quadro, e o relogio da peca so decide
+// se ela sumiu. `sumico` ms sem desenhar (0 = nunca) recomeca com `primeiro`.
+// A segunda chamada no mesmo quadro devolve 0. Fora do ar por mais de um quadro sem
+// recomeco, ou sem roteador (testes), vale o tempo medido.
+typedef struct { uint32_t ms; unsigned quadro; } AnimRelogio;
+static inline float anim_passo_peca(AnimRelogio *r, uint32_t agora, uint32_t sumico, float primeiro, float teto) {
+  uint32_t vao = agora - r->ms;
+  unsigned quadros = anim_quadro_id - r->quadro;
+  float dt = (float)vao / 1000.0f;
+  if (!r->ms || (sumico && vao >= sumico)) dt = primeiro;
+  else if (anim_dt_quadro > 0.0f) {
+    if (anim_quadro_id ? !quadros : !vao) dt = 0.0f;
+    else if (quadros <= 1u) dt = anim_dt_quadro;
+  }
+  r->ms = agora; r->quadro = anim_quadro_id;
+  return dt > teto ? teto : dt;
 }
 static inline float anim_clamp(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);

@@ -154,14 +154,14 @@ static void testeCentral(void) {
 // --- 6. Revisao: reaparicao por quadro (nao relogio) e pilula sem opcao --------
 static void testeRevisao(void) {
   // P2: engasgo de 300 ms COM o OSD na tela (quadros consecutivos) segue em voo.
-  osdUlt = 0; osdQuadro = 0; memset(osdFocoPronto, 0, sizeof osdFocoPronto);
+  osdUlt.ms = 0; osdQuadro = 0; memset(osdFocoPronto, 0, sizeof osdFocoPronto);
   gfx_quadro_n = 10; osdFocoAlvo = AV_B_PAUSA; osdTic();
-  gfx_quadro_n = 11; osdFocoAlvo = AV_B_GUIA; SDL_Delay(300); osdTic();
+  gfx_quadro_n = 11; anim_quadro_id++; osdFocoAlvo = AV_B_GUIA; SDL_Delay(300); osdTic();
   CHECK(MEIO(osdFoco[AV_B_GUIA]), "OSD: engasgo nao salta (%.3f)", osdFoco[AV_B_GUIA]);
   // O cartao de erro desenhado todo quadro nao mexe no OSD; depois de sumir
   // alguns quadros o OSD reaparece assentado no foco da vez.
-  erroUlt = 0; erroQuadro = 0; memset(erroFocoPronto, 0, sizeof erroFocoPronto);
-  for (gfx_quadro_n = 12; gfx_quadro_n < 40; gfx_quadro_n++) { erroFocoAlvo = 1; erroTic(); }
+  erroUlt.ms = 0; erroQuadro = 0; memset(erroFocoPronto, 0, sizeof erroFocoPronto);
+  for (gfx_quadro_n = 12; gfx_quadro_n < 40; gfx_quadro_n++, anim_quadro_id++) { erroFocoAlvo = 1; erroTic(); }
   osdFocoAlvo = AV_B_AUDIO; osdTic();
   CHECK(fabsf(osdFoco[AV_B_AUDIO] - 1.0f) < 0.001f, "OSD: reaparece assentado (%.3f)", osdFoco[AV_B_AUDIO]);
   // Cartao: o OSD ser o ultimo desenhado nao o faz saltar.

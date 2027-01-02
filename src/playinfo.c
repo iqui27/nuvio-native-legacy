@@ -113,7 +113,8 @@ void playinfo_model(PlayInfo *m, const Stream *s, const VideoStats *stats,
 
 #ifndef PLAYINFO_MODEL_ONLY
 static int opened, sampled;
-static Uint32 lastSample, lastFrame;
+static Uint32 lastSample;
+static AnimRelogio lastFrame;
 static float alpha;
 static PlayInfo model;
 #ifdef NV_SHOT_HOOKS
@@ -157,8 +158,7 @@ void playinfo_draw(Uint32 now) {
   if (!player_aberto()) opened = 0;
   if (ptvLigada()) { alpha = 0; return; }
   coletar(now);
-  float dt = lastFrame ? fminf((now - lastFrame) / 1000.0f, .05f) : 1.0f / 60;
-  lastFrame = now;
+  float dt = anim_passo_peca(&lastFrame, now, 0, 1.0f / 60, .05f);
   alpha = anim_mola(alpha, opened ? 1 : 0, dt, opened ? 11 : 14);
   if (alpha < .002f) return;
   ESCALA_INI();

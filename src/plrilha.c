@@ -79,7 +79,7 @@ static GfxRect pilVista;
 static int pilVistaOk;
 static struct { int on, antes; float t, deW; } vol;
 static int ultOk;
-static Uint32 ultQuadro;
+static AnimRelogio ultQuadro;
 static int dir;
 // MEDIDOR DE DESEMPENHO (desempenho.h): so na pilula da HORA sozinha (sem
 // pedido nem corpo saindo). dsP = a forma deste quadro; dsA = o corpo dele.
@@ -146,7 +146,7 @@ void plrilha_shot_reset(void) {
   temPed = temUlt = escondida = suprimida = cederRelogio = 0;
   relA = relAntes = p0RelA = 0.0f; falta = -1.0; velCent = VEL_NORMAL;
   W = vW = H = vH = A = corpoA = 0.0f; textoA = 1.0f;
-  ultOk = 0; ultQuadro = 0;
+  ultOk = 0; ultQuadro.ms = 0;
   memset(&pilAtual, 0, sizeof pilAtual);
   memset(&pilSaindo, 0, sizeof pilSaindo);
   pilMorphAtivo = 0; pilFadeEntra = 1.0f; pilFadeSai = 0.0f;
@@ -186,7 +186,7 @@ static PlrIlhaPedido cen, cenUlt;
 static char cenT[200], cenD[80], cenI[32], cenUT[200], cenUD[80], cenUI[32];
 static int temCen;
 static float cenA, cenCorpoA, cenW, cenH, cenVW, cenVH;
-static Uint32 cenQuadro;
+static AnimRelogio cenQuadro;
 int plrilha_centro_visivel(void) { return cenA >= .01f || temCen; }
 // Quanto a pilula da HORA segura depois que um corpo com `voltaRelogio` acaba,
 // antes de encolher e sair (o corpo vira o relogio e ai some).
@@ -775,10 +775,8 @@ static void perguntaMorph(int quer, float dt) {
 }
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 static void cartaoCentro(Uint32 agora) {
-  float dt = cenQuadro ? (float)(agora - cenQuadro) / 1000.0f : 1.0f / 60.0f;
+  float dt = anim_passo_peca(&cenQuadro, agora, 0, 1.0f / 60.0f, 0.1f);
   int quer = temCen;
-  cenQuadro = agora;
-  if (dt > 0.1f) dt = 0.1f;
   if (temCen) copiar(&cenUlt, &cen, cenUT, cenUD, cenUI);
   int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   int morph = (quer || per.on) && perguntaDaIlha(&cenUlt);
@@ -857,15 +855,13 @@ void plrilha_desenhar(Uint32 agora) {
 // ease-in e apaga no fim do caminho, em vez de sumir num quadro so.
 
 static void plrilha_desenharCorpo_(Uint32 agora) {
-  float dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
+  float dt = anim_passo_peca(&ultQuadro, agora, 0, 1.0f / 60.0f, 0.1f);
   const PlrIlhaPedido *p;
   PlrIlhaPedido vazio;
   Linha L;
   float alvoW, alvoH, pilH, x, conteudoW, cresce, wAntes, hAntes;
   int corpo, quer, voltando, d21Pilula, red, liveCanal, glemAtivo;
   PlrPilConteudo novoPil;
-  ultQuadro = agora;
-  if (dt > 0.1f) dt = 0.1f;
   red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   wAntes = W; hAntes = H;
   memset(&vazio, 0, sizeof vazio);

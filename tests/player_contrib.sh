@@ -11,6 +11,7 @@ sed -n '/^  OP_PROPORCAO = 0,/,/^};/p' src/player.c > "$tmp/opcoes.inc"
 sed -n '1,/^static int opnCabe(void)/p' src/player_opcoes_tv.inc > "$tmp/grade.inc"
 cat > "$tmp/teste.c" <<'C'
 #include "intro.h"
+#include "anim.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>

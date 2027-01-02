@@ -67,7 +67,7 @@ static struct {
   unsigned char pediu[PLR_NBTNS];
   int anterior;
   OsdnM toque;
-  Uint32 t, trocou, abriu;
+  AnimRelogio t; Uint32 trocou, abriu;
 } osdn = { .botao = -1 };
 
 static void osdnReiniciar(void) {
@@ -318,9 +318,7 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
   G->nc = nc; G->filme = filme; G->x0 = x0; G->x1 = x1; G->frac = frac; G->off = off; G->tot = tot;
 }
 static float osdnDt(Uint32 agora) {
-  float dt = osdn.t && agora - osdn.t < 200 ? (float)(agora - osdn.t) / 1000.0f : 0.016f;
-  osdn.t = agora;
-  return dt > 0.05f ? 0.05f : dt;
+  return anim_passo_peca(&osdn.t, agora, 200, 0.016f, 0.05f);
 }
 static void osdnTrilhoPausa(Uint32 agora, float a) {
   static OsdnGeo g;
