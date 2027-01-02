@@ -322,8 +322,9 @@ static float osdnDt(Uint32 agora) {
 }
 static void osdnTrilhoPausa(Uint32 agora, float a) {
   static OsdnGeo g;
+  static AnimRelogio tp;   // relogio proprio: no mesmo quadro do OSD osdn.t devolveria 0
   if (a <= 0.004f || !osdNovo()) return;
-  ESCALA_INI(); osdnTrilho(agora, osdnDt(agora), a, &g);
+  ESCALA_INI(); osdnTrilho(agora, anim_passo_peca(&tp, agora, 200, 0.016f, 0.05f), a, &g);
   ESCALA_FIM();
 }
 

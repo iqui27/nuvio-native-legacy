@@ -340,7 +340,7 @@ static void triIlhaSecoesCamada(int comFundo, int comConteudo) {
       if (layout_desktop_ativo()) {
         if (g >= 0) y += 18;
         g = gj;
-        ajCaps(TXT_V2_18, i18n(triGrupoNome(g)), 0, ilha.x + 24, y + 10, .5f);
+        ajCaps(TXT_V2_18, i18n(triGrupoNome(g)), 0, ilha.x + 24, y + 10, AJ_A_ROTULO);
         y += 51;
       } else
 #endif
@@ -383,7 +383,7 @@ static void triIlhaSecoesCamada(int comFundo, int comConteudo) {
         { int nAv; triContar(j, &nOp, &nAv); nOp += nAv; }
         snprintf(c, sizeof c, "%d", nOp);
         t = ajTxt(TXT_V2_18, c);
-        txt_desenhar_alpha(t, r.x + r.w - 20.0f - t.w, r.y + (r.h - t.h) * 0.5f, foco ? 0.6f : 0.42f);
+        txt_desenhar_alpha(t, r.x + r.w - 20.0f - t.w, r.y + (r.h - t.h) * 0.5f, foco ? 0.6f : AJ_A_DISCRETO);
       }
     }
     y += passo;
@@ -614,7 +614,7 @@ static void triLinhaUtil(GfxRect r, float f, float a, const char *icone, const c
       TxtLinha s = ajTxtC(TXT_V2_18, apoio, maxW);
       float th = tt.h + 4.0f + s.h;
       txt_desenhar_alpha(tt, tx, yc - th * 0.5f, (f > 0.5f ? 1.0f : 0.88f) * aT);
-      txt_desenhar_alpha(s, tx, yc - th * 0.5f + tt.h + 4.0f, 0.5f * aT);
+      txt_desenhar_alpha(s, tx, yc - th * 0.5f + tt.h + 4.0f, AJ_A_ROTULO * aT);
     } else {
       txt_desenhar_alpha(tt, tx, yc - tt.h * 0.5f, (f > 0.5f ? 1.0f : 0.88f) * aT);
     }
@@ -990,7 +990,7 @@ static void triEditorEscolha(GfxRect m) {
     TxtLinha t;
     snprintf(c, sizeof c, i18n("%d de %d"), penIdx + 1, n);
     t = ajTxt(TXT_V2_18, c);
-    txt_desenhar_alpha(t, m.x + m.w - 24.0f - t.w, triEditorSubY + 4.0f, 0.42f);
+    txt_desenhar_alpha(t, m.x + m.w - 24.0f - t.w, triEditorSubY + 4.0f, AJ_A_ROTULO);
   }
   if (ajuda && ajuda[0] && yAjuda + 28.0f <= base)
     ajBloco(TXT_V2_18, ajuda, m.x + 24.0f, yAjuda, m.w - 48.0f, 28.0f, 0.55f, (int)((base - yAjuda) / 28.0f) > linhasAjuda ? linhasAjuda : (int)((base - yAjuda) / 28.0f));
@@ -1028,7 +1028,7 @@ static float triNumeroCartao(float x, float y, float w) {
   txt_desenhar_alpha(u, tx + big.w + 10.0f, cy - u.h * 0.5f + 6.0f, 0.8f);
   snprintf(sv, sizeof sv, i18n("salvo: %s"), salvo);
   ls = ajTxtC(TXT_V2_18, sv, tw - 120.0f);
-  txt_desenhar_alpha(ls, tx, cy + big.h * 0.5f + 2.0f, 0.5f);
+  txt_desenhar_alpha(ls, tx, cy + big.h * 0.5f + 2.0f, AJ_A_ROTULO);
   if (ajPontEditor) {
     ponteiro_alvo(r.x, r.y, r.w, r.h, ajPontEdNumero, NULL, 0, 0);
     ponteiro_alvo(r.x + r.w - 24.0f - 48.0f, cy - 28.0f, 56.0f, 56.0f, NULL, ajPontEdPasso, 1, 0);
@@ -1045,8 +1045,8 @@ static float triNumeroCartao(float x, float y, float w) {
     if (fw > 0) gfx_cor((GfxRect){ tx + tw * x0, ty, fw > tw ? tw : fw, 8 }, 0.5f, ar, ag, ab, 1);
   } else if (fr > 0) gfx_cor((GfxRect){ tx, ty, tw * (fr > 1 ? 1 : fr), 8 }, 0.5f, ar, ag, ab, 1);
   if (fp >= 0) gfx_cor((GfxRect){ tx + tw * fp - 1.5f, ty - 9.0f, 3, 26 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.6f);
-  snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx, ty + 20.0f, 0.5f);
-  snprintf(t, sizeof t, "%d", o->max); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx + tw - l.w, ty + 20.0f, 0.5f);
+  snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx, ty + 20.0f, AJ_A_ROTULO);
+  snprintf(t, sizeof t, "%d", o->max); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx + tw - l.w, ty + 20.0f, AJ_A_ROTULO);
   return r.h;
 }
 static void triEditorNumero(GfxRect m) {
@@ -1108,13 +1108,13 @@ static void triPaletaBlade(GfxRect m) {
   { const char *b = uxBloco(uxOp);
     if (b[0]) snprintf(kbuf, sizeof kbuf, "%s · %s", i18n(uxCaminho(uxOp)), i18n(b));
     else snprintf(kbuf, sizeof kbuf, "%s", i18n(uxCaminho(uxOp)));
-    ajCaps(TXT_V2_KICK, kbuf, 2.52f, x, y, 0.45f); y += 22.0f;
+    ajCaps(TXT_V2_KICK, kbuf, 2.52f, x, y, AJ_A_DISCRETO); y += 22.0f;
     { TxtLinha t = ajTxtC(TXT_V3_NOME, rotuloOpcao(uxOp), w);
       txt_desenhar(t, x, y); y += t.h + 26.0f; } }
   for (f = 0; f < filas; f++) {
     const int *L = ajReguaFila(uxOp, f, &n);
     snprintf(kbuf, sizeof kbuf, "%s · %s", i18n(KICK[f][0]), i18n(KICK[f][1]));
-    ajCaps(TXT_AJ_CAPS13, kbuf, 1.82f, x, y, 0.45f);
+    ajCaps(TXT_AJ_CAPS13, kbuf, 1.82f, x, y, AJ_A_DISCRETO);
     y += 22.0f;
     { float d = fminf(64.0f, (w - 8.0f * (float)(n - 1)) / (float)(n > 0 ? n : 1)), lx = x;
       aj2BolinhaK = d / 64.0f;
@@ -1169,7 +1169,7 @@ static void triRodape(void) {
   if (layout_desktop_ativo()) {
     snprintf(rota, sizeof rota, "%s · %s", i18n("Ajustes"), i18n(TELA[secIni[secAtual]].titulo));
     TxtLinha t = ajTxt(TXT_G18R, uxAviso[0] ? uxAviso : rota);
-    txt_desenhar_alpha(t, xd - t.w, NV_VTELA_H - 28, .45f);
+    txt_desenhar_alpha(t, xd - t.w, NV_VTELA_H - 28, AJ_A_ROTULO);
     return;
   }
 #endif
@@ -1217,7 +1217,7 @@ static void triRodape(void) {
     txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f);
   } else {
     TxtLinha t = ajTxtC(TXT_V2_24, rota, 760.0f);
-    txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.42f);
+    txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, AJ_A_ROTULO);
   }
 }
 static void triDesenhar(void) {

@@ -382,7 +382,7 @@ static void afMontarDif(void) {
     uxValorTexto(op, uxValorAtual(op), para, sizeof para);
     tfTexto(c, TXT_VOD_22M, i18n(rotuloOpcao(op)), x, yl + 30, fim - x, AF_FG, TF_ESQ);
     w = fminf(tfLargura(TXT_VOD_16M, de), 220);
-    tfTexto(c, TXT_VOD_16M, de, x, yl + 58, w + 1, AF_38, TF_ESQ); x += w + 17;
+    tfTexto(c, TXT_VOD_16M, de, x, yl + 58, w + 1, AF_66, TF_ESQ); x += w + 17;
     tfIcone(c, "aj_arrow-right", x, yl + 58, 14, AF_66); x += 16;
     tfTexto(c, TXT_VOD_16M, para, x, yl + 58, fim - x, AF_FG, TF_ESQ);
   }

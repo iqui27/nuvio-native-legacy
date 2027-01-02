@@ -107,7 +107,7 @@ static void fiMontar(TfCena *c) {
       if (f) { tfLivre(c, acPapelDes, r, 0); tfFoco(c, TFF_BRANCO, r, 14); }
       if (escolha && ic > 0) tfIcone(c, "aj_check", r.x + 28, r.y + ch * 0.5f, 20, AC_FG);
       else if (!escolha) tfIcone(c, on ? "aj_eye" : "aj_eye-off", r.x + 28, r.y + ch * 0.5f, 20, f ? AC_FG : on ? AC_88 : AC_38);
-      tfTexto(c, tfLargura(TXT_G21B, s) > cw - 30 - ic ? TXT_AJ_16B : TXT_G21B, s, r.x + 18 + ic, r.y + ch * 0.5f, cw - 30 - ic, f || on ? AC_FG : AC_38, TF_ESQ);
+      tfTexto(c, tfLargura(TXT_G21B, s) > cw - 30 - ic ? TXT_AJ_16B : TXT_G21B, s, r.x + 18 + ic, r.y + ch * 0.5f, cw - 30 - ic, f || on ? AC_FG : AC_66, TF_ESQ);
       tfAlvo(c, r, fiPont, NULL, i, 1);
     }
     if (ffFoco == 9 && g.grupos[0]) {
