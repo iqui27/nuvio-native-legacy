@@ -1,0 +1,89 @@
+// Ajustes › Esta TV › Equipamentos › Saídas de áudio com o atraso por saída
+// (O29-2): navegação, Zerar atraso e a captura. Ver tests/atraso_saida_shot.sh.
+#include "../src/ajustes.c"
+#include "gfx.h"
+#include "text.h"
+#include "tex_cache.h"
+#include "menu.h"
+#include "atraso_saida_shot.h"
+
+static void quadros(int n) {
+  for (int i = 0; i < n; i++) {
+    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
+    ajustes_atualizar(1.f / 60, SDL_GetTicks());
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, 1920, 1080);
+    glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
+    ajustes_desenhar(SDL_GetTicks());
+    menu_definir_destino(MENU_AJUSTES);
+    menu_desenhar(SDL_GetTicks());
+    SDL_Delay(12);   // o toque do OK anda no relogio
+  }
+}
+
+static void tecla(SDL_Keycode k) {
+  SDL_Event e; memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
+  ajustes_evento(&e);
+  e.type = SDL_KEYUP;   // o OK só age ao soltar (toque da linha)
+  ajustes_evento(&e);
+  quadros(20);
+}
+int main(int argc, char **argv) {
+  const char *dir = argc > 1 ? argv[1] : "/tmp";
+  const char *dados = getenv("NUVIO_DADOS");
+  abrirGl();
+  dados_iniciar(dados);
+  { char caminho[700]; FILE *f;
+    snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dados);
+    f = fopen(caminho, "w"); assert(f); fprintf(f, "idioma 0\n"); fclose(f); }
+  player_dir(dados);
+  ajustes_dir(dados);
+  ajustes_recursos("deploy/app/art");
+  layout_modo_definir(0);
+  ajustes_iniciar();
+  montarTela();
+
+  { const int t[] = { 2, 29, 8 };
+    const char *n[] = { "", "Soundbar da sala", "Fone Bluetooth" };
+    som_lista_definir(t, n, 3, 29); }
+  som_atraso_definir(SOM_SOUNDBAR, 100);
+  som_atraso_definir(SOM_FONE, 150);
+
+  int op = psItemDe(AJ_EQUIPAMENTOS), m = triDono(op);
+  focarSecao(secDoItem[m]);
+  triIlha = TRI_LISTA; triUtil = 0; triPai = paiDoItem[m]; triSubmenu = m;
+  focar(op);
+  psL = 1.0f; psPag = psDoMenu(m);
+  assert(psAtiva() && eqEh(psQuer()));
+  eqGarantir(1);
+  tecla(SDLK_RETURN);
+  assert(eqPag == EQ_PAG_SAIDAS && eqEst.sonda.saidasN == 3);
+  assert(!strcmp(eqEst.sonda.saidas[0].nome, "Soundbar da sala") && eqEst.sonda.saidas[0].ativa);
+  assert(eqSomGrupo[0] == SOM_SOUNDBAR && eqSomGrupo[1] == SOM_TV && eqSomGrupo[2] == SOM_FONE);
+  assert(eqBotoesN() == 4);
+  quadros(90); salvar(dir, "O29-2-ajustes");
+
+  // OK na linha leva a "Zerar atraso" sem trocar a saída escolhida; subir volta nela.
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  assert(eqZona == 1 && eqListaFoco == 2 && eqBotaoFoco == 1);
+  quadros(40); salvar(dir, "O29-2-ajustes-zerar-foco");
+  tecla(SDLK_RETURN);
+  assert(!som_atraso(SOM_FONE) && som_atraso(SOM_SOUNDBAR) == 100);
+  quadros(40); salvar(dir, "O29-2-ajustes-zerado");
+  tecla(SDLK_UP); assert(eqZona == 0 && eqListaFoco == 2);
+
+  // Os outros botões seguem nos seus lugares, com o Zerar no meio.
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  assert(eqBotaoFoco == 3); tecla(SDLK_RETURN); assert(eqPag == EQ_PAG_INICIO);
+
+  // Saída que não dá para classificar: sem atraso e sem botão.
+  { const int t[] = { 11 };
+    const char *n[] = { "USB DAC" };
+    som_lista_definir(t, n, 1, 11); }
+  eqAtualizar(0);
+  tecla(SDLK_RETURN);
+  assert(eqPag == EQ_PAG_SAIDAS && eqBotoesN() == 3 && !eqSomFoco());
+  quadros(40); salvar(dir, "O29-2-ajustes-sem-grupo");
+  puts("atraso_saida_shot_ajustes: ok");
+  return 0;
+}

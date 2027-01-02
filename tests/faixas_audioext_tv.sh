@@ -20,7 +20,7 @@ for variante in webos tpk desktop touch android; do
   ${CC:-cc} $SAN -std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function \
     $defs -ffunction-sections -fdata-sections \
     -Isrc -Itests/audioext_ui_sdk \
-    tests/faixas_audioext_tv.c src/audioext.c src/audioextlista.c src/audioextaddons.c src/audioextep.c \
+    tests/faixas_audioext_tv.c src/audioext.c src/audioextlista.c src/audioextaddons.c src/audioextep.c src/atrasosaida.c \
     $GC -pthread -lm -o "$TMP/test-$variante"
   "$TMP/test-$variante"
 done

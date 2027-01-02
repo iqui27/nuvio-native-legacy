@@ -1,5 +1,6 @@
 // Fio SDL. Só lê o arquivo na primeira faixa identificada de cada perfil.
 // Guarda as últimas 150 combinações título/faixa, sem URLs ou nomes em disco.
+#include "atrasosaida.h"
 #include "dados.h"
 #include <inttypes.h>
 #include <stdlib.h>
@@ -22,10 +23,23 @@ static uint64_t atrasoFaixaAtiva(void) {
   return audioext_tocando() ? 0 : video_audio_atraso_faixa();
 }
 
+// O que vai à TV é o do título somado ao da saída em uso; em cima fica só o do
+// título, que é o que o arquivo por título guarda.
+static int atrasoTitMs;
+static int somGrupo, somMs;   // a saída aplicada e o valor dela
+static int somCanal;          // canal ao vivo: sem atraso, como sempre
+
+static void atrasoAplicar(void) {
+  somGrupo = somCanal ? SOM_DESCONHECIDA : som_grupo_atual();
+  somMs = som_atraso(somGrupo);
+  video_audio_atraso_definir(som_somar(somMs, atrasoTitMs));
+}
+static void atrasoTituloAplicar(int ms) { atrasoTitMs = ms; atrasoAplicar(); }
+
 static void atrasoReiniciar(int mesmoTitulo) {
   int perfil = perfis_ativo();
   if (!mesmoTitulo || perfil != atrasoPerfilSessao) atrasoTemporario = 0;
-  video_audio_atraso_definir(atrasoTemporario);
+  atrasoTituloAplicar(atrasoTemporario);
   atrasoPerfilSessao = perfil;
   atrasoPerfil = -1;
   atrasoChave = 0;
@@ -65,7 +79,7 @@ static void atrasoSincronizar(const char *titulo) {
   if (perfis_ativo() != atrasoPerfilSessao) atrasoReiniciar(0);
   uint64_t faixa = atrasoFaixaAtiva();
   if (!faixa) {
-    if (atrasoChave) video_audio_atraso_definir(atrasoTemporario);
+    if (atrasoChave) atrasoTituloAplicar(atrasoTemporario);
     atrasoChave = 0;
     return;
   }
@@ -75,7 +89,7 @@ static void atrasoSincronizar(const char *titulo) {
   if (perfil != atrasoPerfil) atrasoCarregar(perfil);
   atrasoChave = chave;
   int i = atrasoIndice();
-  video_audio_atraso_definir(i < 0 ? 0 : atrasos[i].ms);
+  atrasoTituloAplicar(i < 0 ? 0 : atrasos[i].ms);
 }
 
 static void atrasoGuardar(const char *titulo, int ms) {
