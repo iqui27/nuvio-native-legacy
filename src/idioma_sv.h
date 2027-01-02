@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Titlar, datum, betyg och taggar. Går den här tv:n sönder finns Dagboken på nästa."),
   T("Títulos, listas e servidores da casa em uma tela.", "Titlar, listor och hemmaservrar på en skärm."),
   T("Títulos, pessoas", "Titlar, personer"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "EN BRA START"),
   T("UM CAMINHO DE VOLTA", "EN VÄG TILLBAKA"),

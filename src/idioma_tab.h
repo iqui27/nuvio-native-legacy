@@ -15952,6 +15952,7 @@
   { "Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Titles, dates, ratings and tags. If this TV breaks, your Diary comes back on the next one." },
   { "Títulos, listas e servidores da casa em uma tela.", "Titles, lists and home servers on one screen." },
   { "Títulos, pessoas", "Titles, people" },
+  { "UI fps", "UI fps" },
   { "UK · United Kingdom", "UK · United Kingdom" },
   { "UM BOM COMEÇO", "A GOOD START" },
   { "UM CAMINHO DE VOLTA", "A CLEAR WAY BACK" },

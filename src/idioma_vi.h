@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Tên phim, ngày, điểm và thẻ. Nếu TV này hỏng, Nhật ký sẽ trở lại trên TV sau."),
   T("Títulos, listas e servidores da casa em uma tela.", "Phim, danh sách và máy chủ tại nhà trên một màn hình."),
   T("Títulos, pessoas", "Tựa phim, người"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "MỘT KHỞI ĐẦU TỐT"),
   T("UM CAMINHO DE VOLTA", "ĐƯỜNG QUAY LẠI"),

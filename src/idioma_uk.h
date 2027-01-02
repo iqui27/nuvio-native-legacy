@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Назви, дати, оцінки й теги. Якщо цей телевізор зламається, Щоденник повернеться на наступному."),
   T("Títulos, listas e servidores da casa em uma tela.", "Назви, списки й домашні сервери на одному екрані."),
   T("Títulos, pessoas", "Назви, люди"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "ХОРОШИЙ ПОЧАТОК"),
   T("UM CAMINHO DE VOLTA", "ШЛЯХ НАЗАД"),

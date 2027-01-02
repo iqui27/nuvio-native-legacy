@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "片名、日期、評分和標籤。這台電視壞了，日記會在下一台上恢復。"),
   T("Títulos, listas e servidores da casa em uma tela.", "影片、清單和家用伺服器，盡在一個畫面。"),
   T("Títulos, pessoas", "片名、人物"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "良好的開端"),
   T("UM CAMINHO DE VOLTA", "返回之路"),

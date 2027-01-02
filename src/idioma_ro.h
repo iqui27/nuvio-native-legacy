@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Titluri, date, note și etichete. Dacă acest televizor se strică, Jurnalul revine pe următorul."),
   T("Títulos, listas e servidores da casa em uma tela.", "Titluri, liste și servere de acasă pe un singur ecran."),
   T("Títulos, pessoas", "Titluri, persoane"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "UN START BUN"),
   T("UM CAMINHO DE VOLTA", "O CALE DE ÎNTOARCERE"),

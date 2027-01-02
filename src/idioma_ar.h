@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "العناوين والتواريخ والتقييمات والوسوم. إذا تعطل هذا التلفاز تعود يومياتك على التالي."),
   T("Títulos, listas e servidores da casa em uma tela.", "العناوين والقوائم وخوادم المنزل في شاشة واحدة."),
   T("Títulos, pessoas", "العناوين، الأشخاص"),
+  T("UI fps", "fps الواجهة"),
   T("UK · United Kingdom", "UK · المملكة المتحدة"),
   T("UM BOM COMEÇO", "بداية جيدة"),
   T("UM CAMINHO DE VOLTA", "طريق للعودة"),

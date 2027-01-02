@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Naslovi, datumi, ocene in oznake. Če se ta TV pokvari, se Dnevnik vrne na naslednji."),
   T("Títulos, listas e servidores da casa em uma tela.", "Naslovi, seznami in domači strežniki na enem zaslonu."),
   T("Títulos, pessoas", "Naslovi, osebe"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "DOBER ZAČETEK"),
   T("UM CAMINHO DE VOLTA", "POT NAZAJ"),

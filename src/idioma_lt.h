@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Pavadinimai, datos, įvertinimai ir žymos. Jei šis televizorius suges, Dienoraštis grįš kitame."),
   T("Títulos, listas e servidores da casa em uma tela.", "Kūriniai, sąrašai ir namų serveriai viename ekrane."),
   T("Títulos, pessoas", "Pavadinimai, žmonės"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "GERA PRADŽIA"),
   T("UM CAMINHO DE VOLTA", "KELIAS ATGAL"),

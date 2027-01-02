@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Judul, tanggal, nilai, dan tag. Jika TV ini rusak, Buku Harian kembali di TV berikutnya."),
   T("Títulos, listas e servidores da casa em uma tela.", "Judul, daftar, dan server rumah di satu layar."),
   T("Títulos, pessoas", "Judul, orang"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "AWAL YANG BAIK"),
   T("UM CAMINHO DE VOLTA", "JALAN KEMBALI"),

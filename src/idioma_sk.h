@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Tituly, dátumy, hodnotenia a štítky. Ak sa táto TV pokazí, Denník sa vráti na ďalšej."),
   T("Títulos, listas e servidores da casa em uma tela.", "Tituly, zoznamy a domáce servery na jednej obrazovke."),
   T("Títulos, pessoas", "Tituly, osoby"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "DOBRÝ ŠTART"),
   T("UM CAMINHO DE VOLTA", "CESTA SPÄŤ"),

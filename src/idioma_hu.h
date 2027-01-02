@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Címek, dátumok, értékelések és címkék. Ha ez a TV elromlik, a Napló a következőn visszatér."),
   T("Títulos, listas e servidores da casa em uma tela.", "Címek, listák és otthoni szerverek egy képernyőn."),
   T("Títulos, pessoas", "Címek, személyek"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "JÓ KEZDÉS"),
   T("UM CAMINHO DE VOLTA", "VISSZAÚT"),

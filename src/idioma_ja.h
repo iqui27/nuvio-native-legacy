@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "タイトル、日付、評価、タグ。このTVが壊れても、次のTVで日記が戻ります。"),
   T("Títulos, listas e servidores da casa em uma tela.", "作品、リスト、自宅のサーバーを1つの画面に。"),
   T("Títulos, pessoas", "作品名、人物"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "良いスタート"),
   T("UM CAMINHO DE VOLTA", "もどる道"),

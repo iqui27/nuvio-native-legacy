@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Τίτλοι, ημερομηνίες, βαθμοί και ετικέτες. Αν χαλάσει αυτή η TV, το Ημερολόγιο επιστρέφει στην επόμενη."),
   T("Títulos, listas e servidores da casa em uma tela.", "Τίτλοι, λίστες και διακομιστές του σπιτιού σε μία οθόνη."),
   T("Títulos, pessoas", "Τίτλοι, άτομα"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "ΚΑΛΗ ΑΡΧΗ"),
   T("UM CAMINHO DE VOLTA", "ΔΡΟΜΟΣ ΕΠΙΣΤΡΟΦΗΣ"),

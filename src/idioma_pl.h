@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Tytuły, daty, oceny i tagi. Jeśli ten telewizor się zepsuje, Dziennik wróci na następnym."),
   T("Títulos, listas e servidores da casa em uma tela.", "Tytuły, listy i domowe serwery na jednym ekranie."),
   T("Títulos, pessoas", "Tytuły, osoby"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "DOBRY POCZĄTEK"),
   T("UM CAMINHO DE VOLTA", "DROGA POWROTNA"),

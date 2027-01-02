@@ -15952,6 +15952,7 @@
   T("Títulos, datas, notas e tags. Se esta TV quebrar, seu Diário volta na próxima.", "Başlıklar, tarihler, puanlar ve etiketler. Bu TV bozulursa Günlüğün yenisinde geri gelir."),
   T("Títulos, listas e servidores da casa em uma tela.", "Yapımlar, listeler ve ev sunucuları tek ekranda."),
   T("Títulos, pessoas", "Başlıklar, kişiler"),
+  T("UI fps", "UI fps"),
   T("UK · United Kingdom", "UK · United Kingdom"),
   T("UM BOM COMEÇO", "İYİ BİR BAŞLANGIÇ"),
   T("UM CAMINHO DE VOLTA", "GERİ DÖNÜŞ YOLU"),
