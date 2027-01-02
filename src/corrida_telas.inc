@@ -53,10 +53,13 @@ static void cbCorPilulaAmigo(const AmigosTitulo *am, float a) {
 }
 
 // ---- Progresso ---------------------------------------------------------------
-typedef struct { int temp, n, vistos, min, minVisto, parcial; } CrLinha;
+// `fora` and `foraMin`: of `n` and `min`, what has not aired (cbProgFora).
+typedef struct { int temp, n, vistos, min, minVisto, parcial, fora, foraMin; } CrLinha;
 static int cbCorLinhas(CrLinha *l, int max, int *atualT) {
   const CatItem *ci = cat_item(idx);
   int i, k, q = 0, n = cat_n_episodios(idx);
+  long long agora = (long long)time(NULL) * 1000LL;
+  const CatEp *futuro = cbProgFuturo(agora);
   *atualT = 0;
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
@@ -67,11 +70,26 @@ static int cbCorLinhas(CrLinha *l, int max, int *atualT) {
     m = minutosDe(e->duracao);
     pct = cbEpPct(e);
     l[k].n++; l[k].min += m;
+    if (cbProgFora(e, futuro, agora)) { l[k].fora++; l[k].foraMin += m; }
     if (cbEpVisto(e)) { l[k].vistos++; l[k].minVisto += m; }
     else if (pct > 0) { l[k].minVisto += m * pct / 100; l[k].parcial = pct; }
     if (ci && ci->temporada == e->temporada && ci->episodio == e->episodio) *atualT = k;
   }
   return q;
+}
+// The whole show, from its seasons: only what counts (without `fora`).
+static CrLinha cbCorSoma(const CrLinha *l, int nl) {
+  CrLinha s = {0};
+  for (int k = 0; k < nl; k++) {
+    s.n += l[k].n - l[k].fora; s.min += l[k].min - l[k].foraMin;
+    s.vistos += l[k].vistos; s.minVisto += l[k].minVisto;
+    if (l[k].parcial) s.parcial = l[k].parcial;
+  }
+  return s;
+}
+static int cbCorPct(const CrLinha *s) {
+  int falta = s->n - s->vistos, comecou = s->vistos > 0 || s->parcial > 0;
+  return s->min > 0 ? cbProgPct(s->minVisto, s->min, falta, comecou) : cbProgPct(s->vistos, s->n, falta, comecou);
 }
 static void cbCorHoras(int min, char *dst, size_t n) {
   if (min >= 60) snprintf(dst, n, "%d h %02d", min / 60, min % 60);
@@ -85,6 +103,7 @@ static void cbCorProg(float a) {
   AmigosTitulo am;
   int temAm, sel, i, k, botoes = cbZona == CR_BOTOES, falta = 0, nl = 0, atualT = 0, neps = 0, nvis = 0, total = 0, visto = 0;
   float ar, ag, ab, frac;
+  CrLinha soma = {0};
   char l[220], d1[32], num[16];
   if (!ci || crN < 1) return;
   memset(&am, 0, sizeof am);
@@ -97,7 +116,8 @@ static void cbCorProg(float a) {
 
   if (crSerie) {
     nl = cbCorLinhas(ln, CAT_TEMP_MAX, &atualT);
-    for (k = 0; k < nl; k++) { total += ln[k].min; visto += ln[k].minVisto; neps += ln[k].n; nvis += ln[k].vistos; }
+    soma = cbCorSoma(ln, nl);
+    total = soma.min; visto = soma.minVisto; neps = soma.n; nvis = soma.vistos;
     falta = total - visto;
     frac = total > 0 ? (float)visto / (float)total : neps ? (float)nvis / (float)neps : 0.0f;
   } else {
@@ -136,7 +156,7 @@ static void cbCorProg(float a) {
     float x = CR_XE(152.0f);
     x += bt(x, 616.0f + dH, BT_ACAO, "aj_play", r0, NULL, 0, NULL, foco_vivo(&donoB, 0, botoes && cbCorBot == 0), BT_PAGINA, a) + 12.0f;
     bt(x, 616.0f + dH, BT_ACAO, NULL, r1, NULL, 0, NULL, foco_vivo(&donoB, 1, botoes && cbCorBot == 1), BT_PAGINA, a); }
-  snprintf(num, sizeof num, "%d%%", (int)(frac * 100.0f + 0.5f));
+  snprintf(num, sizeof num, "%d%%", crSerie ? cbCorPct(&soma) : (int)(frac * 100.0f + 0.5f));
   cbCorAnel(CR_XD(1688.0f), 584.0f + dH, frac, num, i18n("visto"), a);
   if (!crSerie || total > 0) {
     time_t fim = time(NULL) + (time_t)falta * 60;

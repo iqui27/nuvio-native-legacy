@@ -171,6 +171,36 @@ static int cbAtivo(void) {
 }
 static int cbSecao(void) { return cbAt > 0 && cbAt <= cbN ? cbLista[cbAt] : -1; }
 
+// Has the person watched any episode of this show, by the app's own marks? They
+// come from every source (Simkl, the Nuvio account, this device), while
+// extras_progresso_serie only has an answer after Trakt's. Counted like the
+// section itself (cbProgDados): episodes of the list, without the specials.
+// Asked on every frame, so it is looked up again only when something changed.
+static int cbEpVisto(const CatEp *e);
+static int cbAlgumVisto(void) {
+  static char rId[64];
+  static unsigned rCat, rEps, rVisto, rCiclo;
+  static int rIdx = -1, sim;
+  const CatItem *ci = cat_item(idx);
+  unsigned c = cat_revisao(), e = cat_versao_episodios(), v = vistoep_revisao();
+  int i, n, mesma = rCiclo == ciclo && rId[0] && idbase_mesmo(rId, idxImdb);
+  // The catalog is replaced by another thread, also while this page is being
+  // drawn: until revalidarIdx runs, another title, or none, is in this place.
+  if (!ci || !idxImdb[0] || !idbase_mesmo(ci->imdb, idxImdb)) return mesma && sim;
+  if (mesma && rIdx == idx && rCat == c && rEps == e && rVisto == v) return sim;
+  n = cat_n_episodios(idx);
+  // Continue watching rebuilt with the page open leaves the show without its
+  // episodes for some frames: the answer stays, and so does who is on the section.
+  if (mesma && n < 1) return sim;
+  idbase_copiar(ci->imdb, rId, sizeof rId);
+  rIdx = idx; rCiclo = ciclo; rCat = c; rEps = e; rVisto = v; sim = 0;
+  if (!vistoep_contar(ci->imdb)) return 0;
+  for (i = 0; i < n && !sim; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    sim = ep && ep->temporada > 0 && cbEpVisto(ep);
+  }
+  return sim;
+}
 // Quais secoes tem dado. Pular as vazias e regra do contrato de navegacao.
 static int cbTem(int s) {
   const CatItem *ci = cat_item(idx);
@@ -184,7 +214,7 @@ static int cbTem(int s) {
       if (ehSerie()) {
         int v = 0, t = 0;
         extras_progresso_serie(&v, &t);
-        return (t > 0 && v > 0) || (ci->progresso > 0 && ci->temporada > 0);
+        return (t > 0 && v > 0) || (ci->progresso > 0 && ci->temporada > 0) || cbAlgumVisto();
       }
       return ci->progresso > 0;
     }
@@ -1604,18 +1634,64 @@ static float cbFilaPasso(float *pos, float *v, int foco) {
 #define CB_PR_REGUA_Y  CB_Y(948.0f)
 #define CB_PR_VAO      6.0f
 #define CB_PR_VAO_TEMP 23.0f
-#define CB_PR_MAX      400
+#define CB_PR_MIN      2.0f       // an episode narrower than this does not fit the bar
+#define CB_PR_FOCO_MIN 8.0f
+#define CB_PR_VIZ      12        // neighbours of the one in focus that may still be going down
+#define CB_PR_MAX      CAT_EP_MAX // no show is cut: one with 1100 episodes was at 100% by its first 400
 typedef struct {
   int n, min[CB_PR_MAX], visto[CB_PR_MAX], temp[CB_PR_MAX], abs[CB_PR_MAX];
+  int junto;   // bar without gaps between episodes (cbProgX)
   int total, vistoMin, faltaEp, atual, atualPct;
 } CbProg;
+// Not aired yet, by the rule of Play's episode (proximoDosVistosContar): the date
+// of the episode itself. One without a date has aired, unless one still to air
+// (`futuro`, the first of them after the last one watched) comes before it. Never
+// by extras_agenda_*: TMDB keeps some anime as one long season, and its next
+// episode would take away the seasons this list has.
+static int cbProgNaoEstreou(const CatEp *e, const CatEp *futuro, long long agora) {
+  long long estreia = prox_episodio_data_ms(e);
+  return estreia == PROX_SEM_DATA ? futuro && epAntes(futuro, e) : estreia > agora;
+}
+static const CatEp *cbProgFuturo(long long agora) {
+  const CatEp *futuro = NULL, *ultimo = NULL;
+  int i, n = cat_n_episodios(idx);
+  // From the end: the order is asked first, so few marks are looked up.
+  for (i = n - 1; i >= 0; i--) {
+    const CatEp *e = cat_episodio(idx, i);
+    if (e && e->temporada > 0 && (!ultimo || epAntes(ultimo, e)) && cbEpVisto(e)) ultimo = e;
+  }
+  for (i = 0; i < n; i++) {
+    const CatEp *e = cat_episodio(idx, i);
+    long long estreia = e && e->temporada > 0 ? prox_episodio_data_ms(e) : PROX_SEM_DATA;
+    // Watched past it, its date is wrong or says nothing about the next ones.
+    if (estreia == PROX_SEM_DATA || estreia <= agora || (ultimo && !epAntes(ultimo, e))) continue;
+    if (!futuro || epAntes(e, futuro)) futuro = e;
+  }
+  return futuro;
+}
+// Out of the count. Not aired yet: nothing to watch there, and who is up to date
+// is at 100%. Watched or started, it counts all the same: the date may be wrong.
+static int cbProgFora(const CatEp *e, const CatEp *futuro, long long agora) {
+  return cbProgNaoEstreou(e, futuro, agora) && !cbEpVisto(e) && cbEpPct(e) <= 0;
+}
+// 100% is for who has nothing left, and 0% for who has not started: with hundreds
+// of episodes the rounding alone gave them to others. `comecou`: an episode was
+// watched or stopped halfway, maybe before its first whole minute.
+static int cbProgPct(int visto, int total, int faltaEp, int comecou) {
+  int pct = total > 0 ? (visto * 100 + total / 2) / total : 0;
+  if (faltaEp > 0 && pct > 99) return 99;
+  return comecou && pct < 1 ? 1 : pct;
+}
 static void cbProgDados(CbProg *p) {
   int i, n = cat_n_episodios(idx), soma = 0, conhecidos = 0, media;
+  long long agora = (long long)time(NULL) * 1000LL;
+  const CatEp *futuro = cbProgFuturo(agora);
   memset(p, 0, sizeof *p);
   p->atual = -1;
   for (i = 0; i < n && p->n < CB_PR_MAX; i++) {
     const CatEp *e = cat_episodio(idx, i);
     if (!e || e->temporada <= 0) continue;   // especiais fora da conta
+    if (cbProgFora(e, futuro, agora)) continue;
     p->abs[p->n] = i;
     p->temp[p->n] = e->temporada;
     p->min[p->n] = minutosDe(e->duracao);
@@ -1635,19 +1711,26 @@ static void cbProgDados(CbProg *p) {
   if (p->atual < 0)   // sem ponto salvo: o proximo a ver
     for (i = 0; i < p->n; i++) if (!p->visto[i]) { p->atual = i; break; }
 }
+static int cbProgPctSerie(const CbProg *p) {
+  return cbProgPct(p->vistoMin, p->total, p->faltaEp, p->vistoMin > 0 || p->atualPct > 0);
+}
 // x da regua onde a pessoa esta (o marcador e a divisa).
-static float cbProgX(const CbProg *p, float *segX, float *segW) {
-  float escala, x = CB_XE(120.0f), mx = CB_XD(1800.0f);
+static float cbProgX(CbProg *p, float *segX, float *segW) {
+  float escala, x = CB_XE(120.0f), mx = CB_XD(1800.0f), vao = CB_PR_VAO, vaoTemp = CB_PR_VAO_TEMP;
   int i, trocas = 0;
   // CB-04 (20/12): 6 entre episodios e 23 entre temporadas (T1 E9 acaba em 888,
   // T2 E1 comeca em 911, sob o rotulo "Temporada 2").
   for (i = 1; i < p->n; i++) trocas += p->temp[i] != p->temp[i - 1];
-  escala = p->total > 0 ? (CB_LARG - CB_PR_VAO * (float)(p->n - 1 - trocas) - CB_PR_VAO_TEMP * (float)trocas) /
+  // Hundreds of episodes: the gaps alone are wider than the bar. Only the seasons
+  // keep one, and the episodes between them are drawn as blocks (cbPrBlocos).
+  p->junto = CB_LARG - vao * (float)(p->n - 1 - trocas) - vaoTemp * (float)trocas < CB_PR_MIN * (float)p->n;
+  if (p->junto) { vao = 0.0f; vaoTemp = trocas ? fminf(CB_PR_VAO, CB_LARG * 0.25f / (float)trocas) : 0.0f; }
+  escala = p->total > 0 ? (CB_LARG - vao * (float)(p->n - 1 - trocas) - vaoTemp * (float)trocas) /
                           (float)p->total : 0.0f;
   for (i = 0; i < p->n; i++) {
-    if (i && p->temp[i] != p->temp[i - 1]) x += CB_PR_VAO_TEMP - CB_PR_VAO;
+    if (i && p->temp[i] != p->temp[i - 1]) x += vaoTemp - vao;
     segX[i] = x; segW[i] = (float)p->min[i] * escala;
-    x += segW[i] + CB_PR_VAO;
+    x += segW[i] + vao;
   }
   if (p->atual >= 0) mx = segX[p->atual] + segW[p->atual] * (float)p->atualPct / 100.0f;
   return mx;
@@ -1731,13 +1814,43 @@ static void cbProgFilme(float a) {
     gfx_cor(tr, 0.5f, 1, 1, 1, 0.3f * a); tr.w = mx - CB_XE(120.0f);
     gfx_cor(tr, 0.5f, m->cima[0], m->cima[1], m->cima[2], a); cbPrMarcador(mx, a); }
 }
+// The bar of a show that does not fit one piece per episode: one block for the
+// neighbours in the same state.
+static void cbPrBlocos(const CbProg *p, const float *segX, const float *segW, float a) {
+  int i, ini = 0;
+  for (i = 0; i < p->n; i++) {
+    int v = p->visto[i] && i != p->atual;
+    if (i + 1 < p->n && p->temp[i + 1] == p->temp[i] && (p->visto[i + 1] && i + 1 != p->atual) == v) continue;
+    gfx_cor((GfxRect){ segX[ini], CB_PR_REGUA_Y, segX[i] + segW[i] - segX[ini], 8.0f }, 0.5f, 1, 1, 1, a * (v ? 0.95f : 0.3f));
+    ini = i + 1;
+  }
+}
+// The episode in focus (`foco`, or the one that had it, still going down) over
+// those blocks and over the marker, which would hide the ones next to it.
+static void cbPrBlocoFoco(const CbProg *p, const float *segX, const float *segW, int foco, const void *dono, float a) {
+  const Acetinado *m = cbAcet();
+  int i;
+  for (i = foco - CB_PR_VIZ < 0 ? 0 : foco - CB_PR_VIZ; i < p->n && i <= foco + CB_PR_VIZ; i++) {
+    float fo = foco_vivo(dono, i, i == cbPrFoco), w = fmaxf(segW[i], CB_PR_FOCO_MIN), h = 8.0f + 20.0f * fo;
+    if (fo <= 0.002f) continue;
+    gfx_cor((GfxRect){ anim_clamp(segX[i] + (segW[i] - w) * 0.5f, CB_XE(120.0f), CB_XD(1800.0f) - w),
+                       CB_PR_REGUA_Y + 4.0f - h * 0.5f, w, h }, 0.5f * fminf(1.0f, w / h), m->cima[0], m->cima[1], m->cima[2], a * fo);
+  }
+}
+// "One a night" is written on the right, under the bar: the names of the seasons
+// stop before it, and go to the end of the bar when it is not there.
+static int cbPrUmPorNoite(const CbProg *p) { return p->faltaEp > 1 && p->faltaEp <= 31; }
+static float cbPrNomesAte(const CbProg *p) { return cbPrUmPorNoite(p) ? CB_XD(1240.0f) : CB_XD(1800.0f); }
 static CbProg cbPrD;
 static int cbPrTecla(SDL_Keycode k, int ok) {
   if (!ehSerie()) { if (ok == 2) { pedReproduzir = 1; pedReproduzirExterno = 0; } return ok ? 1 : 0; }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
-    int d = k == SDLK_RIGHT ? 1 : -1, cur = cbPrFoco < 0 ? cbPrD.atual : cbPrFoco;
-    if (cbPrD.n < 1 || cur + d < 0 || cur + d >= cbPrD.n) return 0;
-    cbPrFoco = cur + d == cbPrD.atual ? -1 : cur + d;
+    // At rest the place is the episode to watch or, with none left, the end of the
+    // bar, where the marker is: back from there is the last episode.
+    int d = k == SDLK_RIGHT ? 1 : -1, repouso = cbPrD.atual < 0 ? cbPrD.n : cbPrD.atual;
+    int novo = (cbPrFoco < 0 ? repouso : cbPrFoco) + d;
+    if (cbPrD.n < 1 || novo < 0 || (novo >= cbPrD.n && novo != repouso)) return 0;
+    cbPrFoco = novo == repouso ? -1 : novo;
     return 1;
   }
   if (ok == 2) {
@@ -1760,7 +1873,7 @@ static void cbProgresso(float a) {
   if (p->n < 1) return;
   if (cbPrFoco >= p->n) cbPrFoco = -1;
   mx = cbProgX(p, segX, segW);
-  pct = p->total > 0 ? (p->vistoMin * 100 + p->total / 2) / p->total : 0;
+  pct = cbProgPctSerie(p);
   cbPrRegua = anim_politica_reduzida ? (cbPrFoco >= 0) : anim_mola2(&cbPrReguaV, cbPrRegua, cbPrFoco >= 0 ? 1.0f : 0.0f, cbDt, 15.0f);
   if (cbPrFoco >= 0) ult = cbPrFoco;
   k = anim_clamp(cbPrRegua, 0.0f, 1.0f); aR = a * anim_clamp(1.0f - 2.0f * k, 0, 1); aF = a * anim_clamp(2.0f * k - 1.0f, 0, 1);
@@ -1793,7 +1906,7 @@ static void cbProgresso(float a) {
       snprintf(l + strlen(l), sizeof l - strlen(l), "  \xc2\xb7  %s", t2);
       cbDireita(TXT_CB_24M, l, NV_C_GLASS_FG_88, CB_Y(836.0f), aR);
     }
-    if (p->faltaEp > 1 && p->faltaEp <= 31) { snprintf(l, sizeof l, i18n("um por noite, você termina em %d dias"), p->faltaEp); cbDireita(TXT_CB_22M, l, NV_C_GLASS_FG_66, CB_Y(974.0f), aR); }
+    if (cbPrUmPorNoite(p)) { snprintf(l, sizeof l, i18n("um por noite, você termina em %d dias"), p->faltaEp); cbDireita(TXT_CB_22M, l, NV_C_GLASS_FG_66, CB_Y(974.0f), aR); }
   }
   // Na regua: o quadro do episodio sobe do segmento dele, com o que fica depois.
   if (aF > 0.002f && ult >= 0 && ult < p->n) {
@@ -1826,17 +1939,22 @@ static void cbProgresso(float a) {
   { float fimRot = 0.0f;
     static char dono;
     for (i = 0; i < p->n; i++) {
-      float fo = foco_vivo(&dono, i, i == cbPrFoco);
-      GfxRect sg = { segX[i], CB_PR_REGUA_Y - 6.0f * fo, segW[i], 8.0f + 12.0f * fo };
+      float fo;
+      GfxRect sg;
       if (i == 0 || p->temp[i] != p->temp[i - 1]) {
         snprintf(l, sizeof l, i18n("Temporada %d"), p->temp[i]);
-        if (segX[i] >= fimRot + 24.0f && segX[i] + cbTextoLarg(TXT_CB_22M, l) < CB_XD(1240.0f))
+        if (segX[i] >= fimRot + 24.0f && segX[i] + cbTextoLarg(TXT_CB_22M, l) < cbPrNomesAte(p))
           fimRot = segX[i] + cbTexto(TXT_CB_22M, l, p->atual >= 0 && p->temp[i] == p->temp[p->atual] ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, segX[i], CB_Y(974.0f), a);
       }
+      if (p->junto) continue;
+      fo = foco_vivo(&dono, i, i == cbPrFoco);
+      sg = (GfxRect){ segX[i], CB_PR_REGUA_Y - 6.0f * fo, segW[i], 8.0f + 12.0f * fo };
       gfx_cor(sg, 0.5f, 1, 1, 1, a * (p->visto[i] && i != p->atual ? 0.95f : anim_mistura(0.3f, 1.0f, fo)));
       if (i == p->atual && fo < 1.0f) { sg.w *= (float)p->atualPct / 100.0f; if (sg.w > 1.0f) gfx_cor(sg, 0.5f, m->cima[0], m->cima[1], m->cima[2], a * (1.0f - fo)); }
     }
-    cbPrMarcador(mx, a); }
+    if (p->junto) cbPrBlocos(p, segX, segW, a);
+    cbPrMarcador(mx, a);
+    if (p->junto) cbPrBlocoFoco(p, segX, segW, ult < 0 ? p->atual : ult, &dono, a); }
 }
 
 
