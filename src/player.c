@@ -569,6 +569,10 @@ static int   barraFoco = 0;
 static int   visivel = 0;          // alvo dos controles (1 = em pe)
 static int   recolhidosPorVoltar;  // um novo toque ja pode sair durante a animacao
 static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
+// Quanto uma folha do canal (lista, recentes, jogo) cobre os controles: eles
+// saem num fade, e voltam do mesmo jeito quando ela fecha (aberta pelo botao
+// dos controles, eles continuam pedidos por baixo).
+static float folhaCobre;
 // O guia rapido aberto por cima dos controles: o escurecimento do rodape fica
 // enquanto a faixa chega (sem isto o rodape clareava por um instante).
 static float veuDoGuia;
@@ -11184,6 +11188,10 @@ void player_atualizar(float dt, Uint32 agora) {
     anim = soBarra || red ? passoCurvaAnim(&soBarraCurva, anim, osdAlvo, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red)
                : anim_mola(anim, osdAlvo ? 1.0f : 0.0f, dt,
                            osdAlvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
+  { // Trocou de canal pela folha: os controles saem cobertos, sem voltar um instante.
+    float alvo = ehCanal() && (canallista_aberta() || (!visivel && folhaCobre > 0.0f)) ? 1.0f : 0.0f;
+    folhaCobre = playerAnimReduzida() ? alvo : anim_mola(folhaCobre, alvo, dt, NV_MOLA_FOCO);
+    if (folhaCobre < 0.004f || (!visivel && anim <= 0.004f)) folhaCobre = 0.0f; }
   // ABRINDO A FONTE, SO A ILHA (dono, 03/10: "quando clicar para ver o filme
   // so mostrar o componente de carregando sem mostrar o player; agora o player
   // fica sempre visivel"). player_abrir pede os controles (visivel = 1) e o
@@ -14246,6 +14254,7 @@ void player_desenhar(Uint32 agora) {
       if (opCob > cob) cob = opCob;
     }
     if (central_aberta()) cob = 1.0f;
+    if (folhaCobre > cob) cob = folhaCobre;
     cob = anim_clamp(cob, 0.0f, 1.0f);
     // Atras de P4a/P4c/Fontes/P1b o OSD zera POR INTEIRO: nada do rodape (barra,
     // tempo, botoes) vaza como fantasma por baixo da folha.
@@ -14298,9 +14307,18 @@ void player_desenhar(Uint32 agora) {
     aovivo_troca_fechar(entrada);
     if (canallista_aberta()) {   // a lista no lugar do OSD; a hora fica
       desenharLegendaExterna();
-      plrilha_relogio(1.0f, -1.0);
+      // Os controles que a folha cobriu saem no fade dela (folhaCobre), sem corte.
+      if (a > 0.005f && !erroFonte && !avZapSalto()) {
+        static AoVivoOsd s;
+        avMontarOsd(&s); s.saindo = 1;
+        aovivo_osd_desenhar(&s, a);
+      }
+      { float v = canallista_lista_saida(); plrilha_relogio(v > 0.0f ? v : 1.0f, -1.0); }
       return;
     }
+    // Saindo, a lista leva a hora junto, em vez de ela sumir num corte. Com os
+    // controles voltando ela fica cheia (senao a capsula apagava e acendia).
+    { float sai = canallista_lista_saida(); if (sai > 0.01f) plrilha_relogio(visivel ? 1.0f : sai, -1.0); }
     if (veuDoGuia > a && !erroFonte) {
       // So a diferenca para o veu que o proprio OSD ainda desenha.
       float v = anim_clamp((veuDoGuia - a) / (1.0f - 0.85f * a), 0.0f, 1.0f);

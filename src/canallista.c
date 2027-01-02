@@ -82,19 +82,66 @@ static Uint32 faixaDesde, faixaPronta; static float faixaA; static int faixaOn;
 // resposta de um pedido antigo e descartada pelo numero.
 #define PIN_CONFIRMAR 13
 static char pin[5]; static int pinFoco, pinHoras = 1, pinErro; static float pinA;
+// Onde a folha e o PIN estavam quando comecaram a sair (folhaCurva).
+static float saiDe = 1.0f, pinDe = 1.0f;
+// O relogio ja estava na tela quando a folha abriu (botao dos controles): a
+// capsula continua nela, sem piscar. cabHoraCheia: a hora do cabecalho nao apaga.
+static int capsulaEstava, cabHoraCheia;
+// A capsula de onde a folha nasceu: a largura dela e o "Termina as", que apaga
+// no lugar; a folha volta para essa caixa quando os controles voltam.
+static float capsulaW = REL_W;
+static char capsulaFim[64];
+// Reaberta no meio da saida: a saida e refeita ao contrario, da pose em que
+// estava ate a pose em que a saida comecou, e a abertura segue dali
+// (MOVIMENTO 6). Antes a folha voltava do zero, num salto.
+static int voltando;
+// Fechada no meio da abertura, a saida e curta mas nunca menor que ~140 ms: em
+// 60 ms a caixa perdia um terco do tamanho num quadro (MOVIMENTO 7).
+static float msSaida(float de) { return fmaxf(200.0f, 140.0f / fmaxf(de, 0.05f)); }
 static SDL_atomic_t pinResposta;   // pedido * 4 + (0 errado, 1 certo, 2 sem conexao)
 static int pinPedido, pinEspera;
 typedef struct { int pedido, perfil; char pin[5]; } PinTarefa;
 static const char *aviso, *avisoForte, *avisoIcone; static char avisoTxt[260]; static float avisoA;
 
 int canallista_aberta(void) { return modo != M_NADA; }
+// A opacidade parte de 1 (a hora esta cheia com a lista aberta), tambem quando
+// a saida comeca no meio da abertura.
+float canallista_lista_saida(void) {
+  if (!((!modo && saiModo == M_LISTA) || (voltando && modo == M_LISTA))) return 0.0f;
+  return saiDe > 0.01f ? anim_clamp(vis / saiDe, 0.0f, 1.0f) : 0.0f;
+}
+static int deCapsula(void) { return modo && capsulaEstava && !voltando; }
+// Fechando com os controles voltando (a folha veio deles): ela recolhe ate a
+// capsula, que segue dali, em vez de apagar e a ilha renascer do zero.
+static int paraCapsula(void) { return !modo && player_controles_visiveis(); }
+static GfxRect capsulaCaixa(void) {
+  float w = capsulaEstava ? capsulaW : REL_W;
+  return (GfxRect){ 1872.0f + CL_DX - w, REL_TOPO, w, REL_H };
+}
+// Folha da direita: da capsula (largura e topo dela) ate 640 x `alto`, presa no alto.
+static GfxRect folhaDireita(float g, float alto) {
+  GfxRect c = capsulaCaixa();
+  float y0 = capsulaEstava || paraCapsula() ? c.y : 31.0f, w = anim_mistura(c.w, 640.0f, g);
+  return (GfxRect){ 1872.0f + CL_DX - w, anim_mistura(y0, 31.0f, g), w, anim_mistura(REL_H, alto, g) };
+}
 
 static const char *idNoAr(void) { return guia_canal_grupo_id(player_id_canal()); }
 static void prazoEmMs(int p, Uint32 ms) { prazo = p; prazoEm = SDL_GetTicks() + ms; }
 static void avisar(const char *icone, const char *forte) { aviso = avisoTxt; avisoIcone = icone; avisoForte = forte; }
 static void modoIr(int m) {
-  if (m == M_NADA && modo) saiModo = modo;
-  if (m && !modo) { vis = 0.0f; saiModo = 0; pinA = 0.0f; }
+  if (m == M_NADA && modo) { saiModo = modo; if (!voltando) saiDe = vis; voltando = 0; }
+  if (m && !modo) {
+    voltando = m == saiModo && vis > 0.004f && saiDe > 0.01f;
+    if (!voltando) {
+      GfxRect cr;
+      vis = 0.0f; capsulaEstava = plrilha_relogio_no_ar(); capsulaW = REL_W; capsulaFim[0] = 0;
+      if (capsulaEstava && plrilha_rect(&cr) && cr.h < 80.0f && cr.w > REL_W + 1.0f) {
+        capsulaW = fminf(cr.w, 640.0f);
+        plrilha_fim_capsula(capsulaFim, sizeof capsulaFim);
+      }
+    }
+    saiModo = 0; pinA = 0.0f;
+  }
   modo = m;
   memset(&okGesto, 0, sizeof okGesto);
 }
@@ -620,28 +667,31 @@ static void vistoPasso(Uint32 agora) {
 void canallista_passo(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   if (modo == M_ATALHOS || saiModo == M_ATALHOS) {   // vale tambem sobre o Guia
-    vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : 200.0f);
+    vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : msSaida(saiDe));
+    if (voltando && vis >= saiDe) voltando = 0;
     if (!modo && vis <= 0.0f) saiModo = 0;
     return;
   }
   if (!player_aberto() || !player_id_canal()[0] || player_mini_ativo()) {
     faixaOn = 0; faixaA = 0.0f;
     if (modo) canallista_fechar();
-    vis = 0.0f; saiModo = 0; vistoId[0] = 0; vistoFeito = 0;
+    vis = 0.0f; saiModo = 0; voltando = 0; vistoId[0] = 0; vistoFeito = 0;
     return;
   }
   vistoPasso(agora);
   jgPasso(agora); jgGolPasso(dt, agora);
   faixaPasso(dt, agora);
   // Entra em 280 ms e sai em 200 (T22).
-  vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : 200.0f);
+  vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : msSaida(saiDe));
+  if (voltando && vis >= saiDe) voltando = 0;
   jgPassoFolha(dt);
-  if (modo != M_PIN && pinA > 0.0f) pinA = red ? 0.0f : anim_rampa(pinA, 0.0f, dt, 200.0f);
+  if (modo != M_PIN && pinA > 0.0f) pinA = red ? 0.0f : anim_rampa(pinA, 0.0f, dt, msSaida(pinDe));
   if (!modo) { if (vis <= 0.0f) saiModo = 0; return; }
   if (!revisar()) { canallista_fechar(); return; }
   if (okGesto.tecla && !okGesto.feito && aovivo_gesto_passo(&okGesto, agora) == AV_G_SEGURO) okSegurado();
   if (modo == M_PIN) {
     pinA = red ? 1.0f : anim_rampa(pinA, 1.0f, dt, 280.0f);
+    pinDe = pinA;   // de onde a folha do PIN sai, qualquer que seja o caminho
     pinPasso();
     return;
   }
@@ -917,11 +967,22 @@ static void quando(char *b, size_t n, time_t t) {
 // quadros, e a tecla precisa responder ja (MOVIMENTO 7): o texto comeca a sair
 // no primeiro quadro, a caixa encolhe depois, e o que so apaga sai depressa.
 static int folhaSaindo;
-static float folhaCurva(float a) { return folhaSaindo ? a * a : anim_saida(a); }
+static float folhaDe = 1.0f;   // a abertura no instante em que a saida comecou
+// Quanto falta da saida, de 1 (comecando) a 0. Fechada no meio da abertura, ela
+// parte da pose em que estava, sem salto (MOVIMENTO 6).
+static float folhaResta(float a) { return folhaDe > 0.01f ? anim_clamp(a / folhaDe, 0.0f, 1.0f) : 0.0f; }
+static float folhaCurva(float a) {
+  if (!folhaSaindo) return anim_saida(a);
+  float k = folhaResta(a);
+  return anim_saida(folhaDe) * k * k;
+}
 static float folhaEntra(float a) {
-  // Saindo, o conteudo encolhe com a folha (folhaEscalar) e apaga junto com o
-  // recolhimento: a caixa nao anda vazia.
-  if (folhaSaindo) return anim_clamp((anim_saida(a) - 0.25f) / 0.7f, 0.0f, 1.0f);
+  // Saindo, o conteudo encolhe com a folha (folhaEscalar) e apaga em ~80 ms,
+  // antes de a caixa ficar pequena: nada de texto miudo e ilegivel viajando.
+  if (folhaSaindo) {
+    float k = folhaResta(a);
+    return anim_clamp((folhaDe - 0.4f) / 0.4f, 0.0f, 1.0f) * anim_clamp((k * k - 0.4f) / 0.5f, 0.0f, 1.0f);
+  }
   return anim_clamp((a - 0.4f) / 0.4f, 0.0f, 1.0f);
 }
 // O conteudo cresce e encolhe junto com a folha, preso no alto e a direita,
@@ -939,11 +1000,15 @@ static float folhaHora(float a) {
   plrilha_hora_atual(h, sizeof h);
   gfx_sem_transformar();
   x = rel_desenhar(1872.0f + CL_DX - REL_PAD, REL_YC, h, a);
+  // Nascendo da capsula, o "Termina as" dela apaga em ~80 ms; voltando para
+  // ela, acende no fim do recolhimento (a ilha ja entra com ele).
+  if (deCapsula() && vis < 0.3f) plrilha_fim_desenhar(capsulaFim, x, REL_YC, 1.0f - vis / 0.3f);
+  else if (capsulaEstava && paraCapsula() && vis < 0.4f) plrilha_fim_desenhar(capsulaFim, x, REL_YC, 1.0f - vis / 0.4f);
   gfx_transforma_por(t);
   return x;
 }
 static void cabecalhoDir(const char *titulo, float a, float k) {
-  float x = folhaHora(a), dx = CL_DX;
+  float x = folhaHora(cabHoraCheia ? 1.0f : a), dx = CL_DX;
   tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a * k);   // a hora fica: e a capsula
   gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a * k);
 }
@@ -1031,7 +1096,7 @@ static void direitaDesenhar(int m, float a) {
   static int modoAqui, modoAntes;
   static float altura, troca = 1000.0f;
   static unsigned visto;
-  float e = anim_saida(a), h, hc;
+  float e = anim_saida(a), g = folhaCurva(a), h, hc;
   GuiaListaCanal c;
   if (m == M_OPCOES && guia_lista_canal(rec[focoRec], &c)) {
     snprintf(opcNome, sizeof opcNome, "%s", c.nome);
@@ -1047,17 +1112,17 @@ static void direitaDesenhar(int m, float a) {
     troca += anim_dt_quadro * 1000.0f;
   }
   visto = anim_quadro_id;
+  int capsula = deCapsula() || paraCapsula();
   float sai = anim_clamp(1.0f - troca / 80.0f, 0.0f, 1.0f), entra = anim_suave((troca - 40.0f) / 110.0f);
-  hc = anim_mistura(REL_H, altura, e);
   int escala;
-  { float w = anim_mistura(REL_W, 640.0f, e);
-    GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, hc };
+  { GfxRect r = folhaDireita(g, altura);
+    hc = r.h;
     gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
-    folha(r, 1.0f - (1.0f - e) * (1.0f - e));
+    folha(r, capsula ? 1.0f : 1.0f - (1.0f - e) * (1.0f - e));
     gfx_recorte(r.x, r.y, r.w, r.h);
     escala = folhaEscalar(r); }
   float og = gfx_opacidade_grupo, k = folhaEntra(a);
-  { float dx = CL_DX, x = folhaHora(e);
+  { float dx = CL_DX, x = folhaHora(capsula ? 1.0f : e);
     if (sai > 0.0f) tx(txt_papel_vod(28, 700), modoAntes == M_OPCOES ? opcNome : i18n("Recentes"), NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, e * k * sai);
     tx(txt_papel_vod(28, 700), m == M_OPCOES ? opcNome : i18n("Recentes"), NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, e * k * entra);
     gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * e * k); }
@@ -1092,13 +1157,18 @@ static void pinDesenhar(float a) {
   int i, n = (int)strlen(pin);
   GfxRect r;
   if (!nLista || !guia_lista_canal(lista[foco], &c)) return;
-  { float w = anim_mistura(REL_W, 640.0f, e);
-    r = (GfxRect){ 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, 716.0f, e) }; }
-  folha(r, 1.0f - (1.0f - e) * (1.0f - e));
+  // O PIN nasce da capsula em repouso (da lista ela esta so com a hora).
+  { float g = folhaCurva(a), w = anim_mistura(REL_W, 640.0f, g);
+    r = (GfxRect){ 1872.0f + CL_DX - w, anim_mistura(REL_TOPO, 31.0f, g), w, anim_mistura(REL_H, 716.0f, g) }; }
+  // Nascendo da lista ou voltando para ela, a capsula continua: a superficie e a
+  // hora ficam cheias, e so a folha inteira fechando e que apaga.
+  folha(r, modo || paraCapsula() ? 1.0f : 1.0f - (1.0f - e) * (1.0f - e));
   gfx_recorte(r.x, r.y, r.w, r.h);
   int escala = folhaEscalar(r);
   float og = gfx_opacidade_grupo, ke = folhaEntra(a);
+  cabHoraCheia = modo || paraCapsula();
   cabecalhoDir(i18n("PIN do perfil"), e, ke);
+  cabHoraCheia = 0;
   gfx_opacidade_grupo = og * ke;
   snprintf(s, sizeof s, i18n("Liberar %s"), c.nome);
   tx(txt_papel_vod(28, 700), s, NV_C_TEXT_PRIMARY, 1260.0f + CL_DX, 120.0f, 584.0f, e);
@@ -1200,16 +1270,24 @@ void canallista_desenhar(Uint32 agora) {
   int m = modo ? modo : saiModo;
   (void)agora;
   if (faixaA > 0.004f && guia_lista_revisao()) { ESCALA_INI(); faixaDesenhar(faixaA); ESCALA_FIM(); }
-  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); folhaSaindo = jgGol.saindo; jgGolDesenhar(); ESCALA_FIM(); }
+  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); folhaSaindo = jgGol.saindo; folhaDe = jgGol.de; jgGolDesenhar(); ESCALA_FIM(); }
   if (!m || vis <= 0.004f || (m != M_ATALHOS && !guia_lista_revisao())) return;
   ESCALA_INI();
   if (modo) ponteiro_camada();
-  folhaSaindo = !modo;
+  folhaSaindo = !modo || voltando;
+  folhaDe = saiDe;
   if (m == M_LISTA || m == M_PIN) listaDesenhar(vis);
   if (m == M_PIN) ponteiro_camada();
   // Saindo para a lista, o PIN encolhe de volta para a capsula (sem ponteiro).
-  if (m == M_PIN || (m == M_LISTA && pinA > 0.004f)) { plrilha_suprimir_quadro(); pinSemAlvo = m != M_PIN; folhaSaindo = !modo || m != M_PIN; pinDesenhar(fminf(pinA, vis)); }
+  if (m == M_PIN || (m == M_LISTA && pinA > 0.004f)) {
+    plrilha_suprimir_quadro(); pinSemAlvo = m != M_PIN;
+    // De volta a lista, a capsula do relogio renasce no lugar, sem segunda entrada.
+    if (modo) plrilha_nascer_com_hora((GfxRect){ 1872.0f + CL_DX - REL_W, REL_TOPO, REL_W, REL_H });
+    folhaSaindo = !modo || m != M_PIN; folhaDe = modo ? pinDe : fminf(pinDe, saiDe);
+    pinDesenhar(fminf(pinA, vis));
+  }
   if (m == M_LISTA || m == M_PIN) { ESCALA_FIM(); return; }
+  if (m != M_ATALHOS && paraCapsula()) plrilha_nascer_com_hora(capsulaCaixa());
   if (m == M_ATALHOS) { plrilha_suprimir_quadro(); atalhosDesenhar(vis); }
   else if (m == M_JOGO || m == M_JUNTOS) { plrilha_suprimir_quadro(); jogoOuJuntosDesenhar(vis); }
   else { plrilha_suprimir_quadro(); direitaDesenhar(m, vis); }

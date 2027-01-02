@@ -231,7 +231,7 @@ void plrilha_relogio(float a, double f) {
   if (a > relA) relA = a;
 }
 
-int plrilha_fim_atual(char *out, size_t n) {
+static int fimTexto(char *out, size_t n, int maiuscula) {
   time_t t;
   if (!out || !n) return 0;
   out[0] = 0;
@@ -240,9 +240,12 @@ int plrilha_fim_atual(char *out, size_t n) {
 #ifdef NV_SHOT_HOOKS
   if (horaFixa) t = horaFixa;
 #endif
-  relogio_fim_ilha(out, n, t, falta);
+  if (maiuscula) relogio_fim(out, n, t, falta);
+  else relogio_fim_ilha(out, n, t, falta);
   return out[0] != 0;
 }
+int plrilha_fim_atual(char *out, size_t n) { return fimTexto(out, n, 0); }
+int plrilha_fim_capsula(char *out, size_t n) { return fimTexto(out, n, 1); }
 
 void plrilha_relogio_p0(float a) {
   if (a > p0RelA) p0RelA = a;
@@ -250,7 +253,10 @@ void plrilha_relogio_p0(float a) {
 
 void plrilha_suprimir_quadro(void) { suprimida = 1; }
 static GfxRect nasce;
-void plrilha_nascer_de(GfxRect r) { nasce = r; }
+static int nasceHora;   // quem volta ja desenhava a hora da capsula
+static int pilNasce;    // e o conteudo da capsula: entra pronto, sem morph
+void plrilha_nascer_de(GfxRect r) { nasce = r; nasceHora = 0; }
+void plrilha_nascer_com_hora(GfxRect r) { nasce = r; nasceHora = 1; }
 void plrilha_ceder_relogio(void) { cederRelogio = 1; }
 
 void plrilha_velocidade(int cent) { velCent = cent > 0 ? cent : VEL_NORMAL; }
@@ -585,6 +591,18 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     shotTemFim = 1;
 #endif
   }
+}
+
+void plrilha_fim_desenhar(const char *fim, float vaga, float yc, float a) {
+  PlrPilConteudo c;
+  float sepX = vaga - PIL_AVATAR_GAP - 1.0f;
+  if (!fim || !fim[0] || a <= 0.004f) return;
+  memset(&c, 0, sizeof c);
+  c.ativa = 1; c.velCent = VEL_NORMAL;
+  snprintf(c.fim, sizeof c.fim, "%s", fim);
+  gfx_cor((GfxRect){ sepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+          fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+  desenharEsquerdaD21(&c, sepX - PIL_AVATAR_GAP, yc, a, -1.0e9f);
 }
 
 // tOff/tK: o texto sai da linha (#205, `insetEsq`): ele desenha em x+tOff e
@@ -951,6 +969,16 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     if (liveCanal && novoPil.fim[0] && alvoW < PIL_MIN_W + 141.0f) alvoW = PIL_MIN_W + 141.0f;
     alvoH = PIL_H;
 
+    // Nascida de uma folha que ja mostrava a capsula: o conteudo entra pronto.
+    if (pilNasce && quer) {
+      pilAtual = novoPil;
+      memset(&pilSaindo, 0, sizeof pilSaindo);
+      pilMorphAtivo = 0;
+      pilFadeEntra = 1.0f;
+      pilFadeSai = 0.0f;
+      W = alvoW;
+    }
+    pilNasce = 0;
     if (!pilAtual.ativa && !novoPil.ativa && !pilMorphAtivo) {
       pilAtual = novoPil;
       pilFadeEntra = 1.0f;
@@ -1079,7 +1107,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       if (sup && nasce.w > 0.0f) {
         W = nasce.w; H = nasce.h; A = 1.0f;
         memset(&pilAtual, 0, sizeof pilAtual);
-        cabK = 1.0f; cabTitulo[0] = 0;
+        cabK = nasceHora ? 0.0f : 1.0f; cabTitulo[0] = 0;
+        pilNasce = nasceHora;
       }
       nasce.w = 0.0f;
       return;

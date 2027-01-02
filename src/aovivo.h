@@ -99,6 +99,7 @@ typedef struct {
   // 2=USB ausente, 3=USB somente leitura, 4=sem espaco livre).
   int tsUsbEstado;
   char tsUsbAviso[96];
+  int saindo;   // apagando sob uma folha: nao alimenta o relogio nem o toque
   const AoVivoJogo *jogo;            // NULL = programa comum
 } AoVivoOsd;
 // Foco, barra e botoes leem o acento de ajustes_acento() (via botoes.c), como

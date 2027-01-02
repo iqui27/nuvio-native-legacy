@@ -284,7 +284,7 @@ int canallista_jogo_rever(int idx) {
 // espera o mesmo atraso do canal, para nao chegar antes da imagem a quem trocar.
 #define JG_AVISO_MS 8000u
 static struct { char id[100]; int a, b; } jgPlacar[32]; static int jgNPlacar;
-static struct { EspEvento ev; int quem, canal, cursor; Uint32 em, desde; float a; int saindo; } jgGol;
+static struct { EspEvento ev; int quem, canal, cursor; Uint32 em, desde; float a; int saindo; float de; } jgGol;
 static int jgGolVe(const EspEvento *e, void *u) {
   int i, a, b; (void)u;
   if (!e || e->nParticipantes != 2 || (strcmp(e->modalidade, "soccer") && strcmp(e->modalidade, "hockey"))) return 0;
@@ -337,7 +337,11 @@ static void jgGolPasso(float dt, Uint32 agora) {
   }
   if (jgGol.desde) {
     int fora = (Uint32)(agora - jgGol.desde) > JG_AVISO_MS || !livre;
-    jgGol.a = ajustes_animacoes_reduzidas() ? !fora : anim_rampa(jgGol.a, fora ? 0.0f : 1.0f, dt, fora ? 200.0f : 320.0f);
+    // Saindo, parte de onde a entrada parou; se voltar no meio, entra do comeco,
+    // como as outras folhas.
+    if (fora && !jgGol.saindo) jgGol.de = jgGol.a;
+    else if (!fora && jgGol.saindo) jgGol.a = 0.0f;
+    jgGol.a = ajustes_animacoes_reduzidas() ? !fora : anim_rampa(jgGol.a, fora ? 0.0f : 1.0f, dt, fora ? msSaida(jgGol.de) : 320.0f);
     jgGol.saindo = fora;
     // TROCAR SOZINHO: so vendo outro jogo, 2 s depois do aviso, e no maximo uma vez por
     // minuto, para nao abrir conexao atras de conexao no provedor.
@@ -356,7 +360,7 @@ static int jgGolOk(void) {
 }
 static float tinta(void);
 static void jgGolDesenhar(void) {
-  float a = jgGol.a, e = anim_saida(a), w = anim_mistura(REL_W, 640.0f, e), h = anim_mistura(REL_H, 112.0f, e), x = 1872.0f + CL_DX - w, resta, dir;
+  float a = jgGol.a, e = anim_saida(a), g = folhaCurva(a), w = anim_mistura(REL_W, 640.0f, g), h = anim_mistura(REL_H, 112.0f, g), x = 1872.0f + CL_DX - w, resta, dir;
   const EspParticipante *q = &jgGol.ev.participantes[jgGol.quem], *o = &jgGol.ev.participantes[!jgGol.quem];
   char t[260]; GuiaListaCanal c; int temCanal = jgGol.canal >= 0 && guia_lista_canal(jgGol.canal, &c);
   GfxRect r = { x, 31.0f, w, h };
@@ -654,9 +658,9 @@ static float jogoAltura(float a) {
   return jgAlt;
 }
 static int jogoFolha(float a, float alto) {
-  float e = anim_saida(a), w = anim_mistura(REL_W, 640.0f, e);
-  GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, alto, e) };
-  folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h);
+  float e = anim_saida(a);
+  GfxRect r = folhaDireita(folhaCurva(a), alto);
+  folha(r, deCapsula() || paraCapsula() ? 1.0f : 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h);
   return folhaEscalar(r);
 }
 static void jogoConteudo(float a, float k) {
@@ -781,9 +785,11 @@ static void jogoOuJuntosDesenhar(float a) {
   float entra = !modo || red ? 1.0f : anim_suave((jtTrocaMs - 40.0f) / 110.0f);
   if (k > 0.0f) juntosVitrine(e * k);
   int escala = jogoFolha(a, alto);
+  cabHoraCheia = deCapsula() || paraCapsula();
   // O ativo desenha por ultimo: e dele o ponteiro.
   if (sai > 0.0f) { if (junto) jogoConteudo(a, sai); else juntosConteudo(a, sai); }
   if (junto) juntosConteudo(a, entra); else jogoConteudo(a, entra);
+  cabHoraCheia = 0;
   if (escala) gfx_sem_transformar();
   gfx_sem_recorte();
 }

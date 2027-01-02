@@ -62,6 +62,7 @@ int ajustes_vidro(void) { return 0; }
 void plrui_linha_foco(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
 int plrui_tinta(void) { return 16; }
 void plrilha_hora_atual(char *h, size_t n) { snprintf(h, n, "12:00"); }
+void plrilha_fim_desenhar(const char *f, float vaga, float yc, float a) { (void)f; (void)vaga; (void)yc; (void)a; }
 void menu_avatar_d21(float x, float y, float s, float a) { (void)x; (void)y; (void)s; (void)a; }
 
 // O que so os caminhos de teclas e lista usam.
@@ -87,6 +88,7 @@ int liveturbo_limite(const char *f) { (void)f; return 0; }
 int perfis_ativo(void) { return 1; }
 int perfis_verificar_pin(int i, const char *p) { (void)i; (void)p; return 0; }
 int player_canal_limpo(void) { return 0; }
+int player_controles_visiveis(void) { return 0; }
 int player_canal_rever(int s) { (void)s; return 0; }
 const char *player_id_canal(void) { return "c"; }
 const char *player_titulo_canal(void) { return ""; }

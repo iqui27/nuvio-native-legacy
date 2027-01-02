@@ -376,7 +376,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
   int i, clipped = 0;
   if (rowW < 120.0f) rowW = 120.0f;
 #ifdef NV_TOUCH_UI
-  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f && !osdAquecendo;
+  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f && !osdAquecendo && !o->saindo;
   GfxRect faixa = { AV_OSD_X, y, rowW, AV_BTN_D };
   if (phone) {
     osdExtra = 1.0f;
@@ -393,7 +393,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
       if (fx + fw > toqueRol + faixa.w) toqueRol = fx + fw - faixa.w;
     }
     toqueRol = toquerol_clamp(toqueRol, 0, max);
-    if (!osdAquecendo) toquerol_vincular(&toqueLista, faixa, gfx_escala(), 0, max, 0, &toqueRol);
+    if (!osdAquecendo && !o->saindo) toquerol_vincular(&toqueLista, faixa, gfx_escala(), 0, max, 0, &toqueRol);
     if (pont) ponteiro_rolagem(toqueRolar);
     gfx_recorte(faixa.x, faixa.y, faixa.w, faixa.h); x -= toqueRol; clipped = 1;
   }
@@ -658,7 +658,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   osdTic();
 
   // Passa o tempo restante do programa para a ilha do relogio unica (relogiocap.h).
-  if (e->temAgora && e->agoraFim > agoraT && !osdAquecendo)
+  if (e->temAgora && e->agoraFim > agoraT && !osdAquecendo && !o->saindo)
     plrilha_relogio(a, (double)(e->agoraFim - agoraT));
 
   // A sombra inferior e a do OSD do filme (plrVeuBase, M1): a rampa antiga dava 22%
