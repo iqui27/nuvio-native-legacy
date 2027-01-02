@@ -6642,7 +6642,7 @@
   T("Ex.: um suspense curto para hoje à noite", "مثال: فيلم تشويق قصير لهذه الليلة"),
   T("Excede o limite de vídeo do decoder desta TV.", "يتجاوز حد الفيديو لوحدة فك التشفير في هذا التلفاز."),
   T("Exclui séries e filmes de anime", "يستبعد مسلسلات وأفلام الأنمي"),
-  T("Excluir", "حذف"),
+  T("Excluir", "استبعاد"),
   T("Excluir a categoria “%s”?", "حذف الفئة «%s»؟"),
   T("Excluir a pasta remove só a pasta. Categorias e canais ficam.", "Deleting removes the folder only. Categories and channels are kept."),
   T("Excluir cache: %s · Excluir sem cache: %s", "استبعاد المخزن مؤقتا: %s · استبعاد غير المخزن: %s"),
