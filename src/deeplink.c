@@ -121,10 +121,10 @@ int deeplink_parse(const char *url, DeepLink *o) {
     const char *profile = strstr(query, "tvprofile=");
     if (profile && (profile == query || profile[-1] == '&')) {
       long value; profile += 10;
-      if (!numero(profile, strcspn(profile, "&#"), 9999, &value) || value < 1) goto lixo;
+      if (!numero(profile, strcspn(profile, "&#"), DL_PERFIL_MAX, &value) || value < 1) goto lixo;
       o->tvProfile = (int)value;
     }
-    {   // ?t=<segundos>: abre naquele instante (marcar cena, marcacena.h)
+    {   // ?t=<segundos>: abre naquele instante (marcar cena, marcacena.h); ?profile=N
       const char *q = query;
       while (*q && *q != '#') {
         size_t z = strcspn(q, "&#");
@@ -132,6 +132,11 @@ int deeplink_parse(const char *url, DeepLink *o) {
           long value;
           // Invalid values are ignored, not rejected: links that worked keep working.
           if (numero(q + 2, z - 2, 99L * 3600, &value)) { o->inicioSeg = (int)value; o->temInicio = 1; }
+        }
+        // profile=N no comeco do parametro (tvprofile= e outro). Invalido e ignorado.
+        if (z > 8 && !strncmp(q, "profile=", 8)) {
+          long value;
+          if (numero(q + 8, z - 8, DL_PERFIL_MAX, &value) && value > 0) o->perfil = (int)value;
         }
         q += z; if (*q == '&') q++;
       }
@@ -176,10 +181,30 @@ lixo:
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static DeepLink pendente;
 
-void deeplink_postar(const char *url) {
+void deeplink_postar_perfil(const char *url, int perfil) {
+  static unsigned pedidos;
   DeepLink d;
-  if (!deeplink_parse(url, &d)) return;
-  pthread_mutex_lock(&trava); pendente = d; pthread_mutex_unlock(&trava);
+  if (perfil > DL_PERFIL_MAX) perfil = 0;
+  if (url) {
+    if (!deeplink_parse(url, &d)) return;
+    if (perfil < 0) d.perfil = 0;
+    else if (!d.perfil) d.perfil = perfil;
+  } else {
+    if (perfil <= 0) return;
+    memset(&d, 0, sizeof d);
+    d.tipo = DL_PERFIL;
+    d.perfil = perfil;
+  }
+  pthread_mutex_lock(&trava); d.pedido = ++pedidos; pendente = d; pthread_mutex_unlock(&trava);
+}
+
+void deeplink_postar(const char *url) { if (url) deeplink_postar_perfil(url, 0); }
+
+int deeplink_espiar(DeepLink *out) {
+  pthread_mutex_lock(&trava);
+  *out = pendente;
+  pthread_mutex_unlock(&trava);
+  return out->tipo != DL_NENHUM;
 }
 
 int deeplink_pegar(DeepLink *out) {
@@ -188,7 +213,7 @@ int deeplink_pegar(DeepLink *out) {
   ok = pendente.tipo != DL_NENHUM;
   if (ok) { *out = pendente; memset(&pendente, 0, sizeof pendente); }
   pthread_mutex_unlock(&trava);
-  if (ok && out->tipo != DL_BUSCA && farolsinal_uso_limpar_alvo)
+  if (ok && out->tipo != DL_BUSCA && out->tipo != DL_PERFIL && farolsinal_uso_limpar_alvo)
     farolsinal_uso_limpar_alvo(NULL);
   return ok;
 }
@@ -196,13 +221,14 @@ int deeplink_pegar(DeepLink *out) {
 #ifdef NV_ANDROID
 #include <jni.h>
 JNIEXPORT void JNICALL
-Java_space_nuvio_nativelegacy_NuvioActivity_nativeDeepLink(JNIEnv *env, jobject act, jstring url) {
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeDeepLink(JNIEnv *env, jobject act, jstring url,
+                                                           jint perfil) {
   const char *s;
   (void)act;
-  if (!url) return;
+  if (!url) { deeplink_postar_perfil(NULL, (int)perfil); return; }
   s = (*env)->GetStringUTFChars(env, url, NULL);
   if (!s) return;
-  deeplink_postar(s);
+  deeplink_postar_perfil(s, (int)perfil);
   (*env)->ReleaseStringUTFChars(env, url, s);
 }
 #endif

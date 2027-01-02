@@ -106,6 +106,27 @@ static void tocarPagina(int t, int e, int inicio) {
   detail_pedir_reproduzir();
 }
 
+// Perfil pedido pelo link: o comportamento e provado em tests/deeplink_perfil.c,
+// com o seletor de verdade. Aqui o roteador so ve uma conta sem sessao.
+typedef struct { int indice; } ContaPerfil;
+typedef enum { PERFIL_ACAO_NADA, PERFIL_ACAO_ENTRAR, PERFIL_ACAO_PIN, PERFIL_ACAO_BLOQUEADA } PerfilAcao;
+static int perfilAntes;
+static int sessao_logada(void) { return 0; }
+static int perfis_n(void) { return 0; }
+static const ContaPerfil *perfis_item(int i) { (void)i; return 0; }
+static int perfis_ativo(void) { return 1; }
+static int perfis_pin_snapshot_confirmado(void) { return 1; }
+static PerfilAcao perfis_acao(int i) { (void)i; return PERFIL_ACAO_NADA; }
+static int perfilsel_concluido(void) { return 0; }
+static int perfilsel_preparando(void) { return 0; }
+static void perfilsel_iniciar_troca(void) {}
+static int perfilsel_escolher_perfil(int i) { (void)i; return 0; }
+static void player_descartar_retido(void) {}
+static void fontevolta_esquecer(const char *s) { (void)s; }
+static void trocaCongelarTudo(void) {}
+static void invalidarPerfil(void) {}
+static void glem_aviso_curto(const char *s) { (void)s; }
+static const char *i18n(const char *s) { return s; }
 #include "deeplink_abrir.inc"
 #include "deeplink_troca.inc"
 

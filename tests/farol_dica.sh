@@ -132,7 +132,7 @@ il_ini = app.index('    if (o && qual == ILHA_VIVO && !ilhacart_vivo_vale(&ic))'
 il_fim = app.index('\n  }\n  { DeepLink dl;', il_ini)
 ilha_blk = app[il_ini:il_fim] + '\n'
 
-dl_ini = app.index('static void deeplinkAbrir(const DeepLink *d) {')
+dl_ini = app.index('static void linkFecharAberto(void) {')
 dl_fim = app.index('\nstatic void spotAbrir(', dl_ini)
 deeplink_fn = app[dl_ini:dl_fim]
 

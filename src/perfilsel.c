@@ -2140,6 +2140,25 @@ static int mesmoPerfilDeArranque(void) {
          p && p->indice == chavePerfil && !p->temPin && estadoSync() == SYNC_PRONTO;
 }
 
+int perfilsel_escolher_perfil(int indice) {
+  int i;
+  for (i = 0; i < perfis_n(); i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (!p || p->indice != indice) continue;
+    // Editor, PIN de outro cartao ou entrada ja em curso: comecar de novo.
+    if (perfisedit_aberto() || pinDe >= 0 || p8Cena.entering) perfilsel_iniciar();
+    arranqueAutomatico = 0;
+    trocaPedida = 1;
+    fase = 0;
+    selecionarSlot(i);
+    // A entrada anima o cartao da cena, que ainda esta no perfil sugerido.
+    if (p8Ativo && i < P8_COUNT) { p8Cena.slot = i; p8Cena.manage = false; }
+    PS_INI(); escolher(i); PS_FIM();
+    return 1;
+  }
+  return 0;
+}
+
 // drNzr. A TV usa a mesma cena com ou sem o cartão de adicionar.
 // Confirmar a dispensa só no último quadro evita uma escolha pendente
 // se a conta mudar ou o perfil ganhar PIN durante a animação.

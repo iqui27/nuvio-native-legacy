@@ -571,6 +571,22 @@ static void despacharIlhaApp(int o, int qual, IlhaCartao ic) {
 /* APP_ILHA_DISPATCH */
 }
 
+// Perfil pedido pelo link (#1659): provado em tests/deeplink_perfil.c. Aqui o
+// roteador so precisa compilar, sem sessao nem lista de perfis.
+int sessao_logada(void) { return 0; }
+int perfis_n(void) { return 0; }
+const ContaPerfil *perfis_item(int i) { (void)i; return NULL; }
+int perfis_pin_snapshot_confirmado(void) { return 1; }
+PerfilAcao perfis_acao(int i) { (void)i; return PERFIL_ACAO_NADA; }
+int perfilsel_concluido(void) { return 0; }
+int perfilsel_preparando(void) { return 0; }
+void perfilsel_iniciar_troca(void) {}
+int perfilsel_escolher_perfil(int i) { (void)i; return 0; }
+void fontevolta_esquecer(const char *motivo) { (void)motivo; }
+static int perfilAntes;
+static void trocaCongelarTudo(void) {}
+static void invalidarPerfil(void) {}
+static void glem_aviso_curto(const char *s) { (void)s; }
 /* APP_DEEPLINK_ABRIR */
 
 /* APP_ALVO_PLAYER */
