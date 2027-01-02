@@ -190,18 +190,25 @@ static GfxRect gd_capsula(void){
   return (GfxRect){GD_CAPS_R-w,GD_CAPS_Y,w,GD_CAPS_H};
 }
 /* Um texto do segmento na pose final dele: `fim` e a borda esquerda do «·». */
-static void gd_caps_texto(const GDCapsTxt *t,float fim,float cy,float a){
+static void gd_caps_texto(const GDCapsTxt *t,float fim,float cy,float a,float borda){
   if(a<=.002f)return;
   float x=fim-12-gd_caps_tw(t),y=cy-gd_caixa(GD_CAP16)*.5f,og=gfx_opacidade_grupo;
-  gfx_opacidade_grupo=og*a;
+  /* Cada peca acende quando a capsula ja a cobre: crescendo ou encolhendo, a
+   * borda nao corta mais a palavra («nizando…», «orTV»). */
+#define GD_COBRE(xe) (gfx_opacidade_grupo=og*a*anim_clamp(((xe)-borda+4)/20,0,1))
+  GD_COBRE(x-16);
   if(t->sint)plrui_respira(x-12,cy,8,SDL_GetTicks(),1);
   else gd_cor((GfxRect){x-16,cy-4,8,8},4,NV_C_PRESSURE_CRIT,gd_caps_pulso());
   if(t->sint&&t->nome[0]){
     float n=gd_caps_nome_w(t);
+    GD_COBRE(x);
     gd_tx(GD_CAP16,t->nome,NV_C_GLASS_FG,x,y,n+1);x+=n+8;
+    /* O ponto acende com o nome: sozinho antes de «Sintonizando…» ele sobrava. */
     x+=gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,x,y,20)+8;
   }
+  GD_COBRE(x);
   gd_tx(GD_CAP16,i18n(t->sint?"Sintonizando…":"Prévia ao vivo"),NV_C_GLASS_FG_88,x,y,400);
+#undef GD_COBRE
   gfx_opacidade_grupo=og;
 }
 static int gd_ilha_aberta(void);
@@ -219,11 +226,14 @@ static void gd_capsula_desenhar(void){
   if(seg>.002f){
     /* O segmento fica na pose final (a partir do relogio) e a borda esquerda
      * da capsula o recorta enquanto ela cresce. */
-    float cy=GD_REL_YC,ch=gd_caixa(GD_CAP16),fim=GD_CAPS_R-GD_REL_PAD-gd_rel_w()-12-gd_larg(GD_CAP16,"·"),k=gd_caps_tk(GD_CAPS_SEG_MS);
+    float cy=GD_REL_YC,ch=gd_caixa(GD_CAP16),fim=GD_CAPS_R-GD_REL_PAD-gd_rel_w()-12-gd_larg(GD_CAP16,"·");
+    /* O texto antigo sai em 80 ms antes de o novo entrar (MOVIMENTO 5): os
+     * dois cruzados a meio tom se liam como um borrao. */
+    float ms=gd_caps_troca&&!gv_reduzir_movimento()?(float)(SDL_GetTicks()-gd_caps_tt):1000.0f;
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*seg;
     GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
-    if(k<1)gd_caps_texto(&gd_caps_ant,fim,cy,1-k);
-    gd_caps_texto(&gd_caps_txt,fim,cy,k);
+    gd_caps_texto(&gd_caps_ant,fim,cy,anim_clamp(1-ms/80,0,1),r.x);
+    gd_caps_texto(&gd_caps_txt,fim,cy,anim_suave((ms-40)/110),r.x);
     gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,fim,cy-ch*.5f,20);
     gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
   }
@@ -239,6 +249,14 @@ static float gd_vit_k,gd_vit_v;static GfxRect gd_vit_quadro(void);
 static GfxRect gd_vit_real(void){
   TXT_INI();GfxRect q=gd_vit_quadro();float e=gfx_escala();TXT_FIM();
   return (GfxRect){q.x*e,q.y*e,q.w*e,q.h*e};
+}
+/* O video da previa chega numa fusao sobre o fundo liso, como a capa do cartao
+ * nos Cartoes. gd_video marca a chegada; a pintura so le (roda ate 2x). */
+static Uint32 gd_vivo_desde;
+static void gd_video_fusao(GfxRect tela){
+  if(!gd_vivo_desde)return;
+  float t=(float)(SDL_GetTicks()-gd_vivo_desde)/(gv_reduzir_movimento()?120.0f:320.0f);
+  if(t<1)gd_cor(tela,0,NV_C_GLASS_BG,1-t);
 }
 static void gd_video_pintar(void){
   GfxRect tela={0,0,NV_TELA_W,NV_TELA_H};
@@ -259,7 +277,7 @@ static void gd_video_pintar(void){
     return;
   }
 #ifdef NV_WEBOS
-  if(vivo&&gv_total_n&&gfx_furo_veu_guia(GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95)))return;
+  if(vivo&&gv_total_n&&gfx_furo_veu_guia(GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95))){gd_video_fusao(tela);return;}
   g5_fundo();
 #endif
   if(vivo)gfx_furo_raio(tela,0);
@@ -273,6 +291,7 @@ static void gd_video_pintar(void){
   /* $flow00-hero-scrim: escuro embaixo e a esquerda, o video livre no alto direito. */
   gfx_rect(tela,0,GFX_VEU_CSS,0,0,1.0f,0,GFX_TOK_RGB(NV_C_FLOW00_HERO_SCRIM_95),GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95));
   gfx_rect(tela,0,GFX_VEU_CSS,0,2,.76f,0,GFX_TOK_RGB(NV_C_FLOW00_HERO_SCRIM_95),1.0f);
+  if(vivo)gd_video_fusao(tela);
 }
 
 /* A dock parada sai de uma copia: o vidro e o degrade dela sao os mesmos pixels ate ela
@@ -307,6 +326,11 @@ static void gd_video(const GfxRect *doca){
   }
   if(player_mini_no_guia_ativo()){GfxRect q=gd_vit_v>0?gd_vit_real():(GfxRect){0,0,NV_TELA_W,NV_TELA_H};player_mini_no_guia(q.x,q.y,q.w,q.h);}
   if(gd_vit_v>0){gd_doca_na_cena=0;gd_video_pintar();return;}
+  /* So funde quando o quadro anterior desta tela era o preto: voltando do player
+   * com o video ja no ar, ele aparece direto. */
+  { static Uint32 preto;Uint32 agora=SDL_GetTicks();
+    if(!guia_preview_no_ar()){preto=agora?agora:1;gd_vivo_desde=0;}
+    else if(preto){if(agora-preto<250)gd_vivo_desde=agora?agora:1;preto=0;} }
   gd_doca_na_cena=doca!=NULL;
   if(doca&&gd_fundo_liso())gfx_cena_parada(GFX_CENA_DOCA,gd_cena_fundo,gd_cena_doca,(void*)doca);
   else if(doca)gfx_cena_parada(GFX_CENA_DOCA,NULL,gd_cena_tudo,(void*)doca);
@@ -349,7 +373,7 @@ static void gd_cabecalho_txt(void){
   float cy=gv_sports()?-4.0f:0.0f,vao=esp?12.0f:18.0f,mg=gd_cab_m;
   if(esp)gd_cab_m=-8.0f;
   cy+=GD_CAPS_Y-(float)REL_TOPO;   /* a fileira anda junto da capsula */
-  gd_tx(GD_TITLE,i18n("Guia de TV"),NV_C_EO_TEXT,ANC(56+gd_cab_m),47+cy,180);
+  gd_tx(GD_TITLE,i18n("Guia de TV"),NV_C_EO_TEXT,ANC(56+gd_cab_m),47+cy,gd_larg(GD_TITLE,i18n("Guia de TV"))+1);
   const char *nomes[]={"Grade","Cartões","Esportes","Filmes e séries (guia)"};
   const char *icones[]={"aj_layout-grid","aj_layout-dashboard","aj_activity","aj_film"};
   int ativa=gd_cab_pagina_ativa();
@@ -710,15 +734,46 @@ static void gd_hora(time_t t,char *d,size_t n){gv_hora(t,d,n);}
 /* O heroi guarda a distancia da dock baixa e a margem da tela. */
 #define GD_HX ANC(48.0f)
 #define GD_HY (GD_TOPO_BAIXA-451.0f)
-/* Titulo do heroi: 60/700 com o entreletra da prancha; so o que nao cabe em
- * uma linha cai na linha cortada. */
-static void gd_heroi_titulo(const char *t){
+/* Titulo do heroi: 60/700 com o entreletra da prancha. O que passa de 850
+ * quebra pela palavra em duas linhas (a de cima sobe 66; a segunda corta com
+ * reticencias), em vez de virar «Brasileirão: Flamengo × Pal…». */
+static void gd_heroi_linha(const char *t,float y){
   float w=gd_larg(GD_HERO,t);
-  if(w>850){gd_tx(GD_HERO,t,NV_C_EO_TEXT,GD_HX,280+GD_HY,850);return;}
-  float k=g5_k(),hx=GD_HX,hy=280+GD_HY;TXT_INI();
+  if(w>850){gd_tx(GD_HERO,t,NV_C_EO_TEXT,GD_HX,y,850);return;}
+  float k=g5_k(),hx=GD_HX,hy=y;TXT_INI();
   TxtLinha l=(txt_linha_bruta)(GD_HERO,"H",255,255,255,255);
   txt_tracking(GD_HERO,t,GFX_TOK_BYTES(NV_C_EO_TEXT),hx/k,(hy+(gd_caixa(GD_HERO)-(float)l.h*k)*.5f)/k,1,GD_HERO_TRACO);
   TXT_FIM();
+}
+/* Sinal solto («×», «vs», «-») nao fica pendurado no fim da primeira linha. */
+static int gd_heroi_ligacao(const char *t,size_t i){
+  size_t j=i;while(j&&t[j-1]!=' ')j--;
+  size_t n=i-j;const char *w=t+j;
+  return (n==1&&strchr("-&+|x",w[0]))||(n==2&&(!memcmp(w,"\xc3\x97",2)||!memcmp(w,"vs",2)))
+    ||(n==3&&(!memcmp(w,"\xe2\x80\x93",3)||!memcmp(w,"\xe2\x80\x94",3)||!memcmp(w,"vs.",3)));
+}
+/* Onde quebrar o titulo (byte do espaco), 0 se cabe numa linha ou se a
+ * primeira palavra ja nao cabe. Mede sem rasterizar (medida em cache), e o
+ * titulo e dado do guia: nunca passa pela traducao. */
+static int gd_medir(TxtEstilo e,const char *s){return txt_largura_familia(e,s,txt_fonte_interface());}
+static size_t gd_quebra(TxtEstilo e,const char *t,float max){
+  if(!t||gd_medir(e,t)<=max)return 0;
+  char l[256];size_t n=strlen(t),bom=0;
+  for(size_t i=1;i<n&&i<sizeof l;i++){
+    if(t[i]!=' ')continue;
+    memcpy(l,t,i);l[i]=0;
+    if(gd_medir(e,l)>max)break;
+    if(!gd_heroi_ligacao(t,i))bom=i;
+  }
+  return bom;
+}
+static size_t gd_heroi_quebra(const char *t){return gd_quebra(GD_HERO,t,850);}
+static void gd_heroi_titulo(const char *t,size_t quebra){
+  if(!quebra){gd_heroi_linha(t,280+GD_HY);return;}
+  char l[256];memcpy(l,t,quebra);l[quebra]=0;
+  gd_heroi_linha(l,214+GD_HY);
+  const char *resto=t+quebra;while(*resto==' ')resto++;
+  gd_heroi_linha(resto,280+GD_HY);
 }
 /* O que o heroi escreve, ja em texto: a troca desenha o programa anterior
  * saindo por baixo do novo sem consultar o canal de novo. */
@@ -747,7 +802,11 @@ static void gd_heroi_montar(GDHeroi *h,GVCh *c){
     gd_hora(p->ini,hi,sizeof hi);gd_hora(p->fim,hf,sizeof hf);
     if(futuro)snprintf(h->antes,sizeof h->antes,i18n("A seguir na %s"),h->nome);
     else snprintf(h->antes,sizeof h->antes,i18n("Rever · %s"),hi);
-    if(futuro)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %ld min"),hi,hf,(long)((p->ini-now+59)/60));
+    long m=(long)((p->ini-now+59)/60);
+    if(futuro&&m<60)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %ld min"),hi,hf,m);
+    /* De uma hora para cima em horas, como o bloco em foco: «118 min» no
+     * destaque e «1 h 58 min» no bloco pareciam duas coisas. */
+    else if(futuro)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %d h %d min"),hi,hf,(int)(m/60),(int)(m%60));
     else snprintf(h->tempo,sizeof h->tempo,"%s – %s · %s",hi,hf,i18n(guia_canal_arquivo_tem(c->id,p->ini)?"OK assiste do arquivo":"O canal não guardou"));
     int pi=(int)(p-c->p);EpgProg *nx=pi+1<c->np?&c->p[pi+1]:NULL;
     if(nx){gd_hora(nx->ini,hi,sizeof hi);snprintf(h->depois,sizeof h->depois,i18n("Depois · %s · %s"),hi,nx->titulo);}
@@ -773,9 +832,10 @@ static void gd_heroi_pintar(const GDHeroi *h,float a,float marca){
     gd_tx(GD_BODY,h->tempo,NV_C_EO_TEXT_MUTED,GD_HX,360+GD_HY,850);
     gfx_opacidade_grupo=og;return;
   }
-  gd_heroi_titulo(h->titulo);
+  size_t quebra=gd_heroi_quebra(h->titulo);
+  gd_heroi_titulo(h->titulo,quebra);
   float x=GD_HX;
-  if(h->estado==1)gd_tx(GD_BODYL,h->antes,NV_C_GLASS_FG_88,GD_HX,237+GD_HY,850);
+  if(h->estado==1)gd_tx(GD_BODYL,h->antes,NV_C_GLASS_FG_88,GD_HX,(quebra?180:237)+GD_HY,850);
   else{
     GfxRect bar={GD_HX,373+GD_HY,209,4};x=GD_HX+236;
     gd_cor(bar,2,NV_C_GLASS_SEG_ON,1);
@@ -820,16 +880,21 @@ static void gd_heroi(float a){
 
 static int gd_grade_tem_horas(void){for(int i=0;i<gv_n;i++)if(gv_ch[i].np)return 1;return 0;}
 /* --- controles da dock: Hoje + Buscar/Opcoes/Multiview/Minha noite ---------- */
-/* As quatro horas da janela em miniatura, com o ponto do agora (G-01). */
+/* A janela da grade em miniatura (3 h), com as horas cheias e o ponto do agora
+ * (G-01). Segue o mesmo comeco da grade, que pode cair numa meia hora. */
+static time_t gd_t_base(void);
 static void gd_horas_mini(GfxRect d,float y0,float x){
   const float w=420;
   if(gd_vazio()||gv_past()||d.w<1700||!gd_grade_tem_horas())return;
-  time_t t0=gv_t0();t0-=t0%3600;t0+=(time_t)gv_tdesl%(24*60)*0;
+  time_t t0=gd_t_base()+(time_t)gv_tdesl*60;
   time_t now=time(NULL);char h[16];
   gd_cor((GfxRect){x,y0+55,w,2},0,NV_C_GLASS_SEG_ON,1);
-  for(int i=0;i<=12;i++){int g=i%4==0;gd_cor((GfxRect){x+(w-2)*i/12.0f,y0+(g?50:53),g?2:1,g?12:6},0,g?NV_C_EO_TEXT_MUTED:NV_C_GLASS_FG_45,1);}
-  for(int i=0;i<4;i++){gd_hora(t0+i*3600,h,sizeof h);float tw=gd_larg(GD_BODYL,h),tx=x+140.0f*i-tw*.5f;
-    if(!i)tx=x;if(i==3)tx=x+w-tw;gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,tx,y0+18,tw+4);}
+  for(int i=0;i<=12;i++){time_t ti=t0+i*900;int g=ti%3600==0;float cx=x+(w-2)*i/12.0f;
+    gd_cor((GfxRect){cx,y0+(g?50:53),g?2:1,g?12:6},0,g?NV_C_EO_TEXT_MUTED:NV_C_GLASS_FG_45,1);
+    if(!g)continue;
+    /* A primeira hora nao comeca antes da regua; a ultima pode passar dela, no vao antes dos botoes. */
+    gd_hora(ti,h,sizeof h);float tw=gd_larg(GD_BODYL,h),tx=anim_clamp(cx+1-tw*.5f,x,x+w);
+    gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,tx,y0+18,tw+4);}
   float p=(float)(now-t0)/10800.0f;
   if(p>=0&&p<=1)gd_cor((GfxRect){x+w*p-6,y0+50,12,12},6,NV_C_EO_TEXT,1);
 }
@@ -906,7 +971,8 @@ static float gd_fixados(GfxRect d){
     GfxRect r=gv_ff_ceder((GfxRect){cx,y,48,48},f);
     if(f>0)plrui_pilula_foco((GfxRect){r.x-4,r.y-4,56,56},f);
     if(c->logo[0]&&tex_obter_larg(c->logo,60))guia_logo_placa(c->logo,c->nome,r,24,.66f,f,1);
-    else{if(f<1)gd_cor(r,24,NV_C_EO_TEXT,1-f);char ini[8];gv_iniciais(nd,ini,sizeof ini);gd_tx(GD_BODYL,ini,gd_mistura(NV_C_GLASS_TINTA,gd_tinta_foco(),gv_ff_tinta(f)),r.x+(48-gd_larg(GD_BODYL,ini))*.5f,r.y+10,40);}
+    else{/* Sem logo: o azulejo da coluna de canais. Branco e a cor do foco. */
+      if(f<1)gd_cor(r,24,ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,1-f);char ini[8];gv_iniciais(nd,ini,sizeof ini);gd_tx(GD_BODYL,ini,gd_mistura(NV_C_GLASS_FG,gd_tinta_foco(),gv_ff_tinta(f)),r.x+(48-gd_larg(GD_BODYL,ini))*.5f,r.y+10,40);}
     ponteiro_alvo(cx,y,r.w,r.h,point_focus,point_activate,1400+i,0);
   }
   return esq;
@@ -1167,7 +1233,15 @@ static void gd_faixa_desenhar(GfxRect d){
 
 /* --- grade: regua, canais e programas --------------------------------------- */
 /* Regua de 3 h a partir da hora cheia (G-01: 21:00 em x386, 486 px/h). */
-static time_t gd_t_base(void){time_t b=gv_tbase();return b-b%3600;}
+/* Na TV a janela comeca numa meia hora com pelo menos 20 min de passado: quem
+ * esta no ar tem bloco legivel a vista, e abrir o guia logo depois da hora cheia
+ * nao deixa o foco numa sobra. No Rever, no celular e no desktop (colunas mais
+ * estreitas), a hora cheia da prancha. */
+static time_t gd_t_base(void){
+  time_t b=gv_tbase();
+  if(gv_past()||!layout_tv_ativo())return b-b%3600;
+  return time(NULL)-b<20*60?b-30*60:b;
+}
 static float gd_px(GfxRect d,time_t t){
   /* Diferenca em inteiro: a epoca em float so tem passo de 128 s. */
   float min=(float)(t-gd_t_base())/60.0f-gv_tmin;
@@ -1186,20 +1260,44 @@ static void gd_regua(GfxRect d,float ry){
   snprintf(agora,sizeof agora,i18n("Agora %s"),hh);
   /* O texto comeca no instante; o ponto fica 16 px antes dele. */
   float nx=gd_px(d,now)-16,nw=gd_larg(GD_BODY_SEL,agora)+16;
-  /* Horas e «Agora» entram e saem pelas pontas aos poucos, junto com a rolagem. */
-  float na=gv_past()?0:fminf(anim_clamp((nx-gx+41)/24,0,1),anim_clamp((ge-nw-nx)/24,0,1));
+  /* Horas e «Agora» entram e saem pelas pontas aos poucos, junto com a rolagem.
+   * «Agora» so vale com o instante dentro da janela, e nunca divide o lugar com
+   * uma hora: a hora apaga no primeiro terco e o «Agora» acende depois. */
+  float na=gv_past()?0:fminf(anim_clamp((nx+16-gx+20)/20,0,1),anim_clamp((ge-nw-nx)/24,0,1));
+  {/* Parado com o instante antes da janela, o rotulo sai inteiro: nada fica a meio tom. */
+    static float dentro=-1;static unsigned visto;
+    float alvo=nx+16>=gx-1;
+    if(dentro<0||g5_quadro_seq-visto>2)dentro=alvo;
+    else if(g5_quadro_seq!=visto)dentro=anim_rampa(dentro,alvo,gv_dt,120);   /* a regua que sai desenha no mesmo quadro */
+    visto=g5_quadro_seq;
+    na=fminf(na,dentro);
+  }
   float og=gfx_opacidade_grupo;
   GfxRecorteAnt ant=gfx_recorte_dentro(gx-17,ry,ge-gx+17,30);
-  time_t t0=gd_t_base()+(time_t)floorf(gv_tmin)*60;t0-=t0%3600;
-  for(time_t t=t0;gd_px(d,t)<ge;t+=3600){
+  time_t t0=gd_t_base()+(time_t)floorf(gv_tmin)*60;t0-=t0%1800;
+  float meia=30*gd_grade_ppm(d);
+  /* Meia hora so quando e o comeco da janela (de onde a rolagem saiu e onde
+   * ela para): as outras passam sem rotulo, senao piscam por um quadro. */
+  static time_t ini_de,ini_para;
+  time_t ini=gd_t_base()+(time_t)gv_tdesl*60;
+  if(ini!=ini_para){ini_de=ini_para;ini_para=ini;}
+  static char donoHora[16];
+  for(time_t t=t0;gd_px(d,t)<ge;t+=1800){
     float x=gd_px(d,t);char h[16];gd_hora(t,h,sizeof h);
-    float w=gd_larg(GD_BODYL,h),a=fminf(anim_clamp(1-(gx-1-x)/(w*.6f),0,1),anim_clamp(1-(x+w-ge)/(w*.4f),0,1));
-    if(na>0)a=fminf(a,1-na*anim_clamp(fminf(x+w-nx+8,nx+nw+8-x)/16,0,1));
+    /* Apaga antes de a borda cortar o texto. */
+    float w=gd_larg(GD_BODYL,h),a=fminf(anim_clamp(1-(gx-1-x)/16,0,1),anim_clamp((ge+4-x-w)/20,0,1));
+    if(t%3600)a*=t==ini_de||t==ini_para?anim_clamp(1-(x-gx)/(meia*.5f),0,1):0;
+    /* Junto do «Agora» a hora apaga inteira (proporcional ficava a meio tom,
+     * parada). A distancia entre os dois nao muda com a rolagem, so com o
+     * relogio: a decisao nasce pronta, um dono por hora, e quem acende e apaga
+     * na rolagem e o `na`. */
+    float junto=gv_ff_de(&donoHora[(t/1800)&15],(int)(t/1800),fminf(x+w-nx+24,nx+nw+16-x)>8);
+    a=fminf(a,1-anim_clamp(na*3,0,1)*junto);
     if(a<=0)continue;
     gfx_opacidade_grupo=og*a;gd_tx(GD_BODYL,h,NV_C_EO_TEXT_MUTED,x,ry+2,w+4);
   }
-  if(na>0){
-    gfx_opacidade_grupo=og*na;
+  if(na>1.0f/3){
+    gfx_opacidade_grupo=og*anim_clamp(na*1.5f-.5f,0,1);
     gd_cor((GfxRect){nx,ry+9,9,9},4.5f,NV_C_PRESSURE_CRIT,1);
     gd_tx(GD_BODY_SEL,agora,NV_C_GLASS_FG,nx+16,ry,nw-12);
   }
@@ -1242,11 +1340,22 @@ static void gd_canal(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k){
 }
 /* Parte visivel do programa quando a rolagem horizontal assenta: o corte do
  * texto sai dela, para nao mudar de reticencias a cada quadro. */
+static int gd_tmin_ant,gd_tmin_alvo;
+static float gd_cel_em(GfxRect d,const EpgProg *p,int minutos){
+  float ppm=gd_grade_ppm(d),gx=gd_grade_x(d),ge=gd_texto_fim(d);
+  time_t t0=gd_t_base()+(time_t)minutos*60;
+  float a=gx+(float)(p->ini-t0)/60.0f*ppm,b=gx+(float)(p->fim-t0)/60.0f*ppm;
+  return fminf(b,ge+10)-10-fmaxf(a,gx);
+}
+static float gd_cel_parada(GfxRect d,const EpgProg *p){return gd_cel_em(d,p,gv_tdesl);}
 static float gd_cel_vista(GfxRect d,const EpgProg *p){
+  float vista=gd_cel_parada(d,p);
+  /* Quem termina curto demais para ter texto usa a largura inteira enquanto
+   * rola (o recorte e a opacidade cuidam da saida), em vez de apagar de uma vez. */
+  if(vista>=104||fabsf(gv_tmin-(float)gv_tdesl)<=.05f)return vista;
   float dx=(gv_tmin-(float)gv_tdesl)*gd_grade_ppm(d);
-  float a=gd_px(d,p->ini)+dx,b=gd_px(d,p->fim)+dx,gx=gd_grade_x(d),ge=gd_texto_fim(d);
-  float vista=fminf(b,ge+10)-10-fmaxf(a,gx);
-  return vista>=60||fabsf(gv_tmin-(float)gv_tdesl)<=.05f?vista:fminf(b-a-10,ge-gx-10);
+  float a=gd_px(d,p->ini)+dx,b=gd_px(d,p->fim)+dx;
+  return fminf(b-a-10,gd_texto_fim(d)-gd_grade_x(d)-10);
 }
 static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,int linha){
   static char donoCel,donoGuarda;
@@ -1270,6 +1379,31 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
   unsigned canal=gv_ff_hash(c->id);
   int rolando=fabsf(gv_tmin-(float)gv_tdesl)>.05f;
   float abre=(h-GV_ROW_H)/(GV_ROW_H_FOC-GV_ROW_H);
+  /* Buraco de mais de 5 min: um bloco apagado diz que nao ha dado (como no guia
+   * rapido), em vez de a linha comecar no vazio. Depois do ultimo programa so
+   * quando a lista da linha nao foi cortada em GV_PROGS. O bloco so existe com
+   * largura para o rotulo inteiro (caixa vazia parece defeito): vale a largura
+   * de quando a rolagem horizontal assenta, e ele acende ou apaga no lugar. Um
+   * dono por canal, para a linha que entra na rolagem ja nascer pronta. */
+  static char donoVao[64];
+  const char *sp=i18n("Sem programação");
+  float spw=gd_larg(GD_CAP,sp),desl=(gv_tmin-(float)gv_tdesl)*gd_grade_ppm(d);
+  for(int j=0;j<=c->np;j++){
+    if(j==c->np&&c->np>=GV_PROGS)break;
+    float de=j?gd_px(d,c->p[j-1].fim):gx,ate=j<c->np?gd_px(d,c->p[j].ini):ge+10;
+    float l=fmaxf(de,gx),r=fminf(ate,ge+10)-10,mw=fminf(r,gd_texto_fim(d))-l-40;
+    if(l>=ge||(j&&j<c->np&&c->p[j].ini-c->p[j-1].fim<=5*60))continue;
+    /* Largura que sobra quando a rolagem horizontal assenta. */
+    float pl=j?fmaxf(de+desl,gx):gx,pw=fminf(fminf(j<c->np?ate+desl:ate,ge+10)-10,gd_texto_fim(d))-pl-40;
+    int id=(int)(canal^(unsigned)(j<c->np?c->p[j].ini:c->p[j-1].fim)*2654435761u^1u);
+    float cabe=gv_ff_de(&donoVao[canal&63],id,pw>=spw)*anim_clamp((mw-(spw-24))/24,0,1);
+    if(cabe<=0)continue;
+    GfxRect g={l,y+(h-GV_ROW_H)*.5f,r-l,GV_ROW_H};
+    gd_cor(g,14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,.45f*(1-faixa)*cabe);
+    float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*cabe;
+    gd_tx(GD_CAP,sp,gd_mistura(NV_C_GLASS_FG_45,GD_PAPEL_TINTA,faixa),l+20,g.y+(g.h-gd_caixa(GD_CAP))*.5f,mw);
+    gfx_opacidade_grupo=og;
+  }
   for(int j=0;j<c->np;j++){
     EpgProg *p=&c->p[j];
     float l=fmaxf(gd_px(d,p->ini),gx),r=fminf(gd_px(d,p->fim),ge+10)-10;
@@ -1278,21 +1412,61 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     float f=gv_ff_de(&donoCel,id,k->pf==p),v=fmaxf(gv_ff_tinta(f),faixa),vista=gd_cel_vista(d,p);
     /* Bloco por programa; so o em foco cresce, os outros ficam com 77 no meio da linha. */
     float hb=anim_mistura(GV_ROW_H,h,f);
-    gd_cor((GfxRect){l,y+(h-hb)*.5f,r-l,hb},14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,(1-f)*(1-faixa));
+    /* O que ja acabou recua a caixa, nao so o texto. A caixa fica mesmo sem
+     * largura para o titulo: sumindo, a linha ficava com um buraco. So a sobra
+     * de poucos pixels de programa cortado pela borda some aos poucos. */
+    float resto=1;
+    /* So onde o texto curto tambem some (TV): no retrato e no desktop a caixa
+     * fica, senao sobra o texto solto. */
+    int some=d.w>1200&&gd_sangra();
+    if(!gv_past()&&p->fim<=now)resto=.55f*(some?anim_clamp((r-l-12)/36,0,1):1);
+    else if(some&&gd_px(d,p->ini)<gx)resto=anim_clamp((r-l-12)/36,0,1);
+    /* Fora da TV, a sobra de um programa que a janela cortou nao vira lasca com
+     * um ponto solto; programa curto de verdade continua aparecendo. */
+    float lasca=1;
+    if(!some&&f<=0&&gd_cel_parada(d,p)<24&&(gd_px(d,p->ini)<gx||gd_px(d,p->fim)>ge))lasca=anim_clamp((r-l-24)/24,0,1);
+    if(lasca<=0)continue;
+    resto*=lasca;
+    /* Fora da TV, um programa cortado pela borda e estreito demais para umas
+     * tres letras fica so com a caixa: o titulo virava «J…». Some com o corte. */
+    float sobra=1;
+    if(!some&&f<=0){
+      float fora=fmaxf(0,gx-gd_px(d,p->ini))+fmaxf(0,gd_px(d,p->fim)-ge-10);
+      sobra=1-anim_clamp(fora/16,0,1);
+      if(sobra<1){
+        float cabe=r-l-40,minimo=fminf(gd_larg(GD_BODYL,p->titulo),56.0f);
+        sobra=fmaxf(sobra,anim_clamp((cabe-minimo)/8,0,1));
+      }
+    }
+    gd_cor((GfxRect){l,y+(h-hb)*.5f,r-l,hb},14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,(1-f)*(1-faixa)*resto);
     gd_papel_foco(gv_ff_ceder((GfxRect){l,y+(h-hb)*.5f,r-l,hb},f),16,f);
     float x=l+gv_edge_x*f,by=y+gv_edge_y*f;
-    unsigned tc=gd_mistura(NV_C_EO_TEXT,GD_PAPEL_TINTA,v),sc=gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v);
+    /* O que ja acabou recua: o olho vai direto para o que esta no ar. */
+    int passou=!gv_past()&&p->fim<=now;
+    unsigned tc=gd_mistura(passou?NV_C_GLASS_FG_66:NV_C_EO_TEXT,GD_PAPEL_TINTA,v),sc=gd_mistura(passou?NV_C_GLASS_FG_45:NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v);
     GfxRecorteAnt corte={0};
     if(rolando)corte=gfx_recorte_dentro(l,y-8,r-l,h+16);
     if(vista<104&&d.w>1200&&gd_sangra()){   /* bloco curto: sem reticencias soltas; em foco o heroi diz o nome */
       if(rolando)gfx_recorte_voltar(corte);
       continue;
     }
+    /* Rolando, o bloco que sai pela borda apaga o texto antes de cortar letra:
+     * quem termina parado sem texto (< 104) zera antes; os outros, no fim. */
+    float og0=gfx_opacidade_grupo;
+    if(d.w>1200&&gd_sangra()){
+      /* Encerrado, cortado pela esquerda e sem largura para o titulo nem para
+       * meia duzia de letras dele: fica so a caixa («Estú…» nao diz nada). */
+      float parada=gd_cel_parada(d,p),limite=parada>=104?64.0f:104.0f;
+      if(passou&&f<=0&&parada>=104&&parada<160&&p->ini<gd_t_base()+(time_t)gv_tdesl*60&&gd_larg(GD_BODYL,p->titulo)>parada-40)limite=parada;
+      gfx_opacidade_grupo=og0*anim_clamp((r-l-limite)/40.0f,0,1);
+    }
+    else gfx_opacidade_grupo=og0*lasca*sobra;
     if(vista<60){
       /* Em retrato um programa curto pode nao caber no formato titulo+hora.
        * Ainda assim o slot precisa aparecer: titulo compacto, cortado pela
        * largura real, em vez de uma lacuna na grade. */
       gd_tx(GD_BODYL,p->titulo,tc,x+4,by+(h-gd_caixa(GD_BODYL))*.5f,vista-8);
+      gfx_opacidade_grupo=og0;
       if(rolando)gfx_recorte_voltar(corte);
       continue;
     }
@@ -1314,10 +1488,23 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     float tres=0;(void)abre;float ct=gd_caixa(et),cs=gd_caixa(es);
     float ty=by+(h-anim_mistura(50,79,tres))*.5f,fy=by+13;
     float maxw=vista-40,og=gfx_opacidade_grupo;
-    gd_tx_cresce(GD_BODYL,et,fmaxf(f,guarda),p->titulo,tc,x+20,anim_mistura(ty-3*guarda,fy,f),maxw-bell);
+    float ff=fmaxf(f,guarda),yt=anim_mistura(ty-3*guarda,fy,f),ant=0,anterior=0;
+    if(rolando){
+      anterior=gd_cel_em(d,p,gd_tmin_ant)-40-bell;
+      if(anterior>=64&&fabsf(anterior-(maxw-bell))>=1){
+        float agora=fminf(r,gd_texto_fim(d))-l-40-bell;
+        TxtLinha longa=txt_linha_corta_bruta(ff>.5f?et:GD_BODYL,p->titulo,255,255,255,255,fmaxf(anterior,maxw-bell));
+        ant=(float)f05_titulo_anterior(anterior,agora,maxw-bell,longa.w);
+      }
+    }
+    if(ant>0){gfx_opacidade_grupo=og*ant;gd_tx_cresce(GD_BODYL,et,ff,p->titulo,tc,x+20,yt,anterior);}
+    if(ant<1){gfx_opacidade_grupo=og*(1-ant);gd_tx_cresce(GD_BODYL,et,ff,p->titulo,tc,x+20,yt,maxw-bell);}
+    gfx_opacidade_grupo=og;
     float my=anim_mistura(ty+31,fy+ct+4,f),fora=anim_clamp((.48f-f)/.15f,0,1),em=anim_clamp((f-.42f)/.25f,0,1);
     if(fora>0){
       snprintf(q,sizeof q,"%s – %s",hi,hf);
+      /* Bloco estreito: so o comeco, em vez de «18:47 –…». */
+      if(gd_larg(GD_CAP,q)>maxw)snprintf(q,sizeof q,"%s",hi);
       gfx_opacidade_grupo=og*fora;gd_tx(GD_CAP,q,sc,x+20,my,maxw);
       if(tres>.6f){gfx_opacidade_grupo=og*fora*(tres-.6f)*2.5f;
         }
@@ -1326,16 +1513,28 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
       unsigned sf=gd_mistura(NV_C_GLASS_FG_66,NV_C_HOME21_C_393D47,v);
       float ay=by+13+ct+4+cs+4;
       gfx_opacidade_grupo=og*em;
-      snprintf(q,sizeof q,"%s – %s",hi,hf);gd_tx(es,q,sf,x+20,my,maxw);
-      if(vivo)snprintf(q,sizeof q,i18n("Ao vivo · faltam %ld min"),falta);
-      else if(futuro){long m=(long)((p->ini-now+59)/60);
+      snprintf(q,sizeof q,"%s – %s",hi,hf);if(gd_larg(es,q)>maxw)snprintf(q,sizeof q,"%s",hi);gd_tx(es,q,sf,x+20,my,maxw);
+      /* A terceira linha so entra quando a caixa ja a cobre. */
+      gfx_opacidade_grupo=og*em*anim_clamp((h-94)/10,0,1);
+      if(vivo){
+        snprintf(q,sizeof q,i18n("Ao vivo · faltam %ld min"),falta);
+        /* Bloco estreito: a forma curta, em vez de cortar o numero. */
+        if(gd_larg(es,q)>maxw)snprintf(q,sizeof q,i18n("Faltam %d min"),(int)falta);
+      }else if(futuro){long m=(long)((p->ini-now+59)/60);
         if(m<60)snprintf(q,sizeof q,i18n("Começa em %d min"),(int)m);else snprintf(q,sizeof q,i18n("Começa em %d h %d min"),(int)(m/60),(int)(m%60));}
       else snprintf(q,sizeof q,"%s",i18n(guia_canal_arquivo_tem(c->id,p->ini)?"Do arquivo":"Já passou"));
       const char *ac=i18n(vivo?"Assistir":futuro?(bell>0?"Cancelar lembrete":"Lembrar"):"Rever (guia)");ac=vivo||futuro?ac:guia_canal_arquivo_tem(c->id,p->ini)?gd_ctx("Rever (guia)"):i18n("Ao vivo");
       float aw=gd_larg(GD_PAPEL(18,600),ac),ow=gd_larg(GD_PAPEL(18,700),"OK"),sw=gd_larg(es,q);
       int cabe=maxw>sw+aw+ow+40;
       gd_tx(es,q,sf,x+20,ay,cabe?maxw-aw-ow-24:maxw);
-      if(cabe){gd_tx(GD_PAPEL(18,600),ac,tc,x+vista-20-aw,ay,aw+4);gd_tx(GD_PAPEL(18,700),"OK",tc,x+vista-28-aw-ow,ay,ow+4);}
+      if(cabe){
+        /* A dica acompanha a borda atual da caixa: pela largura final ela
+         * saltava centenas de pixels no primeiro quadro da rolagem. Com a
+         * caixa ainda estreita, so entra quando ha vao depois do apoio. */
+        float dir=fminf(r,gd_texto_fim(d))+gv_edge_x*f-20;
+        gfx_opacidade_grupo*=anim_clamp((dir-aw-8-ow-(x+20+sw+8))/24,0,1);
+        gd_tx(GD_PAPEL(18,600),ac,tc,dir-aw,ay,aw+4);gd_tx(GD_PAPEL(18,700),"OK",tc,dir-aw-8-ow,ay,ow+4);
+      }
     }
     gfx_opacidade_grupo=og;
     /* OK na celula em foco cria ou desfaz o lembrete ali mesmo: o sino acende e apaga. */
@@ -1349,6 +1548,7 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
       gd_icone("aj_bell",fminf(r,gd_texto_fim(d)+10)-38,by+anim_mistura((h-GV_ROW_H)*.5f,0,f)+14,22,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v));
       gfx_opacidade_grupo=og;
     }
+    gfx_opacidade_grupo=og0;
     if(rolando)gfx_recorte_voltar(corte);
   }
 }
@@ -1360,6 +1560,7 @@ static GfxRect gd_cel_rect(GfxRect d,const EpgProg *p,float y,float h){
 /* Linhas que estavam na tela quando o filtro mudou: saem sob as novas. */
 #define GD_SAI_N 12
 static GVCh *gd_sai_ch;static int gd_sai_n,gd_sai_vazio;static float gd_sai_dy;static GDTroca gd_troca_grade;
+static unsigned gd_sai_fica;   /* bit j: a linha j da tela continua com o mesmo canal */
 static void gd_grade_guardar(void){
   int i0=(int)gv_rol-gv_off,n=0;
   /* Escolhida em «Todas as categorias», a grade velha nem estava a vista. */
@@ -1373,22 +1574,36 @@ static void gd_grade_guardar(void){
   gd_troca_bater(&gd_troca_grade);
 }
 /* Desenha o que sai e devolve a opacidade do que entra (outra lista ou o aviso
- * de filtro vazio). */
+ * de filtro vazio). Canal que continua na mesma linha nao apaga e reacende. */
 static float gd_grade_trocar(GfxRect d,float y0,float bottom){
   gd_troca_grade.ms+=gv_dt*1000;
-  float sai=gd_troca_sai(&gd_troca_grade);
+  float sai=gd_troca_sai(&gd_troca_grade),entra=gd_troca_entra(&gd_troca_grade);
+  gd_sai_fica=0;
+  if(entra<1&&!gd_sai_vazio&&gv_match>0&&!gd_linha_alta()&&fabsf(gd_sai_dy-(gv_rol-floorf(gv_rol)))<.01f){
+    int i0=(int)floorf(gv_rol)-gv_off;
+    for(int j=0;j<gd_sai_n&&i0+j>=0&&i0+j<gv_n;j++)if(!strcmp(gd_sai_ch[j].id,gv_ch[i0+j].id))gd_sai_fica|=1u<<j;
+  }
   if(sai>0){
     const float passo=GV_ROW_H+GD_LIN_VAO;
     int ptr=gd_sem_ponteiro,reg=gv_reg;float og=gfx_opacidade_grupo;
     gd_sem_ponteiro=1;gv_reg=0;gfx_opacidade_grupo=og*sai;
     GDLinhaFoco k={0};float cy=y0-gd_sai_dy*passo;
     if(gd_sai_vazio)gd_filtro_vazio(d,1);else if(gv_match<1&&!gv_cartoes())gd_regua(d,y0-38);
-    for(int i=0;i<gd_sai_n&&cy+GV_ROW_H<=bottom+2;i++,cy+=passo){gd_canal(d,cy,GV_ROW_H,&gd_sai_ch[i],&k);gd_celulas(d,cy,GV_ROW_H,&gd_sai_ch[i],&k,i);}
+    for(int i=0;i<gd_sai_n&&cy+GV_ROW_H<=bottom+2;i++,cy+=passo){
+      if(gd_sai_fica&(1u<<i))continue;
+      gd_canal(d,cy,GV_ROW_H,&gd_sai_ch[i],&k);gd_celulas(d,cy,GV_ROW_H,&gd_sai_ch[i],&k,i);
+    }
     gd_sem_ponteiro=ptr;gv_reg=reg;gfx_opacidade_grupo=og;
   }
-  return gd_troca_entra(&gd_troca_grade);
+  return entra;
 }
 static GfxRect gd_foco_grade;   /* area do foco da grade no ultimo desenho (w 0 = nenhum) */
+/* Altura da linha que abre (foco_mola). Com a seta presa acelera na mesma conta
+ * do gd_rolar; a cena congelada da troca de pagina so le o valor. */
+static float gd_abre(const void *dono,int id,int aberta){
+  float w=FOCO_MOLA_W+12.0f*fmaxf(0,fabsf(gv_rol-(float)gv_top)-1);
+  return gv_ff_parado?foco_mola_ver(dono,id):foco_mola(dono,id,aberta,w);
+}
 static void gd_grade(GfxRect d){
   static char donoLin,donoFoco,donoFaixa,donoAlta,donoSeta;
   float y0=gd_lin_y(d),bottom=gd_lin_fim(d);
@@ -1406,6 +1621,7 @@ static void gd_grade(GfxRect d){
   gv_top=gd_topo(gv_top,gv_lin,vis,gv_match,gd_margem);
   gv_rol=gd_rolar(&gv_rol_v,gv_rol,(float)gv_top);
   {/* a mesma mola em blocos de meia hora */
+   if(gd_tmin_alvo!=gv_tdesl){gd_tmin_ant=gd_tmin_alvo;gd_tmin_alvo=gv_tdesl;}
    float x=gd_rolar(&gv_tmin_v,gv_tmin/30.0f,(float)gv_tdesl/30.0f)*30.0f;
    gv_tmin=fabsf(x-(float)gv_tdesl)<.05f?(float)gv_tdesl:x;}
   GfxRecorteAnt ant=gfx_recorte_dentro(d.x,y0-2,sangra?NV_TELA_W-d.x:d.w,bottom-y0+4);
@@ -1425,7 +1641,7 @@ static void gd_grade(GfxRect d){
     GVCh *c=&gv_ch[i-gv_off];
     int foc=i==gv_lin,id=(int)gv_ff_hash(c->id);
     int row_carregando=!c->np&&guia_canal_epg_estado(c->id)==-1;
-    GDLinhaFoco k={gv_ff_de(&donoLin,id,foc&&gd_linha_alta()),gv_ff_de(&donoFoco,id,foc),0,alta,NULL};
+    GDLinhaFoco k={gd_abre(&donoLin,id,foc&&gd_linha_alta()),gv_ff_de(&donoFoco,id,foc),0,alta,NULL};
     float h=anim_mistura(GV_ROW_H,GV_ROW_H_FOC,k.lin);
     if(i==i0)cur-=fr*(h+GD_LIN_VAO);
     /* So a celula com foco de verdade usa o texto «Ate … · faltam»; fora
@@ -1440,8 +1656,10 @@ static void gd_grade(GfxRect d){
     if(inteira)gd_foco_grade=(GfxRect){gd_grade_x(d),cur,gd_grade_fim(d)-gd_grade_x(d)-10,h};
     else if(k.pf)gd_foco_grade=gd_cel_rect(d,k.pf,cur,h);
     float dentro=anim_clamp((bottom+2-cur)/h,0,1),a=sangra||dentro>=1?1:anim_clamp((dentro-frac0)/(1-frac0),0,1);
+    /* A que sai por cima apaga enquanto sobe, em vez de ser fatiada sob a regua. */
+    if(cur<y0)a*=anim_clamp(1-(y0-cur)/(GV_ROW_H*.75f),0,1);
     if(a>.004f){
-      gfx_opacidade_grupo=og*entra*a;
+      gfx_opacidade_grupo=og*(i-i0<GD_SAI_N&&gd_sai_fica&(1u<<(i-i0))?1:entra)*a;
       gd_canal(d,cur,h,c,&k);
       gd_celulas(d,cur,h,c,&k,i);
       /* G-10: esqueleto de carregamento nao registra ponteiro_alvo nem foco. */
@@ -1819,14 +2037,18 @@ static void gd_pagina_txt(int folha_fechando){
     float t=gd_cart_t,oa=gfx_opacidade_grupo;int cart=gv_cartoes();
     char pg[sizeof gv_pagina];snprintf(pg,sizeof pg,"%s",gv_pagina);
     int reg=gv_reg,ptr=gd_sem_ponteiro,sf=sem_foco;
-    if(t<1&&!dentro){   /* a Grade cruza com a pagina, parada quando e ela que sai */
+    /* Fusao sem meio-termo (MOVIMENTO 5): o que sai apaga em 80 dos 160 ms e o
+     * que entra comeca aos 40. */
+    float p=cart?t:1-t,vai=anim_clamp(1-2*p,0,1),vem=anim_suave((p*160-40)/110);
+    float a_grade=cart?vai:vem,a_cart=cart?vem:vai;
+    if(t<1&&!dentro&&(a_grade>0||!cart)){   /* a Grade cruza com a pagina, parada quando e ela que sai */
       snprintf(gv_pagina,sizeof gv_pagina,"grade");
       if(cart){gv_reg=0;gd_sem_ponteiro=1;sem_foco=1;}
-      gfx_opacidade_grupo=oa*(1-t);dentro=1;gd_cart_t=0;gd_pagina(folha_fechando);gd_cart_t=t;dentro=0;
+      gfx_opacidade_grupo=oa*a_grade;dentro=1;gd_cart_t=0;gd_pagina(folha_fechando);gd_cart_t=t;dentro=0;
       snprintf(gv_pagina,sizeof gv_pagina,"%s",pg);gv_reg=reg;gd_sem_ponteiro=ptr;sem_foco=sf;gfx_opacidade_grupo=oa;
     }
     if(!cart){snprintf(gv_pagina,sizeof gv_pagina,"cartoes");gv_reg=0;gd_sem_ponteiro=1;sem_foco=1;}
-    gk_desenhar(t);
+    gk_desenhar(a_cart);
     if(!cart){snprintf(gv_pagina,sizeof gv_pagina,"%s",pg);gv_reg=reg;gd_sem_ponteiro=ptr;sem_foco=sf;}
     return;
   }
@@ -1919,8 +2141,28 @@ static void gd_ilha_sync_est(void){
   gd_ilha_k=(float)f05_ilha_caixa_frac(&gd_ilha_est);
   gd_ilha_forma_a=(float)f05_ilha_forma_alfa(&gd_ilha_est);
   gd_ilha_a=(float)f05_ilha_conteudo_alfa_atual(&gd_ilha_est);
+  /* Fechando, o conteudo encolhe com a caixa e apaga ao longo do recolhimento:
+   * a caixa nao anda vazia, e ele some quando ela passa de um quarto. */
+  if(gd_ilha_est.ativa&&!gd_ilha_est.abrindo&&!gd_ilha_est.reduzido){
+    float resta=(float)f05_ilha_fechar_restante(gd_ilha_est.t_ms,gd_ilha_est.dur_ms);
+    gd_ilha_a=(float)gd_ilha_est.origem_conteudo*anim_clamp((resta-.25f)/.7f,0,1);
+  }
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
+}
+/* Aberta no meio de uma saida, a Ilha segue da pose em que estava em vez de
+ * voltar a capsula (MOVIMENTO 6); o corpo so continua aceso quando e a mesma
+ * folha que volta. Parada, abre do zero. */
+static int gd_ilha_voltando(void){return gd_ilha_est.ativa&&gd_ilha_est.abrindo&&gd_ilha_est.origem_veu>0.0&&gd_ilha_est.t_ms<gd_ilha_est.dur_ms;}
+static void gd_ilha_abrir(const char *nome){
+  int pin=!strcmp(nome,"parental-pin"),red=gv_reduzir_movimento();
+  /* So ha pose para continuar se a saida ainda esta na tela. */
+  if(pin?strcmp(modal_sai,"parental-pin")!=0:!gv_sai[0]||!gv_ilha_nome(gv_sai))f05_ilha_iniciar_abrir(&gd_ilha_est,red);
+  else{
+    double corpo=!pin&&strcmp(gv_sai,nome)?0.0:gd_ilha_est.reduzido?f05_ilha_conteudo_alfa_atual(&gd_ilha_est):gd_ilha_a;
+    f05_ilha_reabrir(&gd_ilha_est,corpo,red);
+  }
+  gd_ilha_sync_est();
 }
 static void gd_folha_troca_iniciar(const char *ant){
   if(ant&&ant[0])snprintf(gd_folha_ant,sizeof gd_folha_ant,"%s",ant);
@@ -1952,7 +2194,7 @@ static GfxRect gd_ilha_rect(GfxRect alvo){
                    (float)f05_mix(c.w,alvo.w,gd_ilha_k),(float)f05_mix(c.h,alvo.h,gd_ilha_k)};
 }
 static float gd_folha_og=1;
-static GfxRecorteAnt gd_folha_clip;static int gd_folha_recorta;
+static GfxRecorteAnt gd_folha_clip;static int gd_folha_recorta,gd_folha_encolhe;
 static GfxRect gd_folha_corpo_w(int w,int h,const char *tit){
   float fw=fminf((float)w,NV_TELA_W-96.0f);
   float fh=fminf((float)h,GD_FUNDO-GD_ILHA_Y);
@@ -1997,6 +2239,11 @@ static GfxRect gd_folha_corpo_w(int w,int h,const char *tit){
   gd_folha_og=gfx_opacidade_grupo;gfx_opacidade_grupo=gd_folha_og*gd_ilha_a;
   /* O conteudo fica dentro da forma enquanto ela cresce ou encolhe (T5). */
   gd_folha_clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);gd_folha_recorta=1;
+  /* Ele cresce junto com a forma, preso a direita: desenhado no lugar final, o
+   * comeco de cada linha saia cortado pela esquerda («pcoes do Guia»). */
+  if(r.w<efw-1&&!gfx_transformado()){
+    gfx_transformar(fx+efw,GD_ILHA_Y,r.w/efw,r.x+r.w-(fx+efw),r.y-GD_ILHA_Y);gd_folha_encolhe=1;
+  }
   gd_tx(GD_TITLE,tit,NV_C_GLASS_FG,fx+GD_PAD,47,efw>220.0f?efw-210.0f:120.0f);
   gd_cor((GfxRect){fx,gd_texto_inter?95.0f:97.0f,efw,1},0,NV_C_GLASS_DIVIDER,1);
   return alvo;
@@ -2005,6 +2252,7 @@ static GfxRect gd_folha_corpo(float h,const char *titulo){
   return gd_folha_corpo_w(640,(int)(h+0.5f),titulo);
 }
 static void gd_folha_fim(void){
+  if(gd_folha_encolhe){gfx_sem_transformar();gd_folha_encolhe=0;}
   if(gd_folha_recorta){gfx_recorte_voltar(gd_folha_clip);gd_folha_recorta=0;}
   gfx_opacidade_grupo=gd_folha_og;
 }
@@ -2189,6 +2437,11 @@ static void gd_ircanal(void){
   gd_relogio_cresce(r.x+r.w,gd_ilha_k,1);
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*gd_ilha_a;
   GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
+  /* O conteudo e desenhado no lugar final e cresce junto com a forma, preso a
+   * direita: assim o nome nunca sai cortado nem vira «Spor…» no meio. */
+  int encolhe=r.w<alvo.w-1&&!gfx_transformado();
+  if(encolhe)gfx_transformar(alvo.x+alvo.w,alvo.y+alvo.h*.5f,r.w/alvo.w,
+                             r.x+r.w-(alvo.x+alvo.w),r.y+r.h*.5f-(alvo.y+alvo.h*.5f));
   const char *id=NULL,*nome=NULL;int alvoi=gv_numero_alvo(&id,&nome);
   float x=alvo.x+16;
   gd_cor((GfxRect){x,40,48,48},24,alvoi>=0?NV_C_EO_TEXT:NV_C_GLASS_SEG,1);
@@ -2202,8 +2455,12 @@ static void gd_ircanal(void){
   if(gv_numero[0]){
     /* Digitos em Display com o entreletra da prancha (-0,8). */
     float k=g5_k();TXT_INI();
+    /* Na camada do texto as coordenadas vem divididas por k: a transformacao tambem. */
+    GfxTransforma tr=gfx_transforma_ler();
+    if(encolhe&&k!=1.0f){GfxTransforma tk=tr;tk.ox/=k;tk.oy/=k;tk.dx/=k;tk.dy/=k;gfx_transforma_por(tk);}
     TxtLinha l=(txt_linha_bruta)(GD_DISPLAY,"0",255,255,255,255);
     dw=k*txt_tracking(GD_DISPLAY,gv_numero,GFX_TOK_BYTES(NV_C_GLASS_FG),x/k,(40+(gd_caixa(GD_DISPLAY)-(float)l.h*k)*.5f)/k,1,-0.8f);
+    gfx_transforma_por(tr);
     TXT_FIM();
   }
   if(alvoi>=0&&nome){char nb[140];const char *nn=guia_nome_tela(nome,nb,sizeof nb);
@@ -2219,6 +2476,7 @@ static void gd_ircanal(void){
   GfxRect fio={alvo.x+40,alvo.y+70,alvo.w-80,2};
   gd_cor(fio,1,NV_C_GLASS_SEG,1);
   gd_cor((GfxRect){fio.x,fio.y,fio.w*resta,2},1,NV_C_GLASS_FG_88,1);
+  if(encolhe)gfx_sem_transformar();
   gfx_recorte_voltar(clip);
   gfx_opacidade_grupo=og;
 }

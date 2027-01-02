@@ -34,11 +34,13 @@ void gfx_vidro_cobrir(void) {}
 GLuint gfx_vidro_fonte_fixa(GLuint tex) { return tex; }
 static int sidebarDrawn, sidebarHighlight, sidebarOpaque, glassEnabled;
 static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
-static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;
+static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel, bannerIcons;
 static int catalogResets, descRepeats, nuvioPosts;
 static char lastNuvioPost[4096], mockCookie[256];
 static int mockServerUserPut, mockServerUserDelete, mockServerSessionCreate, mockServerCreateUser, mockHealthTests, mockHealthStatus = 200;
-static int mockForce429, mockConflictMode;
+static int mockForce429, mockConflictMode, mockNoManifest, mockCloudStatus = 201;
+static int mockCacheWrites, mockCachePerfil, mockCacheErro, mockDonoLista, mockRecusas, mockTrocarDono;
+static char mockSavedList[8192];
 static char mockServerRaw[4096];
 int anim_politica_reduzida;
 static uint32_t pairGen = 1u;
@@ -72,8 +74,11 @@ void gfx_sombra_sob(GfxRect r,float a,float b,float c,float d,float e,float f,fl
 void gfx_vidro(GfxRect r,float a,int b,float c,float d,float e) { }
 void gfx_luz_canto(GfxRect r,float a,float b,float c,float d,float e,float f,float g,float h) { }
 void gfx_cor(GfxRect r,float a,float b,float c,float d,float e) {
-  if(dashboardDrawing && r.x==212 && r.y==152 && r.w==68 && r.h==68) dashboardLogo++;
-  if(r.x==222 && r.y==268) return;
+  if(dashboardDrawing && r.w==48 && r.h==48 && r.y==268) {
+    assert(r.x==DASH_X+22 && r.x+r.w < DASH_X+92);
+    bannerIcons++;
+    return;
+  }
   if(dashboardDrawing && r.w==48 && r.h==48 && e>.9f) accentHeaders++;
   if(dashboardDrawing && r.w>300 && r.h>=150 && b>.9f && c>.9f && d>.9f && e>.8f) cardFocus++;   // o cartao claro
   // The open rail: its own lighter surface, then the focused item filled in the accent.
@@ -103,7 +108,7 @@ TxtLinha txt_linha_corta(TxtEstilo e,const char *s,int r,int g,int b,int a,float
   return (TxtLinha){0};
 }
 void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
-void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; if(dashboardDrawing && r.w>300 && r.h>=150 && ca>.8f) cardFocus++; if(r.x==60 && r.y==240 && r.w==64 && r.h==54 && ca>.8f) sidebarHighlight++; }
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; if(dashboardDrawing && r.w>300 && r.h>=150 && ca>.8f) cardFocus++; if(r.x==HUB_RAIL_X+12 && r.y==240 && r.w==64 && r.h==54 && ca>.8f) sidebarHighlight++; }
 TxtEstilo txt_papel(int corpo, int peso) { (void)peso; return corpo >= 28 ? TXT_ILHA_TITULO : TXT_ILHA_SUB; }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; (void)r; (void)g; (void)b; (void)a; captureText(s); return (TxtLinha){0}; }
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) { return txt_linha_corta(e, s, r, g, b, a, w); }
@@ -155,37 +160,50 @@ int addons_exportar(AddonRemoto *v,int n) {
 }
 int perfis_ativo_addons(void) { return activeProfile; }
 const char *perfis_dono(void) { return "user-sync-1"; }
-int contacache_gravar(const char *s,int p,const char *u,const char *c) { (void)s;(void)p;(void)u;(void)c;return 1; }
+int sync_guardar_addon_instalado(int i) {
+  assert(i >= 0 && i < mockAddonsN);
+  mockCacheWrites++; mockCachePerfil = perfis_ativo_addons();
+  if (mockCacheErro) return 0;
+  snprintf(mockSavedList, sizeof mockSavedList, "%s", mockAddons[i].url);
+  return 1;
+}
 unsigned addons_versao(void) { return 1; }
+int addons_perfil_da_lista(void) { return mockDonoLista; }
+int addons_ativo(int i) { return i>=0 && i<mockAddonsN && mockAddons[i].ativo; }
 const char *addons_nome(int i) { return (i>=0&&i<mockAddonsN)?mockAddons[i].nome:""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
 const char *addons_base(int i) { return (i>=0&&i<mockAddonsN)?mockAddons[i].url:""; }
 int addons_adicionar(const char *n,const char *u) {
   if(mockAddonsN>=4) return 0;
   snprintf(mockAddons[mockAddonsN].nome,sizeof mockAddons[0].nome,"%s",n);
-  snprintf(mockAddons[mockAddonsN].url,sizeof mockAddons[0].url,"%s",u);
+  nv_addon_base(u, mockAddons[mockAddonsN].url, sizeof mockAddons[0].url);
   mockAddons[mockAddonsN].ativo=1; mockAddonsN++;
   return 1;
 }
 int perfis_ativo(void) { return activeProfile; }
 const char *sessao_usuario(void) { return "offline-user"; }
 int sessao_logada(void) { return 1; }
-int sessao_token_copiar(char *dst,size_t n) { snprintf(dst,n,"test-token"); return 1; }
-void sessao_token_recusado(const char *tok) { (void)tok; }
+int sessao_identidade_local_copiar(char *user, size_t nu, char *dst, size_t n) {
+  snprintf(user,nu,"%s",mockTrocarDono && mockRecusas ? "other-user" : sessao_usuario());
+  snprintf(dst,n,"test-token"); return 1;
+}
+void sessao_token_recusado(const char *tok) { (void)tok; mockRecusas++; }
 int nuvem_pronta(void) { return 1; }
 char *nuvem_post(const char *caminho,const char *corpoJson,const char *bearer,int *status) {
   (void)caminho;(void)bearer; nuvioPosts++;
   snprintf(lastNuvioPost,sizeof lastNuvioPost,"%s",corpoJson?corpoJson:"");
-  if(status) *status=201;
+  if(status) *status=mockCloudStatus == 401 && mockRecusas ? 201 : mockCloudStatus;
   return strdup("[]");
 }
 const char *i18n(const char *s) { return s; }
+void teclado_contexto(const char *kicker) { (void)kicker; }
 void teclado_abrir_com(const char *t,const char *d,int m,const char *a,const char *i) { snprintf(lastKeyboardTitle, sizeof lastKeyboardTitle, "%s", t?t:""); (void)d;(void)m;(void)a;(void)i; }
 void teclado_mascarar(int v) { keyboardMasked=v; }
 void teclado_tipo(int tipo) { keyboardType=tipo; }
 void teclado_permitir_vazio(int permitir) { (void)permitir; }
 void teclado_segredo(int liga) { (void)liga; }
 int teclado_aberto(void) { return 0; }
+void teclado_fechar_imediato(void) { keyboardResult = 0; }
 void teclado_evento(const SDL_Event *e) { (void)e; }
 void teclado_atualizar(float d,Uint32 a) { (void)d;(void)a; }
 int teclado_resultado(void) { int r=keyboardResult; keyboardResult=0; return r; }
@@ -319,6 +337,9 @@ int rede_pedir(const RedePedido *p,RedeResposta *r) {
     if(!strncmp(p->cabecalhos[i],"X-Nuvio-Aio-Scope:",18)) sessionScopeHeaders++;
   }
   const char *met = p->metodo ? p->metodo : "GET";
+  if(mockNoManifest && strstr(p->url,"/manifest.json")) {
+    r->status=404; return 0;
+  }
   if(mockForce429 && strstr(p->url,"/api/v1/user")) {
     r->status=429; r->retry_after_s=12; r->corpo=strdup("{}"); return 0;
   }
@@ -368,7 +389,7 @@ int rede_pedir(const RedePedido *p,RedeResposta *r) {
       return 0;
     }
     configFetches++;
-    if(configDenied) { r->status=401; return 0; }
+    if(configDenied) { r->status=configDenied == 403 ? 403 : 401; return 0; }
     if(mockServerRaw[0]) {
       if(mockConflictMode==1) {
         mockConflictMode=2;
@@ -1037,6 +1058,150 @@ static void testUsenetHealthCheck(void) {
   puts("aiostreams UI: Usenet health check bridge detection and redaction passed");
 }
 
+static int resultadoCompanion(void) {
+  assert(aioui_celular_estado() == 1);
+  aioui_atualizar(.01f, SDL_GetTicks());
+  waitWorker();
+  /* O pedido ja saiu da fila, mas a interface ainda nao aplicou o resultado. */
+  if (pagina == PAINEL) assert(hubSkeletonAtivo(SDL_GetTicks()));
+  int antesDeAplicar = aioui_celular_estado();
+  aioui_atualizar(.01f, SDL_GetTicks());
+  assert(antesDeAplicar == 1);
+  waitWorker();
+  aioui_atualizar(.01f, SDL_GetTicks());
+  return aioui_celular_estado();
+}
+
+static int loginCompanion(void) {
+  assert(aioui_celular_conectar("https://fixture.invalid/sub", "sample-uuid", "sample-password"));
+  return resultadoCompanion();
+}
+
+static void testLoginCompanion(void) {
+  mockForce429 = mockDisableSessions = configDenied = mockConflictMode = 0;
+  mockServerRaw[0] = 0;
+  mockAddonsN = 0;
+  int antes = nuvioPosts, copias = mockCacheWrites;
+  strcpy(mockServerRaw, "{\"success\":true,\"data\":{\"userData\":{\"presets\":[]},\"encryptedPassword\":\"install-only\"}}");
+  aioui_abrir(-1);
+  assert(aioui_celular_estado() == 0);
+  assert(loginCompanion() == 2);
+  assert(pagina == PAINEL && indice == 0 && mockAddonsN == 1);
+  assert(mockCacheWrites == copias+1 && mockCachePerfil == activeProfile && nuvioPosts == antes+1);
+  assert(strstr(mockSavedList, "/sub/stremio/sample-uuid/install-only") && !strstr(mockSavedList, "sample-password"));
+  assert(strstr(lastNuvioPost, "/sub/stremio/sample-uuid/install-only/manifest.json") && !strstr(lastNuvioPost, "sample-password"));
+  assert(snap.configurada && authMode == AIO_AUTH_SESSION && mockCookie[0] && !configAuth[0]);
+  assert(aioui_celular_estado() == 2);
+  char lista[4096];
+  assert(aioui_celular_resumo(lista, sizeof lista, 1));
+  assert(strstr(lista, "\"salvo\":3") && strstr(lista, "\"l\":[{\"i\":0,\"a\":1}]"));
+  assert(!strstr(lista, "sample") && !strstr(lista, "install-only") && !strstr(lista, "https"));
+  char resposta[sizeof lista + 32];
+  size_t len = strlen(lista);
+  assert(aioui_celular_resumo(lista, len + 1, 1) && strlen(lista) == len);
+  snprintf(resposta, sizeof resposta, "{\"ok\":1%s}", lista);
+  const char *fim = js_fim(resposta);
+  assert(fim && !*fim && js_int(resposta, fim, "perfil", -1) == activeProfile);
+  assert(js_int(resposta, fim, "aberta", -1) == 0 && js_int(resposta, fim, "ok", 0) == 1);
+  assert(!aioui_celular_resumo(lista, len, 1) && !lista[0]);
+  assert(!aioui_celular_resumo(lista, 12, 1) && !lista[0]);
+  assert(!aioui_celular_abrir(0, 2, activeProfile));
+  assert(!aioui_celular_abrir(0, 1, activeProfile+1));
+  assert(aioui_celular_abrir(0, 1, activeProfile) && authMode == AIO_AUTH_SESSION);
+  mockDonoLista = activeProfile + 1;
+  assert(!aioui_celular_abrir(0, 1, activeProfile));
+  assert(!aioui_celular_resumo(lista, sizeof lista, 1) && !lista[0]);
+  mockDonoLista = 0;
+
+  mockDisableSessions = 1;
+  assert(loginCompanion() == 2);
+  assert(snap.configurada && authMode == AIO_AUTH_BASIC && configAuth[0]);
+  assert(mockAddonsN == 1 && nuvioPosts == antes+1);
+  configDenied = 403;
+  assert(loginCompanion() == 3 && snap.http[2] == 403);
+  configDenied = 1;
+  assert(loginCompanion() == 3 && snap.http[2] == 401);
+  assert(!configAuth[0] && !mockCookie[0]);
+  configDenied = 0;
+  strcpy(mockServerRaw, "{\"success\":false}");
+  assert(loginCompanion() == 0 && !snap.configurada);
+  mockServerRaw[0] = 0;
+  mockForce429 = 1;
+  assert(loginCompanion() == 0 && snap.http[2] == 429);
+  assert(aioui_celular_resumo(lista, sizeof lista, 0) && strstr(lista, "\"http\":429"));
+  mockForce429 = 0;
+  rateCooldownClear(NULL);
+  aioui_abrir(-1);
+  assert(aioui_celular_estado() == 0);
+  encerrar();
+}
+
+static void testInstalacoesCompanion(void) {
+  const char *link = "https://example.invalid/sub/stremio/direta/opaque/manifest.json";
+  char lista[4096];
+  mockAddonsN = 0;
+  mockServerRaw[0] = 0;
+  mockDisableSessions = 0;
+  int antes = nuvioPosts;
+  assert(!aioui_celular_conectar("", "http://example.invalid/manifest.json", ""));
+  assert(!aioui_celular_conectar("", "https://example.invalid/?q=/manifest.json", ""));
+  assert(!aioui_celular_conectar("", "https://example.invalid/manifest.json/extra", ""));
+  mockNoManifest = 1;
+  assert(aioui_celular_conectar("", link, ""));
+  assert(resultadoCompanion() == 0 && !mockAddonsN && nuvioPosts == antes);
+  mockNoManifest = 0;
+  configDenied = 1;
+  assert(loginCompanion() == 3 && !mockAddonsN && nuvioPosts == antes);
+  capturedText[0] = 0; dashboard();
+  assert(strstr(capturedText, "HTTP 401") && strstr(capturedText, "Acesso recusado"));
+  assert(!strstr(capturedText, "HTTP 503") && !strstr(capturedText, "A instância não respondeu"));
+  configDenied = 0;
+  int leituras = configFetches;
+  mockForce429 = 1;
+  assert(loginCompanion() == 0 && snap.http[2] == 429 && configFetches == leituras);
+  capturedText[0] = 0; dashboard();
+  assert(strstr(capturedText, "HTTP 429") && strstr(capturedText, "Aguarde antes de tentar de novo"));
+  assert(!strstr(capturedText, "HTTP 503") && !strstr(capturedText, "A instância não respondeu"));
+  mockForce429 = 0;
+  rateCooldownClear(NULL);
+  assert(aioui_celular_conectar("https://example.invalid/sub", "sem-link", "teste"));
+  assert(resultadoCompanion() == 4 && !mockAddonsN && nuvioPosts == antes);
+  assert(pagina == IMPORTAR && foco == 2 && !mensagem[0] && !entrada && !historyCount);
+  assert(setupApoio(IMPORTAR) && !strcmp(setupApoio(IMPORTAR), "Sessão iniciada nesta TV"));
+  assert(aioui_celular_resumo(lista, sizeof lista, 0) && strstr(lista, "\"e\":4"));
+  assert(!configAuth[0] && !importarDraftLink[0]);
+  mockCloudStatus = 401; mockRecusas = 0;
+  assert(aioui_celular_conectar("", link, ""));
+  assert(resultadoCompanion() == 2 && celSalvo == CEL_AIO_CONTA);
+  assert(mockAddonsN == 1 && mockRecusas == 1 && nuvioPosts == antes+2);
+  assert(strstr(lastNuvioPost, link));
+  encerrar();
+  assert(aioui_celular_resumo(lista, sizeof lista, 1));
+  assert(strstr(lista, "\"aberta\":-1") && strstr(lista, "\"i\":0") && !strstr(lista, "opaque"));
+  assert(aioui_celular_abrir(0, 1, activeProfile) && aberto && pagina == PAINEL);
+  assert(aioui_celular_conectar("", link, ""));
+  assert(resultadoCompanion() == 2 && celSalvo == CEL_AIO_INSTALADO);
+  assert(mockAddonsN == 1 && nuvioPosts == antes+2);
+  mockCloudStatus = 503;
+  assert(aioui_celular_conectar("", "https://example.invalid/sub/stremio/outra/other/manifest.json", ""));
+  assert(resultadoCompanion() == 2 && celSalvo == CEL_AIO_LOCAL && mockAddonsN == 2);
+  assert(nuvioPosts == antes+3 && !strstr(lastNuvioPost, "opaque"));
+  assert(aioui_celular_resumo(lista, sizeof lista, 1) && strstr(lista, "\"i\":1"));
+  mockCloudStatus = 401; mockCacheErro = 1; mockRecusas = 0; mockTrocarDono = 1;
+  assert(aioui_celular_conectar("", "https://example.invalid/sub/stremio/terceira/third/manifest.json", ""));
+  assert(resultadoCompanion() == 2 && celSalvo == CEL_AIO_NAO_SALVO);
+  assert(mockRecusas == 1 && nuvioPosts == antes+4);
+  mockCacheErro = mockRecusas = mockTrocarDono = 0;
+  mockCloudStatus = 201;
+  assert(aioui_celular_conectar("", "https://example.invalid/sub/stremio/quarta/fourth/manifest.json", ""));
+  aioui_atualizar(.01f, SDL_GetTicks()); waitWorker();
+  activeProfile++;
+  aioui_atualizar(.01f, SDL_GetTicks());
+  assert(!aioui_celular_estado() && mockAddonsN == 3 && nuvioPosts == antes+4);
+  activeProfile--;
+  encerrar();
+}
+
 int main(void) {
   aioui_abrir(-1); assert(pagina==SEM);
   foco=1; acao(); assert(pagina==INSTANCIA && entrada==1);
@@ -1249,10 +1414,11 @@ int main(void) {
   memset(focoAnim,0,sizeof focoAnim); focoAnim[0][0]=1;
   for(int state=0;state<4;state++) for(glassEnabled=0;glassEnabled<2;glassEnabled++) {
     snap.valida=state!=3; snap.configurada=state<2; snap.configEmbedded=state==1;
-    dashboardDrawing=1; summarySurfaces=dashboardLogo=cardFocus=accentHeaders=manifestLabel=0; navigationCount=0;
+    dashboardDrawing=1; summarySurfaces=dashboardLogo=cardFocus=accentHeaders=manifestLabel=bannerIcons=0; navigationCount=0;
     dashboard(); dashboardDrawing=0;
     assert(dashboardLogo==1);
     assert(summarySurfaces==1);
+    assert(bannerIcons==(state>=2));
     assert(cardFocus==1 && !accentHeaders);
     assert((manifestLabel>0)==(state==1));
     for(int i=0;i<6;i++) {
@@ -1261,7 +1427,7 @@ int main(void) {
     }
     if(!snap.valida) {
       for(int j=0;j<navigationCount;j++) if(!navigationTargets[j].lateral && navigationTargets[j].foco==4) {
-        assert(navigationRects[j].w==536 && navigationRects[j].h==150);
+        assert(navigationRects[j].w==DASH_W && navigationRects[j].h==150);
       }
       foco=0; dashboardTecla(SDLK_DOWN); assert(foco==3);
       dashboardTecla(SDLK_RIGHT); assert(foco==4);
@@ -1540,6 +1706,8 @@ int main(void) {
     }
     #undef R2_OPEN
   }
-  puts("aiostreams UI: setup, masked import, P2P, navigation, 429, search, lossless write/undo and profile isolation passed");
+  testLoginCompanion();
+  testInstalacoesCompanion();
+  puts("aiostreams UI: setup, Companion login, masked import, P2P, navigation, 429, search, lossless write/undo and profile isolation passed");
   return 0;
 }

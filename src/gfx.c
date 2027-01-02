@@ -128,6 +128,35 @@ static const struct { short modo; const char *defs; } PV[PV_N] = {
 };
 static Programa progsVar[PV_N];
 static int varFalhou[PV_N];
+#ifdef NV_ALFA_RETO
+// O ULTIMO PASSE COM ALFA RETO (alfareto.h): cada modo de copia com a divisao no fim. Filtrar
+// primeiro (a cor multiplicada e a que se pode somar) e dividir por ultimo: dividida antes, a borda
+// do texto misturaria a cor do vizinho transparente, que e preta.
+enum { RETO_TEXEL, RETO_COPIA, RETO_NITIDA, RETO_EASU, RETO_LANCZOS, RETO_RCAS, RETO_N };
+static Programa progsReto[RETO_N];
+static int retoFalhou[RETO_N], retoPedido;
+int gfx_reto_feito, gfx_furos_abertos, gfx_furo_marca;
+// Abaixo de meio passo o alfa vira 0 em 8 bits, e a cor tambem. O max evita 0/0: esta GPU calcula
+// os dois lados de um `? :`. Cor acima do alfa (sobra de filtro ou de luz somada) para em 1.
+#define RETO_CONTA(c) "vec4(min(" c ".rgb / max(" c ".a, 0.00196), vec3(1.0)) * step(0.00196, " c ".a), " c ".a)"
+static const char *FS_RETO_TEXEL =
+  "void main(){\n"
+  "  vec4 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y));\n"
+  "  gl_FragColor = " RETO_CONTA("c") ";\n"
+  "}\n";
+static const char *FS_RETO_FIM =
+  "#undef main\n"
+  "void main(){\n"
+  "  nvPasse();\n"
+  "  vec4 c = gl_FragColor;\n"
+  "  gl_FragColor = " RETO_CONTA("c") ";\n"
+  "}\n";
+#define GFX_FURO_ABERTO() gfx_furos_abertos++;
+#define GFX_FURO_INTEIRO() gfx_furo_marca = 1 + gfx_n_rect + gfx_n_outros;
+#else
+#define GFX_FURO_ABERTO()
+#define GFX_FURO_INTEIRO()
+#endif
 static GLuint sombraTab;        // sombraTabela: a textura do PV_SOMBRA
 #define FUNDO_TAB_W 64
 static struct { GLuint tex[3]; int lado, h; float chave[7]; short *ruido; unsigned char *px; } fundoTab;   // ver fundoTabela
@@ -3172,6 +3201,14 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
            dst == &luzDinAnalitica ? FS_LUZ_DIN_ANALITICA :
            FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
+#ifdef NV_ALFA_RETO
+  if (dst == &progsReto[RETO_TEXEL])
+    snprintf(fonte, sizeof fonte, "%s%s%s", NV_GLSL_PREFIXO, cabSemPref, FS_RETO_TEXEL);
+  else if (dst > progsReto && dst < progsReto + RETO_N) {
+    size_t n = strlen(fonte);
+    snprintf(fonte + n, sizeof fonte - n, "%s", FS_RETO_FIM);
+  }
+#endif
   GLuint p = glCreateProgram();
   GLuint fs = compila(GL_FRAGMENT_SHADER, fonte);
   glAttachShader(p, vs);
@@ -3272,6 +3309,31 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) { return progMontar
 static int progMontar(int m) {
   return progMontarEm(&progs[m], m, gfxModoB3Idx(m) >= 0);
 }
+
+#ifdef NV_ALFA_RETO
+static Programa *retoPrograma(int modo) {
+  int i = modo == GFX_COPIA ? (retoPedido == GFX_RETO_TEXEL ? RETO_TEXEL : RETO_COPIA)
+        : modo == GFX_COPIA_NITIDA ? RETO_NITIDA : modo == GFX_COPIA_EASU ? RETO_EASU
+        : modo == GFX_COPIA_LANCZOS ? RETO_LANCZOS : modo == GFX_RCAS ? RETO_RCAS : -1;
+  if (i < 0 || retoFalhou[i]) return NULL;
+  if (!progsReto[i].prog) {
+    progAtual = -1;
+    if (!progMontarDef(&progsReto[i], modo, 0, i == RETO_TEXEL ? "" : "#define main nvPasse\n")) {
+      retoFalhou[i] = 1;
+      return NULL;
+    }
+  }
+  return &progsReto[i];
+}
+void gfx_reto_usar(int modo) { retoPedido = modo; }
+int gfx_reto_preparar(void) {
+  int ant = retoPedido, ok;
+  retoPedido = GFX_RETO_TEXEL;
+  ok = retoPrograma(GFX_COPIA) != NULL;
+  retoPedido = ant;
+  return ok;
+}
+#endif
 
 int gfx_iniciar(void) {
   static char vsFonte[8192];
@@ -3400,6 +3462,11 @@ void gfx_encerrar(void) {
     memset(&progsVar[i], 0, sizeof progsVar[i]);
     varFalhou[i] = 0;
   }
+#ifdef NV_ALFA_RETO
+  for (int i = 0; i < RETO_N; i++) if (progsReto[i].prog) glDeleteProgram(progsReto[i].prog);
+  memset(progsReto, 0, sizeof progsReto);
+  memset(retoFalhou, 0, sizeof retoFalhou);
+#endif
   if (sombraTab) { glDeleteTextures(1, &sombraTab); sombraTab = 0; }
   if (leitura.tex) glDeleteTextures(1, &leitura.tex);
   memset(&leitura, 0, sizeof leitura);
@@ -5419,6 +5486,12 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     progId = GFX_NMODOS + 2 + PV_N;   // depois das variantes enxutas
     foco = (float)viaLuz;
   }
+#ifdef NV_ALFA_RETO
+  if (retoPedido) {
+    Programa *R = retoPrograma((int)modo);
+    if (R) { P = R; progId = GFX_NMODOS + 3 + PV_N + (int)(R - progsReto); gfx_reto_feito = 1; }
+  }
+#endif
   if (progAtual != progId) { glUseProgram(P->prog); progAtual = progId; gfx_n_prog++; }
   // Uniform que o shader do modo nao declara volta como -1 do link; passar -1
   // ao glUniform e no-op valido mas ainda paga a travessia da chamada GL. Num
@@ -9231,6 +9304,7 @@ void gfx_furo(GfxRect r) {
   y0 = (int)floorf((NV_TELA_H - (r.y + r.h)) * ey + 0.5f);
   y1 = (int)floorf((NV_TELA_H - r.y) * ey + 0.5f);
   if (x1 <= x0 || y1 <= y0) return;
+  GFX_FURO_ABERTO()
   gfx_furo_assin = gfx_furo_assin * 31u + (unsigned)x0 * 7919u + (unsigned)y0 * 104729u +
                    (unsigned)x1 * 1299709u + (unsigned)y1 * 15485863u + 1u;
   if (cenaModo == 1) return;
@@ -9243,6 +9317,7 @@ void gfx_furo(GfxRect r) {
   else glDisable(GL_SCISSOR_TEST);
   if (cheia && !recorteAtivo) { ambIntacta = 2; memset(telaLisa, 0, sizeof telaLisa); }
   GFX_OUTRO_FIM();
+  if (cheia && !recorteAtivo) { GFX_FURO_INTEIRO() }
 }
 
 void gfx_furo_raio(GfxRect r, float raio) {
@@ -9258,6 +9333,7 @@ void gfx_furo_raio(GfxRect r, float raio) {
     gfx_furo(r);
     return;
   }
+  GFX_FURO_ABERTO()
   gfx_ambiente_descarregar();
   vidroFuro(t);
   gfxBlend(0);
@@ -9284,6 +9360,7 @@ int gfx_furo_veu_guia(float baixo) {
     veuGuiaFalhou = 1;
     return 0;
   }
+  GFX_FURO_ABERTO()
   dinPendente = ambPendente = ambIntacta = 0;
   if (refazer) {
     // Compoe as duas rampas sobre RGBA zero, com a mesma ordem e quantizacao
@@ -9514,6 +9591,7 @@ void gfx_cena_sobre_video(int i, void (*desenhar)(void *), void *ctx) {
 // dos cantos, mesmo pixel. `veu`, `rolada` e `exp` sao os de gfx_rect/JANELA.
 void gfx_furo_raio_veu(GfxRect r, float raio, float veu, float rolada, float exp, float ca) {
   GfxRect t = r;
+  GFX_FURO_ABERTO()
   dinDescarregar();
   GFX_TR_RECT(t.x, t.y, t.w, t.h);
   if (escAtiva != 1.0f) { t.x *= escAtiva; t.y *= escAtiva; t.w *= escAtiva; t.h *= escAtiva; }
@@ -9532,6 +9610,7 @@ void gfx_furo_alfa(GfxRect r, float a) {
   GfxRect t = r;
   if (a >= 0.995f) { gfx_furo(r); return; }
   if (a <= 0.0f) return;
+  GFX_FURO_ABERTO()
   if (dinPendente) dinDescarregar();
   if (ambPendente) gfx_ambiente_descarregar();
   ambIntacta = 0;
@@ -9552,6 +9631,7 @@ void gfx_dissolver_tela(float a) {
   GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
   if (a >= 0.999f) return;
   if (a < 0.0f) a = 0.0f;
+  GFX_FURO_ABERTO()
   misturaEspecial = 1;
   glBlendFuncSeparate(GL_ZERO, GL_SRC_ALPHA, GL_ZERO, GL_SRC_ALPHA);
   { ESC_REAL_INI();

@@ -346,8 +346,9 @@ function nVerTv(s) {
   const largo = nLargo();
   return { k: "tv", esq: nCh(N.tvsTitulo, tvs.length > 1 ? N.tvsSub : N.tvsSubUma) + (largo ? locais : ""), html:
     (largo ? "" : locais) +
-    nLinhaConta() + nTvsContaHtml(false) +
+    nLinhaConta() +
     (menu ? nSecao(fmt(N.menuDaTv, { n: nome }), N.tvAtivaAgora, menu) : "") +
+    nTvsContaHtml(false) +
     nSecao(N.ajustes, "", nBl(av,
       EH_CELULAR && !instalado() ? nLin("device-mobile", T.instalarApp, N.instSub, nAct("instalar")) : "",
       '<label class="li">' + ph("squares-four") + '<div><b>' + esc(N.tema) + '</b></div><input type="checkbox" class="sw" id="nTema"' + (nClaro ? " checked" : "") + '></label>',
@@ -412,6 +413,7 @@ function nCamada(e) {
   }
   if (nFolha === "filme" && nFilme && nOnline()) return nVerFilme();
   if (nFolha === "nuvio") return nFolhaConta();
+  if (nFolha === "tv-remover-conta") return nVerRemoverTvConta();
   if (nFolha === "tvs-add") return nVerTvsAdicionar();
   if (nFolha === "qr") return nVerQr();
   if (nFolha === "canal") return nFolhaCanal();
@@ -429,6 +431,11 @@ function nCamada(e) {
   return "";
 }
 function nFecha() {
+  if (nFolha === "tv-remover-conta") {
+    if (nTvsUi.remocaoConta?.enviando) return;
+    nFolha = nTvsUi.remocaoConta?.volta || ""; nTvsUi.remocaoConta = null;
+    render(); return;
+  }
   if (st.chamado && nAtivo()) return;
   if (nTvsUi.ocupado === "vincular") return;
   if (st.instalar) { recusarInstalar(); return; }
@@ -442,6 +449,7 @@ function nFecha() {
 const N_ABAS = [["agora", "play-circle"], ["buscar", "magnifying-glass"], ["juntos", "users-three"], ["diario", "notebook"], ["tv", "television-simple"]];
 const nAba = () => (st.tab === "grupo" ? "juntos" : st.tab === "controle" ? nSub : "diario");
 function nSelecionarAba(a) {
+  nSairAio();
   nFolha = ""; nPag = ""; nVezPag++; nOutra = null; nOcupado = ""; nRuim = "";
   if (a === "juntos") {
     st.tab = "grupo";
@@ -480,6 +488,7 @@ function nSegue() {
 function nVista(s) {
   const e = nEstado();
   if (nTvsUi.ocupado === "vincular" && nTvsUi.alvo) return nVincularEspera();
+  if (nPerguntarAvisos()) return nOfertaAvisos();
   if (!st.cred) return st.tab === "grupo" ? nVerGrupo() : nPrimeira();
   if (st.codigoUrl && !st.substituirConfirmado) return nTrocar();
   const guia = nVerGuia();
@@ -488,7 +497,7 @@ function nVista(s) {
   if (diarioDoDono(s) && st.tab === "resenha") return nVerResenha();
   if (diarioDoDono(s) && st.tab === "letterboxd") return nVerLetterboxd();
   if (nAba() === "tv" && s.status !== "pendente") {
-    if (!nPag) nPrepararTvs();
+    if (!nPag) { nPrepararAio(); nPrepararTvs(); }
     const pagina = nPag && (nBloqueio(s) || nPagina(e));
     if (!pagina) return nVerTv(s);
     return { ...pagina, esq: nVoltaTopo(nFaz("pag", "")) + pagina.esq };
@@ -508,6 +517,7 @@ function nVista(s) {
 }
 function nTvDe(v) {
   if (v.tv) return v.tv;
+  if (v.k === "aio") return "";
   if (!nAtivo() || nAba() === "tv" && !nLargo() || v.k === "trocar" || v.k === "aprendi") return "";
   if (v.k === "boas-noticias") return nTvLisa("guiado", ph("bell-ringing", 1));
   if (!nEstado().titulo && v.k === "inicio" && nGuia.dica === "olhar") return nTvLisa("guiado", '<h2>Nuvio</h2>', false);
@@ -573,7 +583,7 @@ function nSincronizaAba(ativo, k, transformAntes) {
   if (nKVisual >= 0 && k !== nKVisual) nAnimaAba(nKVisual, k, transformAntes);
   nKVisual = k;
 }
-function nAnimaAba(de, para, transformAntes) {
+function nAnimaAba(de, para, transformAntes, soltou = false) {
   const lente = $("lente");
   if (!lente?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   nAnimacaoLente?.cancel();
@@ -583,9 +593,10 @@ function nAnimaAba(de, para, transformAntes) {
   const vertical = ["fechado", "aberto"].includes(document.documentElement.dataset.duo || "");
   const dist = Math.abs(para - de), meio = de + (para - de) * .55, estica = 1 + Math.min(.18, dist * .045);
   const tf = (p, escala = 1) => vertical ? "translateY(" + p * 100 + "%) scaleY(" + escala + ")" : "translateX(" + p * 100 + "%) scaleX(" + escala + ")";
+  const inicio = transformAntes && transformAntes !== "none" ? transformAntes : tf(de);
   const animacao = lente.animate([
-    { transform: transformAntes && transformAntes !== "none" ? transformAntes : tf(de), filter: "brightness(1)" },
-    { transform: tf(meio, estica), filter: "brightness(1.1)", offset: .48 },
+    { transform: soltou ? inicio + " scale(1.30)" : inicio, filter: "brightness(1)" },
+    { transform: tf(meio, estica) + (soltou ? " scale(.97)" : ""), filter: "brightness(1.1)", offset: .48 },
     { transform: tf(para), filter: "brightness(1)" }
   ], { duration: 360 + dist * 40, easing: "cubic-bezier(.2,.85,.25,1)" });
   nAnimacaoLente = animacao;
@@ -628,6 +639,7 @@ document.addEventListener("change", (ev) => {
   try { localStorage.setItem(CHAVE_TEMA, nClaro ? "claro" : ""); } catch {}
 });
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && nPega?.tipo === "abas") { nCancelarAba(); return; }
   if (ev.key === "Escape") { nVozParar(); nFecha(); }
   if (ev.key === "Enter" && ev.target.id === "nQrCod" && nQr.cod.length === 6) nUsaCodigo(nQr.cod);
   if (ev.key === "Enter" && ev.target.id === "nTvCod" && nTvsUi.codigo.length === 6) nVincularTvCodigo();
@@ -637,6 +649,11 @@ document.addEventListener("keydown", (ev) => {
 });
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest?.("[data-n]");
+  // O clique sintetico do fim do arrasto pode apontar para o botao inicial.
+  // Um clique de teclado ou leitor de tela (detail 0) segue o caminho normal.
+  if (nCliqueAba && ev.detail && ev.timeStamp - nCliqueAba < 550 && ev.target.closest?.("#abas")) {
+    nCliqueAba = 0; ev.preventDefault(); return;
+  }
   if (nVoz && ev.target.closest?.("[data-quick]")) { nVozParar(); render(); }
   if (ev.target.closest?.("button,label")) nVibra();
   if (!b || b.disabled) return;
@@ -687,11 +704,163 @@ function nBusca(pos) {
   dizer(fmt(N.tvEm, { t: fmtTempo(pos) }));
 }
 function nSolta() { nPega = null; if (nDeve) { nDeve = false; render(); } }
+
+// A lente le apenas a tipografia das cinco abas. Nao captura a pagina nem
+// os campos da TV. A faixa e o mapa de refracao sao calculados uma vez por
+// gesto. Em movimento muda somente o deslocamento da faixa sob a lente.
+function nLupaAba(p) {
+  if (p.reduz || window.matchMedia?.("(prefers-reduced-transparency: reduce)").matches ||
+      window.matchMedia?.("(forced-colors: active)").matches || !document.fonts?.check("22px Ph")) return null;
+  const criar = (w, h) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    return c;
+  };
+  const v = p.vertical, r = p.limites, d = Math.min(3, Math.max(2, Math.round(window.devicePixelRatio || 1)));
+  const w = Math.round(v ? r.width + 18 : p.passo + 20), h = Math.round(v ? p.passo + 32 : r.height + 16);
+  const largura = w*d, altura = h*d, margem = 12;
+  const faixa = criar(Math.ceil((r.width + 2*margem)*d), Math.ceil((r.height + 2*margem)*d));
+  const lente = criar(largura, altura);
+  const f = faixa.getContext("2d", {willReadFrequently:true}), ctx = lente.getContext("2d");
+  if (!f?.roundRect || !ctx) return null;
+  f.scale(d, d); f.translate(margem, margem);
+  const claro = document.documentElement.dataset.tema === "claro";
+  const material = f.createLinearGradient(0, 0, v ? r.width : 0, v ? 0 : r.height);
+  material.addColorStop(0, claro ? "#ffffff" : "#343437");
+  material.addColorStop(.48, claro ? "#f9f9fb" : "#414144");
+  material.addColorStop(1, claro ? "#eeeeef" : "#303034");
+  f.fillStyle = material;
+  f.roundRect(0, 0, r.width, r.height, Math.min(r.width, r.height)/2); f.fill();
+  const acento = document.documentElement.style.getPropertyValue("--acento");
+  f.fillStyle = acento ? getComputedStyle(p.barra).getPropertyValue("--marca").trim() : claro ? "#145bca" : "#619dff";
+  f.textAlign = "center"; f.textBaseline = "middle";
+  p.botoes.forEach((botao, i) => {
+    const b = botao.getBoundingClientRect(), icone = botao.querySelector(".i");
+    const x = b.left - r.left + b.width/2, y = b.top - r.top + b.height/2;
+    f.font = (v ? "22px " : "23px ") + (icone.classList.contains("f") ? "PhF" : "Ph");
+    f.fillText(icone.textContent, x, y - (v ? 0 : 9));
+    if (!v) { f.font = "650 11px Inter,system-ui"; f.fillText(N[N_ABAS[i][0]], x, y + 13, b.width-3); }
+  });
+  const pixels = f.getImageData(0, 0, faixa.width, faixa.height).data;
+  const saida = ctx.createImageData(largura, altura), rgba = saida.data;
+  const mapa = new Int32Array(largura*altura), desvio = new Int32Array(mapa.length);
+  const raio = Math.min(largura, altura)/2;
+  for (let i = 0; i < mapa.length; i++) {
+    const x = i % largura + .5 - largura/2, y = Math.floor(i/largura) + .5 - altura/2;
+    const dx = Math.max(0, Math.abs(x) - largura/2 + raio);
+    const dy = Math.max(0, Math.abs(y) - altura/2 + raio);
+    const t = Math.min(1, Math.hypot(dx,dy)/raio), borda = Math.max(0, (t-.64)/.36) ** 2;
+    // Centro ampliado, extremidades curvadas e cores separadas so no aro.
+    const eixo = .85 + .11*t*t - (v ? .56 : .32)*borda, transversal = .89 + .25*t*t - .08*borda;
+    mapa[i] = 4 * (Math.round(x*(v ? transversal : eixo)) + faixa.width * Math.round(y*(v ? eixo : transversal)));
+    desvio[i] = 4 * (Math.round(x*.043*borda) + faixa.width * Math.round(y*.043*borda));
+  }
+  lente.style.width = w + "px"; lente.style.height = h + "px";
+  lente.setAttribute("aria-hidden", "true");
+  p.lente.appendChild(lente);
+  p.lente.classList.add("amplia");
+  return () => {
+    const meio = p.inicio + p.pos * p.passo;
+    const cx = Math.round((margem + (v ? r.width/2 : meio-r.left))*d);
+    const cy = Math.round((margem + (v ? meio-r.top : r.height/2))*d);
+    const centro = 4*(cy*faixa.width + cx);
+    for (let i = 0, j = 0; i < mapa.length; i++, j+=4) {
+      const a = centro + mapa[i], b = desvio[i];
+      rgba[j] = pixels[a-b]; rgba[j+1] = pixels[a+1]; rgba[j+2] = pixels[a+b+2];
+      rgba[j+3] = pixels[a+3];
+    }
+    ctx.putImageData(saida, 0, 0);
+  };
+}
+let nCliqueAba = 0;
+function nPegarAba(el, base) {
+  const barra = el.closest("#abas"), lente = $("lente");
+  if (!barra || !lente || barra.inert || barra.classList.contains("fora")) return null;
+  const botoes = [...barra.querySelectorAll("button[data-n=aba]")];
+  if (botoes.length !== N_ABAS.length) return null;
+  // Medir os centros uma vez tambem cobre a altura adaptativa da lateral.
+  const r = botoes[0].getBoundingClientRect(), b = botoes[1].getBoundingClientRect();
+  const vertical = Math.abs(b.top - r.top) > Math.abs(b.left - r.left);
+  const passo = vertical ? b.top - r.top : b.left - r.left;
+  if (passo <= 0) return null;
+  const p = { ...base, tipo:"abas", el, barra, lente, botoes, vertical, passo, alvo:-1,
+    inicio: vertical ? r.top + r.height / 2 : r.left + r.width / 2, limites: barra.getBoundingClientRect(),
+    reduz: !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches };
+  p.espera = setTimeout(() => { if (nPega === p) nMoverAba(p, p.x, p.y); }, 145);
+  return p;
+}
+function nMoverAba(p, x, y) {
+  if (!p.arrasta) {
+    clearTimeout(p.espera);
+    p.arrasta = true;
+    nAnimacaoLente?.cancel();
+    p.lente.getAnimations?.().forEach(a => a.cancel());
+    p.barra.classList.add("deslizando");
+    try { p.pintar = nLupaAba(p); } catch { /* A lente CSS funciona sem canvas. */ }
+  }
+  const r = p.limites, margem = 18;
+  const dentro = x >= r.left - margem && x <= r.right + margem && y >= r.top - margem && y <= r.bottom + margem;
+  const pos = Math.max(0, Math.min(p.botoes.length - 1, ((p.vertical ? y : x) - p.inicio) / p.passo));
+  const alvo = dentro ? Math.round(pos) : -1;
+  if (alvo !== p.alvo) {
+    p.botoes[p.alvo]?.classList.remove("previa");
+    p.botoes[alvo]?.classList.add("previa");
+    if (alvo >= 0 && p.alvo >= 0) nVibra(5);
+    p.alvo = alvo;
+  }
+  // O vidro segue o dedo entre centros. A aba, o foco e os comandos da TV
+  // so mudam ao soltar. Sair da barra devolve a lente a aba de origem.
+  p.pos = !dentro ? Math.max(0, nKVisual) : p.reduz ? alvo : pos;
+  const eixo = p.vertical ? "Y" : "X";
+  p.lente.style.transform = "translate" + eixo + "(" + (100 * p.pos) + "%)";
+  if (p.pintar && !p.quadro) p.quadro = requestAnimationFrame(() => {
+    p.quadro = 0;
+    if (nPega === p) p.pintar();
+  });
+}
+function nLargarAba(p, ev) {
+  clearTimeout(p.espera);
+  const solta = ev?.type === "pointerup";
+  if (!p.arrasta) return;
+  if (solta) nMoverAba(p, ev.clientX, ev.clientY);
+  nCliqueAba = ev?.timeStamp || performance.now();
+  const alvo = solta && p.alvo >= 0 && !p.barra.inert && !st.chamado && !nFolha ? p.alvo : -1;
+  const de = p.lente.style.transform;
+  if (p.quadro) cancelAnimationFrame(p.quadro);
+  if (p.pintar) {
+    p.lente.classList.remove("amplia");
+    p.lente.replaceChildren();
+  }
+  p.botoes[p.alvo]?.classList.remove("previa");
+  p.lente.style.removeProperty("transform");
+  p.barra.classList.remove("deslizando");
+  const final = alvo < 0 ? nKVisual : alvo;
+  if (alvo >= 0 && N_ABAS[alvo][0] !== nAba()) {
+    nKVisual = alvo;
+    nPega = null; nDeve = false;
+    nIr(N_ABAS[alvo][0]);
+  }
+  if (final >= 0 && (p.pintar || Math.abs(p.pos - final) > .01)) nAnimaAba(p.pos, final, de, !!p.pintar);
+}
+function nCancelarAba() {
+  if (nPega?.tipo !== "abas") return;
+  nLargarAba(nPega, null); nSolta();
+}
+document.addEventListener("lostpointercapture", ev => {
+  if (nPega?.tipo === "abas" && nPega.id === ev.pointerId) nCancelarAba();
+});
+document.addEventListener("contextmenu", ev => {
+  if (ev.target.closest?.("#abas")) ev.preventDefault();
+});
+window.addEventListener?.("blur", nCancelarAba);
 document.addEventListener("pointerdown", (ev) => {
-  if (nPega || ev.button) return;
+  if (nPega || ev.button || ev.isPrimary === false) return;
+  nCliqueAba = 0;
+  const aba = ev.target.closest?.("#abas button[data-n=aba]");
   const s = ev.target.closest?.("#nScrub"), c = ev.target.closest?.(".pilha .carta:first-child"), f = ev.target.closest?.(".folha"), a = ev.target.closest?.(".alca");
   const base = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: ev.timeStamp };
-  if (s) { nPega = { ...base, tipo: "scrub", el: s, pos: st.posLocal }; s.classList.add("pega"); nMove(ev); }
+  if (aba) nPega = nPegarAba(aba, base);
+  else if (s) { nPega = { ...base, tipo: "scrub", el: s, pos: st.posLocal }; s.classList.add("pega"); nMove(ev); }
   else if (c) nPega = { ...base, tipo: "carta", el: c };
   else if (a) { nPega = { ...base, tipo: "canal", el: a.parentNode }; a.parentNode.classList.add("leva"); }
   else if (f && f.scrollTop <= 0 && !ev.target.closest("button,input,label,select,a")) nPega = { ...base, tipo: "folha", el: f };
@@ -701,7 +870,9 @@ function nMove(ev) {
   const p = nPega;
   if (!p || ev.pointerId !== p.id) return;
   const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
-  if (p.tipo === "scrub") {
+  if (p.tipo === "abas") {
+    if (p.arrasta || Math.hypot(dx, dy) >= 5) nMoverAba(p, ev.clientX, ev.clientY);
+  } else if (p.tipo === "scrub") {
     const r = p.el.getBoundingClientRect();
     p.pos = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * (Number(nEstado().dur) || 0);
     nPinta();
@@ -725,7 +896,8 @@ function nLarga(ev) {
   const p = nPega;
   if (!p || ev.pointerId !== p.id) return;
   const dx = ev.clientX - p.x, dy = ev.clientY - p.y, vale = ev.type === "pointerup";
-  if (p.tipo === "scrub") {
+  if (p.tipo === "abas") nLargarAba(p, ev);
+  else if (p.tipo === "scrub") {
     p.el.classList.remove("pega");
     nPega = null;
     if (vale) nBusca(p.pos); else nPinta();
@@ -751,6 +923,7 @@ document.addEventListener("pointercancel", nLarga);
 
 // iPhone Duo e telas largas: fechado, aberto e na mesa.
 function nMede() {
+  nCancelarAba();
   const w = window.innerWidth || 0, h = window.innerHeight || 0, a = document.activeElement;
   if (!w || (/^(INPUT|TEXTAREA)$/.test(a?.tagName || "") && w === nMede.w)) return;
   // O Safari do Duo pode ampliar o layout ate a borda por baixo da barra lateral.

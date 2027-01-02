@@ -92,6 +92,7 @@ void aev_player_evento(int acao, const char *tipo, const char *id, long long pos
 int ajustes_player_botoes_esquerda(void) { return 0; }
 int ajustes_relogio_negrito(void) { return 0; }
 int canallista_abrir(void) { return 0; }
+int canallista_aberta(void) { return 0; }
 int canallista_recentes(void) { return 0; }
 int canallista_setas_canal(void) { return 0; }
 int canallista_zap(int dir) { return 0; }

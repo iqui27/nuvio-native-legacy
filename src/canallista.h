@@ -39,6 +39,7 @@ int  canallista_jogo_rever(int idx);      // OK num lance; -1 = mostrar o placar
 int  canallista_jogo_revendo(void);
 void canallista_jogo_ao_vivo(void);
 int  canallista_aberta(void);
+float canallista_lista_saida(void);   // 1..0: a lista apagando (ou reabrindo no meio), 0 fora disso
 // O-24: 1 = CIMA e BAIXO trocam de canal; 0 = guia e controles.
 int  canallista_setas_canal(void);
 void canallista_setas_definir(int trocam);

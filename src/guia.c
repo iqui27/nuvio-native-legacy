@@ -3825,6 +3825,10 @@ void guia_overlay_abrir(void) {
   toqueLimpar();
 #endif
   guia_carregar();
+  // Os controles do player saem: o guia rapido e a camada do momento. Abertos
+  // pelo botao dos controles, eles ficavam presos atras do vidro (o titulo
+  // grande vazava por baixo da regua).
+  player_canal_abriu();
   if (!guia_overlay_saindo()) entrada = 0.0f;   // reaberta no meio da saida: segue de onde esta
   overlay = 1; overlayCheio = 0; overlayTransp = 0;
   overlayDesde = bandaUlt = SDL_GetTicks();
@@ -3859,7 +3863,13 @@ int guia_overlay_transparente(void) {
 
 int guia_aberta(void)         { return aberta; }
 int guia_overlay_aberta(void) { return overlay; }
-int guia_overlay_saindo(void) { return bandaNaTela && !guia_visivel() && entrada > 0.01f; }
+// A faixa saindo de cima do player. Vale tambem com o guia completo "aberto" por
+// baixo (quem entrou no canal por ele): sem isto ela sumia num corte.
+static int faixaSaindo(void) { return bandaNaTela && !overlay && (!aberta || player_visivel()); }
+int guia_overlay_saindo(void) { return faixaSaindo() && entrada > 0.01f; }
+// O texto da faixa apaga quando a saida passa de 60% (grDesenhar): so depois o
+// nome do canal pode ocupar o mesmo canto.
+int guia_overlay_texto_saindo(void) { return faixaSaindo() && entrada > 0.4f; }
 int guia_visivel(void)        { return aberta || overlay; }
 int guia_quer_sair(void)      { int q = querSair; querSair = 0; return q; }
 // Testes do ponteiro (#99): o chip da barra de cima em foco, ou -1.
@@ -4348,6 +4358,19 @@ int guia_numero_canal(int numero, CatItem *saida, char *fonte, size_t nf, int ap
   }
   }
   return 1;
+}
+
+int guia_numero_prefixo(const char *digitos) {
+  int alvo = 0, limite = 1, i, f = filtro >= 0 && filtro < G_FILTRO_ADDON_BASE ? filtro : -1;
+  if (estado != G_PRONTO || !digitos || !digitos[0]) return 0;
+  for (; *digitos && limite <= 10000; digitos++) { alvo = alvo * 10 + (*digitos - '0'); limite *= 10; }
+  for (i = 0; i < nCanais; i++) {
+    int n = canais[i].numero;
+    if (f >= 0 && canais[i].fonte != f) continue;
+    while (n >= limite) n /= 10;   // corta o fim ate sobrar o tamanho digitado
+    if (n == alvo) return 1;
+  }
+  return 0;
 }
 
 // Onde o canal esta na ordem do guia e de que categoria e: o numero que o OSD
@@ -5876,13 +5899,21 @@ void guia_atualizar(float dt, Uint32 agora) {
     if (fioVivo) recarregarPend=1; else { estado=G_PARADO; iniciarCarga(); }
   }
   if (guia_visivel()) gTopoMedir();
-  if (guia_visivel() && (!overlay || overlayCheio)) bandaNaTela = 0;
-  { float alvo = guia_visivel() ? 1.0f : 0.0f;
+  int faixaSai = faixaSaindo();
+  if (guia_visivel() && (!overlay || overlayCheio) && !faixaSai) bandaNaTela = 0;
+  { float alvo = guia_visivel() && !faixaSai ? 1.0f : 0.0f;
     // No reduzido a faixa nao anda, mas ainda acende e apaga em 120 ms.
     if (anim_politica_reduzida && dt > 0.0f && (bandaNaTela || (overlay && !overlayCheio)))
       entrada = alvo > entrada ? fminf(alvo, entrada + dt / 0.12f) : fmaxf(alvo, entrada - dt / 0.12f);
-    else entrada = anim_mola(entrada, alvo, dt, NV_MOLA_TELA);
-    if (!guia_visivel() && entrada <= 0.01f) bandaNaTela = 0; }
+    // Saindo, a faixa e mais rapida que entrando, e o que o player traz por
+    // baixo nao divide a tela com ela (MOVIMENTO 5 e 6): rampa de 130 ms, sem
+    // nenhum quadro passar de 25% (MOVIMENTO 7).
+    // Entrando, a faixa precisa de mais pressa: o conteudo dela so acende com a
+    // superficie quase a metade, e com a mola da tela chegava tarde.
+    else if (alvo < entrada && bandaNaTela) entrada = fmaxf(alvo, entrada - dt / 0.13f);
+    else entrada = anim_mola(entrada, alvo, dt, alvo > entrada && overlay && !overlayCheio ? NV_MOLA_TELA * 1.6f : NV_MOLA_TELA);
+    // Com o guia completo por baixo, ele volta inteiro.
+    if (alvo <= 0.0f && entrada <= 0.01f) { bandaNaTela = 0; if (aberta) entrada = 1.0f; } }
   int prontoPend = atomic_load_explicit(&pendPronto, memory_order_acquire);
   if (recargaDoPainel && !fioVivo && !recarregarPend && !prontoPend) recargaDoPainel = 0;
   int escolha=ajustes_guia_fonte();
@@ -8693,7 +8724,7 @@ void guia_desenhar(Uint32 agora) {
   float a = entrada;
   int l, i, temLinhas;
   if (a < 0.01f || (!guia_visivel() && !guia_overlay_saindo())) return;
-  if (!guia_visivel() || (overlay && !overlayCheio)) { bandaNaTela = 1; desenharBanda(a, agora); return; }
+  if (!guia_visivel() || (overlay && !overlayCheio) || faixaSaindo()) { bandaNaTela = 1; desenharBanda(a, agora); return; }
   if (g5ui_draw()) return;
   gTopoMedir();
   temLinhas = (estado == G_PRONTO || estado == G_BAIXANDO) && nLinhas() > 0;

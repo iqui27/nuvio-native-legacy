@@ -853,6 +853,7 @@
   { "%s · você viu %d de %d", "%s · you watched %d of %d" },
   { "%s é a opção mais curta, com %s.", "%s is the shortest option, at %s." },
   { "%s é o mais recente", "%s is the most recent" },
+  { "%s – %s · começa em %d h %d min", "%s – %s · starts in %d h %d min" },
   { "%s – %s · começa em %ld min", "%s – %s · starts in %ld min" },
   { "%s — T%dE%d%s%s", "%s — S%dE%d%s%s" },
   { "%s — rodando etapa %d de 5 nesta TV.", "%s — running step %d of 5 on this TV." },

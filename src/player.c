@@ -569,6 +569,16 @@ static int   barraFoco = 0;
 static int   visivel = 0;          // alvo dos controles (1 = em pe)
 static int   recolhidosPorVoltar;  // um novo toque ja pode sair durante a animacao
 static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
+// Quanto uma folha do canal (lista, recentes, jogo) cobre os controles: eles
+// saem num fade, e voltam do mesmo jeito quando ela fecha (aberta pelo botao
+// dos controles, eles continuam pedidos por baixo).
+static float folhaCobre;
+// O guia rapido aberto por cima dos controles: o escurecimento do rodape fica
+// enquanto a faixa chega (sem isto o rodape clareava por um instante).
+static float veuDoGuia;
+// Canal cuja imagem chegou por baixo do nome, da lista ou do guia: os controles
+// nao sobem, e sao desenhados uma vez fora da tela para nao custar no OK.
+static int aquecerOsd;
 // SO A BARRA (#128). A busca que comeca com os controles escondidos (#121)
 // sobe so o trilho e o tempo: titulo, botoes, relogio e selos continuam fora,
 // porque quem procura um ponto no filme esta olhando o video, e o resto da
@@ -4341,6 +4351,11 @@ void player_abrir(int indiceCatalogo, const char *url) {
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
   recolhidosPorVoltar = 0;
   tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; seekAnim = 0.0f;
+  veuDoGuia = 0.0f;
+  aquecerOsd = 0;
+  // Canal trocado com a lista na tela (CH+/-): os controles do canal novo ja
+  // nascem cobertos. Sem isto eles piscavam por baixo da lista.
+  folhaCobre = canallista_aberta() ? 1.0f : 0.0f;
   seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0};
   skipCurva = (PlrCurvaAnim){0}; rebufCurva = (PlrCurvaAnim){0};
   erroCurva = (PlrCurvaAnim){0}; retomarCurva = (PlrCurvaAnim){0};
@@ -10236,7 +10251,12 @@ void player_atualizar(float dt, Uint32 agora) {
   if (comVideo && video_pronto() && !ehCanal()) fonteTocandoCopiar();
   if (!inicioImagem && comVideo && video_pronto()) {
     inicioImagem = agora;
-    if (!recuperandoNaIlha()) acordar();
+    // Com o guia rapido, a lista de canais ou a faixa do nome na tela, a imagem
+    // que chega nao traz os controles: eles apareciam por baixo do vidro ou por
+    // cima do nome (a faixa fica no lugar deles, O-19).
+    if (!recuperandoNaIlha() && !guia_overlay_aberta() && !canallista_aberta() &&
+        !canallista_faixa_no_ar()) acordar();
+    else if (ehCanal()) aquecerOsd = 1;
     if (medirAbertura && !ehCanal()) {
       printf("[player] pronto em %u ms desde a abertura (retomada %d%%)\n",
              (unsigned)(SDL_GetTicks() - abertoEm), retomarPct);
@@ -11154,6 +11174,16 @@ void player_atualizar(float dt, Uint32 agora) {
   if (opcoesAberta() || central_aberta()) { ultimoInput = agora; }
   opcoesAtualizar(dt, agora);
 
+  { static int guiaEra;
+    int guia = ehCanal() && guia_overlay_aberta();
+    if (guia && !guiaEra) veuDoGuia = anim * entrada;
+    guiaEra = guia;
+    if (veuDoGuia > 0.0f) {
+      // Fechado o guia antes disso, sai no passo do resto.
+      veuDoGuia = anim_mola(veuDoGuia, 0.0f, dt, guia && !playerAnimReduzida() ? 3.0f : 12.0f);
+      if (veuDoGuia < 0.01f) veuDoGuia = 0.0f;
+    } }
+
   { int red = playerAnimReduzida();
     int osdAlvo = visivel && !opcoesAberta() && !central_aberta();
     if (visivel || anim <= 0.004f) recolhidosPorVoltar = 0;
@@ -11162,6 +11192,10 @@ void player_atualizar(float dt, Uint32 agora) {
     anim = soBarra || red ? passoCurvaAnim(&soBarraCurva, anim, osdAlvo, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red)
                : anim_mola(anim, osdAlvo ? 1.0f : 0.0f, dt,
                            osdAlvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
+  { // Trocou de canal pela folha: os controles saem cobertos, sem voltar um instante.
+    float alvo = ehCanal() && (canallista_aberta() || (!visivel && folhaCobre > 0.0f)) ? 1.0f : 0.0f;
+    folhaCobre = playerAnimReduzida() ? alvo : anim_mola(folhaCobre, alvo, dt, NV_MOLA_FOCO);
+    if (folhaCobre < 0.004f || (!visivel && anim <= 0.004f)) folhaCobre = 0.0f; }
   // ABRINDO A FONTE, SO A ILHA (dono, 03/10: "quando clicar para ver o filme
   // so mostrar o componente de carregando sem mostrar o player; agora o player
   // fica sempre visivel"). player_abrir pede os controles (visivel = 1) e o
@@ -14216,6 +14250,7 @@ void player_desenhar(Uint32 agora) {
       if (opCob > cob) cob = opCob;
     }
     if (central_aberta()) cob = 1.0f;
+    if (folhaCobre > cob) cob = folhaCobre;
     cob = anim_clamp(cob, 0.0f, 1.0f);
     // Atras de P4a/P4c/Fontes/P1b o OSD zera POR INTEIRO: nada do rodape (barra,
     // tempo, botoes) vaza como fantasma por baixo da folha.
@@ -14232,6 +14267,12 @@ void player_desenhar(Uint32 agora) {
   // CANAL AO VIVO: banner do zapping (sobrepoe tudo enquanto a troca espera o
   // debounce) e o OSD proprio no lugar dos controles de filme.
   if (ehCanal()) {
+    if (aquecerOsd && a <= 0.004f && !erroFonte && inicioImagem && agora - inicioImagem > 600u) {
+      static AoVivoOsd q;
+      avMontarOsd(&q);
+      aovivo_osd_aquecer(&q);
+      aquecerOsd = 0;
+    }
     if (ltv_dig_ativo(&digitosCanal)) {
       CatItem alvo;
       char fonte[64], sp[2 * LTV_DIG_MAX + 2];
@@ -14240,9 +14281,12 @@ void player_desenhar(Uint32 agora) {
       for (i = 0; d[i] && u + 2 < sizeof sp; i++) { sp[u++] = d[i]; if (d[i + 1]) sp[u++] = ' '; }
       sp[u] = 0;
       int achou = guia_numero_canal(atoi(d), &alvo, fonte, sizeof fonte, 0) != 0;
+      // "1" ainda pode virar "101": enquanto algum canal comeca assim, so os
+      // digitos, sem a frase de numero errado.
+      const char *nomeNum = achou ? alvo.titulo : guia_numero_prefixo(d) ? "" : NULL;
       aovivo_numero_contexto(achou ? alvo.poster : NULL,
                              1.0f - (float)(Sint32)(agora - digitosCanal.desde) / (float)LTV_DIG_MS);
-      aovivo_numero_desenhar(sp, achou ? alvo.titulo : NULL, achou ? fonte : "", entrada);
+      aovivo_numero_desenhar(sp, nomeNum, achou ? fonte : "", entrada);
     }
     if (avZapSalto() && bannerAV > 0.004f) {
       CatItem alvo;
@@ -14262,8 +14306,24 @@ void player_desenhar(Uint32 agora) {
     aovivo_troca_fechar(entrada);
     if (canallista_aberta()) {   // a lista no lugar do OSD; a hora fica
       desenharLegendaExterna();
-      plrilha_relogio(1.0f, -1.0);
+      // Os controles que a folha cobriu saem no fade dela (folhaCobre), sem corte.
+      if (a > 0.005f && !erroFonte && !avZapSalto()) {
+        static AoVivoOsd s;
+        avMontarOsd(&s); s.saindo = 1;
+        aovivo_osd_desenhar(&s, a);
+      }
+      { float v = canallista_lista_saida(); plrilha_relogio(v > 0.0f ? v : 1.0f, -1.0); }
       return;
+    }
+    // Saindo, a lista leva a hora junto, em vez de ela sumir num corte. Com os
+    // controles voltando ela fica cheia (senao a capsula apagava e acendia).
+    { float sai = canallista_lista_saida(); if (sai > 0.01f) plrilha_relogio(visivel ? 1.0f : sai, -1.0); }
+    if (veuDoGuia > a && !erroFonte) {
+      // So a diferenca para o veu que o proprio OSD ainda desenha.
+      float v = anim_clamp((veuDoGuia - a) / (1.0f - 0.85f * a), 0.0f, 1.0f);
+      ESCALA_INI();
+      plrVeuBase(NV_VTELA_W, NV_VTELA_H, 540.0f, 0.0f, 0.45f, 0.55f * v, 0.85f * v);
+      ESCALA_FIM();
     }
     if (a > 0.005f && !erroFonte) {
       // static: a ilha chama o corpo das Informacoes em plrilha_desenhar,
