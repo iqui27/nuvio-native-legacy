@@ -103,7 +103,7 @@ typedef struct { int ativo, fase, fileiras, falhas, addonsProntos, addonsTotal; 
 void desc_home_carga(DescHomeCarga *estado);
 // A metade LOCAL de "Tirar de Continuar assistindo": progresso, carimbo de
 // remocao e o card fora da fileira no mesmo quadro. Sem rede. Ver descoberta.c.
-int desc_tirar_continuar(const char *imdb, int temporada, int episodio);
+int desc_tirar_continuar(const char *imdb, int temporada, int episodio, const char *tipo);
 // O titulo que saiu do player no meio vai para a frente do "Continuar
 // assistindo" no mesmo quadro, sem rede (cwfrente.h). 1 = a fileira mudou.
 int desc_continuar_otimista(int indice);

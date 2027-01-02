@@ -3222,16 +3222,17 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
     // primeira sonda falhar, uma linha incerta não gasta a próxima cota.
     if (!excl[q]) {
       if (origemCurta >= 0) excl[q] = !trocaCurtaCompativel(origemCurta, i);
-      else if (!primeira) {
+      else if (!primeira || origemCurta == FONTE_LEVE_SO) {
         // Após erro real a qualidade menor continua na fila, depois das
         // que não perdem nada. Só outro episódio ou outro arquivo sai.
         int perda = perdaNaRecuperacao(atual, i);
         // -2 = rede lenta: quem nao mantem a que toca vai depois das que mantem.
         // -3 = rede fraca: a leve que cabe vem antes, e o resto como em -2.
-        leve[q] = origemCurta == -3 && ehLeve(perda, i);
+        // FONTE_LEVE_SO = so as leves: sondar outra gastaria a vaga dela a toa.
+        leve[q] = origemCurta <= -3 && ehLeve(perda, i);
         if (origemCurta <= -2) perda = perdaRedeLenta(perda, i);
-        if (origemCurta == -3 && perda == FONTEFALHA_SEM_PERDA) perda = FONTEFALHA_MENOR;
-        if (perda < 0 || corteBarrado(atual, i, corte)) excl[q] = 1; else nivel[q] = (signed char)(leve[q] ? FONTEFALHA_MENOR : perda);
+        if (origemCurta <= -3 && perda == FONTEFALHA_SEM_PERDA) perda = FONTEFALHA_MENOR;
+        if (perda < 0 || (origemCurta == FONTE_LEVE_SO && !leve[q]) || corteBarrado(atual, i, corte)) excl[q] = 1; else nivel[q] = (signed char)(leve[q] ? FONTEFALHA_MENOR : perda);
       }
     }
     rk[q] = fonteregra_ordem_rank(s->provedor);
@@ -3376,7 +3377,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
   if (servico) *servico = FONTEFALHA_DIRETA;
   if (url && tam) url[0] = 0;
   int nfFontes = 0;
-  if (!sessao || !url || !tam || origemCurta < -3 || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
+  if (!sessao || !url || !tam || origemCurta < FONTE_LEVE_SO || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
   if (fontefalha_lista_parcial(sessao) && fontefalha_tentativas(sessao)) return FONTEFALHA_ESPERAR;
   sessaoFiltroTemporario(sessao);
   if (!falhaCandidatasPedido(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
@@ -3413,7 +3414,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
 
   // Na troca antecipada a origem ainda pode abrir: um arquivo que parece outra
   // obra nao toma o lugar dela. A sessao segue para o app, entao a marca sai.
-  fontefalha_sem_ultimo_recurso(sessao, origemCurta >= 0);
+  fontefalha_sem_ultimo_recurso(sessao, origemCurta >= 0 || origemCurta == FONTE_LEVE_SO);
   for (;;) {
     FonteFalhaRota r;
     char resolvida[NV_MEDIA_URL_MAX] = "", fim[NV_MEDIA_URL_MAX], mime[96] = "";

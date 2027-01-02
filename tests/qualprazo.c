@@ -35,7 +35,8 @@ int stream_tem_leve(const FonteFalhaSessao *s, unsigned g, int origem, int teto,
 }
 static int leveServe;
 int stream_troca_leve(unsigned g, int origem, int destino) { (void)g; (void)origem; (void)destino; return leveServe; }
-void video_rede_fraca(const char *url) { assert(url); }
+static int marcaLeve;
+void video_rede_fraca(const char *url) { marcaLeve = url != NULL; }
 int qa_rede_lenta(void) { esperas++; return esperaLenta; }
 int qa_erro_menor(int semInternet) {
   assert(menor && !semInternet); erros++; menor = 0;
@@ -94,7 +95,10 @@ int main(int argc, char **argv) {
     assert(paradas == antes && fonteCurtaMantida && aguardandoFonte == 2);
     observarOrigemCurta(); assert(trocaCurtaPendente() && !atomic_load(&fonteJob.cancelarReserva));
     fonteVODDesde += 5;                       // o prazo anda sem cancelar a troca
+    posicao = 700.0 + leveServe; guardarPosicaoFonteFalha(); posicao += 4.0;   // o filme andou enquanto conferia
     concluirWorker(); processarFonteJob(); validarEntregaVOD();
+    assert(fonteFalhaPos == (leveServe ? 705.0 : 700.0));   // abre onde o filme esta
+    assert(fonteLeve == leveServe);                         // recusada: a que toca nao virou leve
     assert(!fonteCurtaMantida && paradas == antes + leveServe);
     assert(aguardandoFonte == (leveServe ? 2 : 0) && (fonteEscolhida >= 0) == leveServe);
     fonteVODDesde = desdeAntes;
@@ -111,6 +115,16 @@ int main(int argc, char **argv) {
   { int antes = paradas; tentarProximaFonteVOD(); assert(!worker && paradas == antes); }
   temLeve = 1; tentarProximaFonteVOD(); assert(worker && fonteJob.leve);
   lenta = 0; concluirWorker(); processarFonteJob(); limparTrocaCurta();
+  // Recusada com a leve tocando: ela continua sendo a leve.
+  comecar(1); menor = 0; tentarProximaFonteVOD();
+  tocou = pronto = 1; carregando = 0; fonteLeve = lenta = temLeve = 1; leveServe = 0; leveTrocou = 0;
+  tentarProximaFonteVOD(); assert(worker && fonteJob.leve);
+  lenta = 0; concluirWorker(); processarFonteJob(); validarEntregaVOD();
+  assert(fonteLeve && !fonteCurtaMantida && aguardandoFonte == 0);
+  // A marca de uma conexao nao passa para a proxima fonte.
+  recuperarInicial = marcaLeve = 1; definirFonteVOD("http://fonte.invalid/a.mkv"); assert(marcaLeve);
+  recuperarInicial = 1; fonteLeve = 0; definirFonteVOD("http://fonte.invalid/b.mkv"); assert(!marcaLeve);
+  recuperarInicial = 0; leveServe = 1;
   // Outro filme nao herda nada disso.
   fonteLeve = 1; limparFonteVOD(); assert(!fonteLeve);
   // Depois de uma falha real: outra com 5.1 antes da convertida em estereo. Se

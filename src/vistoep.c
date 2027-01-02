@@ -24,7 +24,7 @@
 // `smk`: Simkl's, which always arrives as the show's whole set
 // (vistoep_simkl), so what Simkl drops goes without touching what another
 // source said, whichever of them wrote first. Watched = either.
-typedef struct { char id[16]; short temp, ep; unsigned char visto, smk; VistoOrigem origem; } Marca;
+typedef struct { char id[48]; short temp, ep; unsigned char visto, smk; VistoOrigem origem; } Marca;
 enum { SMK_VISTO = 1, SMK_SO = 2 /* nobody but Simkl knows this row */, SMK_NOVO = 4,
        SMK_TEM = 8 /* Simkl has it, though the person's "not watched" wins */ };
 static int marcado(const Marca *m) { return m->visto || (m->smk & SMK_VISTO); }
@@ -186,7 +186,7 @@ static int linhaDe(const char *id, int temporada, int episodio) {
 // `pessoa`: a gesture. It answers for every source, so its "not watched" drops
 // Simkl's mark as well; a source speaks only for itself.
 static int definir(const char *imdb, int temporada, int episodio, int visto, int pessoa) {
-  char id[16];
+  char id[48];
   int i, antes, linhas = n;
   base(imdb, id, sizeof id);
   if ((i = linhaDe(id, temporada, episodio)) < 0) return 0;
@@ -230,7 +230,7 @@ void vistoep_definir(const char *imdb, int temporada, int episodio, int visto) {
 }
 
 static int estado(const char *imdb, int temporada, int episodio) {
-  char id[16];
+  char id[48];
   int i;
   base(imdb, id, sizeof id);
   if (!id[0]) return -1;
@@ -246,7 +246,7 @@ int vistoep_estado(const char *imdb, int temporada, int episodio) {
 }
 
 int vistoep_so_simkl(const char *imdb, int temporada, int episodio) {
-  char id[16];
+  char id[48];
   int i, r;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
@@ -258,7 +258,7 @@ int vistoep_so_simkl(const char *imdb, int temporada, int episodio) {
 }
 
 int vistoep_origem(const char *imdb, int temporada, int episodio, VistoOrigem *o) {
-  char id[16];
+  char id[48];
   int i;
   *o = (VistoOrigem){0};
   base(imdb, id, sizeof id);
@@ -309,7 +309,7 @@ int vistoep_fonte(const char *imdb, int temporada, int episodio, int visto,
 
 int vistoep_simkl(const char *imdb, const VistoPar *pares, const VistoOrigem *origens,
                   const long long *ms, int np, VistoFonte *c, uint64_t sessao) {
-  char id[16];
+  char id[48];
   unsigned char *sim;
   int i, w, k = 0;
   base(imdb, id, sizeof id);
@@ -399,7 +399,7 @@ void vistoep_fonte_log(const char *imdb, const char *fonte, const VistoFonte *c)
 }
 
 int vistoep_contar(const char *imdb) {
-  char id[16];
+  char id[48];
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
@@ -410,7 +410,7 @@ int vistoep_contar(const char *imdb) {
 }
 
 int vistoep_contar_sem_simkl(const char *imdb) {
-  char id[16];
+  char id[48];
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
@@ -421,7 +421,7 @@ int vistoep_contar_sem_simkl(const char *imdb) {
 }
 
 int vistoep_total(const char *imdb) {
-  char id[16];
+  char id[48];
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
@@ -432,7 +432,7 @@ int vistoep_total(const char *imdb) {
 }
 
 int vistoep_conhecido(const char *imdb) {
-  char id[16];
+  char id[48];
   int i;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
@@ -469,7 +469,7 @@ int vistoep_ajustar_vistos(int baseTrakt, int contarBase, int contarAgora, int e
 }
 
 int vistoep_primeiro_nao_visto(const char *imdb, int *temporada, int *episodio) {
-  char id[16];
+  char id[48];
   int i, bt = 0, be = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
@@ -517,7 +517,7 @@ int vistoep_aplicar(const char *imdb, const VistoPar *lote, int n, int visto,
 // a desmarcacao de cada episodio que o mapa tem como visto (senao a fonte que
 // nao aplicar o remove traz a serie inteira de volta).
 void vistoep_titulo_gesto(const char *imdb, int visto) {
-  char id[16];
+  char id[48];
   VistoPar *pares;
   int i, k = 0;
   if (!lapGesto) return;
@@ -551,7 +551,7 @@ static int antesOuIgual(int t, int e, int tAlvo, int eAlvo) {
 
 static int intervalo(const char *imdb, int temporada, int episodio, int frente,
                      int agT, int agE, VistoPar *saida, int max) {
-  char id[16];
+  char id[48];
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
@@ -583,7 +583,7 @@ int vistoep_ate_aqui(const char *imdb, int temporada, int episodio,
 }
 
 int vistoep_temporada(const char *imdb, int temporada, VistoPar *saida, int max) {
-  char id[16];
+  char id[48];
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;

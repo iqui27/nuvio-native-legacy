@@ -276,7 +276,7 @@ int   prog_por_chave(const char *c, ProgRegistro *s) { (void)c; (void)s; return 
 void  prog_remover(const char *c)          { (void)c; }
 void  prog_marcar_removido(const char *i)  { (void)i; }
 int   prog_removido_vence(const char *i, long long ms) { (void)i; (void)ms; return 0; }
-int   cat_tirar_continuar(const char *i)   { (void)i; return 0; }
+int   cat_tirar_continuar(const char *i, const char *t) { (void)i; (void)t; return 0; }
 int   trakt_continuar(CatItem *s, int m)   { (void)s; (void)m; return 0; }
 int   trakt_continuar_falhou(void)        { return 0; }
 int   perfis_ativo(void)                  { return 1; }

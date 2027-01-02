@@ -1121,6 +1121,7 @@ static void testLoginCompanion(void) {
   assert(loginCompanion() == 3 && snap.http[2] == 403);
   configDenied = 1;
   assert(loginCompanion() == 3 && snap.http[2] == 401);
+  assert(!saudeSemAcesso(2));   // a senha foi recusada: isso e uma falha
   assert(!configAuth[0] && !mockCookie[0]);
   configDenied = 0;
   strcpy(mockServerRaw, "{\"success\":false}");
@@ -1405,6 +1406,7 @@ int main(void) {
   strcpy(locked->id,"tt1"); strcpy(locked->tipo,"movie"); locked->diagnostic=1;
   worker(locked); snap=entrega; entregue=0; configDenied=0;
   assert(snap.valida && snap.http[2]==401 && snap.search && !snap.configurada);
+  assert(saudeSemAcesso(2));    // ninguem entrou ainda: nao e falha
   assert(conectada());
   assert(snap.manifestAccess==AIO_AVAILABLE && snap.searchAccess==AIO_AVAILABLE);
   assert(snap.configAccess==AIO_RESTRICTED && snap.analyticsAccess==AIO_UNKNOWN);

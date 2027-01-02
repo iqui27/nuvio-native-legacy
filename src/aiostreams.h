@@ -52,6 +52,7 @@ typedef struct {
 
 typedef struct {
   AioCapability manifestAccess, searchAccess, configAccess, analyticsAccess;
+  int accessRefused;   // a configuracao recusou a credencial enviada (HTTP 401/403)
   int valida, requerida, configurada, recursos, catalogos, servicos, addons;
   int resultados, links, p2p, playable, regras[8], http[6], ms[6], retry[6];
   int legendas, detalhes, detalhesOmitidos, search, estatisticas, erros, filtrados, searchAtiva, p2pInstancia;
