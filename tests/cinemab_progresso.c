@@ -70,9 +70,9 @@ static void igualAoPlay(void) {
 // A show of `n` episodes in seasons of `porTemp`, the first `vistos` watched: all
 // of them count, and the bar stays inside its line with every episode in it.
 static void longa(int n, int porTemp, int vistos, int junto) {
-  static CatEp e[1100];
-  static VistoPar v[1100];
-  static long long ms[1100];
+  static CatEp e[1200];
+  static VistoPar v[1200];
+  static long long ms[1200];
   static float x[CB_PR_MAX], w[CB_PR_MAX];
   static CbProg p;
   float mx;
@@ -92,7 +92,27 @@ static void longa(int n, int porTemp, int vistos, int junto) {
   assert(cbPrNomesAte(&p) == (n - vistos > 1 && n - vistos <= 31 ? CB_XD(1240.0f) : CB_XD(1800.0f)));
   assert(x[0] == CB_XE(120.0f) && fabsf(x[n - 1] + w[n - 1] - CB_XD(1800.0f)) < 1.0f);
   assert(vistos < n ? mx == x[vistos] : mx == CB_XD(1800.0f));
+  // Never 100% with something left, nor 0% with something watched.
+  { int pct = cbProgPct(p.vistoMin, p.total, p.faltaEp);
+    assert((pct == 100) == (vistos == n) && (pct == 0) == (vistos == 0)); }
   espera("long show", vistos > 0);
+}
+// Left and right on the bar, from where the person is.
+static void anda(const char *caso, int esq, int dir) {
+  int e, d;
+  cbProgDados(&cbPrD);
+  cbPrFoco = -1; e = cbPrTecla(SDLK_LEFT, 0) ? cbPrFoco : -9;
+  if (e != -9) { assert(cbPrTecla(SDLK_RIGHT, 0) && cbPrFoco == -1); }   // and back
+  cbPrFoco = -1; d = cbPrTecla(SDLK_RIGHT, 0) ? cbPrFoco : -9;
+  cbPrFoco = -1;
+  printf("  keys, %s: left to %d, right to %d; expected %d, %d\n", caso, e, d, esq, dir);
+  assert(e == esq && d == dir);
+}
+// Flow: the episode Play goes to is the current one, in a season of any size.
+static void fita(int vistos) {
+  int n = cbCorProgLer();
+  printf("  Flow, %d watched: %d in the list, at episode %d\n", vistos, n, n ? crCena[crAtual].e : 0);
+  assert(n > 0 && n <= CR_CENAS_MAX && crCena[crAtual].e == vistos + 1);
 }
 
 int main(void) {
@@ -160,6 +180,7 @@ int main(void) {
     // dates decide, the same as for Play.
     simkl("tt0000777", dois, 2);
     conta("no dates", 7, 5, 2);
+    anda("two watched of seven", 1, 3);
     for (int k = 1; k < 8; k++) data(k, k < 6 ? -30 : 7 * (k - 5));
     conta("S2E2 is the next to air", 5, 3, 2); igualAoPlay();
     data(5, 0); data(6, 1);
@@ -171,6 +192,9 @@ int main(void) {
     for (int k = 3; k < 8; k++) data(k, 7 * k);
     conta("up to date", 2, 0, -1);
     espera("up to date", 1);
+    anda("up to date", 1, -9);                        // the last one, and nothing after
+    { CrLinha l[CAT_TEMP_MAX]; int at, q = cbCorLinhas(l, CAT_TEMP_MAX, &at);   // Flow's totals
+      assert(q == 2 && l[0].n == 4 && l[0].fora == 2 && l[1].n == 3 && l[1].fora == 3 && l[0].vistos == 2); }
     { int pt, pe; assert(!proximoDosVistos(cat_item(0), &pt, &pe)); }   // nor has Play one
     if (fluxo) assert(cbCorProgLer() == 0);           // the Showcase screen, at 100%
     vistoep_definir("tt0000777", 2, 1, 1);
@@ -195,7 +219,16 @@ int main(void) {
     longa(300, 25, 299, 1);     // 1
     longa(1100, 50, 990, 1);    // was 400 of 400: 100%, and nothing to play
     longa(1100, 50, 1100, 1);
+    longa(1179, 50, 1175, 1);   // 99.7%
+    longa(1179, 50, 1, 1);      // 0.1%
     longa(1100, 1100, 990, 1);  // one season only
+    if (fluxo) {
+      fita(990);
+      longa(1100, 1100, 1099, 1); fita(1099);
+      longa(1100, 1100, 3, 1); fita(3);
+      longa(300, 300, 250, 1); fita(250);
+      longa(200, 200, 150, 0); fita(150);
+    }
     vistoep_esquecer();
     // Another show on the same page asks for itself.
     cat_definir_episodios(1, eps, 8);

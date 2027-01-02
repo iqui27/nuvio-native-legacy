@@ -1652,23 +1652,38 @@ static int cbProgNaoEstreou(const CatEp *e, const CatEp *futuro, long long agora
   long long estreia = prox_episodio_data_ms(e);
   return estreia == PROX_SEM_DATA ? futuro && epAntes(futuro, e) : estreia > agora;
 }
-static void cbProgDados(CbProg *p) {
-  int i, n = cat_n_episodios(idx), soma = 0, conhecidos = 0, media;
-  long long agora = (long long)time(NULL) * 1000LL;
+static const CatEp *cbProgFuturo(long long agora) {
   const CatEp *futuro = NULL;
-  memset(p, 0, sizeof *p);
-  p->atual = -1;
+  int i, n = cat_n_episodios(idx);
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
     long long estreia = e && e->temporada > 0 ? prox_episodio_data_ms(e) : PROX_SEM_DATA;
     if (estreia != PROX_SEM_DATA && estreia > agora && (!futuro || epAntes(e, futuro))) futuro = e;
   }
+  return futuro;
+}
+// Out of the count. Not aired yet: nothing to watch there, and who is up to date
+// is at 100%. Watched or started, it counts all the same: the date may be wrong.
+static int cbProgFora(const CatEp *e, const CatEp *futuro, long long agora) {
+  return cbProgNaoEstreou(e, futuro, agora) && !cbEpVisto(e) && cbEpPct(e) <= 0;
+}
+// 100% is for who has nothing left, and 0% for who has not started: with hundreds
+// of episodes the rounding alone gave them to others.
+static int cbProgPct(int visto, int total, int faltaEp) {
+  int pct = total > 0 ? (visto * 100 + total / 2) / total : 0;
+  if (faltaEp > 0 && pct > 99) return 99;
+  return visto > 0 && pct < 1 ? 1 : pct;
+}
+static void cbProgDados(CbProg *p) {
+  int i, n = cat_n_episodios(idx), soma = 0, conhecidos = 0, media;
+  long long agora = (long long)time(NULL) * 1000LL;
+  const CatEp *futuro = cbProgFuturo(agora);
+  memset(p, 0, sizeof *p);
+  p->atual = -1;
   for (i = 0; i < n && p->n < CB_PR_MAX; i++) {
     const CatEp *e = cat_episodio(idx, i);
     if (!e || e->temporada <= 0) continue;   // especiais fora da conta
-    // Not aired yet: nothing to watch there, and who is up to date is at 100%.
-    // Watched or started, it counts all the same: the date may be wrong.
-    if (cbProgNaoEstreou(e, futuro, agora) && !cbEpVisto(e) && cbEpPct(e) <= 0) continue;
+    if (cbProgFora(e, futuro, agora)) continue;
     p->abs[p->n] = i;
     p->temp[p->n] = e->temporada;
     p->min[p->n] = minutosDe(e->duracao);
@@ -1819,9 +1834,12 @@ static CbProg cbPrD;
 static int cbPrTecla(SDL_Keycode k, int ok) {
   if (!ehSerie()) { if (ok == 2) { pedReproduzir = 1; pedReproduzirExterno = 0; } return ok ? 1 : 0; }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
-    int d = k == SDLK_RIGHT ? 1 : -1, cur = cbPrFoco < 0 ? cbPrD.atual : cbPrFoco;
-    if (cbPrD.n < 1 || cur + d < 0 || cur + d >= cbPrD.n) return 0;
-    cbPrFoco = cur + d == cbPrD.atual ? -1 : cur + d;
+    // At rest the place is the episode to watch or, with none left, the end of the
+    // bar, where the marker is: back from there is the last episode.
+    int d = k == SDLK_RIGHT ? 1 : -1, repouso = cbPrD.atual < 0 ? cbPrD.n : cbPrD.atual;
+    int novo = (cbPrFoco < 0 ? repouso : cbPrFoco) + d;
+    if (cbPrD.n < 1 || novo < 0 || (novo >= cbPrD.n && novo != repouso)) return 0;
+    cbPrFoco = novo == repouso ? -1 : novo;
     return 1;
   }
   if (ok == 2) {
@@ -1844,7 +1862,7 @@ static void cbProgresso(float a) {
   if (p->n < 1) return;
   if (cbPrFoco >= p->n) cbPrFoco = -1;
   mx = cbProgX(p, segX, segW);
-  pct = p->total > 0 ? (p->vistoMin * 100 + p->total / 2) / p->total : 0;
+  pct = cbProgPct(p->vistoMin, p->total, p->faltaEp);
   cbPrRegua = anim_politica_reduzida ? (cbPrFoco >= 0) : anim_mola2(&cbPrReguaV, cbPrRegua, cbPrFoco >= 0 ? 1.0f : 0.0f, cbDt, 15.0f);
   if (cbPrFoco >= 0) ult = cbPrFoco;
   k = anim_clamp(cbPrRegua, 0.0f, 1.0f); aR = a * anim_clamp(1.0f - 2.0f * k, 0, 1); aF = a * anim_clamp(2.0f * k - 1.0f, 0, 1);

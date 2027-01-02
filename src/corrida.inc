@@ -171,14 +171,19 @@ static int cbCorProgLer(void) {
   }
   { static CbProg p;
     double t = 0.0;
-    int temp;
+    int temp, naTemp = 0, antes = 0, pular;
     cbProgDados(&p);
     if (p.atual < 0) return 0;
     temp = p.temp[p.atual];
+    // A season longer than the list: the part around the current episode, or Play
+    // here would go to the first one.
+    for (i = 0; i < p.n; i++) if (p.temp[i] == temp) { naTemp++; antes += i < p.atual; }
+    pular = antes - CR_CENAS_MAX / 2;
+    if (pular > naTemp - CR_CENAS_MAX) pular = naTemp - CR_CENAS_MAX;
     for (i = 0; i < p.n && crN < CR_CENAS_MAX; i++) {
       const CatEp *e;
       CrCena *c;
-      if (p.temp[i] != temp || !(e = cat_episodio(idx, p.abs[i]))) continue;
+      if (p.temp[i] != temp || pular-- > 0 || !(e = cat_episodio(idx, p.abs[i]))) continue;
       c = &crCena[crN];
       memset(c, 0, sizeof *c);
       snprintf(c->nome, sizeof c->nome, "%s", epOculto(e) ? i18n("Sem spoilers") : e->nome);
