@@ -1,7 +1,7 @@
 // ENVIAR CENA E AMIGOS NO PLAYER DA TV (Fluxo 11, 27/12/2026). Incluido por recenviar.c. As
 // paginas, as teclas e o envio sao os de sempre; aqui so o desenho nasce da Ilha.
 #define RTV_H 80.0f
-static struct { FtvMola m[RE_MAXL]; float rol, vrol, troca; int pag; Uint32 t; } retv;
+static struct { FtvMola m[RE_MAXL]; float rol, vrol, troca; int pag; AnimRelogio t; } retv;
 static int retvLigada(void) { return player_aberto() && player_osd_novo() && layout_tv_ativo(); }
 static float retvTopo(void) {   // o que vem antes da lista
   if (pagina == RE_PAG_AMIGOS) return 208.0f;
@@ -45,7 +45,7 @@ static void retvFora(int a, int b) { (void)a; (void)b; if (aberto && !teclado_ab
 static void corpoRecenviarTv(GfxRect c, float a, void *u) {
   float X = c.x + c.w - 760, y = c.y + 12, dt, jan = retvJanela(), alvo, e; int n = nLinhas(), pt; Uint32 t = SDL_GetTicks(); char b[220];
   (void)u;
-  dt = retv.t && t - retv.t < 200 ? (t - retv.t) / 1000.0f : .016f; if (dt > .05f) dt = .05f; retv.t = t;
+  dt = anim_passo_peca(&retv.t, t, 200, .016f, .05f);
   if (retv.pag != pagina + 1) { retv.pag = pagina + 1; retv.troca = 0; retv.rol = retv.vrol = 0; memset(retv.m, 0, sizeof retv.m); }
   retv.troca = ajustes_animacoes_reduzidas() ? 1.0f : anim_mola(retv.troca, 1.0f, dt, 13.0f); e = retv.troca;
   if (a * e < .01f) return;
