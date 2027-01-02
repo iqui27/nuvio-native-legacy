@@ -27,8 +27,15 @@
 void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
                        int ehSerie, int idxCatalogo, int janelaSerie);
 int  posplay_visivel(void);
-int  posplay_aguarda_escolha(void); // pending choice/Next; false after dismissal
-int  posplay_sobre_video(void);   // 1 = cartao de proximo episodio sobre o video cheio
+int  posplay_aguarda_escolha(double eofSeg);
+int  posplay_sobre_video(void);   // 1 = overlay sobre video cheio (P5b e M9; zero recuo HW)
+// P5b sob P5c Avaliacao (F11-27/28): escurece o cartao a 55% e pausa a contagem.
+void posplay_pausar_por_avaliacao(int ativo);
+int  posplay_pausado_por_avaliacao(void);
+void posplay_definir_escurecer(float fator);
+// 1 = Play/Pause/Espaco deve seguir sempre ao player (nunca consumido por posplay).
+int  posplay_quer_play_pause(void);
+void posplay_suspender(Uint32 agora, int pausa);
 // A regra do FILME sozinha, sem estado: 1 quando os relacionados devem subir.
 // `creditosSeg` e o marcador (0 = nenhum). Nunca antes da metade da duracao;
 // marcador fora do ultimo quarto e recusado (#115). posplay_atualizar soma a
@@ -42,6 +49,9 @@ int  posplay_regra_filme(double posSeg, double durSeg, double creditosSeg);
 int  posplay_abrir_relacionados(int idxCatalogo);
 // 0 nao consumiu; 1 consumiu; 2 consumiu E o player deve mostrar os controles
 // (e o BAIXO: tira o painel do caminho e devolve a barra de tempo).
+// Na TV, em serie individual, focar Ficar nos creditos suspende o avanco
+// automatico. Voltar ao botao Proximo retoma o saldo com pelo menos 2 s.
+// OK em Ficar e Voltar dispensam a oferta pelo resto da janela de creditos.
 int  posplay_evento(const SDL_Event *e);
 // `baseY` e a linha ACIMA da qual o painel cabe inteiro — o topo do que o
 // player ja desenha. Ancorar pela base, e nao por um y fixo, e o que impede o
@@ -55,6 +65,9 @@ float posplay_topo(float baseY);
 int  posplay_teste_foco(void);
 // Fecha e zera. Chamado quando o player abre outra coisa.
 void posplay_fechar(void);
+// Sai da tela sem animar e sem contar, conservando a dispensa deste titulo.
+void posplay_recolher(void);
+int  posplay_na_tela(void);   // visivel ou ainda saindo
 // Recuo manual: cancela contagem e pedido automatico, mantendo o OK manual.
 // A contagem volta a valer ao sair da janela final ou abrir outro titulo.
 void posplay_recuar(void);

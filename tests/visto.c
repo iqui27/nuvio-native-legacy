@@ -1,3 +1,4 @@
+#include "rede.h"
 // "Marcar como assistido" para os tres destinos (visto.c), contra rede FALSA.
 //
 // O pedido do dono: "o mark as watch tem que funcionar tanto no nuvio, como no
@@ -15,6 +16,7 @@
 #include "../src/visto.h"
 #include "nvtmp.h"
 #include "../src/vistoep.h"
+#include "../src/catalogo.h"
 #include "../src/simkl.h"
 #include "../src/trakt.h"
 #include "../src/sessao.h"
@@ -42,6 +44,11 @@ unsigned long long simklauth_credencial_copiar(char *dst, size_t tam) {
   return 1;
 }
 int simklauth_invalidar_se(unsigned long long cred) { (void)cred; tokenSimkl = ""; return 1; }
+int simklauth_credencial_travar(unsigned long long cred, int p, const char *aut) {
+  return cred == 1 && p == perfil && tokenSimkl[0] &&
+         !strcmp(aut + strlen("Authorization: Bearer "), tokenSimkl);
+}
+void simklauth_credencial_destravar(void) {}
 const char *nuvem_simkl_cliente(void) { return "cid-teste"; }
 const char *nuvem_simkl_app(void) { return "nuvio"; }
 const char *nuvem_trakt_cliente(void) { return "cli-trakt"; }
@@ -54,6 +61,7 @@ const char *sessao_usuario(void) { return logada ? "usuario-teste" : ""; }
 char *contacache_ler(const char *s, int p, const char *u, long *q) { (void)s; (void)p; (void)u; (void)q; return NULL; }
 int perfis_ativo(void) { return perfil; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
+int diario_provedor_revogar(int destino, int perfil) { (void)destino; (void)perfil; return 1; }
 
 // Capture workers instead of scheduling threads; tests choose their exact order.
 static struct { void *(*run)(void *); void *arg; } workers[2];
@@ -101,9 +109,28 @@ int dados_apagar(const char *n) {
   if (strstr(n, "conta-pend-")) { free(journal); journal = NULL; }
   return 1;
 }
+int dados_gravar_leve(const char *n, const char *c) { return dados_gravar(n, c); }
+int simklauth_perfil(void) { return 1; }
+int simklauth_token_perfil(int p, char *dst, size_t tam) {
+  (void)p;
+  if (dst && tam) snprintf(dst, tam, "%s", tokenSimkl);
+  return tokenSimkl[0] != 0;
+}
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
+int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) { (void)tipo; return cat_indice_por_imdb(imdb); }
+int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
+  int achados = 0;
+  for (int i = 0; i < qtd; i++) {
+    int indice = cat_indice_por_imdb_tipo(v[i].imdb, v[i].tipo);
+    if (indice < 0) continue;
+    cat_aplicar_progresso(indice, v[i].posSeg, v[i].durSeg, v[i].temporada, v[i].episodio);
+    achados++;
+  }
+  return achados;
+}
 void cat_aplicar_progresso(int i, double p, double d, int t, int e) { (void)i; (void)p; (void)d; (void)t; (void)e; }
 void cat_historico_definir_id(const char *i, const char *t, int v) { (void)i; (void)t; (void)v; }
+void cat_historico_definir_tempo(const char *i, const char *t, int v, long long ms) { (void)ms; cat_historico_definir_id(i, t, v); }
 unsigned long long cat_historico_geracao(void) { return 1; }
 int cat_historico_definir_se_geracao(const char *i, const char *t, int v,
                                      unsigned long long g) {
@@ -111,6 +138,54 @@ int cat_historico_definir_se_geracao(const char *i, const char *t, int v,
   cat_historico_definir_id(i, t, v); return 1;
 }
 const char *cat_tipo_por_imdb(const char *imdb) { (void)imdb; return "series"; }
+int cat_indice_titulo(const char *imdb, int preferido) { (void)imdb; (void)preferido; return -1; }
+int cat_episodio_tvdb(int i, const char *id, int t, int e) { (void)i; (void)id; (void)t; (void)e; return 0; }
+int cat_episodio_tvdb_qualquer(int i, const char *id, int t, int e) { return cat_episodio_tvdb(i, id, t, e); }
+int cat_id_stream_por_id(const char *id, int t, int e, char *dst, unsigned tam) {
+  (void)id; (void)t; (void)e; if (tam) dst[0] = 0; return 0;
+}
+unsigned cat_versao_episodios(void) { return 0; }
+// Opcionais do app (fracas): o macOS so liga com uma definicao. Nota, diario e
+// importacao do Farol ficam fora desta bancada.
+unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo, char *tk, size_t tam) {
+  (void)p; (void)cliente; (void)vinculo; (void)tk; (void)tam; return 0;
+}
+int diario_provedor_envio_atual(int destino, int p, unsigned long long rev, const char *dono, const char *vinculo) {
+  (void)destino; (void)p; (void)rev; (void)dono; (void)vinculo; return 0;
+}
+void diario_provedor_concluir(int destino, int p, unsigned long long rev, const char *dono) {
+  (void)destino; (void)p; (void)rev; (void)dono;
+}
+void diario_provedor_liberar(int destino, int p, unsigned long long rev, const char *dono) {
+  (void)destino; (void)p; (void)rev; (void)dono;
+}
+int farolsinal_importacao_pode(int p, FarolNotaOrigem origem, unsigned long long conta,
+                               char *cursor, size_t tam, int *completo) {
+  (void)p; (void)origem; (void)conta; (void)cursor; (void)tam; (void)completo; return 0;
+}
+int farolsinal_importar_notas(int p, uint64_t sessao, const FarolNotaSync *itens, int n) {
+  (void)p; (void)sessao; (void)itens; (void)n; return 1;
+}
+int farolsinal_importacao_marcar(int p, uint64_t sessao, FarolNotaOrigem origem,
+                                 unsigned long long conta, const char *cursor, int completo) {
+  (void)p; (void)sessao; (void)origem; (void)conta; (void)cursor; (void)completo; return 1;
+}
+void farol_gosto_atualizado_fundo(void) {}
+// Optional in simkl.c, but macOS does not link a weak symbol nobody defines.
+#include "../src/simklprox.h"
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r) {
+  (void)visto;
+  (void)imdb; (void)simkl; (void)numero; memset(r, 0, sizeof *r); return 0;
+}
+int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) { (void)p; memset(r, 0, sizeof *r); return 0; }
+void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data) {
+  (void)imdb; (void)temp; (void)ep; (void)foto; (void)absoluto; (void)data;
+}
+void desc_refazer_continuar(void) {}
+#ifndef NV_SIMKLVISTO_H   // simkl_desmarcar.c liga o modulo de verdade
+void simklvisto_refazer(void) {}
+void simklvisto_esquecer(void) {}
+#endif
 int ajustes_social(void) { return 1; }
 int ajustes_hist_conta(void) { return 1; }
 int ajustes_tmdb_cw(void) { return 0; }
@@ -167,6 +242,11 @@ char *nuvem_rpc_com(const char *fn, const char *corpo, const char *jwt, int *st)
 }
 
 static void zerar(void) { nPost = nOutro = nRpc = 0; }
+static int gestos, gestoN;
+static void aoMarcar(const char *id, const char *tipo, const VistoPar *p, int n, int v) {
+  (void)tipo; (void)p; (void)v;
+  if (!strcmp(id, "tt5480100")) { gestos++; gestoN = n; }
+}
 static int conta(const char *s, const char *sub) {
   int k = 0; for (s = strstr(s, sub); s; s = strstr(s + 1, sub)) k++; return k;
 }
@@ -284,6 +364,31 @@ int main(void) {
     assert(conta(post[1].corpo, "\"number\":2,\"episodes\"") == 1);
     assert(conta(rpc[0].corpo, "\"season\":2,\"episode\"") == 12);
     OK("(c) temporada de 12: 1 POST no Trakt, 1 no Simkl, 1 RPC na conta, todos com os 12"); }
+
+  // A season Simkl has a part of: it is not sent that part again, the others
+  // get all of it, and whoever listens hears of one gesture (Watch Together's
+  // "Undo" takes back only the last one).
+  { static const unsigned char tem[3] = { 1, 0, 1 };
+    int antes = contapend_pendentes();
+    visto_ao_marcar(aoMarcar);
+    zerar();
+    assert(visto_episodios_item_simkl(-1, "tt5480100", "series", tres, tem, 3, 1, visto_destinos()));
+    assert(gestos == 1 && gestoN == 3 && nWorkers == 2);
+    for (int i = 0; i < 2; i++) workers[i].run(workers[i].arg);
+    nWorkers = 0;
+    int trakt = 0, simkl = 0;
+    for (int i = 0; i < nPost; i++) {
+      int k = conta(post[i].corpo, "{\"number\":") - 1;   // less the season's own
+      if (strstr(post[i].url, "simkl")) { simkl += k; assert(strstr(post[i].corpo, "\"episodes\":[{\"number\":2}]")); }
+      else trakt += k;
+    }
+    assert(trakt == 3 && simkl == 1 && contapend_pendentes() == antes);
+    // All of it there already, and Simkl the only service: nothing to send.
+    static const unsigned char todos[3] = { 1, 1, 1 };
+    zerar();
+    assert(visto_episodios_item_simkl(-1, "tt5480100", "series", tres, todos, 3, 1, VISTO_SIMKL));
+    assert(gestos == 2 && !nWorkers && !nPost && !nRpc);
+    OK("Simkl has a part of the season: one gesture, and only the rest goes there"); }
 
   // ---------- (d) caminho do Trakt: mesma URL e mesmo corpo de 226af57
   { VistoPar cruza[3] = { {2, 5}, {1, 9}, {2, 6} };
@@ -475,3 +580,7 @@ int main(void) {
   fprintf(stderr, "visto: tudo ok\n");
   return 0;
 }
+
+int rede_pedir(const RedePedido *p, RedeResposta *r) { (void)p; memset(r,0,sizeof *r);r->erro=REDE_INDISPONIVEL;return 0; }
+void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); free(r->cabecalhos); memset(r,0,sizeof *r); }
+char *rede_baixar_st_retry(const char *u,int t,const char *const *c,int *st,int *retry) { if(retry)*retry=0;return rede_baixar_st(u,t,c,st); }

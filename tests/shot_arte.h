@@ -20,6 +20,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef GL_UNPACK_ROW_LENGTH   // GLES2: a extensao tem o mesmo valor. NV_SHOT_ROWLEN
+#define GL_UNPACK_ROW_LENGTH 0x0CF2
+#endif
 static GLuint shotArteTex;
 static int    shotArteFeito;
 

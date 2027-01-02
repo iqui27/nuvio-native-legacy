@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/private/tmp/nv-pr1294/tests/ajustes_dts.py", line 16, in <module>
+    assert catalog.count('OPC(AJ_DTS_AC3)') == 1, macro
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None

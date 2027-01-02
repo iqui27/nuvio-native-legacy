@@ -1,12 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-repo=$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel 2>/dev/null || git rev-parse --show-toplevel)
-cd "$repo"
+cd "$(dirname "$0")/.."
 dir=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-video-android-retomada.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 flags=(-O1 -g -Isrc -Wno-deprecated-declarations -Wno-macro-redefined)
 if [ -x /usr/libexec/java_home ]; then
-  jdk=$(/usr/libexec/java_home)
+  jdk="${JAVA_HOME:-$(/usr/libexec/java_home)}"
   flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2
     -I"$jdk/include" -I"$jdk/include/darwin")
 else
@@ -20,7 +19,8 @@ else
 fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc "${flags[@]}" -ffunction-sections -fdata-sections tests/video_android_retomada.c \
-  src/capmkv.c src/mkv.c tests/capmkv_stub.c \
+  src/video_modo.c src/capmkv.c src/mkv.c tests/capmkv_stub.c \
+  src/farolerro.c src/farolanel.c src/fontesonda.c \
   $( [ "$(uname)" = Darwin ] && echo -Wl,-dead_strip || echo -Wl,--gc-sections ) \
   -lpthread -lm -o "$dir/test"
 if [ "${JNI_ONLY:-0}" = 1 ]; then

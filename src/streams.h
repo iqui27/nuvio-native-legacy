@@ -13,15 +13,28 @@
 #define NV_STREAMS_H
 #include <SDL2/SDL.h>
 #include <stdint.h>
+#include <strings.h>
 #include "streamfit.h"
+#include "redemarca.h"
 #include "mediaurl.h"
 #include "fontefalha.h"
 #include "fontefiltro.h"
+#include "farolacao_fonte.h"
 
 // A lista cresce conforme a resposta dos addons; a UI virtualiza as linhas.
 
+enum {
+  STREAM_USENET_NENHUMA,
+  STREAM_USENET_GENERICA,
+  STREAM_USENET_TORBOX,
+  STREAM_USENET_NZBDAV,
+  STREAM_USENET_ALTMOUNT,
+  STREAM_USENET_STREMTHRU
+};
+
 typedef struct Stream {
   char rotulo[192];     // Nome curto da fonte
+  char canalVariante[80]; // Provider channel ID, for successful live variant recall.
   char provedor[96];
   // Origem real da instancia do addon, sem URL/token nem inferencia pelo nome.
   char addonChave[FONTEFALHA_CHAVE];
@@ -29,6 +42,8 @@ typedef struct Stream {
   // 0 = URL do addon; servico nativo + 1 quando resolvida pelo failover.
   int debridServico;
   int urlP2P; // provenance da resolucao manual; nao e servico de debrid
+  uint64_t addonIdentidade; /* Installation identity; survives cache and list reorder. */
+  int appResolvido; /* URL obtained by the app; never confused with an addon HTTP link. */
   // 1024 e nao 512. MEDIDO: os links de reproducao do AIOStreams tem 525 a 547
   // caracteres (dois segmentos assinados), e com 512 TODOS eram cortados em
   // silencio. O servidor entao respondia com um MP4 de aviso de 120s que TOCA
@@ -56,12 +71,25 @@ typedef struct Stream {
   // Legendas anexadas pelo addon tambem contam, sem afirmar que sao embutidas.
   char audioIdiomas[512];
   char legendaIdiomas[512];
+  // Audio language codes named only by the release text (title/description/
+  // filename), never by provider, headers or URL. Matching only: playback
+  // tracks keep audioIdiomas. Empty when any audio field was declared.
+  char audioTexto[64];
+  // Label hints, used when declared audio is absent: audio evidence for the
+  // chip/filter and the same inferred row. Not verified tracks: never feed
+  // playback selection or the declared metadata rows.
+  char audioRotulos[512];
   // Metadados canonicos para as exclusoes compartilhadas. Independentes dos
   // badges importados e do tamanho exato exigido pelo StreamFit.
   FonteFiltroDados filtro;
   int filtroLido;       // 1 = classificado pelo parser; 0 = origem sintetica
   char descricao[2048];
-  char arquivo[512];
+  char arquivo[1024];
+  // 1 = `arquivo` veio de um campo filename (behaviorHints/clientResolve/raw),
+  // 0 = do torrentName ou vazio. So o primeiro escolhe o arquivo do pacote no
+  // debrid (debrid_dica_fonte, 2.0.9): o nome do torrent nao e o de arquivo nenhum.
+  int arquivoReal;
+  char container[24]; // declared original container, never reused for transformed output
   // O QUE O ADDON DECLARA COMO "a mesma fonte" entre episodios:
   // behaviorHints.bingeGroup, a convencao do Stremio. Quem manda o campo
   // resolve o casamento entre episodios SEM heuristica nenhuma — e o proprio
@@ -114,6 +142,7 @@ typedef struct Stream {
   // inferir cache de URL direta, nome do provedor ou ausencia de foraCache.
   // So serve ao indicador/filtro da folha, nao a politica de reproducao.
   int  emCache;
+  int conferencia;     // FA_*: actual probe result for this list, never inferred from a URL.
   // isCached:false tambem pode vir com URL direta ainda tocavel. A negativa
   // e visual: nao muda a elegibilidade operacional de foraCache. Uma consulta
   // nativa que confirme a disponibilidade limpa esta declaracao anterior.
@@ -121,6 +150,13 @@ typedef struct Stream {
   // Uma resposta nativa pronta e mais recente que a negativa antiga do addon.
   // So atualiza a exibicao; nao limpa foraCache nem muda as tentativas.
   int  cacheNativo;
+  // THE DEBRID ITSELF SAID NO (TorBox list check, the cache-only resolve, or
+  // "downloading"). Only this keeps a link-less torrent out of auto-play: the
+  // addon's word alone (foraCache) sends it to the cache-only resolve, as
+  // NuvioTVSmart does (LG log 27/11/2026, AIO marked all 198 not cached).
+  int  foraDebrid;
+  // The TorBox list check already asked about this hash (never asks twice).
+  int  cacheConsultado;
   // A SONDA VIU A URL RESPONDER PAGINA (HTML/JSON/texto) e nao video (2.0.2,
   // naovideo.h): linha de aviso do addon. A folha a mostra apagada ("Nao e
   // video") e o automatico a pula. Marcada na verificacao, nunca no parser.
@@ -139,10 +175,39 @@ typedef struct Stream {
   // manda resolver no debrid local). So a lista de arquivos da fonte
   // (partes.h) le este: e um dos tres jeitos de achar o item no TorBox.
   char hashTorrent[48];
+  char nzbUrl[2048]; // Metadado do addon. A URL de reproducao da ponte fica em url.
+  int usenet;
+  int usenetPonte;
 } Stream;
+
+static inline int stream_url_eh_nzb(const char *url) {
+  const char *host, *caminho, *fim;
+  if (!url) return 0;
+  if (!strncasecmp(url, "https://", 8)) host = url + 8;
+  else if (!strncasecmp(url, "http://", 7)) host = url + 7;
+  else return 0;
+  caminho = host + strcspn(host, "/?#");
+  if (caminho == host || *caminho != '/') return 0;
+  fim = caminho + strcspn(caminho, "?#");
+  return fim - caminho >= 5 && !strncasecmp(fim - 4, ".nzb", 4);
+}
+
+static inline int stream_nzb_pendente(const Stream *s) {
+  return (s->nzbUrl[0] && !s->url[0]) || stream_url_eh_nzb(s->url);
+}
+
+static inline int stream_usenet_sonda_s(const Stream *s) {
+  return s && s->usenet ? 25 : 10;
+}
 
 // Parser sem rede: o chamador libera *saida. Retorna -1 se a alocacao falhar.
 int stream_extrair(const char *json, const char *provedor, Stream **saida);
+// 1 quando a URL e uma pagina canonica de video do YouTube (watch, youtu.be,
+// shorts/embed/live), inclusive subdominios e youtube-nocookie.
+int stream_youtube_url(const char *url);
+// Reescreve qualquer forma aceita como watch canonico (sem parametros extras),
+// para o handoff externo nunca levar query/fragmento fornecidos pelo addon.
+int stream_youtube_canon(const char *url, char *dst, unsigned tam);
 // Idiomas declarados para exibicao, sem rotulo. 0 = nenhum informado.
 int stream_faixas_texto(const Stream *fonte, int legendas, char *saida, unsigned tam);
 void stream_filtro_dados(const Stream *fonte, FonteFiltroDados *saida);
@@ -153,10 +218,21 @@ void stream_filtro_atualizar(void);
 int stream_filtro_permite(const Stream *fonte);
 int stream_filtro_bloqueou(void);
 void stream_definir_atual(int indice);
+// Troca automática do mesmo VOD mantém os dados conhecidos da fonte anterior.
+void stream_definir_atual_automatico(int indice);
+// Fio da UI. A escolha atual confirma a faixa, a lembrada depende da fonte.
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora);
 int stream_atual(void);
+// Android saved-link resume has no selection in the source sheet. Keep its
+// real Stream outside that list; only its exact playback URL may use it.
+void stream_contexto_guardado(const Stream *fonte); // copies; NULL clears
+const Stream *stream_fonte_reproducao(const char *url, const char *cabecalhos);
 int stream_kbps(const Stream *s);
 int stream_kbps_atual(void);   // declared kbps of stream_atual() (0 = unknown)
 void stream_folha_contexto(const char *texto);
+// Frase inteira na linha do contexto, sem o nome na frente; some na abertura
+// seguinte e com qualquer stream_folha_contexto.
+void stream_folha_aviso(const char *texto);
 // O nome do conteudo da lista (titulo do filme ou da serie), para o titulo de
 // cada linha no modo "Do Nuvio" ("Silo  Temporada 2 Episodio 5"). Chamar antes
 // de stream_folha_abrir; vazio cai no nome do addon.
@@ -164,15 +240,29 @@ void stream_folha_nome(const char *nome);
 // Indice no catalogo do conteudo da folha (-1: canal ou nenhum), para a logo
 // do titulo no lugar do nome (Ajustes > Texto das fontes > Logo do titulo).
 void stream_folha_item(int indice);
+// A GERACAO DA FOLHA que quem abre fixou com a identidade dela (app.c: id,
+// tipo, T/E). A escolha em "Arquivos desta fonte" a leva de volta
+// (stream_partes_escolheu_marca) para ser conferida antes da entrega.
+void stream_folha_marca(unsigned marca);
 // Folha de um CANAL ao vivo: a resolucao e o codec saem do nome (UHD/FHD/HD/SD,
 // H.265...) e entram no agrupamento e nos selos. Define tambem o contexto da
 // busca ANTES da selecao: canais ignoram filtros e regras de filme/episodio.
 // Toda busca nova deve repor o valor, inclusive ao voltar para VOD.
 void stream_folha_canal(int sim);
+// F05 V-19: a folha aberta pelo VOD da guia (geometria BUAiF 760 px sem sala,
+// curvas VM13). Ligar ANTES de stream_folha_abrir; desliga sozinho quando a
+// folha termina de fechar. A guia desenha o veu e o contexto por baixo.
+// `complemento` (ja traduzido, ex. «termina às 21:58») vai depois do ponto.
+void stream_folha_vod(int sim, const char *complemento);
+int stream_folha_vod_ativa(void);
 void stream_canal_enriquecer(Stream *s);
 int stream_folha_recarregar(void);
 // Abertura animada da folha (0..1): o player apaga o OSD por baixo dela.
 float stream_folha_anim(void);
+// Watch Together: a strip with each TV's ready state under the tabs. Set by
+// juntosui; height 0 hides it.
+extern float (*stream_folha_sala_h)(void);
+extern void (*stream_folha_sala_desenhar)(float x, float y, float w, float a);
 
 // Substitui a lista do titulo corrente. Chamar quando os addons responderem.
 void stream_definir_lista(const Stream *lista, int n);
@@ -234,6 +324,11 @@ int stream_filme_consultar(const struct AddonsConsulta *consulta, const char *id
 int stream_filme_fontes(const char *id);
 int  stream_n(void);
 const Stream *stream_item(int i);
+// Leituras de texto da fonte para a faixa "Vai tocar" (vaitocar.c): o idioma
+// como a folha o mostra ("Dublado", "Dual áudio", "Legendado", NULL = nao
+// sei) e a pergunta "o addon cita esta palavra?" (nome, descricao, arquivo).
+const char *stream_idioma(const Stream *s);
+int  stream_texto_tem(const Stream *s, const char *palavra);
 // Fileira de selos do pacote ativo (ver selospacote.h) para fora da folha, como
 // o cartao "Abrindo fonte" do player: padrao em cinza `tom`, colorido em pecas.
 // `stream_selos_ha` diz se ha o que desenhar (a resolucao entra); 0 de largura
@@ -248,24 +343,61 @@ float stream_selos_medidos(const char *texto, float x, float y, float maxW, floa
 
 // Indice do stream que o modo automatico escolhe, ou -1 se a lista esta vazia.
 int  stream_automatico(void);
-// A candidata que o automatico usaria se `atual` falhar (e nao esta excluida)
-// existe e NAO e pior que ela: mesma resolucao ou maior, Dolby Vision igual ou
-// melhor. 0 = nao ha proxima, ou a proxima baixaria a qualidade (#202).
+// Primeira candidata da MESMA fila usada pelo Play, sem conferir URLs.
+int  stream_play_candidata(void);
+// A próxima alternativa preserva corte, altura, Dolby Vision e HDR conhecidos.
+// Dados ausentes não justificam encurtar o prazo de abertura (#202).
 int  stream_proxima_sem_perda(int atual);
+int  stream_proxima_mesma(int atual);
+// Revalidar a rota após a sonda e antes de a UI consumir o índice.
+int stream_troca_sem_perda(unsigned lista, int origem, int destino);
 // Primeira VOD nao tentada na ordem do addon, inclusive antes da atual.
 // Pula a atual e as ja falhadas; leitura protegida contra troca de lista.
 int  stream_proxima_vod(int atual);
+// `tocando` veio do link guardado e nao tem indice. Diz se a lista tem outro
+// arquivo que o automatico pode abrir; *gemea = a linha do mesmo arquivo, ou -1.
+// As copias que nao se distinguem dela saem do automatico nesta lista.
+int  stream_outra_vod(const Stream *tocando, int *gemea);
+int  stream_incompativel(int indice);
 // Confere a proxima da ordem do addon fora do fio de desenho; -1 se acabou.
 // Devolve tambem quantas candidatas consumiram o orcamento (se nao NULL).
 int  stream_verificar_proxima_vod(int atual, int tentativas, int *conferidas);
 // Politica por reproducao; so o worker altera a sua copia da sessao. Nunca
 // grava URL/exclusoes na lista antes de o consumidor validar as geracoes.
+// Um arquivo adiado por parecer outra obra nao conta: o filme ainda toca.
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista);
+// Com a fonte atual ja perdida, o arquivo adiado tambem serve.
+int stream_falha_tem_saida(const FonteFalhaSessao *sessao, unsigned lista);
+// A fonte `atual` falhou e a fila so tem outro corte? Nao gasta cota. `sessao`
+// NULL = troca comum; o teto de tentativas dela fica com quem chama.
+int stream_resta_outro_corte(const FonteFalhaSessao *sessao, unsigned lista, int atual);
+// O mesmo na troca comum, com add-ons ainda por responder: cabe esperar por eles.
+int stream_outro_corte_por_ora(unsigned lista, int atual);
+// `destino` e de outro corte que `origem` (o guardado, quando ela e a atual)?
+int stream_troca_de_corte(int origem, int destino);
+// Mesmo critério do prazo de abertura, sobre a rota efetiva da política.
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned lista);
+int stream_falha_proxima_mesma(const FonteFalhaSessao *sessao, unsigned lista);
+// Prévia da primeira rota na lista incompleta, sem I/O nem reserva de link.
+// A sessão recém-criada é descartável: a política pode avançar a fase dela.
+// A posição é o índice físico da fonte. A qualidade só é liberada quando
+// o teto e as condições de estabilidade permitem. As respostas e a ordem
+// configurada ainda precisam ser avaliadas pelo roteador antes da abertura.
+int stream_falha_previa_parcial(FonteFalhaSessao *sessao, unsigned geracao,
+                                int *indice, int *servico, int *qualidade);
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
                            int (*cancelado)(void *), void *ctx,
                            int *indice, int *servico, char *url, unsigned tam);
+// origemCurta = índice na lista do pedido, ou -1 para o fluxo normal.
+int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
+                                  int (*cancelado)(void *), void *ctx,
+                                  int *indice, int *servico, char *url, unsigned tam, int origemCurta);
 int stream_falha_aplicar(int indice, unsigned lista, int servico, const char *url);
 int stream_falha_aplicar_sessao(int indice, unsigned lista, int servico, const char *url, uint64_t sessao);
+// Semeia a sessao com a fonte manual ja resolvida (folha); evita que o
+// failover repita a mesma URL e conta a tentativa no orcamento da politica.
+int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice,
+                              unsigned lista, const char *url);
 // Renova somente a rota ja escolhida, sem reservar outra tentativa na
 // politica. O consumidor aceita e publica a URL depois de validar o alvo.
 // Fresh, independent addon query for the same VOD file; never replaces the list.
@@ -276,6 +408,9 @@ int stream_vod_renovar(const struct AddonsConsulta *consulta, const char *id, co
 int stream_vod_renovada_aplicar(int indice, unsigned lista, const Stream *fonte, uint64_t sessao);
 int stream_falha_renovar(int indice, unsigned lista, int servico,
                          int (*cancelado)(void *), void *ctx, char *url, unsigned tam);
+// Tira do automatico a fonte e as linhas com o mesmo arquivo (outro add-on).
+// sim = 0 devolve as duas ao automatico.
+int stream_automatico_recusar_arquivo(int indice, int sim);
 void stream_falha_identidade(const Stream *fonte, char *dst, unsigned tam);
 // Lista de outro episodio: construir na UI, onde as preferencias estao
 // estaveis. O snapshot possui sua lista/fila/credenciais/politica e nunca
@@ -286,7 +421,16 @@ StreamPreparo *stream_preparo_criar(const Stream *fontes, int n, int preferida);
 // a duracao da reproducao em andamento. Sem alvo, a duracao e desconhecida.
 StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int n, int preferida, const char *alvo);
 void stream_preparo_definir_episodio(StreamPreparo *preparo, int temporada, int episodio);
-// Marca interna de preferencias/credenciais; nunca publicar em diagnosticos.
+// A permissao para preparar pode continuar ligada ao trocar de Wi-Fi.
+// No NDK, o contexto acompanha tambem a geracao opaca da rede padrao.
+static inline uint64_t stream_preparo_rede(void) {
+#if defined(__ANDROID__) || defined(NV_PREPARO_REDE_TESTE)
+  return redemarca_atual();
+#else
+  return 0;
+#endif
+}
+// Marca interna de preferencias, credenciais e rede. Nunca publicar.
 uint64_t stream_preparo_config_atual(void);
 int stream_preparo_contexto_atual(const StreamPreparo *preparo);
 // BLOQUEIA no worker. 1 = fonte pronta, 0 = esgotou, -1 = cancelado.
@@ -309,7 +453,12 @@ void stream_preparo_liberar(StreamPreparo *preparo);
 // (dono, 16/10: a fonte que ja tocou manda; uma "4K" de IA nao a tira); na
 // mesma resolucao, uma release com evidencia claramente maior ainda vence
 // (Code Geass). A manual nao passa por aqui.
-int  stream_grupo_sem_perda(int i, int forte);
+// Zerar uma vez por chamada síncrona de seleção, com a lista estável. A
+// referência só evita recalcular a vencedora. Cada fonte mantém seus vetos.
+typedef struct { int calculada, indice; unsigned geracao, revisao; } StreamGrupoReferencia;
+int  stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref);
+// Após casar a fonte que tocou, preservar 4K comprovado no Próximo automático.
+int  stream_proximo_automatico(int grupo, StreamGrupoReferencia *ref);
 // O mesmo sem as regras de auto-play (#202): canal ao vivo.
 int  stream_automatico_canal(void);
 // Exclui uma candidata que ja foi entregue ao player e travou no pipeline.
@@ -319,8 +468,22 @@ int  stream_automatico_disponivel(int indice);
 // O player nao conseguiu abrir a fonte; so VOD, nao canais nem simples sonda.
 void stream_vod_falhou(int indice);
 void stream_vod_tocou(int indice);
+// Prova recente de reproducao (streams.c): so no Android, onde foi medida.
+#ifndef NV_PROVA_RECENTE
+#ifdef NV_ANDROID
+#define NV_PROVA_RECENTE 1
+#else
+#define NV_PROVA_RECENTE 0
+#endif
+#endif
+#if NV_PROVA_RECENTE
+void stream_prova_renovar(int indice);   // a fonte segue tocando agora
+void stream_prova_esquecer(void);        // ela falhou ou foi largada
+#endif
 long stream_vod_falhou_ha(int indice);
 int  stream_automatico_excluir(int indice);
+int  stream_automatico_excluida(int indice); // Current-list retry exclusion.
+void stream_automatico_readmitir(int indice);
 // A warning clip ends this provider's attempts for the current list.
 int  stream_automatico_excluir_aviso(int indice);
 // Exclui tambem as IRMAS da candidata (mesmo addon e mesmo rotulo), mas so
@@ -360,19 +523,30 @@ Uint32 stream_idade_ms(void);
 // (stream_automatico_excluir) e nao sao conferidas de novo.
 int  stream_primeira_boa(int tentativas);
 int stream_primeira_boa_sessao(int tentativas, uint64_t sessao);
+// Verifica exclusivamente uma unica candidata `indice` (modo manual seguindo
+// Next / Play apos fim): nunca testa nem devolve outra release, e recusa
+// "Do addon" (prioridade 3). Devolve `indice` se servir, ou -1.
+int stream_verificar_indice_sessao(int indice, uint64_t sessao);
 // TOCAR ENQUANTO CONFERE (fonteantecipa.h): o indice da candidata que o player
 // ja pode abrir enquanto a conferencia dela roda, e o estado (FA_*). -1 = nada.
 int  stream_antecipada(int *estado);
+// Shared presentation state: checking overrides cache, a failed probe stays failed.
+int stream_fonte_estado(int indice);
 // Ate `max` URLs (256 bytes cada; so o host importa) das primeiras fontes que o
 // automatico tentaria, para aquecer.c abrir a conexao antes. Nunca resolve nada.
 int  stream_urls_para_aquecer(char dst[][256], int max);
 // Conferencia de uma URL avulsa, sem lista (bloqueia; chamar de fio proprio).
 int  stream_url_serve(const char *url, const char *cabecalhos);
+int  stream_url_serve_prazo(const char *url, const char *cabecalhos, int prazoS);
 // Ganchos do endereco final (cdnlink.h): quando a verificacao (ou
 // stream_url_serve) resolve uma URL que serve, chama isto com a original e o
 // endereco final, para o .tpk entregar o link do CDN ao player sem pedir de
 // novo. NULL fora do .tpk (o tpk.c liga) e nos testes.
 extern void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabecalhos, uint64_t sessao);
+extern int (*stream_cdn_resolvido)(const char *orig, char *host, unsigned hostTam);
+// A source focused 1 s in the source list (2.0.9, owner 18/11): once per focused row.
+// app.c sets it (the early TorBox lookup, tbabrir.h); NULL in the tests.
+extern void (*stream_foco_demorado)(const Stream *s);
 
 // 1 quando o texto da fonte diz "fora de cache" (ver Stream.foraCache).
 // Publica para o parser e o teste; a lista ja vem com o campo preenchido.
@@ -387,10 +561,20 @@ long stream_pontos(const Stream *s);
 // UMA resposta para o cartao (MP4/MKV) e para o anuncio ao video
 // (video_definir_mp4), que decide se a tela/sonda do Dolby Vision em MKV entra.
 int  stream_e_mp4(const Stream *s);
+// TV (Fluxo 11): as marcas de formato numa fileira (devolve a largura) e "4K HDR10".
+float stream_marcas_fileira(const Stream *s, float x, float yc, float cap, float max, int res, float f, float a);
+void  stream_qualidade_texto(const Stream *s, char *b, size_t n);
 // R9b: o que a tela mostra (1/0; -1 = desconhecido, o padrao, nao penaliza).
 void stream_definir_tela(int hdr, int dv);
+/* Observed hardware capability, -1 when the backend has not reported it. */
+void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1);
+void stream_decoder4k(int out[4]);   // hevc,avc,vp9,av1 — 1 sim, 0 nao, -1 desconhecido
 // Android: -1 desconhecido, 0 sem decoder 3840x2160, 1 suportado. Nao filtra a folha manual.
 void stream_definir_decoder4k(int hevc, int avc, int vp9, int av1);
+// Effective playback support: decode, conversion or passthrough. -1 unknown.
+void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, int ac3);
+void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3);
+int stream_incompat_padrao(int regra);
 // Erro Media3 no automatico: nao repetir tamanho/codec nesta lista. `renderer`
 // diz de onde veio o erro: 0 video, 1 audio, 2 desconhecido. Erros de audio
 // (EAC3/AC4 sem suporte) nao bloqueiam codecs de video.
@@ -415,6 +599,7 @@ int  stream_cabe_no_teto(const Stream *s);
 //         P2P experimental (p2p.h) tambem nao; o motivo esta em p2p_ultimo_erro()
 #define STREAM_P2P_FALHOU 3
 unsigned stream_lista_geracao(void);
+unsigned stream_lista_revisao(void);
 // Quantos torrents SEM url (so infoHash) ha na lista: os que so o P2P ou o
 // debrid tocam. Serve ao cartao "nenhuma fonte serve" dizer que ha P2P.
 int  stream_qtd_torrents(void);
@@ -446,8 +631,32 @@ int  stream_canal_proxima(int atual);
 // lista em que outras responderam, prazo curto.
 int  stream_canal_prazo_longo(int idx);
 
+// AUDIO FROM ANOTHER VERSION (audioextlista.h): this source as a candidate
+// (declared languages, audio codec, channels, cache, size; `atual` stays 0),
+// and its release label ("WEB-DL 1080p", "" unknown).
+struct AudioExtEntradaS;
+void stream_audioext_entrada(const Stream *s, struct AudioExtEntradaS *e);
+void stream_audioext_versao(const Stream *s, char *out, unsigned tam);
+// Etiquetas curtas do cartao de abertura (F11-19): "4K", "HDR10", "Atmos 5.1",
+// "WEB-DL", "MKV". So o que a fonte declara. Devolve quantas escreveu em `out`.
+#define STREAM_ETIQUETA 24
+int stream_etiquetas(const Stream *s, char out[][STREAM_ETIQUETA], int max);
+// The cut named in a version ("Extended", "Director's Cut", "IMAX"...), or NULL.
+const char *stream_edicao(const Stream *s);
+// 1 when two versions are likely different cuts (no name = theatrical).
+int stream_outro_corte(const Stream *a, const Stream *b);
+// 1 when the add-on declares this audio language for the version.
+int stream_audio_tem(const Stream *s, const char *idioma);
+// 1 when the list on hand belongs to the title/episode last asked for.
+int stream_lista_do_alvo_atual(void);
 // --- folha de fontes (a lista que sobe por cima do player/detalhe) ---
 void stream_folha_abrir(void);
+void stream_folha_servidor(int provider); // -1 all, 0 Plex, 1 Jellyfin, 2 Emby
+/* Open the same Sources sheet for guide-channel choices without replacing
+ * the playback source list. Publish rows through fontescanais.h. */
+void stream_folha_canais_abrir(const char *titulo);
+int stream_folha_canais_aberta(void);
+void stream_folha_canais_fechar(void);
 // Root feeds an actual movie/episode metadata runtime or measured media
 // duration for this exact target. Never supply PLR_DUR_PADRAO, a season's
 // total runtime or a guessed "45 minutes". 0/unknown clears provenance.
@@ -481,13 +690,60 @@ int  stream_detalhe_tecla_abre(const SDL_Event *e);
 // nada. tests/fontes_lista.sh prende isso; abrir a folha escreve a contagem no
 // log ("[fonte] folha: N de M na lista"), para o proximo relato dizer onde caiu.
 int  stream_folha_n(void);
+// Current sheet positions: 0 hidden, positive visible. No playback.
+void stream_inspecao_ordem(int *ranks,int capacidade);
+#ifdef NV_SHOT_HOOKS
+void stream_shot_folha(float *cartao, int *linhas, int *dobradas);   // capturas
+void stream_shot_foco(int *indice, int *dobrada);   // capturas
+#endif
 void stream_folha_evento(const SDL_Event *e);
 void stream_folha_atualizar(float dt, Uint32 agora);
 void stream_folha_desenhar(Uint32 agora);
 // Devolve 1 uma vez quando o usuario escolheu, com o indice em *escolhido.
 int  stream_folha_escolheu(int *escolhido);
+// Same explicit choice as OK in the source sheet; never resolves or plays here.
+int  stream_escolher_indice(int indice);
 
 // Captured at dispatch, so a delayed worker cannot adopt another profile's list.
 int stream_canal_primeira_viva_sessao(int tentativas, uint64_t sessao);
-int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas, uint64_t sessao);
+// Capture a geracao da lista junto com a sessao, antes de enfileirar a sonda.
+int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas,
+                                       uint64_t sessao, unsigned geracao);
+// A geração vem do despacho do pedido. No prazo curto só sondar alternativas
+// comprovadamente compatíveis, inclusive depois de uma sonda sem resposta.
+// Voltar pode cancelar o pedido mesmo mantendo a lista e o perfil.
+int stream_verificar_proxima_vod_pedido(int atualIdx, int tentativas, int *conferidas,
+                                        uint64_t sessao, unsigned geracao, int curta,
+                                        int (*cancelado)(void *), void *ctx);
+// Retrato resumido para o diagnostico do Farol (src/farol.c, sem SDL).
+// Qualquer ponteiro NULL e ignorado; campos desconhecidos ficam em -1.
+void stream_farol_fatos(int *fonteDv, int *fonteHdr, int *fonteGBx10,
+                        int *fonteMbps, int *fonteDebrid, int *temOutraFonte,
+                        int *temFonteMenor, int *temFonteSemDv,
+                        int *temFonteSemDts, int *tvHdr, int *tvDv,
+                        int *vazaoMbps);
+// Snapshot das fontes em ORDEM DE PREFERENCIA para as acoes de fonte do Farol
+// (farolacao_fonte.h). A fonte atual entra sempre; as demais ate `max`-1.
+// Devolve quantas linhas escreveu (0 = sem lista) e a geracao da lista.
+int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao);
+// O botão explícito "Próxima fonte" tem destino na lista manual do Farol?
+int stream_farol_tem_proxima(void);
+// O conserto automático só recebe alternativas que preservam a reprodução.
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel);
+// Pede a troca para `indice` SEM guardar preferencia (o Farol conserta, nao
+// reescreve a escolha da pessoa): vale so se a lista ainda e a `geracao`.
+// app.c consome com stream_farol_troca_escolheu no quadro seguinte.
+int stream_farol_trocar(int indice, unsigned geracao);
+int stream_farol_troca_escolheu(int *indice);
+// Series memory of the audio from another version: an add-on the person turned
+// off for it (audioextaddons.h) is never picked.
+void stream_audioext_filtro_addon(int (*fn)(const char *chave));
+// A link the debrid service did not have ready (audio of another source):
+// marked not cached in the list. 1 when the list had it.
+int stream_marcar_fora_cache_url(const char *url);
+// 1 when a source of the current list came from this add-on (Stream.addonChave).
+int stream_lista_tem_addon(const char *chave);
+// Bumps on any change of a source's state (cache, order): the audio pages
+// rebuild on it.
+unsigned stream_revisao(void);
 #endif

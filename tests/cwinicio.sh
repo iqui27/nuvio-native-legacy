@@ -10,7 +10,7 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/player.c) continue;; esac
   sources+=("$source")
 done
-flags=(-O1 -g -Isrc -Wno-deprecated-declarations -Wno-macro-redefined)
+flags=(-O1 -g -Isrc -DNV_TEST_TRAKT_HOOKS -Wno-deprecated-declarations -Wno-macro-redefined)
 libs=()
 if [ "$(uname -s)" = Darwin ]; then
   flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)

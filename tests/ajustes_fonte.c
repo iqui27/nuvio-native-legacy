@@ -4,6 +4,50 @@
 #include <assert.h>
 #include <unistd.h>
 
+// "Quando so restar outro corte": padrao, disco, so desta TV.
+static void outroCorte(const char *dir) {
+  char path[700];
+  snprintf(path, sizeof path, "%s/ajustes.txt", dir);
+  assert(ajustes_outro_corte() == OUTRO_CORTE_PERGUNTAR);
+  assert(!strcmp(OPCOES[AJ_OUTRO_CORTE].rotulo, "Quando só restar outro corte"));
+  assert(OPCOES[AJ_OUTRO_CORTE].n == 3);
+  assert(!strcmp(OPCOES[AJ_OUTRO_CORTE].valores[0], "Perguntar"));
+  assert(!strcmp(OPCOES[AJ_OUTRO_CORTE].valores[1], "Automático"));
+  assert(!strcmp(OPCOES[AJ_OUTRO_CORTE].valores[2], "Manual"));
+  assert(!strcmp(CHAVE[AJ_OUTRO_CORTE], "outroCorteLocal"));
+  assert(somenteDesteAparelho(AJ_OUTRO_CORTE) && ajustes_escopo(AJ_OUTRO_CORTE) == ESC_TV);
+  int achou = 0;
+  for (int i = 1; i < (int)(sizeof TELA / sizeof *TELA); i++)
+    if (TELA[i].op == AJ_OUTRO_CORTE) { assert(TELA[i - 1].op == AJ_FONTE_REPOR); achou = 1; }
+  assert(achou);
+  // Arquivo antigo (sem a chave) e valor invalido abrem em Perguntar.
+  const char *arquivos[] = { "fonteOrdemLocal 0\n", "outroCorteLocal 9\n", "outroCorteLocal -1\n" };
+  for (int i = 0; i < 3; i++) {
+    FILE *f = fopen(path, "w"); assert(f); fputs(arquivos[i], f); fclose(f);
+    valor[AJ_OUTRO_CORTE] = 0;
+    ajustes_dir(dir);
+    assert(ajustes_outro_corte() == OUTRO_CORTE_PERGUNTAR);
+  }
+  unlink(path);
+  for (int v = OUTRO_CORTE_AUTOMATICO; v <= OUTRO_CORTE_MANUAL; v++) {
+    ajustes_definir_outro_corte(v);
+    valor[AJ_OUTRO_CORTE] = 0;
+    ajustes_dir(dir);
+    assert(ajustes_outro_corte() == v);
+  }
+  ajustes_definir_outro_corte(3);
+  assert(ajustes_outro_corte() == OUTRO_CORTE_MANUAL);
+  // Nem a conta nem a troca de perfil mexem nele.
+  ajustes_aplicar_blob("{\"outroCorteLocal\":0,\"outro_corte_local\":0}");
+  assert(ajustes_outro_corte() == OUTRO_CORTE_MANUAL);
+  char *extras = ajustesExtras();
+  assert(extras && !strstr(extras, "outroCorte"));
+  free(extras);
+  ajustes_perfil_padrao();
+  assert(ajustes_outro_corte() == OUTRO_CORTE_MANUAL);
+  ajustes_definir_outro_corte(OUTRO_CORTE_PERGUNTAR);
+}
+
 int main(void) {
   char dir[NVT_MAX]; nvt_set(dir, sizeof dir, "/nuvio-aj-fonte-XXXXXX");
   char path[700];
@@ -28,10 +72,11 @@ int main(void) {
     assert(valor[AJ_FONTE_UI] == escolhido);
     assert(txt_fonte_interface() == familia);
   }
+  outroCorte(dir);
   // #400: escolha do aparelho; persistencia sem importar/exportar pela conta.
   assert(!ajustes_fonte_ordem_addon());
   assert(somenteDesteAparelho(AJ_FONTE_ORDEM_ADDON));
-  assert(!dePerfil(AJ_FONTE_ORDEM_ADDON));
+  assert(dePerfil(AJ_FONTE_ORDEM_ADDON) && escopoDe(AJ_FONTE_ORDEM_ADDON)==ESC_PERFIL_LOCAL);
   assert(!strcmp(CHAVE[AJ_FONTE_ORDEM_ADDON], "fonteOrdemLocal"));
   mudarValor(AJ_FONTE_ORDEM_ADDON, 1);
   assert(ajustes_fonte_ordem_addon());

@@ -29,12 +29,12 @@
 #define NV_BOTOES_H
 #include "gfx.h"
 
-#define BOTAO_H_PRIMARIO   72.0f
+#define BOTAO_H_PRIMARIO   56.0f
 #define BOTAO_H_SECUNDARIO 56.0f
-#define BOTAO_PAD_X        36.0f   // folga lateral do primario
-#define BOTAO_PAD_X2       28.0f   // do secundario (mais baixo, menos ar)
-#define BOTAO_ICONE        26.0f   // lado do icone dentro da pilula
-#define BOTAO_ICONE_GAP    14.0f   // do icone ate o rotulo
+#define BOTAO_PAD_X        26.0f   // folga lateral padrao (56 px)
+#define BOTAO_PAD_X2       26.0f
+#define BOTAO_ICONE        22.0f   // lado do icone dentro da pilula
+#define BOTAO_ICONE_GAP    10.0f   // do icone ate o rotulo
 #define BOTAO_GAP          16.0f   // entre botoes lado a lado
 
 // Largura que botao_pilula vai ocupar, para quem alinha pela direita ou
@@ -48,11 +48,20 @@ float botao_largura(const char *rotulo, const char *icone, int primario);
 void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
                   float foco, int primario, int alinhar, float a);
 
+// Same action layout and focus, with the approved borderless resting material.
+void botao_pilula_sem_aro(GfxRect r, const char *rotulo, const char *icone,
+                         float foco, int primario, int alinhar, float a);
+
+// Mesmo material sem aro; foco preenchido no acento, sem halo.
+void botao_pilula_plana(GfxRect r, const char *rotulo, const char *icone,
+                       float foco, int primario, int alinhar, float a);
+
 // So a SUPERFICIE do primario (luz + preenchimento repouso->realce), para uma
 // linha que leva mais que icone e rotulo — a do amigo, com a foto dele. Devolve
 // a cor do texto em 0..255 para ESSE foco: a tinta do realce a partir de 0,5,
 // o 235 de repouso antes. Assim a linha custom e a pilula nunca divergem.
 int  botao_superficie(GfxRect r, float foco, float a);
+unsigned botao_superficie_rgb(GfxRect r, float foco, float a);
 
 // Botao redondo so com icone. `r` e o quadrado do disco.
 void botao_disco(GfxRect r, const char *icone, float foco, float a);

@@ -1,0 +1,1683 @@
+{
+ "source": "fluxo08.pen",
+ "atlas": "l7BJA",
+ "count": 167,
+ "families": {
+  "I": 84,
+  "N": 24,
+  "P": 27,
+  "S": 32
+ },
+ "specs": [
+  {
+   "specId": "I-01",
+   "family": "I",
+   "nodeId": "wic4L",
+   "title": "L1 · Fontes e addons · nível 1",
+   "x": 2030,
+   "y": 1300,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-02",
+   "family": "I",
+   "nodeId": "mwJ3u",
+   "title": "L1 · TV ao vivo · nível 1",
+   "x": 4020,
+   "y": 1300,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-03",
+   "family": "I",
+   "nodeId": "p41IS",
+   "title": "L2 · Fontes e addons › Addons",
+   "x": 9990,
+   "y": 3660,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-04",
+   "family": "I",
+   "nodeId": "p9lnIk",
+   "title": "L2 · Gerenciar add-ons · cheio",
+   "x": 40,
+   "y": 4840,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-05",
+   "family": "I",
+   "nodeId": "glMwP",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · volta do Hub (Back) · foco em «Abrir Hub AIOStreams»",
+   "x": 2030,
+   "y": 4840,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-06",
+   "family": "I",
+   "nodeId": "S2ioWt",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · link chegou, importando",
+   "x": 4020,
+   "y": 4840,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-07",
+   "family": "I",
+   "nodeId": "GDPeH",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · QR expirou (5 min)",
+   "x": 6010,
+   "y": 4840,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-08",
+   "family": "I",
+   "nodeId": "uIgfd",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · Companion não abriu em 20 s → QR sozinho",
+   "x": 8000,
+   "y": 4840,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-09",
+   "family": "I",
+   "nodeId": "E7it2",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · QR aberto (sem Companion ou «Usar QR»)",
+   "x": 9990,
+   "y": 4840,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-10",
+   "family": "I",
+   "nodeId": "VZEIj",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · enviado ao celular (Companion)",
+   "x": 40,
+   "y": 6020,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-11",
+   "family": "I",
+   "nodeId": "ddz5c",
+   "title": "L2 · Gerenciar add-ons › Conectar ou importar · foco em «AIOManager» (D38)",
+   "x": 2030,
+   "y": 6020,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-12",
+   "family": "I",
+   "nodeId": "OVaUD",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · QR expirou (5 min)",
+   "x": 4020,
+   "y": 6020,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-13",
+   "family": "I",
+   "nodeId": "ugPps",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · Companion não abriu em 20 s → QR sozinho",
+   "x": 6010,
+   "y": 6020,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-14",
+   "family": "I",
+   "nodeId": "uFUwz",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · QR aberto (sem Companion ou «Usar QR»)",
+   "x": 8000,
+   "y": 6020,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-15",
+   "family": "I",
+   "nodeId": "gNs3e",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · enviado ao celular (Companion)",
+   "x": 9990,
+   "y": 6020,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-16",
+   "family": "I",
+   "nodeId": "b98Yzg",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · ações do add-on · foco em «Abrir Hub AIOStreams» (D38)",
+   "x": 40,
+   "y": 7200,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-17",
+   "family": "I",
+   "nodeId": "YMF5X",
+   "title": "L2 · Gerenciar add-ons · vazio",
+   "x": 2030,
+   "y": 7200,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-18",
+   "family": "I",
+   "nodeId": "d9Btg",
+   "title": "L2 · Fontes e addons › Debrid · Real-Debrid por QR",
+   "x": 4020,
+   "y": 7200,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-19",
+   "family": "I",
+   "nodeId": "v1joJ",
+   "title": "L2 · Fontes e addons › Debrid · Real-Debrid · enviado ao celular (Companion)",
+   "x": 6010,
+   "y": 7200,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-20",
+   "family": "I",
+   "nodeId": "AIIsj",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid configurado · Testar agora",
+   "x": 8000,
+   "y": 7200,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-21",
+   "family": "I",
+   "nodeId": "mqj37",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid · reteste «Testando…»",
+   "x": 9990,
+   "y": 7200,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-22",
+   "family": "I",
+   "nodeId": "sD6J2",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid · reteste falhou «sem resposta do servidor»",
+   "x": 40,
+   "y": 8380,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-23",
+   "family": "I",
+   "nodeId": "Q64Xaw",
+   "title": "L2 · Debrid · ação curta sem chave → «Conecte seu serviço pelo celular» (addonguia AG_CONECTAR) · QR (sem Companion ou «Usar QR»)",
+   "x": 2030,
+   "y": 8380,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-24",
+   "family": "I",
+   "nodeId": "ytkO4",
+   "title": "L2 · Debrid · ação curta sem chave → «Conecte seu serviço pelo celular» (addonguia AG_CONECTAR) · Companion",
+   "x": 4020,
+   "y": 8380,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-25",
+   "family": "I",
+   "nodeId": "MFHQx",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid configurado · Remover chave local · segundo OK",
+   "x": 6010,
+   "y": 8380,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-26",
+   "family": "I",
+   "nodeId": "AxfEW",
+   "title": "L2 · TV ao vivo › Contas de TV ao vivo · com contas",
+   "x": 8000,
+   "y": 8380,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-27",
+   "family": "I",
+   "nodeId": "z1S35",
+   "title": "L2 · Conta e serviços › Trakt e Simkl",
+   "x": 8000,
+   "y": 9560,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-28",
+   "family": "I",
+   "nodeId": "k0gXbA",
+   "title": "L2 · Conta e serviços › Trakt e Simkl · texto longo (ru, idioma_ru.h)",
+   "x": 9990,
+   "y": 9560,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-29",
+   "family": "I",
+   "nodeId": "dVXIN",
+   "title": "L2 · Conta e serviços › Trakt e Simkl · Magic Remote (ponteiro sobre o foco)",
+   "x": 40,
+   "y": 10740,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-30",
+   "family": "I",
+   "nodeId": "Ev7ke",
+   "title": "L4 · Vincular Trakt",
+   "x": 2030,
+   "y": 15460,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-31",
+   "family": "I",
+   "nodeId": "K1ZXQ",
+   "title": "L4 · Vincular Trakt · Magic Remote (ponteiro sobre o foco)",
+   "x": 4020,
+   "y": 15460,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-32",
+   "family": "I",
+   "nodeId": "KtYk2",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream)",
+   "x": 6010,
+   "y": 15460,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-33",
+   "family": "I",
+   "nodeId": "fHAE3",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · texto longo (hu, idioma_hu.h)",
+   "x": 8000,
+   "y": 15460,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-34",
+   "family": "I",
+   "nodeId": "EmvLV",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · Samsung .wgt (sem servidor de celular: sem «Digitar pelo celular»)",
+   "x": 9990,
+   "y": 15460,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-35",
+   "family": "I",
+   "nodeId": "W8ErYR",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · Magic Remote (ponteiro sobre o foco)",
+   "x": 40,
+   "y": 16640,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-36",
+   "family": "I",
+   "nodeId": "OfbHI",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · enviado ao celular (Companion)",
+   "x": 2030,
+   "y": 16640,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-37",
+   "family": "I",
+   "nodeId": "g84YO",
+   "title": "L4 · Teclado · campo de URL · texto chegou do celular",
+   "x": 4020,
+   "y": 16640,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-38",
+   "family": "I",
+   "nodeId": "O6Klh9",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · QR aberto (sem Companion ou «Usar QR»)",
+   "x": 6010,
+   "y": 16640,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-39",
+   "family": "I",
+   "nodeId": "CNv48",
+   "title": "L4 · Teclado · campo de URL · QR expirou (5 min)",
+   "x": 8000,
+   "y": 16640,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-40",
+   "family": "I",
+   "nodeId": "hpI1z",
+   "title": "L4 · Teclado · campo de URL · Companion não abriu em 20 s → QR sozinho",
+   "x": 9990,
+   "y": 16640,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-41",
+   "family": "I",
+   "nodeId": "KonD6",
+   "title": "L4 · Teclado · campo de senha mascarado",
+   "x": 40,
+   "y": 17820,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-42",
+   "family": "I",
+   "nodeId": "C46nI",
+   "title": "L4 · Vincular Simkl",
+   "x": 2030,
+   "y": 19000,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-43",
+   "family": "I",
+   "nodeId": "VnLN3",
+   "title": "L4 · Debrid · chave do Real-Debrid pelo teclado",
+   "x": 4020,
+   "y": 19000,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-44",
+   "family": "I",
+   "nodeId": "XRIFc",
+   "title": "L4 · Debrid · chave do Real-Debrid pelo teclado · enviado ao celular (Companion)",
+   "x": 6010,
+   "y": 19000,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-45",
+   "family": "I",
+   "nodeId": "A39QpB",
+   "title": "L4 · Debrid · chave do Real-Debrid pelo teclado · QR aberto (sem Companion ou «Usar QR»)",
+   "x": 8000,
+   "y": 19000,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-46",
+   "family": "I",
+   "nodeId": "Wx18L",
+   "title": "L5 · Jellyfin · Entrar com usuário e senha",
+   "x": 9990,
+   "y": 19000,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-47",
+   "family": "I",
+   "nodeId": "ga3XB",
+   "title": "L5 · Jellyfin · Entrar com usuário e senha · texto longo (ru, idioma_ru.h)",
+   "x": 40,
+   "y": 20180,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-48",
+   "family": "I",
+   "nodeId": "Snyyo",
+   "title": "L5 · Jellyfin · Entrar com usuário e senha · Magic Remote (ponteiro sobre o foco)",
+   "x": 2030,
+   "y": 20180,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-49",
+   "family": "I",
+   "nodeId": "jFn04",
+   "title": "L5 · Jellyfin · Quick Connect",
+   "x": 4020,
+   "y": 20180,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-50",
+   "family": "I",
+   "nodeId": "sVnAi",
+   "title": "L5 · Jellyfin · Quick Connect · código expirado (D33: foco em Novo código)",
+   "x": 6010,
+   "y": 20180,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-51",
+   "family": "I",
+   "nodeId": "pFXYj",
+   "title": "L5 · Emby · Conectar",
+   "x": 8000,
+   "y": 20180,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-52",
+   "family": "I",
+   "nodeId": "P0Zjbo",
+   "title": "L5 · Plex · Bibliotecas",
+   "x": 9990,
+   "y": 20180,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-53",
+   "family": "I",
+   "nodeId": "qnN1s",
+   "title": "L5 · Plex · Pronto",
+   "x": 40,
+   "y": 21360,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-54",
+   "family": "I",
+   "nodeId": "OiARM",
+   "title": "L5 · Jellyfin · erro de conexão",
+   "x": 2030,
+   "y": 21360,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-55",
+   "family": "I",
+   "nodeId": "QZYQt",
+   "title": "L5 · M3U · erro na lista",
+   "x": 4020,
+   "y": 21360,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-56",
+   "family": "I",
+   "nodeId": "L7ZoV",
+   "title": "L5 · Stalker · MAC recusado",
+   "x": 6010,
+   "y": 21360,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-57",
+   "family": "I",
+   "nodeId": "j0vqK",
+   "title": "L5 · Emby · Entrar com usuário e senha",
+   "x": 8000,
+   "y": 21360,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-58",
+   "family": "I",
+   "nodeId": "jihbS",
+   "title": "L5 · Emby · Emby Connect",
+   "x": 9990,
+   "y": 21360,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-59",
+   "family": "I",
+   "nodeId": "ke6DZ",
+   "title": "L7 · Erro de rede · Conta e serviços › Trakt e Simkl",
+   "x": 6010,
+   "y": 24900,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-60",
+   "family": "I",
+   "nodeId": "CpQUQ",
+   "title": "P4a · Aviso legal ao salvar a conta",
+   "x": 40,
+   "y": 27260,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-61",
+   "family": "I",
+   "nodeId": "k6No2",
+   "title": "P4a · Aviso legal ao salvar a conta · texto longo (ru, idioma_ru.h)",
+   "x": 2030,
+   "y": 27260,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-62",
+   "family": "I",
+   "nodeId": "e5yjVU",
+   "title": "P4a · Aviso legal ao salvar a conta · Magic Remote (ponteiro sobre o foco)",
+   "x": 4020,
+   "y": 27260,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-63",
+   "family": "I",
+   "nodeId": "Jjs0O",
+   "title": "P5a · Assistente · escolher serviço",
+   "x": 40,
+   "y": 28440,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-64",
+   "family": "I",
+   "nodeId": "p7vPc5",
+   "title": "P5b0 · Assistente · Plex · Conectar",
+   "x": 2030,
+   "y": 28440,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-65",
+   "family": "I",
+   "nodeId": "l438xT",
+   "title": "P5b · Assistente · Plex · Entrar",
+   "x": 4020,
+   "y": 28440,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-66",
+   "family": "I",
+   "nodeId": "M5KzGj",
+   "title": "P5b2 · Assistente · Plex · código expirado",
+   "x": 6010,
+   "y": 28440,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-67",
+   "family": "I",
+   "nodeId": "Jl84J",
+   "title": "P5c · Mesmo molde · Fontes da TV ao vivo",
+   "x": 8000,
+   "y": 28440,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-68",
+   "family": "I",
+   "nodeId": "VWbHA",
+   "title": "P5c1 · Xtream · Dados da conta",
+   "x": 9990,
+   "y": 28440,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-69",
+   "family": "I",
+   "nodeId": "H1Awls",
+   "title": "P5c1 · Xtream · Dados da conta · Samsung .wgt (sem servidor de celular: sem «Digitar pelo celular»)",
+   "x": 40,
+   "y": 29620,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-70",
+   "family": "I",
+   "nodeId": "sVQTV",
+   "title": "P5c2 · Xtream · Conexões",
+   "x": 2030,
+   "y": 29620,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-71",
+   "family": "I",
+   "nodeId": "g5mzaQ",
+   "title": "P5c3 · M3U · Dados da conta",
+   "x": 4020,
+   "y": 29620,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-72",
+   "family": "I",
+   "nodeId": "lTpe6",
+   "title": "P5c4 · Stalker · Dados da conta",
+   "x": 6010,
+   "y": 29620,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-73",
+   "family": "I",
+   "nodeId": "GKT0M",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · foco inicial na escolha do provedor (R6-04)",
+   "x": 2030,
+   "y": 30800,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-74",
+   "family": "I",
+   "nodeId": "gxY2h",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · conta recebida do celular (R6-04)",
+   "x": 4020,
+   "y": 30800,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-75",
+   "family": "I",
+   "nodeId": "sTArg",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · troca de provedor (foco em TorBox) (R6-04)",
+   "x": 6010,
+   "y": 30800,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-76",
+   "family": "I",
+   "nodeId": "xyD7S",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · pedido expirado (R6-04)",
+   "x": 8000,
+   "y": 30800,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-77",
+   "family": "I",
+   "nodeId": "WbpRm",
+   "title": "L4 · Teclado · campo de URL · primeiro par do celular (QR só no 1º par, P-25) (R6-05)",
+   "x": 6010,
+   "y": 31980,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-78",
+   "family": "I",
+   "nodeId": "T4uuxG",
+   "title": "L4 · Teclado · troca de origem com pedido ativo (Usuário depois de Servidor) (R6-05)",
+   "x": 8000,
+   "y": 31980,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-79",
+   "family": "I",
+   "nodeId": "VSOol",
+   "title": "L4 · Vincular Trakt · código expirado (TRA_ERRO/SMK_ERRO: «o código expirou»; foco em Novo código)",
+   "x": 9990,
+   "y": 31980,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-80",
+   "family": "I",
+   "nodeId": "YDy9x",
+   "title": "L4 · Vincular Simkl · código expirado (TRA_ERRO/SMK_ERRO: «o código expirou»; foco em Novo código)",
+   "x": 40,
+   "y": 33160,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-81",
+   "family": "I",
+   "nodeId": "q4Nlj",
+   "title": "L4 · Fontes e addons › Falha na reprodução · Filtros das fontes (Folha 760, foco na 1ª categoria)",
+   "x": 2030,
+   "y": 33160,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-82",
+   "family": "I",
+   "nodeId": "RYobD",
+   "title": "L4 · Fontes e addons › Falha na reprodução · Ordem e limites dos provedores (Folha 760, foco no Real-Debrid)",
+   "x": 4020,
+   "y": 33160,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-83",
+   "family": "I",
+   "nodeId": "q5RHbk",
+   "title": "L2 · TV ao vivo › Fontes e programação · Grade de programação (país do EPG) e Memória da programação",
+   "x": 6010,
+   "y": 33160,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "I-84",
+   "family": "I",
+   "nodeId": "ZmtQ6",
+   "title": "L2 · TV ao vivo › Gravação e DVR · Testar conexão SMB · resultado · Android TV (SMB só no Android TV)",
+   "x": 8000,
+   "y": 33160,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-01",
+   "family": "N",
+   "nodeId": "dD2S0",
+   "title": "L1 · Idiomas e legendas · nível 1",
+   "x": 40,
+   "y": 1300,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-02",
+   "family": "N",
+   "nodeId": "Xminn",
+   "title": "L1 · Tela inicial · nível 1",
+   "x": 6010,
+   "y": 1300,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-03",
+   "family": "N",
+   "nodeId": "c8tkkc",
+   "title": "L1 · Aparência · nível 1",
+   "x": 8000,
+   "y": 1300,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-04",
+   "family": "N",
+   "nodeId": "W4IOx",
+   "title": "L1 · Aparência · nível 1 · texto longo (ru, idioma_ru.h)",
+   "x": 9990,
+   "y": 1300,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-05",
+   "family": "N",
+   "nodeId": "Z28EQ",
+   "title": "L1 · Aparência · nível 1 · Magic Remote (ponteiro sobre o foco)",
+   "x": 40,
+   "y": 2480,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-06",
+   "family": "N",
+   "nodeId": "SOIOW",
+   "title": "L1 · Página do título · nível 1",
+   "x": 2030,
+   "y": 2480,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-07",
+   "family": "N",
+   "nodeId": "A6MVJK",
+   "title": "L1 · Cartazes e trailers · nível 1",
+   "x": 4020,
+   "y": 2480,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-08",
+   "family": "N",
+   "nodeId": "wQbDW",
+   "title": "L1 · Conta e serviços · nível 1",
+   "x": 6010,
+   "y": 2480,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-09",
+   "family": "N",
+   "nodeId": "V5yQ0",
+   "title": "L1 · Esta TV · nível 1",
+   "x": 8000,
+   "y": 2480,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-10",
+   "family": "N",
+   "nodeId": "f8lK6",
+   "title": "L1 · Esta TV · nível 1 · tela 4K (painel4k: Ampliar interface e algoritmo)",
+   "x": 9990,
+   "y": 2480,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-11",
+   "family": "N",
+   "nodeId": "K0o9V2",
+   "title": "L1 · Controle parental · nível 1",
+   "x": 2030,
+   "y": 3660,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-12",
+   "family": "N",
+   "nodeId": "Lv4UN",
+   "title": "L3 · Buscar ajuste · vazia",
+   "x": 6010,
+   "y": 11920,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-13",
+   "family": "N",
+   "nodeId": "BdNDB",
+   "title": "L3 · Buscar ajuste · «legenda»",
+   "x": 8000,
+   "y": 11920,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-14",
+   "family": "N",
+   "nodeId": "njX0C",
+   "title": "L3 · Avançado ligado",
+   "x": 9990,
+   "y": 11920,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-15",
+   "family": "N",
+   "nodeId": "SFXpL",
+   "title": "L3 · Predefinições",
+   "x": 40,
+   "y": 13100,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-16",
+   "family": "N",
+   "nodeId": "FA15K",
+   "title": "L3 · Predefinições · revisão em lote «Filme em casa»",
+   "x": 2030,
+   "y": 13100,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-17",
+   "family": "N",
+   "nodeId": "kRhfo",
+   "title": "L3 · Diferentes do padrão (com origem Sense)",
+   "x": 4020,
+   "y": 13100,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-18",
+   "family": "N",
+   "nodeId": "g44h7u",
+   "title": "L3 · Diferentes do padrão · depois de Restaurar tudo",
+   "x": 6010,
+   "y": 13100,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-19",
+   "family": "N",
+   "nodeId": "CP9QR",
+   "title": "L3 · Diferentes do padrão · depois de Restaurar tudo · Magic Remote (ponteiro sobre o foco)",
+   "x": 8000,
+   "y": 13100,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-20",
+   "family": "N",
+   "nodeId": "WQQ2v",
+   "title": "L7 · Rótulo longo (Deutsch) · Untertitel",
+   "x": 2030,
+   "y": 24900,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-21",
+   "family": "N",
+   "nodeId": "vOKZI",
+   "title": "L7 · Carregando · Contas de TV ao vivo",
+   "x": 4020,
+   "y": 24900,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-22",
+   "family": "N",
+   "nodeId": "L4TDnS",
+   "title": "L7 · Variante Lista · Reprodução › Painel e informações",
+   "x": 8000,
+   "y": 24900,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-23",
+   "family": "N",
+   "nodeId": "ufBpe",
+   "title": "P1 · Raiz",
+   "x": 9990,
+   "y": 24900,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "N-24",
+   "family": "N",
+   "nodeId": "yQpQK",
+   "title": "P1b · Raiz · foco no atalho «Imagem e som»",
+   "x": 40,
+   "y": 26080,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-01",
+   "family": "P",
+   "nodeId": "u7APOO",
+   "title": "L2 · Idiomas e legendas › Legenda principal",
+   "x": 4020,
+   "y": 3660,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-02",
+   "family": "P",
+   "nodeId": "KjJqm",
+   "title": "L2 · Idiomas e legendas › Legenda principal · Samsung .tpk (sem «Legenda ASS com estilo»; «Motor de legendas ASS»)",
+   "x": 6010,
+   "y": 3660,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-03",
+   "family": "P",
+   "nodeId": "UXuvW",
+   "title": "L2 · Idiomas e legendas › Idiomas · editor Idioma do app",
+   "x": 8000,
+   "y": 3660,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-04",
+   "family": "P",
+   "nodeId": "It8GB",
+   "title": "L2 · Tela inicial › Fileiras",
+   "x": 9990,
+   "y": 8380,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-05",
+   "family": "P",
+   "nodeId": "WsCed",
+   "title": "L2 · Reprodução › Abertura e fim · Pegou no sono (#942)",
+   "x": 40,
+   "y": 9560,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-06",
+   "family": "P",
+   "nodeId": "eRogS",
+   "title": "L2 · Página do título › Notas",
+   "x": 2030,
+   "y": 9560,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-07",
+   "family": "P",
+   "nodeId": "x5Vnv",
+   "title": "L2 · Cartazes e trailers › Cartaz em foco (#877, sem borda)",
+   "x": 4020,
+   "y": 9560,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-08",
+   "family": "P",
+   "nodeId": "J88x5",
+   "title": "L2 · Tela inicial › Coleções · Remover kit de Home (#877)",
+   "x": 6010,
+   "y": 9560,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-09",
+   "family": "P",
+   "nodeId": "u82ni",
+   "title": "L2 · Conta e serviços › Perfil",
+   "x": 2030,
+   "y": 10740,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-10",
+   "family": "P",
+   "nodeId": "IbMHr",
+   "title": "L2 · Esta TV › Diagnóstico e otimização",
+   "x": 4020,
+   "y": 10740,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-11",
+   "family": "P",
+   "nodeId": "IpV4e",
+   "title": "L2 · Controle parental › Perfil infantil e PIN",
+   "x": 2030,
+   "y": 11920,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-12",
+   "family": "P",
+   "nodeId": "f5mqg",
+   "title": "L2 · Controle parental › Limites",
+   "x": 4020,
+   "y": 11920,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-13",
+   "family": "P",
+   "nodeId": "zl2zv",
+   "title": "L4 · Ordenar e ativar fileiras",
+   "x": 40,
+   "y": 14280,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-14",
+   "family": "P",
+   "nodeId": "f9sM0",
+   "title": "L4 · Ordenar e ativar fileiras · modo mover (Spotlight pegada, ↓ uma vez)",
+   "x": 2030,
+   "y": 14280,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-15",
+   "family": "P",
+   "nodeId": "HW362",
+   "title": "L4 · Ordenar e ativar fileiras · modo mover (Spotlight pegada, ↓ uma vez) · Magic Remote (ponteiro sobre o foco)",
+   "x": 4020,
+   "y": 14280,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-16",
+   "family": "P",
+   "nodeId": "I5eOe7",
+   "title": "L4 · Ordenar e ativar fileiras · depois de soltar (OK)",
+   "x": 6010,
+   "y": 14280,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-17",
+   "family": "P",
+   "nodeId": "iWnDD",
+   "title": "L4 · PIN do perfil · Mostrar ligado, 4 dígitos",
+   "x": 8000,
+   "y": 14280,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-18",
+   "family": "P",
+   "nodeId": "pakOn",
+   "title": "L4 · PIN do perfil · 4 dígitos, foco em Concluir",
+   "x": 9990,
+   "y": 14280,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-19",
+   "family": "P",
+   "nodeId": "sGVST",
+   "title": "L4 · PIN do perfil › Perfil infantil e PIN · retorno depois de Concluir",
+   "x": 40,
+   "y": 15460,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-20",
+   "family": "P",
+   "nodeId": "sfj6W",
+   "title": "P2a · Reprodução · nível 1 (blocos)",
+   "x": 2030,
+   "y": 26080,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-21",
+   "family": "P",
+   "nodeId": "vp7j1",
+   "title": "P2 · Reprodução › Painel e informações",
+   "x": 4020,
+   "y": 26080,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-22",
+   "family": "P",
+   "nodeId": "kYCoi",
+   "title": "P3 · Cores e vidro",
+   "x": 6010,
+   "y": 26080,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-23",
+   "family": "P",
+   "nodeId": "lRxKt",
+   "title": "P3b · Cores e vidro · Sólido escolhido, contorno indisponível",
+   "x": 8000,
+   "y": 26080,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-24",
+   "family": "P",
+   "nodeId": "GeMH4",
+   "title": "P3b · Cores e vidro · comparação forçada de material (geometria)",
+   "x": 9990,
+   "y": 26080,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-25",
+   "family": "P",
+   "nodeId": "kTwdQ",
+   "title": "P4b · PIN do perfil",
+   "x": 6010,
+   "y": 27260,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-26",
+   "family": "P",
+   "nodeId": "Nv0dV",
+   "title": "P4b · PIN do perfil · texto longo (hu, idioma_hu.h)",
+   "x": 8000,
+   "y": 27260,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "P-27",
+   "family": "P",
+   "nodeId": "va1Zc",
+   "title": "P4b · PIN do perfil · Magic Remote (ponteiro sobre o foco)",
+   "x": 9990,
+   "y": 27260,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-01",
+   "family": "S",
+   "nodeId": "L6aDu",
+   "title": "L1 · Sobre e ajuda · nível 1",
+   "x": 40,
+   "y": 3660,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-02",
+   "family": "S",
+   "nodeId": "E2Dt7h",
+   "title": "L2 · Sobre e ajuda › Sense (#875, visual Fluxo 04)",
+   "x": 6010,
+   "y": 10740,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-03",
+   "family": "S",
+   "nodeId": "it53P",
+   "title": "L2 · Sobre e ajuda › Sense (#875, visual Fluxo 04) · Samsung .wgt (sem servidor de celular: sem «Digitar pelo celular»)",
+   "x": 8000,
+   "y": 10740,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-04",
+   "family": "S",
+   "nodeId": "MhaOW",
+   "title": "L2 · Sobre e ajuda › Sense · chave enviada ao celular (Companion)",
+   "x": 9990,
+   "y": 10740,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-05",
+   "family": "S",
+   "nodeId": "n2Y1Ao",
+   "title": "L2 · Sobre e ajuda › Sense · chave da API · QR aberto (sem Companion ou «Usar QR»)",
+   "x": 40,
+   "y": 11920,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-06",
+   "family": "S",
+   "nodeId": "VRrk6",
+   "title": "L3 · O que o Nuvio faz? (Tela)",
+   "x": 9990,
+   "y": 13100,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-07",
+   "family": "S",
+   "nodeId": "Wj9dw",
+   "title": "L4 · Guia de uso · capítulo 1 de 12 (Tela)",
+   "x": 2030,
+   "y": 17820,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-08",
+   "family": "S",
+   "nodeId": "tgY0R",
+   "title": "L4 · Guia de uso · capítulo 1 de 12 (Tela) · texto longo (hu, idioma_hu.h)",
+   "x": 4020,
+   "y": 17820,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-09",
+   "family": "S",
+   "nodeId": "zyIch",
+   "title": "L4 · Guia de uso · volta do Spotlight (foco em «Buscar no guia»)",
+   "x": 6010,
+   "y": 17820,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-10",
+   "family": "S",
+   "nodeId": "x4ilNq",
+   "title": "L4 · Guia de uso · entrada por Ajustes (foco em «Começar», guiaAbrir(0))",
+   "x": 8000,
+   "y": 17820,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-11",
+   "family": "S",
+   "nodeId": "MQQAI",
+   "title": "L4 · Guia de uso › Buscar no guia → Spotlight em modo guia «legenda» (D29)",
+   "x": 9990,
+   "y": 17820,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-12",
+   "family": "S",
+   "nodeId": "RoG7Q",
+   "title": "L4 · Apoiar o projeto",
+   "x": 40,
+   "y": 19000,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-13",
+   "family": "S",
+   "nodeId": "P1zym",
+   "title": "L6 · Sense · sem conta de TV ao vivo (D12)",
+   "x": 40,
+   "y": 22540,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-14",
+   "family": "S",
+   "nodeId": "AkHZr",
+   "title": "L6 · Sense · sem conta de TV ao vivo (D12) · texto longo (hu, idioma_hu.h)",
+   "x": 2030,
+   "y": 22540,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-15",
+   "family": "S",
+   "nodeId": "Sn5jb",
+   "title": "L6 · Sense · sem conta de TV ao vivo (D12) · Magic Remote (ponteiro sobre o foco)",
+   "x": 4020,
+   "y": 22540,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-16",
+   "family": "S",
+   "nodeId": "JeojL",
+   "title": "L6 · Sense · Teste de velocidade em andamento",
+   "x": 6010,
+   "y": 22540,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-17",
+   "family": "S",
+   "nodeId": "TCipR",
+   "title": "L6 · Sense · Teste de velocidade · resultado",
+   "x": 8000,
+   "y": 22540,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-18",
+   "family": "S",
+   "nodeId": "ExU0k",
+   "title": "L6 · Sense · Enviar relatório · concluído",
+   "x": 9990,
+   "y": 22540,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-19",
+   "family": "S",
+   "nodeId": "D0oiIl",
+   "title": "LA · Reprodução › Imagem e som · valor mudado pelo Sense",
+   "x": 40,
+   "y": 23720,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-20",
+   "family": "S",
+   "nodeId": "cfhWG",
+   "title": "LA · Reprodução › Imagem e som · valor mudado pelo Sense · Android TV (linhas só do Android)",
+   "x": 2030,
+   "y": 23720,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-21",
+   "family": "S",
+   "nodeId": "d4lGIw",
+   "title": "LA · Escolha da fonte · editado depois do pacote do Sense",
+   "x": 4020,
+   "y": 23720,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-22",
+   "family": "S",
+   "nodeId": "TyUoo",
+   "title": "LA · Escolha da fonte · editado depois do pacote do Sense · Android TV (Pré-carregar vídeo)",
+   "x": 6010,
+   "y": 23720,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-23",
+   "family": "S",
+   "nodeId": "W6JoRh",
+   "title": "LA · Gerenciar add-ons · Torrentio em quarentena (D8.4)",
+   "x": 8000,
+   "y": 23720,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-24",
+   "family": "S",
+   "nodeId": "HIzfW",
+   "title": "LA · Esta TV › Diagnóstico · intervenção do Sense com Desfazer (D8.7)",
+   "x": 9990,
+   "y": 23720,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-25",
+   "family": "S",
+   "nodeId": "TrkDr",
+   "title": "LA · Esta TV › Diagnóstico · depois de Desfazer (quarentena desfeita)",
+   "x": 40,
+   "y": 24900,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-26",
+   "family": "S",
+   "nodeId": "TOWCD",
+   "title": "P6a · Painel de pausa · foco em Nuvio Sense",
+   "x": 8000,
+   "y": 29620,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-27",
+   "family": "S",
+   "nodeId": "D5g54z",
+   "title": "P6b · Sense aberto do painel de pausa",
+   "x": 9990,
+   "y": 29620,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-28",
+   "family": "S",
+   "nodeId": "kUzPP",
+   "title": "P6c · Sense · editor Objetivo",
+   "x": 40,
+   "y": 30800,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-29",
+   "family": "S",
+   "nodeId": "FzKZE",
+   "title": "L4 · Guia de uso › Buscar no guia → Spotlight «legenda» (D29) · ↓ até o último resultado",
+   "x": 9990,
+   "y": 30800,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-30",
+   "family": "S",
+   "nodeId": "MWM2j",
+   "title": "L2 · Sobre e ajuda › Registro (R6-05)",
+   "x": 40,
+   "y": 31980,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-31",
+   "family": "S",
+   "nodeId": "Q5AtRX",
+   "title": "L2 · Sobre e ajuda › Registro · Registro na rede local ligado (R6-05)",
+   "x": 2030,
+   "y": 31980,
+   "width": 1920,
+   "height": 1080
+  },
+  {
+   "specId": "S-32",
+   "family": "S",
+   "nodeId": "L3YwFi",
+   "title": "L2 · Sobre e ajuda › Registro · Android (Baixar registro) (R6-05)",
+   "x": 4020,
+   "y": 31980,
+   "width": 1920,
+   "height": 1080
+  }
+ ]
+}

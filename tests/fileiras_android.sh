@@ -13,7 +13,7 @@ for lado in tv android; do
   extra=()
   [ "$lado" = android ] && extra=(-DNV_ANDROID)
   cc "${flags[@]}" ${extra[@]+"${extra[@]}"} -DFIL_TESTE \
-    src/fileiras.c src/descoberta.c src/cwordem.c tests/fileiras_android.c \
+    src/fileiras.c tests/dados_ler_estado_stub.c src/descoberta.c src/cwordem.c tests/fileiras_android.c \
     -o "$tmp/nuvio-fileiras-android-$lado"
   echo "== $lado"
   "$tmp/nuvio-fileiras-android-$lado"

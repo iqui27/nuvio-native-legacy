@@ -33,15 +33,38 @@ void  legendasui_abrir(void);
 int   legendasui_mais(void);
 // 1 while the versions list of one language row is open (#202).
 int   legendasui_versoes(void);
-enum { LEGUI_NADA = 0, LEGUI_TRATADO, LEGUI_FECHAR, LEGUI_ESTILO };
+enum { LEGUI_NADA = 0, LEGUI_TRATADO, LEGUI_FECHAR, LEGUI_ESTILO, LEGUI_AUDIO };
 int   legendasui_evento(const SDL_Event *e);
 float legendasui_altura(void);
 void  legendasui_corpo(GfxRect corpo, float a);
+// A pagina de agora (raiz, todas, versoes...) e o desenho de uma pagina que esta saindo.
+int   legendasui_pagina(void);
+void  legendasui_corpo_de(int pagina, GfxRect corpo, float a);
 // Media change (faixas_reiniciar): drops the second subtitle and the focus.
 void  legendasui_reiniciar(void);
 // Tests (#99 pointer): focused row index (-1 = panel closed), and the "Usar
 // como" slot (0 primary, 1 second) and the chosen AutoSync action.
 int   legendasui_teste_foco(int *alvo, int *syncAcao);
+
+// --- a folha Legendas da TV (faixas_folha_tv.inc) ------------------------------
+// Abre "Todas as legendas" ja no modo Segunda.
+void legendasui_abrir_segunda(void);
+// Na lista compacta e no toque, a mesma folha de consentimento da TV.
+// Um resumo NULL omite a acao (canal ao vivo, perfil restrito).
+void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void), void (*agendar)(void), void (*cancelar)(void));
+// 1 quando as faixas-base da traducao estao sendo oferecidas nas listas.
+int  legendasui_base_traducao_oferecida(void);
+// Abre "Todas as legendas" na TV com o foco ja no bloco de bases.
+void legendasui_abrir_todas_base(void);
+// Cartao da faixa principal na TV. So o segundo OK aplica a escolha.
+void legendasui_abrir_idiomas(int passo);
+void legendasui_abrir_todas(void);
+int  legendasui_total_todas(void);
+void legendasui_abrir_busca(void);        // procura nos add-ons e mostra por idioma
+const char *legendasui_tv_titulo(void);   // NULL = a lista antiga
+const char *legendasui_segunda_texto(void);   // o idioma, o estado ou "Desligada"
+const char *legendasui_sync_texto(void);      // o estado da sincronia da principal; "" = nao oferecer
+void legendasui_sync_agir(void);              // a primeira acao que ela oferece agora
 
 // --- second subtitle on screen, called by player.c -----------------------------
 // Geometry is passed explicitly by the player (real 1920x1080 coordinates).
@@ -49,11 +72,15 @@ typedef struct {
   float videoX, videoY, videoW, videoH;  // where the picture is this frame
   float osd;       // 0..1 controls on screen (the clock island moves the band)
   float alpha;     // player fade-in
-  double pos;      // playback position used by the primary overlay (s)
+  double pos;      // manual: playback clock (s), translation: effective primary cue time (s)
   // R4: "Junto da principal". 1 = stacked: the block ends `baseY` (y of the TOP of
   // the primary's bottom stack, 1080 coordinates) minus a gap and grows upward.
   int   junto;
   float baseY;
+  // 06/11 (dono): a Signs & Songs main (libass signs) leaves the dialogue spot
+  // to the second: 1 = draw the second there, its block ending at `baseY`
+  // (the main's bottom base). Overrides "junto" and the explicit position.
+  int   lugarPrincipal;
 } LegendasGeo;
 // Draws the second document in the TOP band (primary stays at the bottom).
 // Must run before any primary early return so both show in every branch.
@@ -79,8 +106,20 @@ typedef struct {
   void *u;
 } LegendasSyncProvider;
 void legendasui_definir_sync(const LegendasSyncProvider *p);
+// Manual online subtitle search (F11-10): triggers addon search in-place
+// without closing the sheet. A NULL provider falls back to
+// addons_legendas_reiniciar() on VOD (hidden on live channels).
+typedef struct {
+  void (*buscar)(void *u);
+  int  (*buscando)(void *u);
+  void *u;
+} LegendasBuscaProvider;
+void legendasui_definir_busca(const LegendasBuscaProvider *p);
 // Opaque identity of what each slot shows ("" = none / not yet active).
 const char *legendasui_slot_identidade(int slot);
+// 1 when the main subtitle is an embedded ASS Signs & Songs track (06/11): the
+// second may share its language and draws in the main's dialogue spot.
+int legendasui_principal_letreiros(void);
 
 // --- model (pure; tests use it without SDL windows) ---------------------------
 #define LEGUI_MAX_CAND (NV_FAIXA_MAX + LEG_MAX)
@@ -101,6 +140,8 @@ typedef struct {
                      // shown as "Legenda completa" so the two read apart (#287)
   Legenda leg;       // private copy (URL never shown or logged)
 } LegUiCand;
+// Numero de idiomas do cartao e faixa principal da captura atual (nao reter).
+int legendasui_idiomas_tv(const LegUiCand **ativa);
 // Identity helpers: stable within a media session.
 void legendasui_id_embutida(const VideoFaixa *f, char out[24]);
 void legendasui_id_addon(const Legenda *l, char out[24]);

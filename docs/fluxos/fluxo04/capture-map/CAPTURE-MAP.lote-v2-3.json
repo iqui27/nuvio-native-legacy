@@ -1,0 +1,33 @@
+{
+  "lote": "v2-3",
+  "specs": ["vDCQc", "Y3Dy2I", "K45IO"],
+  "estados": [
+    {
+      "estado": "D3-01 pop Ordenar — foco na opção atual (marcada)",
+      "prancha": "A4foX",
+      "captura": "17-v23-pop-ordenar.png",
+      "caminho": "azul (dock abre em Salvos) → up 1x (fileira de chips) → ok (abre o pop)",
+      "verifica": "pop 352 r24 #202023 aro #FFFFFF24, header 21/600 esmaecido, opção marcada 20/600 com check, pilula de foco $solid-row-focus sem filete"
+    },
+    {
+      "estado": "D2-02 Grade de 3 colunas",
+      "prancha": "E5vOSP",
+      "captura": "18-v23-grade.png",
+      "caminho": "dock em Salvos → up 1x → right 2x (chip Estilo) → ok → down até Grade → ok",
+      "verifica": "3 colunas de 212 a 30, cartaz 212x318 r14, título 21/600 em +10, fileira a cada 377"
+    },
+    {
+      "estado": "D2-03 Paisagem de 2 colunas",
+      "prancha": "A28yM4",
+      "captura": "19-v23-paisagem.png",
+      "caminho": "idem, escolhendo Paisagem",
+      "verifica": "2 colunas de 336 a 24, arte 336x189 r14, título 21/600 + apoio 16/500 #C1CBD9, fileira a cada 277"
+    }
+  ],
+  "sem_captura": [
+    "D2-05/05B OK longo — o harness não distingue OK longo de curto",
+    "D2-04 categoria vazia — depende de dados de categorias",
+    "D4-01..07 gerenciar/mover/vazio/Simkl — dependem de dados e fluxo de vínculo",
+    "D2-06 última linha incompleta — depende de contagem exata de itens"
+  ]
+}

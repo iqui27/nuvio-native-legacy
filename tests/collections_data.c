@@ -48,6 +48,17 @@ int cat_visto(const CatItem *item) { (void)item; return 0; }
 int cat_copiar_por_id(const char *id, const char *type, CatItem *item) {
   (void)id; (void)type; (void)item; return 0;
 }
+// colecoes.c pergunta se ha perfil ativo ao aceitar o JSON da conta.
+int perfis_ativo(void) { return 1; }
+// fioVerTudo/desc_vertudo_fonte_desde puxam a fileira de servidores; este
+// fixture nao tem servidores.c, entao a chave desconhecida falha (-1), o
+// mesmo retorno que a producao daria para uma fonte ausente. caca_itens e
+// caca_por_chave vem de tests/discovery_boundary_stub.c (defs fracas). Mantem
+// o mesmo retorno -1 de tests/colfiltro.c.
+int servidores_pagina(const char *key, int start, int limit, CatItem *out, int max, int *total, int *raw) {
+  (void)key; (void)start; (void)limit; (void)out; (void)max;
+  if (total) *total = 0; if (raw) *raw = 0; return -1;
+}
 static int calls;
 static int fixtureStatus, fixtureReject;
 static char fixtureUrl[NV_ADDON_PEDIDO_MAX];
@@ -88,7 +99,8 @@ char *rede_baixar(const char *url,int timeout) {
       "/addon/catalog/series/new%2Fseries%20%231%3Ffresh%25/skip=1.json?config=fixture",
       "/addon/catalog/tv/new%2Fseries%20%231%3Ffresh%25.json?config=fixture",
       "/other/catalog/movie/new%2Fmovies%20%231%3Ffresh%25.json?config=fixture",
-      "/addon/catalog/series/new%2Fseries%20%231%3Ffresh%25/search=new%20%26%20fresh.json?config=fixture"
+      "/addon/catalog/series/new%2Fseries%20%231%3Ffresh%25/search=new%20%26%20fresh.json?config=fixture",
+      "/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"
     };
     for (unsigned i = 0; i < sizeof paths / sizeof *paths; i++) {
       if (strcmp(path, paths[i])) continue;
@@ -164,6 +176,28 @@ int main(void) {
       assert(!desc_vertudo_erro() && desc_vertudo_fim() && desc_vertudo_n() == 1);
     }
   }
+  // Catalog types longer than 7 characters (for example "recommendr") must
+  // survive collection storage and both folder readers without truncation.
+  char recommendrJson[] =
+    "{\"collections\":[{\"id\":\"recommendr-modes\",\"title\":\"Recommendr\","
+    "\"folders\":[{\"id\":\"mix\",\"title\":\"Mix\",\"sources\":[{\"provider\":\"addon\","
+    "\"type\":\"recommendr\",\"addonBaseUrl\":\"https://collection.invalid/addon?config=fixture\","
+    "\"addonId\":\"tv.recommendr.fixture\",\"catalogId\":\"for-you\",\"genre\":\"Mix\"}]}]}]}";
+  assert(col_definir_json(recommendrJson) == 1);
+  folder = col_folder(0);
+  assert(folder && folder->nSources == 1);
+  const ColSource *rec = &folder->sources[0];
+  assert(!strcmp(rec->type, "recommendr"));
+  desc_vertudo_filtro(rec->base, rec->type, rec->catId, rec->genre); waitDone();
+  assert(!desc_vertudo_erro() && desc_vertudo_n() == 1);
+  assert(!strcmp(fixtureUrl, "https://collection.invalid/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"));
+  assert(desc_vertudo_item(0, &i) && !strcmp(i.imdb, "ttfixture") && !strcmp(i.tipo, "recommendr"));
+  CatItem recInitial[1]; DescColecaoResultado recResult;
+  assert(desc_colecao_inicial(rec, rec->base, nv_perfil_sessao_ler(), recInitial, 1, &recResult));
+  assert(!recResult.erro && recResult.n == 1 && !strcmp(recInitial[0].imdb, "ttfixture") && !strcmp(recInitial[0].tipo, "recommendr"));
+  assert(!strcmp(fixtureUrl, "https://collection.invalid/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"));
+  assert(col_carregar("tests/fixtures/collections/new-tabs") == 1);
+  folder = col_folder(0);
   fixtureReject = 1;
   desc_vertudo_abrir(folder->sources[1].base, "series", folder->sources[1].catId); waitDone();
   assert(desc_vertudo_erro() && !desc_vertudo_n() && !desc_vertudo_fim());
@@ -173,7 +207,7 @@ int main(void) {
   // Home and search must encode the same catalog identity too.
   int responded = 0;
   assert(lerCatalogo(folder->sources[3].base, "movie", folder->sources[3].catId,
-                     &i, 1, 1, &responded) == 1 && responded);
+                     &i, 1, 1, "", &responded) == 1 && responded);
   AlvoBusca target = {0};
   snprintf(target.base, sizeof target.base, "%s", folder->sources[1].base);
   snprintf(target.tipo, sizeof target.tipo, "series");

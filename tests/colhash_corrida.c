@@ -14,6 +14,7 @@
 // -DANTIGO usa o hash do jeito velho (col_folder + sources sem trava): com
 // ASAN aborta em heap-use-after-free.
 #include "../src/colecoes.h"
+int perfis_ativo(void) { return 1; }
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>

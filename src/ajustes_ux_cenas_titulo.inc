@@ -93,7 +93,6 @@ static void ajcT_nota(int op, int fi) {
   else ajc_icone("aj_eye-off", x0 - 34, y0 + h * 0.5f, 30, 0.8f);
   // do close-up para a linha, no tamanho real
   ajc_icone("aj_arrow-down", 320, 196, 22, 0.35f + 0.5f * k * ajc_onda(1.6f));
-  ajcChaveCanto(k);
 }
 static void ajcT_notasTodas(int op) {
   float k = ajcLig(op), y = 112;
@@ -111,7 +110,6 @@ static void ajcT_notasTodas(int op) {
   ajcT_brilho(30, 100, 580, 120, k);
   ajc_foco(26, 100, 588, 128, 14, k * (0.4f + 0.6f * ajc_onda(2.4f)));
   ajc_ladrilho("aj_chart-column", 590, 40, 36, 1, 0.5f + 0.5f * ajc_onda(2.4f));
-  ajcChaveCanto(k);
 }
 static void ajcT_mdbChave(void) {
   static const int FI[6] = { 0, 1, 3, 5, 6, 10 };
@@ -119,8 +117,6 @@ static void ajcT_mdbChave(void) {
   ajc_cartaz(0, 0, 640, 360, 2, 0.3f);
   ajc_veu(0, 0, 640, 360, 0, 0.85f);
   ajc_ladrilho("aj_key-round", 90, 110, 64, 1, 1);
-  ajc_neutro(140, 90, 300, 40, 12, 1);
-  for (i = 0; i < 12; i++) ajc_bolinha(164 + i * 20, 110, 8, 1, 1, 1, i < n * 2 ? 0.9f : 0.18f);
   ajc_icone("aj_chevron-right", 470, 110, 26, 0.5f + 0.4f * ajc_onda(1.2f));
   ajc_ladrilho(n >= 6 ? "aj_circle-check" : "aj_loader", 540, 110, 48, n >= 6, 1);
   for (i = 0; i < 6; i++) {
@@ -140,7 +136,6 @@ static void ajcT_paginaMini(float veu, float x, float y, float escala, const cha
   if (data) ajcT_txtc(data, 40, 1, 34, 108, 243, 242, 239, 0.95f);
   else ajc_barra(34, 112, 150, 0.6f);
   ajc_barras(34, 176, 300, 3, 1);
-  ajc_acento_ret(34, 250, 112, 34, 17, 1);
   ajc_sub_fim();
 }
 static void ajcT_veu(void) {
@@ -154,9 +149,6 @@ static void ajcT_veu(void) {
   snprintf(b, sizeof b, "%d%%", v);
   ajcT_txtc(b, 22, 1, 430, 270, 243, 242, 239, 0.95f);
   ajc_foco(322, 70, 307, 172.6f, 8, 0.4f + 0.6f * p);
-  ajc_ret(70, 312, 500, 6, 3, 1, 1, 1, 0.16f);
-  ajc_acento_ret(70, 312, 5.0f * (float)v, 6, 3, 1);
-  ajc_bolinha(70 + 5.0f * v, 315, 16, 1, 1, 1, 0.95f);
 }
 static void ajcT_dataCheia(int op) {
   float k = ajcLig(op);
@@ -165,7 +157,6 @@ static void ajcT_dataCheia(int op) {
   ajcT_txtc("2024", 20, 1, 40, 296, 243, 242, 239, 0.9f - 0.5f * k);
   ajc_icone("aj_chevron-right", 130, 306, 20, 0.5f);
   ajcT_txtc("15.03.2024", 20, 1, 150, 296, 243, 242, 239, 0.3f + 0.65f * k);
-  ajcChaveCanto(k);
 }
 
 // --- TMDB: cada opcao acende a parte da pagina que ela preenche -------------------------
@@ -174,7 +165,6 @@ static float ajcT_quadro(int op) {
   ajc_cartaz(0, 0, 640, 360, 2, 0.30f);
   ajc_veu(0, 0, 640, 360, 0, 0.85f);
   ajcSelo("TMDB", 28, 22, 13, k, 1);
-  ajcChaveCanto(k);
   return k;
 }
 static void ajcT_cinza(float x, float y, float w, float h, float raio, float k) {
@@ -371,7 +361,6 @@ static void ajcT_metaExt(int op) {
   ajc_icone("aj_arrow-down", 160, 196, 24, 0.5f + 0.5f * p);
   ajc_vidro(60, 220, 520, 100, 16, 1);
   for (i = 0; i < 4; i++) ajc_barra(84, 238 + i * 17, (380 - 40 * i) * (0.5f + 0.5f * ajc_fase(2.0f)), i == 0 ? 0.7f : 0.4f);
-  ajcChaveCanto(k);
 }
 static void ajcT_soCinemeta(int op) {
   float k = ajcLig(op), p = ajc_onda(1.8f);
@@ -392,7 +381,6 @@ static void ajcT_soCinemeta(int op) {
   ajc_icone("aj_chevron-right", 505, 155, 28, 0.5f + 0.4f * p);
   ajc_vidro(530, 110, 90, 90, 14, 1);
   ajc_barras(542, 128, 66, 4, 1);
-  ajcChaveCanto(k);
 }
 
 // --- idiomas --------------------------------------------------------------------------
@@ -409,7 +397,7 @@ static void ajcT_idioma(void) {
   }
   ajc_foco(88, 112, 134, 30, 10, 1);
   ajc_icone("aj_languages", 320, 100, 44, 0.9f);
-  for (i = 0; i < 4; i++) ajcSeloVivo(L[i], 258 + i * 76, 150, 16, i == a ? t : 0, 1);
+  ajcTextoVivo(L[a], 28, 1, 300, 150, 1);
   ajc_cartaz(258, 200, 140, 100, 2, 1);
   ajc_barras(414, 210, 130, 5, 1);
 }
@@ -422,7 +410,7 @@ static void ajcT_tmdbIdioma(void) {
   ajcSelo("TMDB", 28, 22, 13, 1, 1);
   ajc_ret(70, 90, 160 + 80 * ((a & 1) ? t : 1 - t), 24, 7, 1, 1, 1, 0.9f);
   for (i = 0; i < 5; i++) ajc_barra(70, 140 + i * 24, (i == 4 ? 200 : 440) - 30 * ((i + a) % 3) * t, 0.55f);
-  for (i = 0; i < 3; i++) ajcSeloVivo(L[i], 440 + i * 56, 80, 14, i == a ? t : 0, 1);
+  ajcTextoVivo(L[a], 28, 1, 480, 80, 1);
   ajc_icone("aj_languages", 560, 30, 28, 0.8f);
   ajc_foco(60, 80, 400, 190, 14, 0.5f + 0.5f * ajc_onda(2.0f));
 }
@@ -431,15 +419,9 @@ static void ajcT_audioLingua(void) {
   static const char *C[3] = { "5.1", "2.0", "5.1" };
   int i, a = ajc_passo(1.8f, 3);
   ajcT_fundoVideo();
-  ajc_vidro(330, 40, 280, 230, 18, 1);
-  for (i = 0; i < 3; i++) {
-    float y = 60 + i * 66;
-    ajc_neutro(346, y, 248, 54, 12, i == a ? 0.9f : 0.5f);
-    ajc_icone(i == a ? "aj_audio-lines" : "aj_volume-2", 376, y + 27, 26, i == a ? 1.0f : 0.5f);
-    ajcSeloVivo(L[i], 412, y + 14, 14, i == a ? 1.0f : 0, 1);
-    ajcT_txtc(C[i], 16, 1, 520, y + 16, 243, 242, 239, 0.7f);
-    if (i == a) ajc_foco(346, y, 248, 54, 12, 1);
-  }
+  ajc_icone("aj_audio-lines", 376, 120, 44, 1);
+  ajcTextoVivo(L[a], 28, 1, 412, 106, 1);
+  ajcT_txtc(C[a], 28, 1, 520, 106, 243, 242, 239, 0.7f);
   for (i = 0; i < 9; i++) {
     float hh = 12 + 56 * fabsf(sinf(ajc_t() * 3 + i));
     ajc_ret(44 + i * 16, 170 - hh * 0.5f, 8, hh, 4, 1, 1, 1, 0.6f);
@@ -448,12 +430,11 @@ static void ajcT_audioLingua(void) {
 }
 static void ajcT_legendaLingua(void) {
   static const char *L[3] = { "PT", "EN", "ES" };
-  int i, a = ajc_passo(1.8f, 3);
+  int a = ajc_passo(1.8f, 3);
   ajcT_fundoVideo();
   ajc_legenda(320, 330, 1.0f, 0.45f, 1, 1, 1, 0, 1);
-  ajc_vidro(430, 30, 180, 60, 16, 1);
-  ajc_icone("aj_captions", 458, 60, 22, 0.9f);
-  for (i = 0; i < 3; i++) ajcSeloVivo(L[i], 482 + i * 42 - 20, 46, 12, i == a ? 1.0f : 0, 1);
+  ajc_icone("aj_captions", 458, 60, 28, 0.9f);
+  ajcTextoVivo(L[a], 28, 1, 482, 46, 1);
   ajc_icone("aj_chevron-right", 560, 190, 0.0f, 0.0f);
 }
 static void ajcT_forcada(int op) {
@@ -475,7 +456,6 @@ static void ajcT_forcada(int op) {
     }
   }
   ajc_ret(30 + 580 * f, 240, 3, 52, 1.5f, 1, 1, 1, 0.8f);
-  ajcChaveCanto(k);
 }
 static void ajcT_leg2(int op) {
   static const float COR[7][3] = { { 1, 1, 1 }, { 1, 1, 1 }, { 1, 0.9f, 0.2f }, { 0.4f, 0.9f, 0.4f },
@@ -503,11 +483,7 @@ static void ajcT_leg2(int op) {
     ajc_acento_ret(560, 40 + 220 * junto, 8, 40, 4, 1);
     ajc_ret(560, 40, 8, 260, 4, 1, 1, 1, 0.14f);
   }
-  if (op == AJ_LEG_LINGUA2) {
-    int a = ajc_passo(1.8f, 3);
-    for (i = 0; i < 3; i++) ajcSeloVivo(L[i], 130 + i * 140, 140, 28, i == a ? 1.0f : 0, 1);
-    ajc_icone("aj_languages", 70, 160, 44, 0.85f);
-  }
+  if (op == AJ_LEG_LINGUA2) ajc_icone("aj_languages", 70, 160, 44, 0.85f);
   if (op == AJ_LEG2_TAMANHO) tm = tam * (0.82f + 0.18f * ajc_onda(2.4f));
   if (op == AJ_LEG2_FUNDO) fundo = (vf == 0 ? 0.45f : FUN[vf]) * (0.35f + 0.65f * p);
   if (op == AJ_LEG2_BORDA) borda = vb >= 2 ? 1.0f : 0.0f;
@@ -520,24 +496,8 @@ static void ajcT_leg2(int op) {
     ajcT_txtc(rot, 70, 1, 320 - ajcLargura(rot, 70, 1) * 0.5f, 126, 243, 242, 239, 0.9f);
     ajc_icone("aj_type", 90, 160, 44, 0.85f);
   }
-  if (op == AJ_LEG2_COR) {
-    for (i = 1; i < 7; i++) {
-      float x = 130 + i * 70;
-      ajc_bolinha(x, 160, 52, COR[i][0], COR[i][1], COR[i][2], 1);
-      if (i == c || (c == 0 && i == 1)) ajc_foco(x - 30, 130, 60, 60, 30, 1);
-    }
-    ajc_icone("aj_palette", 66, 160, 40, 0.85f);
-  }
-  if (op == AJ_LEG2_FUNDO) {
-    for (i = 1; i < 6; i++) {
-      float x = 130 + i * 80;
-      ajc_ret(x - 34, 124, 68, 70, 10, 0, 0, 0, FUN[i]);
-      gfx_anel(ajc_r(x - 34, 124, 68, 70), 10.0f / 70.0f, 1.5f, 1, 1, 1, 0.25f * C.a);
-      ajcT_txtc(PCT[i], 18, 1, x - ajcLargura(PCT[i], 18, 1) * 0.5f, 206, 243, 242, 239, 0.85f);
-      if (i == vf) ajc_foco(x - 34, 124, 68, 70, 10, 1);
-    }
-    ajc_icone("aj_blend", 56, 160, 40, 0.85f);
-  }
+  if (op == AJ_LEG2_COR) ajc_icone("aj_palette", 66, 160, 40, 0.85f);
+  if (op == AJ_LEG2_FUNDO) ajc_icone("aj_blend", 56, 160, 40, 0.85f);
   if (op == AJ_LEG2_BORDA) {   // "Aa" em tres acabamentos: sem borda, contorno, sombra
     for (i = 1; i < 4; i++) {
       float x = 150 + (i - 1) * 150, y = 100;
@@ -638,7 +598,6 @@ static void ajcT_diagnostico(void) {
     if (i == n) ajc_foco(180, y, 330, 50, 12, 1);
   }
   ajc_ladrilho("aj_shield-check", 570, 290, 52, n >= 4, n >= 4 ? 1.0f : 0.5f);
-  ajc_ladrilho("aj_sliders-horizontal", 570, 190, 52, 0, n >= 4 ? 1.0f : 0.6f);
 }
 static void ajcT_velocidade(void) {
   float f = ajc_onda(3.2f);
@@ -800,7 +759,117 @@ static void ajcT_enviarLog(int op) {
     ajc_icone("aj_file-text", x, 190, 26, 0.3f + 0.5f * k);
   }
   if (k < 0.5f) ajc_icone("aj_x", 320, 110, 60, 0.85f);
-  ajcChaveCanto(k);
+}
+
+
+// --- ESTILO DE PAGINA (Fluxo 02, Lote 5 · Kfdu2/PwtBX) -------------------------
+// A miniatura da pagina do titulo nos quatro estilos, cruzando em 180 ms
+// quando o valor muda (instantaneo com movimento reduzido). O vocabulario e o
+// das demais previas: cartaz abstrato, barras de texto, vidro.
+
+// O cabecalho do hero de MobLand (Kfdu2) nas quatro versoes: o wordmark
+// vermelho como bloco capital, a linha de meta com o selo ambar do ano, o
+// Continue na cor de acento com os botoes redondos e a trilha de progresso.
+static void ajcT_heroMob(int meta) {
+  int i;
+  static const char *ACAO[4] = { "aj_plus", "aj_check", "aj_list-video", "aj_rotate-ccw" };
+  ajc_ret(30, 88, 176, 34, 4, 0.85f, 0.15f, 0.12f, 0.95f);
+  ajc_ret(30, 128, 112, 5, 2, 0.85f, 0.15f, 0.12f, 0.55f);
+  if (meta) {
+    ajc_ret(30, 146, 14, 12, 3, 0.64f, 0.50f, 0.22f, 0.95f);
+    ajc_barra(52, 148, 118, 0.34f);
+    ajc_barra(178, 148, 92, 0.20f);
+    ajc_icone("aj_star", 30, 172, 11, 0.9f);
+    ajc_barra(40, 174, 44, 0.5f);
+    ajc_acento_ret(30, 198, 128, 34, 17, 0.92f);
+    ajc_icone("aj_play", 52, 215, 13, 0.95f);
+    ajc_barra(68, 208, 62, 0.8f);
+    for (i = 0; i < 4; i++) {
+      ajc_vidro(172 + i * 48, 198, 34, 34, 17, 0.9f);
+      ajc_icone(ACAO[i], 189 + i * 48, 215, 15, 0.8f);
+    }
+  }
+}
+
+static void ajcT_paginaEstiloMini(int estilo, float alfa) {
+  int i;
+  float a0;
+  ajc_sub(30, 26, 0.90f);
+  a0 = C.a;
+  C.a = a0 * alfa;
+  // Fundo do hero: o verde-floresta escuro da arte de MobLand (matiz verde),
+  // com uma luz quente entrando da direita — a cena dos personagens — e o veu
+  // de base que separa o conteudo do fundo.
+  ajc_cartaz(0, 0, 640, 360, 6, 1);
+  ajc_luz(0, 0, 640, 360, 0, 620, 60, 420, 0.92f, 0.86f, 0.68f, 0.16f);
+  ajc_veu(0, 0, 440, 360, 2, 0.72f);
+  ajc_veu(0, 150, 640, 210, 0, 0.66f);
+  if (estilo == 0) {
+    // ORBITA: hero completo e a orbita de episodios embaixo.
+    ajcT_heroMob(1);
+    for (i = 0; i < 4; i++) ajc_cartaz(30 + i * 152, 258, 138, 78, 3 + i, 0.9f);
+    ajc_foco(30 + 152, 258, 138, 78, 10, 0.9f);
+  } else if (estilo == 1) {
+    // TABS: hero erguido e a barra de chips na base.
+    ajcT_heroMob(1);
+    ajc_vidro(30, 306, 460, 40, 20, 0.95f);
+    ajc_acento_ret(40, 312, 92, 28, 14, 0.9f);
+    for (i = 0; i < 5; i++) ajc_ret(142 + i * 70, 318, 56, 16, 8, 1, 1, 1, 0.30f);
+  } else if (estilo == 2) {
+    // PALCO: migalha no topo, o episodio protagonista ao centro e o seletor
+    // de secoes na base — uma secao por vez.
+    ajc_vidro(24, 18, 180, 26, 13, 0.8f);
+    ajc_barra(40, 26, 110, 0.6f);
+    ajcT_heroMob(0);
+    ajc_painel(222, 70, 340, 128, 12, 0.95f);
+    ajc_cartaz(222, 70, 200, 128, 4, 1);
+    ajc_barra(438, 104, 100, 0.7f);
+    ajc_barras(438, 122, 96, 2, 0.8f);
+    ajc_progresso(438, 196, 108, 0.5f, 0.9f);
+    for (i = 0; i < 4; i++) ajc_cartaz(30 + i * 152, 222, 138, 78, 2 + i, 0.55f);
+    ajc_barra(30, 342, 60, 0.5f);
+    for (i = 0; i < 6; i++) ajc_ret(104 + i * 62, 346, 48, 8, 4, 1, 1, 1, i ? 0.22f : 0.7f);
+  } else {
+    // VITRINE: hero com os cartoes ricos de previa na base.
+    ajcT_heroMob(1);
+    for (i = 0; i < 5; i++) {
+      ajc_vidro(30 + i * 122, 262, 112, 72, 10, 0.9f);
+      if (i == 1 || i == 3) ajc_cartaz(30 + i * 122 + 66, 266, 42, 40, 3 + i, 0.8f);
+      ajc_barra(30 + i * 122 + 10, 312, 62, 0.6f);
+    }
+    ajc_foco(30, 262, 112, 72, 10, 0.7f);
+  }
+  C.a = a0;
+  ajc_sub_fim();
+}
+
+static void ajcT_paginaEstilo(void) {
+  static int deOnde = -1, paraOnde = -1;
+  static float inicio;
+  float agora = ajc_t();
+  // O valor e o indice da lista Vitrine/Orbita; a mini desenha PAGINA_ESTILO_*.
+  int v = uxEditor == 1 && uxOp == AJ_PAGINA_ESTILO ? uxPendente : valor[AJ_PAGINA_ESTILO];
+  v = v == 1 ? PAGINA_ESTILO_ORBITA : PAGINA_ESTILO_VITRINE;
+  float dt = agora - inicio;
+  if (dt < 0) dt += 3600; // relogio do kit volta a zero a cada hora
+  float t = anim_clamp(dt / .18f, 0, 1);
+  if (paraOnde < 0 || ajc_reduzido()) {
+    deOnde = paraOnde = v;
+    t = 1;
+  } else if (v != paraOnde) {
+    int volta = v == deOnde && deOnde != paraOnde;
+    if (volta || t >= .5f) deOnde = paraOnde;
+    paraOnde = v;
+    t = volta ? 1 - t : 0;
+    inicio = agora - t * .18f;
+  }
+  if (t >= 1) deOnde = paraOnde;
+  float f = anim_suave(t);
+  if (f < 0.999f && deOnde != paraOnde) ajcT_paginaEstiloMini(deOnde, 1.0f - f);
+  ajcT_paginaEstiloMini(paraOnde, f < 0.999f && deOnde != paraOnde ? f : 1.0f);
+  // P-01 (Kfdu2): sem o rótulo do estilo dentro da prévia — ele colidia com o
+  // cartão da órbita na base da moldura. O nome do estilo já está na linha da
+  // opção e no descritivo abaixo da prévia.
 }
 
 static int ajcNovaTitulo(int sec, int op) {
@@ -819,6 +888,20 @@ static int ajcNovaTitulo(int sec, int op) {
     case AJ_NT_SCORE: ajcT_nota(op, 10); return 1;
     case AJ_MDB_LIGADO: ajcT_notasTodas(op); return 1;
     case AJ_MDB_CHAVE: ajcT_mdbChave(); return 1;
+    case AJ_DET_TOPO: {
+      ajcT_fundoVideo();
+      for (int i = 0; i < 3; i++) {
+        float x = 12 + i * 210;
+        ajc_cartaz(x, 50, 196, 220, 2, 0.8f);
+        ajc_ret(x + 12, 190, 90, 30, 15, 1, 1, 1, .18f);
+        if (i != 1) ajcT_txtc("4K · Dolby Vision", 10, 0, x + 12, 231, 238, 240, 244, 1);
+        if (i != 0) ajcT_txtAcento("8", 16, x + 120, 195, 1);
+        ajcT_txtc(V_DET_TOPO[i], 12, 1, x + 12, 290, 238, 240, 244, 1);
+        if (i == valor[op]) ajc_ret(x + 12, 322, 8, 8, 4, 1, 1, 1, 1);
+      }
+      return 1;
+    }
+    case AJ_PAGINA_ESTILO: ajcT_paginaEstilo(); return 1;
     case AJ_DET_VEU: ajcT_veu(); return 1;
     case AJ_DET_DATA_CHEIA: ajcT_dataCheia(op); return 1;
     case AJ_TMDB_LIGADO: ajcT_tmdbTudo(ajcT_quadro(op)); return 1;

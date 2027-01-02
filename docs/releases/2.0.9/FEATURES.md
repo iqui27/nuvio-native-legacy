@@ -2,7 +2,7 @@
 
 Changes since `v2.0.8`, from local commit and branch snapshots. Integration does not confirm installation on a TV. English follows the owner’s current language override.
 
-Tracking refreshed 2026-10-26T17:57:18-03:00 against supplied snapshot through `9b1593278`; all non-merge commits remain covered. Open branches remain Pending. Snapshot has 33 open issues without a mapped job or prompt. Android build and installation succeeded at `cb7ece972`; C9 installation failed, leaving TV revision unconfirmed. See external estado.md for later merges and complete lost-item lists.
+Tracking refreshed against the supplied snapshot through `c14d11f36`; all listed non-merge commits remain covered. Android build and installation succeeded at `cb7ece972`; C9 installation failed, leaving the installed TV revision unconfirmed. See the keeper state report for subsequent merges.
 
 
 ## Highlights
@@ -35,14 +35,6 @@ Tracking refreshed 2026-10-26T17:57:18-03:00 against supplied snapshot through `
 - **See all in the Library row**: Open the full Library from a See all card at the end of the Home row. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: #672, `d316b4dbd`.
 
 ## Fixes
-
-- **Resume with the selected add-on’s episode metadata**: Continue Watching waits for final episode metadata before resuming, validates mapped sources and uses the same add-on requests as title details for resume and next-episode playback. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: owner request, `agente/205-cw-addon`, merge `207789092`, `650bc53eb`, `9347716be`, `d25e8abfe`, `92a40b2e9`.
-
-- **Resume saved sources sooner, with recovery intact**: Continue Watching opens the saved source before background verification finishes and returns to normal source selection if playback later fails, preserving the recovery position. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: owner request, `agente/205-cw-lento`, merge `b57890150`, `bd1b872a4`, `e765b53d5`.
-
-- **Embedded subtitles survive memory pressure**: Subtitles keep following playback when the app frees rendering caches. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: owner request, `agente/205-legembut`, `5c850d8ea`, merge `d3663f9c7`.
-
-- **Readable Greek and Turkish subtitles**: Decode legacy Greek and Turkish subtitles using the declared language while preserving Ukrainian, Icelandic and ambiguous legacy encodings. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: owner request, `agente/205-legcharset`, merge `6330e8be0`, `dbb4af7da`, `064b15d42`, `76edd93f5`, `92acda7dd`, `1a01e4be8`, `4ca84241b`.
 
 - **Skip uncached warning clips safely**: Automatic playback stops provider warning clips and tries eligible alternatives, while manually selected or explicitly accepted short sources remain playable. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: owner request, `agente/205-foracache`, `185f12732`, `4ee2b095d`, merge `287694ce4`.
 
@@ -136,7 +128,7 @@ Tracking refreshed 2026-10-26T17:57:18-03:00 against supplied snapshot through `
 
 - **Artwork recovery on low-memory TVs**: Request smaller artwork and recover from memory pressure without leaving visible images grey. Platforms: webOS. Refs: #676, `agente/205-676-arte`, `e3427954b`.
 
-- **Stable Home row focus**: Keep the selected item identity current after navigation so later row refreshes preserve focus. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: #677, `agente/205-677-foco`, `e94610c5b`, `bc76197cc`, merge `efc243c39`; saved positions also refresh after row rebuilds.
+- **Stable Home row focus**: Keep the selected item identity current after navigation so later row refreshes preserve focus. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: #677, `agente/205-677-foco`, `e94610c5b`.
 
 - **Personalized add-on catalogs**: Apply required manifest defaults when requesting catalogs such as AI for you. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: #678, `agente/205-678-aiforyou`, `99d7014da`.
 
@@ -183,11 +175,7 @@ Tracking refreshed 2026-10-26T17:57:18-03:00 against supplied snapshot through `
 
 ## Internal
 
-- **Tracking snapshot maintenance**: Keep issue and release tracking aligned with local job snapshots. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `9df32b213`.
-
-- **Tracking snapshot maintenance**: Additional refs: `49329fef8`, `71d6d4856`, `2cdc168f4`. Additional refs: `73833e5ee`. Keep issue states and release documentation aligned with local integration evidence. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `d44b064b9`, `38275cb19`, `fa37ec504`, `5cb2ea0f6`, `c7cfcb790`.
-
-- **Latest tracking snapshot**: Keep issue tracking aligned with the integration snapshot. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `0d0bc2eaf`, `a0b4a6494`, `c3cb5ad2f`, `5769b03ec`, `6b9683db5`, `a0bcaf6e8`, `16b27d23a`, `c14d11f36`, `97c62989a`, `5404c634b`, `f6a6c3934`, `70e3ed2d3`, `279078d58`.
+- **Latest tracking snapshot**: Keep issue tracking aligned with the integration snapshot. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `c14d11f36`, `97c62989a`, `5404c634b`, `f6a6c3934`, `70e3ed2d3`, `279078d58`.
 
 - **Episode and playback regression coverage**: Validate alternate numbering, topology replacement, retries, canonical scrobbles and isolated Home refresh fixtures. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `6537b2a36`, `be51fbfd0`, `587b8774b`, `f3ccc5b23`.
 
@@ -205,7 +193,7 @@ Tracking refreshed 2026-10-26T17:57:18-03:00 against supplied snapshot through `
 
 - **Scoped review validation**: Record collection and scraper review validation without expanding the approved fix scope. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `1b1cb55c2`, `969b0614f`.
 
-- **Release tracking**: Keep issue states, review follow-ups and release coverage aligned with the local integration snapshot. Additional refs: `4d9d33519`, `618e7114c`, `6d16eb929`. Additional refs: `40f0a2ecb`. Additional refs: `518e4afe2`, `676873f5e`, `68cce52fe`. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `edd72dff1`, `05d582211`, `1137c9f39`, `9cc5a41aa`, `103c96e62`, `e06c70bc8`, `8a9dd2dc0`, `27c5d4e19`, `65a3fa795`, `25189dea6`, `795af84b4`, `0e3b2c9b6`, `4fc14fb74`.
+- **Release tracking**: Keep issue states, review follow-ups and release coverage aligned with the local integration snapshot. Additional refs: `4d9d33519`, `618e7114c`. Additional refs: `40f0a2ecb`. Additional refs: `518e4afe2`, `676873f5e`, `68cce52fe`. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `edd72dff1`, `05d582211`, `1137c9f39`, `9cc5a41aa`, `103c96e62`, `e06c70bc8`, `8a9dd2dc0`, `27c5d4e19`, `65a3fa795`, `25189dea6`, `795af84b4`, `0e3b2c9b6`, `4fc14fb74`.
 
 - **Soundtrack regression coverage**: Verify soundtrack panel sizing and paging through remote keys, and record the Portuguese mockup and native preview proof with device validation limits. Platforms: webOS, Android, Samsung .tpk, WASM. Refs: `dd8c54a6a`, `2eb4fecc0`, `4654bdb0f`, `8fb90ad5f`.
 

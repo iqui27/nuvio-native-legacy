@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PREFIXO "~c:"
+#define PREFIXO IDCANAL_PREFIXO
 #define TAB_MAX 8192
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;

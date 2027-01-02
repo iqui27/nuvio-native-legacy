@@ -1,0 +1,2 @@
+Android downmix is off by default; DTS values 0/1 are preserved; independent opt-in enables it
+ajustes_dts_android: passed

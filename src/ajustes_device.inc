@@ -7,7 +7,10 @@
 // filename; neither JSON property names nor a remote path reach filesystem APIs.
 static int ajusteAparelho(int op) {
   switch (op) {
-    case AJ_DV7: return 0;
+    case AJ_DV7: case AJ_SOURCE_BADGE_POSITION: case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST: return 0;
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: return 0;
+    case AJ_UPDATE_NOTIFICATIONS: case AJ_REMEMBER_PROFILE: return 0;
+    case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS: return 0;
     case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FUNDO:
     case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_RAIL_BLUR:
     case AJ_PROVEDORES_ESCOPO: case AJ_AUDIO_OFFSET:
@@ -123,8 +126,18 @@ static char *ajJsonMerge(const char *base, const char *be, const char *patch, co
   jsw_livre(&w); return out;
 }
 
-#define AJ_DEVICE_FILES 33
+#define AJ_DEVICE_FILES 34
+// Keys, passwords and list URLs (which usually carry both) never go to the
+// account: the snapshot has no encryption of its own. The slots stay numbered
+// because older snapshots use them; ajustesSemSegredos removes their copies.
+static int ajusteDeviceSecreto(int k) {
+  return (k >= 2 && k <= 4) ||    // fanart, seekr, posteres
+         k == 7 || k == 21 ||     // debrid, shared and per account/profile
+         (k >= 10 && k <= 16);    // ltv-urls, stalker, xtream, jellyfin, emby, plex, discord
+}
 static void ajusteDeviceFile(int k, char *name, size_t cap) {
+  // Fixed allowlist: sense-byok.txt and sense-byok-ipc.secret stay out of device
+  // backup/restore and cloud sync by design so API keys never leave this TV.
   static const char *const fixed[] = {
     "player.txt", "player-externo.txt", "fanart.txt", "seekr.txt", "posteres.txt",
     "p2p.txt", "curadoria.txt", "debrid.txt"
@@ -137,7 +150,7 @@ static void ajusteDeviceFile(int k, char *name, size_t cap) {
   };
   // Shared rules/filters are restored only from c_settings_v1, including when
   // an older client left whole-file copies in these device slots.
-  if (k == 22 || k == 24 || k == 25) { name[0] = 0; return; }
+  if (k == 22 || k == 24 || k == 25 || ajusteDeviceSecreto(k)) { name[0] = 0; return; }
   if (k < 8) snprintf(name, cap, "%s", fixed[k]);
   else if (k < 21) snprintf(name, cap, profile[k - 8], perfis_ativo());
   else if (k == 21) ajustes_provedores_arquivo(name, (unsigned)cap, "debrid");
@@ -149,7 +162,10 @@ static void ajusteDeviceFile(int k, char *name, size_t cap) {
   else {
     static const char *const memory[] = {
       "audiomemoria-p%d.txt", "legmemoria-p%d.txt", "fontepref-p%d.txt",
-      "fontepref-auto-p%d.txt", "listas-p%d.txt", "salvos-org-p%d.txt"
+      "fontepref-auto-p%d.txt", "listas-p%d.txt", "salvos-org-p%d.txt",
+      "farol-gosto-p%d.txt"    // indice 33: novo no FIM da lista (issue 43,
+                             // PLANO-GOSTO 2.3) — instantaneo velho de 33
+                             // arquivos simplesmente nao traz esta chave.
     };
     snprintf(name, cap, memory[k - 27], perfis_ativo());
   }
@@ -214,12 +230,18 @@ static char *ajustesDeviceSnapshot(void) {
   jsw_ci(&w, "c_memory_chosen", memoriaEscolhida);
   jsw_ci(&w, "c_library_chosen", bibliotecaFonteEscolhida);
   jsw_ci(&w, "c_language_source", idiomaFonteGravada);
+  jsw_ci(&w, "c_escalaTextoVersaoLocal", ESCALA_TEXTO_VERSAO);
   jsw_obj_fim(&w);
   char order[EX_NFONTES * 8] = ""; size_t n = 0;
   for (int i = 0; i < EX_NFONTES; i++) n += (size_t)snprintf(order + n, sizeof order - n, "%d ", ajustes_nota_fonte(i));
   jsw_cs(&w, "rating_order", order);
+  // O modelo do Farol grava com folga propria de 60 s — o instantaneo pede
+  // o estado de agora, nao o de ate um minuto atras (issue 43).
+  farolsinal_gravar();
   jsw_chave(&w, "files"); jsw_obj_ini(&w);
   for (int i = 0; i < AJ_DEVICE_FILES; i++) {
+    // Absent, not null: an older version of the app deletes the file on null.
+    if (ajusteDeviceSecreto(i)) continue;
     char name[128] = "", key[24]; ajusteDeviceFile(i, name, sizeof name);
     char *s = i == 26 ? strdup(valor[AJ_PROVEDORES_ESCOPO] ? "1\n" : "0\n") :
               (*name ? dados_ler(name) : NULL);
@@ -231,6 +253,48 @@ static char *ajustesDeviceSnapshot(void) {
   jsw_livre(&w); return out;
 }
 
+// Copies obj without the secret slots of any device. Levels: 0 blob,
+// 1 c_devices_v1, 2 one device, 3 its files. Other TVs of the account count
+// too: one that is off or gone would never clean its own copy.
+static int ajusteSemSegredos(Jsw *w, const char *obj, const char *end, int level, int *removed) {
+  const char *p = obj, *v, *f;
+  size_t cap = (size_t)(end - obj) + 1;
+  char *key = malloc(cap); if (!key) return 0;
+  jsw_obj_ini(w);
+  while (ajJsonNext(&p, end, key, cap, &v, &f)) {
+    if (level == 3 && !strncmp(key, "file", 4)) {
+      char *tail; long k = strtol(key + 4, &tail, 10);
+      if (tail != key + 4 && !*tail && k >= 0 && k < AJ_DEVICE_FILES && ajusteDeviceSecreto((int)k)) {
+        (*removed)++; continue;
+      }
+    }
+    jsw_chave(w, key);
+    int enter = *v == '{' && (level == 1 || (level == 0 && !strcmp(key, "c_devices_v1")) ||
+                              (level == 2 && !strcmp(key, "files")));
+    if (enter) {
+      if (!ajusteSemSegredos(w, v, f, level + 1, removed)) { free(key); return 0; }
+    } else {
+      char *raw = strndup(v, (size_t)(f - v));
+      if (!raw) { free(key); return 0; }
+      jsw_bruto(w, raw); free(raw);
+    }
+  }
+  free(key); jsw_obj_fim(w);
+  return 1;
+}
+int ajustes_limpar_segredos(const char *base, char **saida) {
+  if (saida) *saida = NULL;
+  if (!base || *base != '{' || !saida || !strstr(base, "\"c_devices_v1\"")) return 0;
+  const char *end = js_fim(base);
+  if (!end || end <= base + 1 || end[-1] != '}') return 0;
+  Jsw w; jsw_iniciar(&w); int removed = 0;
+  int ok = ajusteSemSegredos(&w, base, end, 0, &removed);
+  const char *s = ok && removed ? jsw_texto_final(&w) : NULL;
+  if (s) *saida = strdup(s);
+  jsw_livre(&w);
+  return *saida ? removed : 0;
+}
+
 static void ajustesSnapshotAtual(void) {
   // These values already use today's schema. A fresh install has not passed
   // through the legacy-file migrations; do not run those over restored choices.
@@ -238,7 +302,8 @@ static void ajustesSnapshotAtual(void) {
     RES_ARQ_MIGRADA, "envio-151.txt", "trailer-1310.txt",
     "ajustesescala-203.txt", "ajustesescala-205.txt", "perfilfundo-20.txt",
     "aparencia-20.txt", "profundidade-205.txt", "idiomas-206.txt",
-    "memoriaimagens-205.txt", "efeitos720-205.txt", "ampliarUi-206.txt"
+    "memoriaimagens-205.txt", "efeitos720-205.txt", "ampliarUi-206.txt",
+    "contorno-21.txt"
   };
   for (size_t i = 0; i < sizeof markers / sizeof *markers; i++) {
     char *old = dados_ler(markers[i]);
@@ -255,12 +320,26 @@ static int ajustesDeviceAplicar(const char *json) {
   int changed = 0;
   ajustesSnapshotAtual();
   if (ajJsonGet(dev, end, "values", &values, &ve)) {
+    int escalaVersao = 0;
+    if (ajJsonGet(values, ve, "c_escalaTextoVersaoLocal", &v, &f)) {
+      char *tail; long n = strtol(v, &tail, 10);
+      if (tail == f && n >= 0 && n <= INT_MAX) escalaVersao = (int)n;
+    }
     for (int i = 0; i < AJ_N; i++) if (ajusteAparelho(i)) {
       char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]);
-      if (!ajJsonGet(values, ve, key, &v, &f)) continue;
+      int legacyOpacity = 0;
+      if (!ajJsonGet(values, ve, key, &v, &f)) {
+        if (i != AJ_LEG2_OPACIDADE ||
+            !ajJsonGet(values, ve, "c_legenda2OpacidadeLocal", &v, &f)) continue;
+        legacyOpacity = 1;
+      }
       char *tail; long num = strtol(v, &tail, 10);
       if (tail != f || num < INT_MIN || num > INT_MAX) continue;
-      int next = limita(i, (int)num);
+      if (legacyOpacity && (num < 0 || num > 4)) continue;
+      int next = legacyOpacity ? leg_opacidade_secundaria_migrar((int)num) : limita(i, (int)num);
+      if (i == AJ_VIDRO && next == 0 && layout_tv_ativo()) next = 2;
+      if (i == AJ_ESCALA_TEXTO && escalaVersao < ESCALA_TEXTO_VERSAO && next == 0)
+        next = valorPadrao[AJ_ESCALA_TEXTO];
       if (next != valor[i]) { valor[i] = next; changed++; }
     }
     struct { const char *key; int *value; int min, max; } extra[] = {
@@ -289,6 +368,7 @@ static int ajustesDeviceAplicar(const char *json) {
       memcpy(notaFontes, next, sizeof next); changed++;
     }
   }
+  int farolMudou = 0;
   if (ajJsonGet(dev, end, "files", &values, &ve)) {
     for (int i = 0; i < AJ_DEVICE_FILES; i++) {
       char key[24], name[128] = "";
@@ -297,7 +377,13 @@ static int ajustesDeviceAplicar(const char *json) {
       ajusteDeviceFile(i, name, sizeof name); if (!*name) continue;
       if (f - v == 4 && !strncmp(v, "null", 4)) {
         char *old = dados_ler(name);
-        if (i != 8 && old) { dados_apagar(name); changed++; }
+        // A releitura do Farol marca ANTES do arquivo restaurado mexer:
+        // a gravacao de folga nao pode descarregar a RAM velha por cima do
+        // novo no intervalo (ressalva R5 da r1).
+        if (i != 8 && old) {
+          if (i == 33) { farolsinal_restaura_marcar(); farolMudou = 1; }
+          dados_apagar(name); changed++;
+        }
         free(old); continue;
       }
       char *text = ajusteUnhex(v, f); if (!text) continue;
@@ -307,7 +393,10 @@ static int ajustesDeviceAplicar(const char *json) {
         if (!text) continue;
       }
       char *old = dados_ler(name);
-      if ((!old || strcmp(old, text)) && debGravarArquivo(name, text)) changed++;
+      if (!old || strcmp(old, text)) {
+        if (i == 33) { farolsinal_restaura_marcar(); farolMudou = 1; }
+        if (debGravarArquivo(name, text)) changed++;
+      }
       free(old);
       free(text);
     }
@@ -315,11 +404,17 @@ static int ajustesDeviceAplicar(const char *json) {
   // Reload only when something changed; unchanged snapshots need no side effects.
   if (!changed) return 0;
   player_dir(dados_dir()); player_leg_estilo_carregar();
-  ppCarregar(); fanartCarregar(); seekrCarregar(); p2pCarregar(); pstCarregar();
+  ppCarregar(); fanartCarregar(); animeskipCarregar(); seekrCarregar(); p2pCarregar(); pstCarregar();
   ajustes_provedores_abrir_sessao();
   fil_recarregar(); fonteregra_carregar(); fontefalha_config_ler();
-  ltv_pref_carregar(perfis_ativo()); ltv_urls_carregar(perfis_ativo());
-  stalker_carregar(); xtream_carregar(); jellyfin_carregar(); emby_carregar(); plex_carregar();
+  { LtvUrl antes[LTV_URLS_MAX], depois[LTV_URLS_MAX];
+    int na = ltv_urls_copiar(antes, LTV_URLS_MAX), nd;
+    ltv_pref_carregar(perfis_ativo()); ltv_urls_carregar(perfis_ativo());
+    nd = ltv_urls_copiar(depois, LTV_URLS_MAX);
+    // A lista que chegou (ou saiu) pela conta entra no Guia ja carregado.
+    if (na != nd || (nd && memcmp(antes, depois, sizeof *antes * (size_t)nd))) guia_fontes_mudaram(); }
+  stalker_carregar(); xtream_carregar();
+  jellyfin_carregar(); emby_carregar(); plex_carregar();
   plugins_iniciar(); selospacote_recarregar();
   // These readers cache even an empty profile. Invalidate before loading the
   // files just restored for the active profile.
@@ -331,6 +426,9 @@ static int ajustesDeviceAplicar(const char *json) {
   if (curated) { curadoria_definir_url(curated); free(curated); }
   gfx_escala_ui_definir(ajustes_tamanho_ui()); gfx_escala_txt_definir(ajustes_escala_texto());
   interfaceAplicar();
+  // O modelo do gosto chegou por baixo, por arquivo: agenda a releitura no
+  // Farol — a RAM nao grava por cima do recem-restaurado (issue 43).
+  if (farolMudou) farolsinal_recarregar();
   if (changed) gravar();
   return changed;
 }

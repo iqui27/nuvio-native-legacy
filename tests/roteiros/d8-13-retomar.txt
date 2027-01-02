@@ -1,0 +1,37 @@
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto tenho 90 minutos
+espera 400
+tecla OK
+espera 5000
+tecla VOLTAR
+espera 3000
+tecla BAIXO
+espera 300
+tecla BAIXO
+espera 300
+tecla BAIXO
+espera 300
+tecla BAIXO
+espera 400
+foto d813-acoes
+tecla OK
+espera 1500
+foto d813-b
+tecla OK
+espera 1500
+foto d813-c
+tecla CIMA
+espera 400
+tecla BAIXO
+espera 400
+foto d813-segunda
+tecla OK
+espera 900
+foto d813-ok
+sair

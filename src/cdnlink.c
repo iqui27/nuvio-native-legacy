@@ -104,9 +104,9 @@ void cdnlink_lembrar(const char *orig, const char *final, const char *cabecalhos
   if (!cabecalhos) cabecalhos = "";
   if (!cdnlink_aceita(orig, final) || strlen(cabecalhos) >= sizeof cache[0].cabecalhos) return;
   agora = relogio();
-  if (!nv_perfil_sessao_travar(sessao)) return;
+  if (!nv_perfil_fonte_travar(sessao)) return;
   pthread_mutex_lock(&trava);
-  for (i = 0; i < CDN_MAX; i++) if (cache[i].usado && cache[i].sessao == sessao &&
+  for (i = 0; i < CDN_MAX; i++) if (cache[i].usado && nv_perfil_fonte_mesma(cache[i].sessao, sessao) &&
       !strcmp(cache[i].orig, orig) && !strcmp(cache[i].cabecalhos, cabecalhos)) { alvo = i; break; }
   if (alvo < 0) for (i = 0; i < CDN_MAX; i++) if (!cache[i].usado) { alvo = i; break; }
   if (alvo < 0) for (i = 0; i < CDN_MAX; i++) {
@@ -134,7 +134,7 @@ int cdnlink_recente(const char *orig, const char *cabecalhos, unsigned maxMs, ch
   pthread_mutex_lock(&trava);
   for (i = 0; i < CDN_MAX; i++) {
     unsigned idade;
-    if (!cache[i].usado || cache[i].sessao != sessao || strcmp(cache[i].orig, orig) ||
+    if (!cache[i].usado || !nv_perfil_fonte_mesma(cache[i].sessao, sessao) || strcmp(cache[i].orig, orig) ||
         strcmp(cache[i].cabecalhos, cabecalhos)) continue;
     idade = agora - cache[i].em;
     if (idade <= maxMs && strlen(cache[i].final) < tam) {
@@ -145,7 +145,25 @@ int cdnlink_recente(const char *orig, const char *cabecalhos, unsigned maxMs, ch
     break;
   }
   pthread_mutex_unlock(&trava);
-  return ok && nv_perfil_sessao_atual(sessao);
+  return ok && nv_perfil_fonte_atual(sessao);
+}
+
+int cdnlink_resolvido(const char *orig, char *host, unsigned hostTam) {
+  int i, ok = 0;
+  unsigned agora;
+  uint64_t sessao = nv_perfil_sessao_ler();
+  if (host && hostTam) host[0] = 0;
+  if (!orig || !*orig) return 0;
+  agora = relogio();
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < CDN_MAX && !ok; i++) {
+    if (!cache[i].usado || !nv_perfil_fonte_mesma(cache[i].sessao, sessao) || strcmp(cache[i].orig, orig)) continue;
+    if (agora - cache[i].em > CDNLINK_VALIDADE_MS) continue;
+    ok = 1;
+    if (host && hostTam) cdnlink_host(cache[i].final, host, hostTam);
+  }
+  pthread_mutex_unlock(&trava);
+  return ok && nv_perfil_fonte_atual(sessao);
 }
 
 int cdnlink_resolver(const char *orig, const char *cabecalhos, int segundos,
@@ -175,7 +193,7 @@ int cdnlink_resolver(const char *orig, const char *cabecalhos, int segundos,
     return 0;
   }
   cdnlink_host(fim, hf, sizeof hf);
-  if (!nv_perfil_sessao_atual(sessao)) return 0;
+  if (!nv_perfil_fonte_atual(sessao)) return 0;
   if (!cdnlink_aceita(orig, fim) || strlen(fim) >= tam) {
     printf("[fonte-cdn] %s does not redirect to another host (%u ms): the player gets the add-on link\n", ho, dur);
     fflush(stdout);

@@ -46,4 +46,7 @@ int pausacom_interpretar(const char *json, PcComentario *out, int max);
 // Relogio monotonico em ms para os 30 s entre tentativas. NULL volta ao relogio real.
 void pausacom_relogio_teste(long long (*ms)(void));
 
+// Injeta comentarios prontos em memoria (para testes unitarios/headless sem rede).
+void pausacom_definir_teste(const PcComentario *lista, int n);
+
 #endif

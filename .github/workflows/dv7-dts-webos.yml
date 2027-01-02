@@ -34,7 +34,7 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           git diff --check "$BASE_SHA" HEAD
-          bash tests/versao_207.sh
+          bash tests/versao_208.sh
           bash tests/buffer_tamanho.sh
           bash tests/video_http_buffer.sh
           bash tests/video_http_buffer_build.sh

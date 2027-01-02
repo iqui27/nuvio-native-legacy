@@ -10,12 +10,21 @@
 #include <strings.h>
 #include <stdint.h>
 #include <time.h>
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int ajustes_idioma(void);
+static int dirIdiomaAtivo(void) { return ajustes_idioma ? ajustes_idioma() : 0; }
+#else
+int ajustes_idioma(void);
+static int dirIdiomaAtivo(void) { return ajustes_idioma(); }
+#endif
 #include <ctype.h>
 
 #define DIR_MAX 16
 typedef struct {
   char nome[96];
   int estado;               // 0 vazio, 1 em voo, 2 pronto, 3 falhou
+  int idioma;
   unsigned tentativas;
   uint64_t retryEm;
   long tmdb;
@@ -179,11 +188,12 @@ static void *buscar(void *arg) {
   snprintf(f->conhecido, sizeof f->conhecido, "%s", conhecido);
   { char data[64] = ""; size_t z;
     if (nasc[0]) desc_data_extenso(nasc, data, sizeof data);
-    snprintf(f->meta, sizeof f->meta, "Diretor");
+    snprintf(f->meta, sizeof f->meta, "%s", i18n("Diretor"));
     z = strlen(f->meta);
     if (data[0]) z += snprintf(f->meta + z, sizeof f->meta - z, i18n(" · Nascido em %s"), data);
     if (lugar[0] && z < sizeof f->meta) snprintf(f->meta + z, sizeof f->meta - z, " \xc2\xb7 %s", lugar);
   }
+  f->idioma = dirIdiomaAtivo();
   f->estado = 2;
   f->tentativas = 0;
   f->retryEm = 0;
@@ -201,6 +211,7 @@ falha:
 void diretor_pedir(const char *nome) {
   if (!nome || !nome[0]) return;
   uint64_t agora = agoraMs();
+  int idAtivo = dirIdiomaAtivo();
   pthread_mutex_lock(&trava);
   Ficha *f = achar(nome);
   if (!f) {
@@ -208,10 +219,12 @@ void diretor_pedir(const char *nome) {
     f = &fichas[nFichas++]; memset(f, 0, sizeof *f);
     snprintf(f->nome, sizeof f->nome, "%s", nome);
   }
-  if (f->estado == 1 || f->estado == 2 ||
+  if (f->estado == 1 || (f->estado == 2 && f->idioma == idAtivo) ||
       (f->estado == 3 && agora < f->retryEm)) {
     pthread_mutex_unlock(&trava); return;
   }
+  if (f->estado == 2 && f->idioma != idAtivo) f->tentativas = 0;
+  f->idioma = idAtivo;
   f->estado = 1;
   f->tentativas++;
   pthread_mutex_unlock(&trava);
@@ -227,9 +240,10 @@ void diretor_pedir(const char *nome) {
 
 static int fichaPronta(const char *nome) {
   int pronta = 0;
+  int idAtivo = dirIdiomaAtivo();
   pthread_mutex_lock(&trava);
   { const Ficha *f = nome ? achar(nome) : NULL;
-    pronta = f && f->estado == 2; }
+    pronta = f && f->estado == 2 && f->idioma == idAtivo; }
   pthread_mutex_unlock(&trava);
   return pronta;
 }
@@ -261,22 +275,25 @@ const char *diretor_hero(const char *nome) {
 }
 const char *diretor_bio(const char *nome) {
   static char valor[1400]; valor[0] = 0;
+  int idAtivo = dirIdiomaAtivo();
   pthread_mutex_lock(&trava);
   { const Ficha *f = nome ? achar(nome) : NULL;
-    if (f && f->estado == 2) snprintf(valor, sizeof valor, "%s", f->bio); }
+    if (f && f->estado == 2 && f->idioma == idAtivo) snprintf(valor, sizeof valor, "%s", f->bio); }
   pthread_mutex_unlock(&trava); return valor;
 }
 const char *diretor_meta(const char *nome) {
   static char valor[220]; valor[0] = 0;
+  int idAtivo = dirIdiomaAtivo();
   pthread_mutex_lock(&trava);
   { const Ficha *f = nome ? achar(nome) : NULL;
-    if (f && f->estado == 2) snprintf(valor, sizeof valor, "%s", f->meta); }
+    if (f && f->estado == 2 && f->idioma == idAtivo) snprintf(valor, sizeof valor, "%s", f->meta); }
   pthread_mutex_unlock(&trava); return valor;
 }
 const char *diretor_conhecido(const char *nome) {
   static char valor[240]; valor[0] = 0;
+  int idAtivo = dirIdiomaAtivo();
   pthread_mutex_lock(&trava);
   { const Ficha *f = nome ? achar(nome) : NULL;
-    if (f && f->estado == 2) snprintf(valor, sizeof valor, "%s", f->conhecido); }
+    if (f && f->estado == 2 && f->idioma == idAtivo) snprintf(valor, sizeof valor, "%s", f->conhecido); }
   pthread_mutex_unlock(&trava); return valor;
 }

@@ -31,10 +31,18 @@
 #include <stddef.h>
 #include "arteurl.h"
 
+#include <stdint.h>
+#define PP_TMDB_MAX 192
+void posterprov_tmdb_guardar(const char *tipo, const char *id, const char *idioma,
+                             uint64_t sessao, const char *url);
+// Registrado no arranque. Idioma NULL desativa a consulta e a pre-carga.
+void posterprov_hook_tmdb(const char *(*idioma)(void), int (*pedir)(const char *, float));
+
 typedef enum {
   PP_DESLIGADO = 0,     // ordem = a de V_POSTER_PROV em ajustes.c e a gravada
   PP_SPATIAL,
   PP_RPDB,
+  PP_POSTERSPLUS,
   PP_MODELO
 } PosterProv;
 
@@ -120,7 +128,9 @@ void posterprov_hook_relogio(long (*fn)(void));
 
 // A URL a desenhar. NUNCA devolve NULL se `orig` nao for NULL; o ponteiro vale
 // enquanto a mesma identidade nao colidir no cache interno (256 posicoes), o
-// bastante para "pedir a textura e o aspecto no mesmo trecho".
+// bastante para "pedir a textura e o aspecto no mesmo trecho". O id de um
+// episodio ("tt...:T:E", "tmdb:t123:2:3") e reduzido ao titulo antes de montar
+// a URL e de lembrar falhas: o cartaz e da obra inteira em qualquer fileira.
 const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
                             const char *orig);
 // PRECEDENCIA COM A ARTE DO ADDON (ajuste "Pôsteres do addon", desligado de
@@ -128,8 +138,9 @@ const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
 // `origem` e o CatItem.origem (vazio = nao veio de catalogo de addon: Trakt,
 // Salvos, progresso) e `orig` o poster do item. O poster generico do Cinemeta
 // (images.metahub.space, o mesmo para todo addon que so repassa o IMDb) NAO
-// conta como arte do addon — ali o provedor continua. Nos outros casos, ou com
-// o ajuste desligado, e posterprov_card() sem mudanca nenhuma.
+// conta como arte do addon — ali o provedor continua. Com o opt-in do perfil
+// e sem provedor personalizado, os dois caminhos abaixo aceitam o cartaz do
+// titulo em retrato somente quando a textura localizada estiver pronta.
 void posterprov_preferir_addon(int sim);
 int  posterprov_addon_vence(const char *origem, const char *orig);
 const char *posterprov_card_addon(const char *origem, const char *imdb, long tmdb,

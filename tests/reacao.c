@@ -7,6 +7,7 @@
 // fila e compilada com ATIV_SEM_FIO — os eventos ficam na fila para o teste
 // ler, e nenhum POST sai.
 #include "reacao.h"
+#include "posplay.h"
 #include "atividade.h"
 #include "recomenda.h"
 #include "dados.h"
@@ -14,6 +15,8 @@
 #include "perfis.h"
 #include "trakt.h"
 #include "ilhaacao.h"
+#include "diario.h"
+#include "cacavisto.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,21 +154,31 @@ static void nota(void) {
   CHECA(reacao_nota("tt0111161") == 5, "atalho Mais ou menos grava nota 5");
   CHECA(reacao_nota("tt0903747") == 8, "atalho Gostei grava nota 8");
   CHECA(reacao_nota("tt9999999") == 0, "sem nota = 0");
+  DiarioTitulo diario;
+  DiarioEntrada vista = {0};
+  snprintf(vista.id, sizeof vista.id, "%s", "tt0111161");
+  vista.origem = DIARIO_ORIG_PLAYER; vista.tipo = DIARIO_FILME;
+  CHECA(diario_adicionar(0, &vista) >= 0, "real viewing before rating");
   reacao_nota_definir("tt0111161", 9);
+  CHECA(diario_titulo(0, "tt0111161", &diario) && diario.nota10 == 9, "diary preserves exact rating 9");
   CHECA(reacao_nota("tt0111161") == 9 && reacao_estado("tt0111161") == REACAO_GOSTEI,
         "4,5 estrelas vira Gostei");
   reacao_nota_definir("tt0111161", 1);
   CHECA(reacao_nota("tt0111161") == 1 && reacao_estado("tt0111161") == REACAO_NAO, "meia estrela vira Nao gostei");
   { CatItem f = item("tt0111161", "movie", "Rated movie");
     SDL_Event e;
+    reacao_nota_definir(f.imdb, 8);
     CHECA(reacao_detalhe_abrir(&f), "rated title can reopen rating editor");
     e = tecla(SDLK_RIGHT); reacao_evento(&e, 1);
     e = tecla(SDLK_RETURN); reacao_evento(&e, 1);
-    CHECA(reacao_nota("tt0111161") == 2, "title editor starts on stars and moves half a star");
+    CHECA(reacao_nota(f.imdb) == 9, "title editor moves from 8 to exact 9");
+    CHECA(diario_titulo(0, f.imdb, &diario) && diario.nota10 == 9, "edited diary rating is 9");
     CHECA(ilhaacao_tem_desfazer(), "rating confirms through island with undo");
     ilhaacao_botao(1);
-    CHECA(reacao_nota("tt0111161") == 1, "undo restores previous rating");
+    CHECA(reacao_nota(f.imdb) == 8, "undo restores previous rating");
+    CHECA(diario_titulo(0, f.imdb, &diario) && diario.nota10 == 8, "undo restores diary rating");
     e = tecla(SDLK_ESCAPE); reacao_evento(&e, 1);
+    reacao_nota_definir(f.imdb, 1);
   }
   { CatItem f = item("tt0777777", "movie", "Island rating");
     SDL_Event e;
@@ -175,13 +188,21 @@ static void nota(void) {
     e = tecla(SDLK_RIGHT); reacao_evento(&e, 0);
     e = tecla(SDLK_RETURN); reacao_evento(&e, 0);
     CHECA(reacao_nota(f.imdb) == 9, "island Up/Right saves 4.5 stars");
+    CHECA(!diario_titulo(0, f.imdb, &diario) && diario.vezes == 0, "rating unseen title does not mark watched");
+    CHECA(!cacavisto_filme(f.imdb, 0, NULL), "rating does not count in Caca");
+    CHECA(reacao_nota(f.imdb) == 9, "unseen rating is available");
     e = tecla(SDLK_LEFT); reacao_evento(&e, 0);
     e = tecla(SDLK_RETURN); reacao_evento(&e, 0);
     CHECA(reacao_nota(f.imdb) == 0 && reacao_estado(f.imdb) == REACAO_NENHUMA,
           "saved island undo restores unrated title");
+    CHECA(!diario_titulo(0, f.imdb, &diario) && diario.vezes == 0, "undo does not mark watched");
     reacao_fechar();
     perfis_definir_ativo(2); perfis_definir_ativo(1);
     CHECA(reacao_nota(f.imdb) == 0, "undo removal survives profile reload");
+    reacao_nota_definir(f.imdb, 7);
+    perfis_definir_ativo(2); perfis_definir_ativo(1);
+    CHECA(reacao_nota(f.imdb) == 7, "unseen rating survives profile reload");
+    CHECA(!cacavisto_filme(f.imdb, 0, NULL), "reloaded rating does not count in Caca");
   }
   reacao_nota_definir("tt0111161", 11);
   CHECA(reacao_nota("tt0111161") == 1, "nota fora de 1 a 10 ignorada");
@@ -381,6 +402,47 @@ static void fila(void) {
   CHECA(atividade_fila_n() == 0, "desligar apaga tambem o arquivo");
 }
 
+static void p5c(void) {
+  CatItem s = item("tt11280740", "series", "Severance");
+  SDL_Event e;
+  Uint32 agora = 50000;
+  reacao_fechar();
+  CHECA(reacao_p5c_altura_corpo() == 403.0f, "P5c corpo mede 403 px para a folha de 467 px");
+  // F11-28 (P5c): Folha 640 px nascendo da Ilha com foco inicial em Gostei (0) e dim 55% em P5b.
+  CHECA(reacao_p5c_abrir(&s, 1, 1, 4) == 1, "P5c abre no contexto player");
+  CHECA(reacao_p5c_ativa() == 1 && posplay_pausado_por_avaliacao() == 1, "P5c ativa pausa/escurece P5b");
+  CHECA(reacao_teste_foco() == 0, "P5c foco inicial em Gostei");
+  // Play/Pause passa ao player
+  e = tecla(SDLK_SPACE); CHECA(reacao_evento(&e, 0) == 0, "P5c nao consome Play/Pause");
+  // Navegacao vertical 0..4: Gostei -> Mais ou menos -> Nao gostei -> Avaliar com estrelas -> Agora nao
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 1, "P5c baixo -> Mais ou menos");
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 2, "P5c baixo -> Nao gostei");
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 3, "P5c baixo -> Estrelas");
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 4, "P5c baixo -> Agora nao");
+  e = tecla(SDLK_RETURN); CHECA(reacao_evento(&e, 0) == 1, "P5c Agora nao fecha");
+  CHECA(!reacao_p5c_ativa() && !posplay_pausado_por_avaliacao(), "P5c fechada libera P5b");
+
+  // Votar em Gostei -> entra em Salvo + Desfazer por 4 s; OK desfaz e fecha.
+  reacao_player_atualizar(0.016f, agora, &s, 1, 2000, 2400, 0, 1, 0);
+  CHECA(reacao_p5c_abrir(&s, 1, 1, 4) == 1, "P5c reabre");
+  e = tecla(SDLK_RETURN); CHECA(reacao_evento(&e, 0) == 1, "P5c OK em Gostei salva");
+  CHECA(reacao_p5c_salvo_ativo() == 1 && reacao_nota("tt11280740:1:4") == 8, "P5c entra em Salvo+Desfazer com nota 8");
+  reacao_player_atualizar(0.016f, agora + 2000, &s, 1, 2002, 2400, 0, 1, 0);
+  CHECA(reacao_p5c_salvo_ativo() == 1, "P5c Salvo permanece ativo antes dos 4 s");
+  e = tecla(SDLK_RETURN); CHECA(reacao_evento(&e, 0) == 1, "P5c OK em Desfazer");
+  CHECA(!reacao_p5c_ativa() && !posplay_pausado_por_avaliacao(), "P5c Desfazer fecha e libera P5b");
+  CHECA(reacao_nota("tt11280740:1:4") == 0, "P5c Desfazer removeu nota salva");
+
+  // Expira automaticamente apos 4 s.
+  reacao_player_atualizar(0.016f, agora + 3000, &s, 1, 2003, 2400, 0, 1, 0);
+  CHECA(reacao_p5c_abrir(&s, 1, 1, 4) == 1, "P5c abre p/ timeout 4s");
+  e = tecla(SDLK_RETURN); reacao_evento(&e, 0);
+  CHECA(reacao_p5c_salvo_ativo() == 1, "P5c Salvo ativo");
+  reacao_player_atualizar(0.016f, agora + 3000 + REACAO_P5C_SALVO_MS + 50, &s, 1, 2007, 2400, 0, 1, 0);
+  CHECA(!reacao_p5c_ativa() && !posplay_pausado_por_avaliacao(), "P5c Salvo fecha apos 4 s e libera P5b");
+  reacao_fechar();
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
   if (!dir || !*dir) { puts("reacao: NUVIO_DADOS ausente; recusando rodar"); return 1; }
@@ -389,6 +451,7 @@ int main(void) {
   regra();
   cartao();
   nota();
+  p5c();
   fila();
   if (falhas) { printf("reacao: %d falha(s)\n", falhas); return 1; }
   printf("reacao: tudo ok (%s)\n", recomenda_ativo() ? "com servico" : "sem servico");

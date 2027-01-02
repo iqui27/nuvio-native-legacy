@@ -1,0 +1,3 @@
+$ wsl bash tests/legendasui.sh
+legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, main/second language rules, Signs & Songs, second row in Recommended, offsets, AutoSync, settings, active-outside-recommendations, track titles, manual online search and candidate cache OK
+exit=0

@@ -310,14 +310,23 @@ int fontepref_escolher_lista(const char *id, const Stream *fontes, int n,
 // que esta tocando agora (mesmo que ela tenha vindo de um recuo do automatico);
 // so sem ela entram as regras acima (escolha a mao / memoria do automatico).
 // So na RAM. fontepref_tocando: chamado quando uma fonte de episodio tocou de
-// verdade. _tocando_de: 1 se ha uma, com bingeGroup, para este titulo.
-// _binge_tocando: indice na lista atual (stream_item) ou -1.
+// verdade. _tocando_de: 1 se ha uma com bingeGroup ou release para este titulo.
+// _binge_tocando: indice na lista atual (stream_item) ou -1. No automático,
+// um grupo que mudou de resolução pode ceder à líder que mantém o 4K
+// efetivamente reproduzido. A lista privada aplica a mesma regra no preparo.
 // _escolher_lista_next: o mesmo numa lista propria, e sem casar cai em
-// fontepref_escolher_lista. `forte` em semPerda = casou pelo bingeGroup: so
+// fontepref_escolher_lista. `forte` em semPerda = bingeGroup ou release exata: so
 // precisa poder tocar (a regra de evidencia nao vale).
 void fontepref_tocando(const char *id, const Stream *s);
 int  fontepref_tocando_de(const char *id, char *provedor, unsigned tamProv, char *binge, unsigned tamBinge);
 int  fontepref_binge_tocando(const char *id);
+// Só para a fila automática do Próximo. A líder elegível preserva o 4K
+// realmente tocado neste perfil, enquanto o grupo oferece resolução menor?
+int  fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *outra);
+// Continuar assistindo sem link guardado: deixa a fonte do ultimo episodio
+// deste titulo pronta para o casamento do Next. 1 = ja era a que tocou neste
+// processo; 2 = veio da escolha da pessoa para o titulo; 0 = nada a seguir.
+int  fontepref_tocando_semear(const char *id);
 int  fontepref_escolher_lista_next(const char *id, const Stream *fontes, int total,
                                    int (*semPerda)(int indice, int forte, void *ctx), void *ctx);
 

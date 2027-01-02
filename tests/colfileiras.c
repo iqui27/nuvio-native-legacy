@@ -28,6 +28,17 @@ int cat_copiar_por_id(const char *id, const char *tipo, CatItem *item) {
   (void)id; (void)tipo; (void)item; return 0;
 }
 #include "jellyfin_stub.inc"
+int  prog_oculto_vence(const char *imdb, long long ms) { (void)imdb; (void)ms; return 0; }
+int  prog_oculto_soltar(const char *imdb, long long ms) { (void)imdb; (void)ms; return 0; }
+int  trakt_cw_concluiu(const char *id, long long ms) { (void)id; (void)ms; return 0; }
+int  trakt_e_a_seguir(const char *id) { (void)id; return 0; }
+int  vistoep_estado(const char *imdb, int t, int e) { (void)imdb; (void)t; (void)e; return -1; }
+int  cat_home_fresca_valida(long long agora, int validadeS) { (void)agora; (void)validadeS; return 0; }
+void cat_home_fresca(long long quando) { (void)quando; }
+int  fil_estado(int i) { (void)i; return FIL_NA_HOME; }
+const char *fil_titulo(int i) { (void)i; return ""; }
+int  cat_indice_vivo(int indice, const char *imdb) { (void)imdb; return indice; }
+int  arte_reserva_episodios(const char *imdb, const char *corpo) { (void)imdb; (void)corpo; return 0; }
 Uint32 SDL_GetTicks(void) { return 0; }
 unsigned recomenda_geracao(void) { return 1; }
 
@@ -65,6 +76,9 @@ static const char *COLECAO_DA_CONTA =
 
 int   addons_n(void)              { return addonAtivo; }
 const char *addons_base(int i)    { (void)i; return BASE; }
+void ws_destino(const char *b, const char *u, int p, char out[20]) {
+  (void)b; (void)u; (void)p; strcpy(out, "fixture");
+}
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
 const char *addons_nome(int i)              { (void)i; return "addon"; }
 unsigned addons_versao(void)        { return 1; }   // estatico no teste: sem troca de lista
@@ -73,6 +87,9 @@ const char *addons_base_por_id(const char *id) {
   return id && !strcmp(id, AID) ? BASE : "";
 }
 void addons_manifesto_lido(int i, const char *corpo) { (void)i; (void)corpo; sondaLeu = 1; }
+void addons_manifesto_lido_base(int i, const char *b, const char *d, unsigned v, const char *c) {
+  (void)b; (void)d; (void)v; addons_manifesto_lido(i, c);
+}
 void addons_lista_travar(void) {}
 void addons_lista_destravar(void) {}
 void addons_catalogo_chave(const char *id, const char *base, const char *type, const char *catalog, char *dst, unsigned size) {
@@ -184,6 +201,7 @@ int   cat_copiar_item(int i, CatItem *s) { (void)i; (void)s; return 0; }
 int   cat_completar_sinopse(int i, const char *im, const char *si, const char *ti) { (void)i; (void)im; (void)si; (void)ti; return 0; }
 int cat_completar_basico(int i, const CatItem *c) { (void)i; (void)c; return 0; }
 int   cat_aplicar_localizado(int i, const char *im, const char *ti, const char *si, const char *lo, const char *fu) { (void)i; (void)im; (void)ti; (void)si; (void)lo; (void)fu; return 0; }
+int   cat_aplicar_localizado_lote(const CatLocalizado *v, int n) { (void)v; (void)n; return 0; }
 int   ajustes_tmdb_basico(void)            { return 0; }
 int   ajustes_fundo_addon(void)              { return 0; }
 int   ajustes_logo_addon(void)               { return 0; }
@@ -348,6 +366,11 @@ int main(void) {
     assert(!strcmp(it[3].imdb, "tt_preserved"));
     preservarFileirasAusentes(&it, &n, &cap, rows, &nr);
     assert(nr == 4 && n == 4); // idempotent and quota remains bounded
+    // Marcada showInHome:false pelo addon: a home guardada nao a traz de volta.
+    nr = n = 3; foraHomeGuardar("old-row");
+    preservarFileirasAusentes(&it, &n, &cap, rows, &nr);
+    assert(nr == 3 && n == 3);
+    nForaHomeVolta = 0;
     free(it); preservarFixture = snapshotValido = snapshotTem = 0;
     limiteFileiras = 16;
     puts("ok  #233: missing-source preservation keeps catalogue quota independent of fixed rows");
@@ -400,6 +423,36 @@ int main(void) {
   assert(nPublicadas == 2);
   assert(temFileira("solto_a") && temFileira("solto_b"));
   puts("ok  #18: colecao que chega tarde nao deixa a home abaixo do limite");
+
+  // ---------------------------------------------------------------- caso 4
+  // showInHome:false: nao vira fileira da home, com ou sem colecao que o use.
+  // Dentro da colecao ele continua valendo, e o nome segue registrado para ela.
+  {
+    const char *antes = MANIFESTO;
+    MANIFESTO =
+      "{\"id\":\"" AID "\",\"name\":\"Addon\",\"resources\":[\"catalog\"],\"catalogs\":["
+      "{\"type\":\"movie\",\"id\":\"solto_a\",\"name\":\"Solto A\",\"showInHome\":true},"
+      "{\"extra\":[{\"name\":\"genre\",\"showInHome\":false}],\"type\":\"movie\",\"id\":\"solto_b\",\"name\":\"Solto B\"},"
+      "{\"type\":\"movie\",\"id\":\"col_a\",\"name\":\"Col A\",\"showInHome\":false},"
+      "{\"type\":\"movie\",\"id\":\"person_1\",\"name\":\"Pessoa A\",\"showInHome\":false},"
+      "{\"type\":\"all\",\"id\":\"person_2\",\"name\":\"Pessoa B\",\"showInHome\" : false},"
+      "{\"type\":\"all\",\"id\":\"person_3\",\"name\":\"Pessoa C\",\"showInHome\":false}]}";
+    maniCacheLimpar();
+    limiteFileiras = 16;
+    pedidosDeCatalogo = 0;
+    desc_iniciar();
+    esperarCiclo();
+    listar("caso 4");
+    assert(nPublicadas == 2 && temFileira("solto_a") && temFileira("solto_b"));
+    assert(pedidosDeCatalogo == 2 && nForaHomeVolta == 4);
+    assert(!strcmp(desc_nome_catalogo(BASE, "all", "person_3"), "Pessoa C"));
+    zerarColecoes();
+    desc_iniciar();
+    esperarCiclo();
+    assert(nPublicadas == 2 && !temFileira("col_a"));
+    MANIFESTO = antes; maniCacheLimpar();
+    puts("ok  catalogo showInHome:false nao vira fileira nem ocupa vaga");
+  }
 
   // NOME DO CATALOGO PARA A ABA DA COLECAO (01/10, pasta Netflix): a base da
   // fonte da conta nao era a do addon instalado byte a byte e a aba mostrava

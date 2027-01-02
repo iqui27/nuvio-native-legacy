@@ -88,7 +88,11 @@ const char *autosync_motivo(AutoSyncMotivo m) {
 
 /* --- falas --------------------------------------------------------------- */
 typedef struct { double ini, fim; } Fala;
-typedef struct { Fala *v; int n; double ini, fim; } Falas;
+/* estimado: the reference's ends are partly estimated (LEGENDA_DOC_FIM_ESTIMADO,
+ * .tpk index-only reference). Starts are the container's own timestamps, so
+ * matching then leans on starts (same weights as NuvioTV's retimer). Zero for
+ * every other document: the costs below are exactly the previous ones. */
+typedef struct { Fala *v; int n; double ini, fim; int estimado; } Falas;
 static int cmpHash(const void *a,const void *b){uint64_t x=*(const uint64_t*)a,y=*(const uint64_t*)b;return x<y?-1:x>y;}
 static int cmpFala(const void *a,const void *b) {
   const Fala *x=a,*y=b;
@@ -110,24 +114,33 @@ static int sinal(const LegendaCue *c) {
   size_t n=strlen(s);
   return n>1&&((s[0]=='['&&s[n-1]==']')||(s[0]=='('&&s[n-1]==')'));
 }
+static int falaBoa(const LegendaCue *c,int letras) {
+  double dur=c->fim-c->inicio;
+  return !(letras<3||dur<.20||dur>15||c->inicio<0||c->fim>AS_MAX_SEG);
+}
+int autosync_fala(const LegendaCue *c) {
+  int letras=0;if(!c||sinal(c))return 0;
+  textoHash(c->texto,&letras);return falaBoa(c,letras);
+}
 static AutoSyncMotivo preparar(const LegendaDocumento *doc,Falas *f,Controle *c,
                               double inicio,double fim) {
   const LegendaDocumentoInfo *info=legenda_documento_info(doc);
   int n=0,i,usados=0,sinais=0,naJanela=0;const LegendaCue *v=legenda_documento_dados(doc,&n);
   uint64_t *hashes=NULL;
   if(!info||!v)return AUTOSYNC_NO_REFERENCE;
+  f->estimado=(info->flags&LEGENDA_DOC_FIM_ESTIMADO)!=0;
   if(!(info->flags&LEGENDA_DOC_COMPLETO)||n>=AS_MAX_CUES)return AUTOSYNC_INCOMPLETE;
   if(info->flags&(LEGENDA_DOC_FORCED|LEGENDA_DOC_SINAIS))return AUTOSYNC_FORCED_SIGNS;
   f->v=malloc((size_t)n*sizeof *f->v);hashes=malloc((size_t)n*sizeof *hashes);
   if(!f->v||!hashes){free(hashes);return AUTOSYNC_MEMORY;}
   for(i=0;i<n;i++) {
     if(!(i%256)&&parou(c)){free(hashes);return (AutoSyncMotivo)c->terminou;}
-    int letras=0;double dur=v[i].fim-v[i].inicio;
+    int letras=0;
     if(inicio>=0&&(v[i].inicio<inicio||v[i].fim>fim))continue;
     naJanela++;
     if(sinal(&v[i])){sinais++;continue;}
     uint64_t h=textoHash(v[i].texto,&letras);
-    if(letras<3||dur<.20||dur>15||v[i].inicio<0||v[i].fim>AS_MAX_SEG)continue;
+    if(!falaBoa(&v[i],letras))continue;
     hashes[usados++]=h;f->v[f->n++]=(Fala){v[i].inicio,v[i].fim};
   }
   if(sinais*5>naJanela){free(hashes);return AUTOSYNC_FORCED_SIGNS;}
@@ -276,6 +289,8 @@ static double custoGrupo(const double *ts,const double *te,int i,int na,const Fa
   for(int k=1;k<nb;k++)if(b->v[j+k].fim>re)re=b->v[j+k].fim;
   for(int k=1;k<na;k++)if(te[i+k]>ae)ae=te[i+k];
   double rd=fmax(.001,re-rs),ad=fmax(.001,ae-as);
+  if(b->estimado)   /* the inferred end is useful, but never outweighs the real start */
+    return .58*fabs(rs-as)/1.25+.16*fabs(re-ae)/1.25+.16*fabs((rs+re)/2-(as+ae)/2)/1.5+.10*fabs(rd-ad)/2.0;
   return .34*fabs(rs-as)/1.25+.34*fabs(re-ae)/1.25+.18*fabs((rs+re)/2-(as+ae)/2)/1.5+.14*fabs(rd-ad)/2.0;
 }
 /* Alvo [i0,i1) ja transformado em ts/te (indices absolutos) contra a
@@ -380,7 +395,9 @@ double autosync_mapa_tempo(const AutoSyncMapa *m,double t) {
   if(!m||m->nt<=0)return t;
   int k=0;
   while(k+1<m->nt&&t>=m->t[k+1].t0)k++;
-  double r=0;const No *v=m->nos+m->t[k].n0;int n=m->t[k].nn;
+  double r=0;
+  int n=m->t[k].nn;
+  const No *v=n ? m->nos+m->t[k].n0 : NULL;
   if(n&&t>=v[0].t&&t<=v[n-1].t) {
     int lo=0,hi=n-1;
     while(hi-lo>1){int mid=(lo+hi)/2;if(v[mid].t<=t)lo=mid;else hi=mid;}
@@ -393,6 +410,28 @@ double autosync_mapa_tempo(const AutoSyncMapa *m,double t) {
    * tem fica sem legenda; cena que so a legenda tem nunca aparece. */
   if(s<m->t[k].s0||s>m->t[k].s1)return AUTOSYNC_SEM_LEGENDA;
   return s;
+}
+double autosync_mapa_video(const AutoSyncMapa *m,double s) {
+  if(!m||m->nt<=0)return s;
+  for(int k=0;k<m->nt;k++) {
+    if(s<m->t[k].s0||s>m->t[k].s1)continue;
+    double u=m->t[k].p*s+m->t[k].q,t=u;   /* sem ancora: r = 0 */
+    int n=m->t[k].nn;
+    const No *v=n ? m->nos+m->t[k].n0 : NULL;
+    /* Entre duas ancoras r e linear em t, entao u=t-r tambem e: a mesma
+     * regra de tres, pelo eixo u. */
+    if(n&&u>=v[0].t-v[0].r&&u<=v[n-1].t-v[n-1].r) {
+      int lo=0,hi=n-1;
+      while(hi-lo>1){int mid=(lo+hi)/2;if(v[mid].t-v[mid].r<=u)lo=mid;else hi=mid;}
+      double a=v[lo].t-v[lo].r,d=v[hi].t-v[hi].r-a;
+      t=d>0?v[lo].t+(v[hi].t-v[lo].t)*(u-a)/d:v[lo].t;
+    }
+    /* Do outro lado da emenda quem manda no video e o trecho seguinte. */
+    if(k+1<m->nt&&t>=m->t[k+1].t0)continue;
+    if(k&&t<m->t[k].t0)t=m->t[k].t0;   /* emenda colada: as folgas de 0,05 s se cruzam */
+    return t;
+  }
+  return AUTOSYNC_SEM_VIDEO;
 }
 void autosync_mapa_liberar(AutoSyncMapa *m){if(m){free(m->nos);free(m);}}
 
@@ -491,7 +530,9 @@ static int rotular(const Falas *a,const Falas *b,const Transf *cand,int nc,Peca 
       int j=primeiraApos(b,ts-1);
       /* Mais apertado que o custo de grupo: aqui so importa qual trecho
        * poe a fala em cima de uma da referencia. */
-      for(;j<b->n&&b->v[j].ini<=ts+1;j++)cm=fmin(cm,(fabs(b->v[j].ini-ts)+fabs(b->v[j].fim-te))/.5);
+      for(;j<b->n&&b->v[j].ini<=ts+1;j++)
+        cm=fmin(cm,b->estimado?(1.6*fabs(b->v[j].ini-ts)+.4*fabs(b->v[j].fim-te))/.5
+                              :(fabs(b->v[j].ini-ts)+fabs(b->v[j].fim-te))/.5);
       double fica=i?d[(i-1)*nc+k]:0,troca=i?melhorAnt+AS_TROCA:1e30;
       d[i*nc+k]=cm+(fica<=troca?fica:troca);de[i*nc+k]=(unsigned char)(fica<=troca?k:ka);
     }
@@ -535,6 +576,8 @@ static int grupoFirme(const Falas *a,const Falas *b,Transf t,const Grupo *g) {
   double fa=a->v[g->i].fim,fb=b->v[g->j].fim;
   for(int k=1;k<g->na;k++)fa=fmax(fa,a->v[g->i+k].fim);
   for(int k=1;k<g->nb;k++)fb=fmax(fb,b->v[g->j+k].fim);
+  /* Estimated reference end: it says nothing firm; the start must be tighter. */
+  if(b->estimado)return fabs(b->v[g->j].ini-aplicar(t,a->v[g->i].ini))<=.25;
   return fabs(b->v[g->j].ini-aplicar(t,a->v[g->i].ini))<=.35&&fabs(fb-aplicar(t,fa))<=.35;
 }
 static int firme(const Falas *a,const Falas *b,const Peca *pc,const Grupo *g,int ng,int ini) {
@@ -696,6 +739,36 @@ AutoSyncResultado autosync_alinhar(const LegendaDocumento *doc,const LegendaDocu
   if(r.motivo!=AUTOSYNC_OK){r.referenciaInvalida=1;goto fim;}
   if(di->duracaoSeg>0&&ri->duracaoSeg>0&&fabs(di->duracaoSeg-ri->duracaoSeg)>cfg.toleranciaMs/1000.0) {
     r.motivo=AUTOSYNC_REGION_DISAGREEMENT;goto fim;
+  }
+  /* Sem CueDuration, os fins estimados podem preencher quase todo o
+   * intervalo. Antes de buscar picos de atividade, confira a identidade
+   * de TODOS os inicios, sem recorte, descarte nem deduplicacao. */
+  if (b.estimado && !janela && a.n == b.n) {
+    int na, nb;
+    legenda_documento_dados(doc, &na);
+    legenda_documento_dados(ref, &nb);
+    int iguais = na == a.n && nb == b.n;
+    for (int i = 0; iguais && i < a.n; i++)
+      iguais = fabs(a.v[i].ini - b.v[i].ini) <= 1e-6;
+    if (iguais) {
+      if (parou(&c)) { r.motivo = (AutoSyncMotivo)c.terminou; goto fim; }
+      if (saida) {
+        mapa = calloc(1, sizeof *mapa);
+        if (!mapa) { r.motivo = AUTOSYNC_MEMORY; goto fim; }
+        mapa->nt = 1;
+        mapa->t[0].p = 1;
+        mapa->t[0].t0 = mapa->t[0].s0 = -1e30;
+        mapa->t[0].s1 = 1e30;
+      }
+      r.estado = AUTOSYNC_ACCEPTED;
+      r.motivo = AUTOSYNC_OK;
+      r.mantida = 1;
+      r.trechos = 1;
+      r.regioes = cfg.modo == AUTOSYNC_THOROUGH ? 6 : 3;
+      r.casadas = a.n;
+      r.cobertura = r.confianca = 1;
+      goto fim;
+    }
   }
   if(!bitsMontar(&rg,b.v,b.n,1,0,AS_GROSSO)||!bitsMontar(&rf,b.v,b.n,1,0,AS_FINO)){r.motivo=AUTOSYNC_MEMORY;goto fim;}
   /* 1. A transformacao global. */
@@ -887,6 +960,23 @@ static void *trabalhar(void *u) {
     AutoSyncResultado resultado=autosync_alinhar(doc,ref,&cfg,vigente,&token,&mapa);
     pthread_mutex_lock(&s->trava);
     int publicado=!s->parar&&s->sessao==token.sessao&&slot->epoch==token.epoch;
+    /* Owner 24/11/2026 (log 19, Horimiya): an accepted stretch/pieces result
+     * was ~1 s off at the start. Where the map puts the subtitle at five
+     * points of the reference, and which subtitle it was (diagnostic). */
+    char amostra[320]="",origem[128]="";
+    if(publicado&&resultado.estado==AUTOSYNC_ACCEPTED&&resultado.tipo!=AUTOSYNC_T_OFFSET&&mapa) {
+      int nr=0;const LegendaCue *rc=legenda_documento_dados(ref,&nr);
+      const LegendaDocumentoInfo *di=legenda_documento_info(doc);
+      if(di)snprintf(origem,sizeof origem,"%.60s%s%.60s",di->origem,di->identidade[0]?" | ":"",di->identidade);
+      if(rc&&nr>1) {
+        double a=rc[0].inicio,b=rc[nr-1].inicio,fr[5]={0,.25,.5,.75,1};size_t u=0;
+        for(int k=0;k<5&&u<sizeof amostra-40;k++) {
+          double t=a+(b-a)*fr[k],m=autosync_mapa_tempo(mapa,t);
+          if(m<=AUTOSYNC_SEM_LEGENDA/2)u+=(size_t)snprintf(amostra+u,sizeof amostra-u,"%s%.0f s: none",k?", ":"",t);
+          else u+=(size_t)snprintf(amostra+u,sizeof amostra-u,"%s%.0f s: %+.0f ms",k?", ":"",t,(t-m)*1000.0);
+        }
+      }
+    }
     if(publicado) {
       slot->resultado=resultado;
       if(resultado.estado==AUTOSYNC_ACCEPTED) {
@@ -910,6 +1000,8 @@ static void *trabalhar(void *u) {
         tipos[resultado.tipo],resultado.offsetMs,resultado.escala,resultado.trechos,resultado.ancoras,
         resultado.casadas,resultado.cobertura,resultado.confianca,resultado.alternativa,resultado.mantida,
         resultado.regioes,resultado.erroMs,resultado.tempoMs);
+      if(amostra[0])fprintf(stderr,"[autosync] slot=%d map (video time: subtitle shift) %s | subtitle: %s\n",k,amostra,
+        origem[0]?origem:"(no name)");
     }
     legenda_documento_liberar(doc);legenda_documento_liberar(ref);
   }

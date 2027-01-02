@@ -1,11 +1,10 @@
 #!/bin/bash
 # Gera e CONFERE todos os pacotes Samsung de uma release vX.Y.Z, sem publicar.
 #
-#   bash tools/release-samsung.sh            # .wgt + os 4 .tpk + anexos
-#   bash tools/release-samsung.sh --so-tpk   # pula o .wgt (Emscripten)
+#   bash tools/release-samsung.sh            # 4 .tpk + anexos
+#   bash tools/release-samsung.sh --so-tpk   # alias legado
 #
 # Sai em build/release-<versao>/ com os nomes que vao para o GitHub:
-#   NuvioTV-<v>-tizen.wgt                     WASM, Tizen 5.5+
 #   Nuvio-<v>-NuvioTpk40.tpk                  nativo, Tizen 4.0-5.5 (2018-2020)
 #   Nuvio-<v>-NuvioTpk60.tpk                  nativo, Tizen 6.0 (2021)
 #   Nuvio-<v>-NuvioTpk65.tpk                  nativo, Tizen 6.5-7 (2022-2023)
@@ -24,12 +23,13 @@
 #   - lib do 4/5 com TLS ou sem DT_HASH (tests/tpk40_tls.sh);
 #   - .tpk com versao de manifesto diferente da release.
 #
-# Depois dele: conferir o que imprimiu, juntar com o .ipk da LG e publicar pela
-# skill samsung-release (gh release create com TUDO de build/release-<v>/).
 set -eo pipefail
 cd "$(dirname "$0")/.."
 
-SO_TPK=0; [ "$1" = "--so-tpk" ] && SO_TPK=1
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != "--so-tpk" ]; }; then
+  echo "uso: bash tools/release-samsung.sh [--so-tpk]" >&2
+  exit 2
+fi
 
 python3 tools/release.py --check-tree
 tools/env.sh --require-core >/dev/null
@@ -48,7 +48,7 @@ confere() {  # $1 pacote (zip)
   [ "$n" = "0" ] || { echo "release-samsung: $1 leva $n arquivo(s) de pessoa:" >&2; unzip -Z1 "$1" | grep -E "$SEGREDO" >&2; exit 1; }
 }
 
-# 1. .tpk (os quatro de uma vez; tools/tpk.sh reescreve os manifestos)
+# .tpk (os quatro de uma vez; tools/tpk.sh reescreve os manifestos)
 bash tools/tpk.sh
 bash tests/tpk40_tls.sh
 for H in NuvioTpk40 NuvioTpk60 NuvioTpk65 NuvioTpk; do
@@ -87,17 +87,8 @@ else
   echo "== ATENCAO: .tpk sem motor P2P (NUVIO_P2P_MOTOR=none ou sem pasta)" >&2
 fi
 
-# 2. .wgt
-if [ "$SO_TPK" = 0 ]; then
-  bash tools/tizen.sh
-  NUVIO_WGT_NOME="NuvioTV-$VER-tizen" bash tools/tizen-wgt.sh
-  confere "NuvioTV-$VER-tizen.wgt"
-  mv "NuvioTV-$VER-tizen.wgt" "$OUT/"
-fi
-
 ( cd "$OUT" || exit
   checksum_files=(Nuvio-*-NuvioTpk*.tpk libnuvio-*-tpk*.so)
-  [ "$SO_TPK" = 1 ] || checksum_files+=(NuvioTV-*-tizen.wgt)
   if command -v shasum >/dev/null 2>&1; then shasum -a 256 "${checksum_files[@]}"
   else sha256sum "${checksum_files[@]}"; fi > SHA256SUMS-samsung )
 python3 tools/release.py --check-tree

@@ -57,7 +57,7 @@ static void quadro(void) {
   float dt = 1.0f / 60.0f;
   SDL_PumpEvents();
   tex_bombear(3);
-  home_painel_aberto(spainel_aberto());   // como app.c, antes de atualizar a home
+  home_painel_aberto(spainel_aberto() ? 2 : 0);   // como app.c, antes de atualizar a home
   home_atualizar(dt, SDL_GetTicks());
   spainel_atualizar(dt, SDL_GetTicks());
   gfx_novo_quadro();
@@ -89,7 +89,7 @@ static void medir(const char *rotulo, double *media, double *cheia) {
   int i;
   float dt = 1.0f / 60.0f;
   tex_bombear(3);
-  home_painel_aberto(spainel_aberto());   // como app.c, antes de atualizar a home
+  home_painel_aberto(spainel_aberto() ? 2 : 0);   // como app.c, antes de atualizar a home
   home_atualizar(dt, SDL_GetTicks());
   spainel_atualizar(dt, SDL_GetTicks());
   gfx_novo_quadro();

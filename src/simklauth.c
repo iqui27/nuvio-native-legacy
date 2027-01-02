@@ -1,4 +1,7 @@
 #include "simklauth.h"
+#include "diario.h"
+#include "provvinculo.h"
+#include "simklbib.h"
 #include "perfisessao.h"
 #include "idioma.h"
 #include "nuvem.h"
@@ -13,6 +16,7 @@
 #include <string.h>
 #include <pthread.h>
 #include "credfio.h"
+extern __attribute__((weak)) void simklprox_esquecer(void);   // the tests link without it
 
 // O VINCULO E POR PERFIL (simkl-p<N>.txt), pelo mesmo motivo e com a mesma
 // migracao do Trakt (ver o topo de traktauth.c): o simkl.txt antigo e do
@@ -30,7 +34,7 @@
 // Wi-Fi ou um 5xx/429 passageiro NAO e o codigo recusado.
 #define SMK_FALHAS_MAX 8
 
-static SmkEstado estado = SMK_PARADO;
+static _Atomic SmkEstado estado = SMK_PARADO;
 static char userCode[48];
 static char url[200];
 static char erro[200];
@@ -41,7 +45,12 @@ static unsigned ultimoAgora;
 static int falhasSeguidas;
 
 static pthread_t fio;
-static int fioVivo, fioPronto, tokenNovo;
+static int fioVivo, tokenNovo, notaEpocaPendente;
+static _Atomic int fioPronto;
+// Há um único pedido/poll em voo. Voltar revoga só a resposta desse código.
+static int codigoCancelado;
+static int trocaPendente, contaTrocada;   // o PIN novo entrou no lugar de outra conta
+static char notaEpoca[PROV_EPOCA_TAM];
 
 // DE QUEM E O ESTADO ACIMA. Mesma costura de traktauth.c: a troca de perfil
 // sobe `geracao`, e um fio que saiu antes dela nunca publica nas variaveis
@@ -97,12 +106,18 @@ static SmkNome arq(int p) {
   return n;
 }
 
-static void gravarEm(int p, const char *tk) {
-  char buf[400];
-  snprintf(buf, sizeof buf, "%s\n", tk);
-  dados_gravar(arq(p).s, buf);
+// A biblioteca guardada (simklbib.h) e do vinculo: sai junto com ele.
+static void bibliotecaApagar(int p) {
+  char n[40];
+  snprintf(n, sizeof n, SIMKLBIB_ARQ_FMT, p);
+  dados_apagar(n);
 }
-static void gravar(void) { gravarEm(perfil, token); }
+
+static int gravarEm(int p, const char *tk, const char *epoca) {
+  char buf[400];
+  snprintf(buf, sizeof buf, "%s\t%s\n", tk, epoca);
+  return dados_gravar(arq(p).s, buf);
+}
 
 // simkl.txt antigo -> simkl-p1.txt. Idempotente; ver a nota no topo.
 static void migrarLegado(void) {
@@ -118,18 +133,34 @@ static void migrarLegado(void) {
   free(b);
 }
 
+int simklauth_token_perfil(int p, char *dst, size_t tam) {
+  char *b = dados_ler(arq(p > 0 ? p : 1).s);
+  size_t n;
+  if (dst && tam) dst[0] = 0;
+  if (!b) return 0;
+  n = strcspn(b, "\t\r\n"); b[n] = 0;
+  if (b[0] && strcmp(b, "!") && dst && tam) snprintf(dst, tam, "%s", b);
+  free(b);
+  return dst && dst[0];
+}
+
 int simklauth_carregar(void) {
   char *b;
+  const char *epoca = NULL;
   usuarioCopiar(usuarioEstado);
   migrarLegado();
   b = dados_ler(arq(perfil).s);
   if (!b) return 0;
   { char *fim = b + strlen(b);
     while (fim > b && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0; }
+  { char *tab = strchr(b, '\t');
+    if (tab) { *tab++ = 0; epoca = tab; } }
+  if (!prov_epoca_valida(epoca)) epoca = "";
   pthread_mutex_lock(&trava);
   if (b[0] && strcmp(b, "!")) {
-    if (strcmp(token, b)) credGeracao++;
+    if (strcmp(token, b) || strcmp(notaEpoca, epoca)) credGeracao++;
     snprintf(token, sizeof token, "%s", b); estado = SMK_LIGADO;
+    memcpy(notaEpoca, epoca, strlen(epoca) + 1);
   }
   int ligado = token[0] != 0;
   pthread_mutex_unlock(&trava);
@@ -138,6 +169,18 @@ int simklauth_carregar(void) {
 }
 
 const char *simklauth_token(void) { return token; }
+
+int simklauth_credencial_travar(unsigned long long cred, int p, const char *aut) {
+  static const char pre[] = "Authorization: Bearer ";
+  pthread_mutex_lock(&trava);
+  if (cred != credGeracao || p != perfil || !token[0] || !aut ||
+      strncmp(aut, pre, sizeof pre - 1) || strcmp(aut + sizeof pre - 1, token)) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  return 1;
+}
+void simklauth_credencial_destravar(void) { pthread_mutex_unlock(&trava); }
 
 unsigned long long simklauth_credencial_copiar(char *dst, size_t tam) {
   unsigned long long g;
@@ -148,10 +191,25 @@ unsigned long long simklauth_credencial_copiar(char *dst, size_t tam) {
   return g;
 }
 
+unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
+                                       char *tk, size_t tam) {
+  unsigned long long g = 0;
+  pthread_mutex_lock(&trava);
+  if (p == perfil && (!tk || strlen(token) < tam) &&
+      prov_vinculo("simkl", notaEpoca, token, cliente, vinculo)) {
+    if (tk) memcpy(tk, token, strlen(token) + 1);
+    g = credGeracao;
+  }
+  pthread_mutex_unlock(&trava);
+  return g;
+}
+
 static void zerarEstado(void) {
   credGeracao++;
   token[0] = userCode[0] = url[0] = erro[0] = 0;
-  tokenNovo = 0;
+  tokenNovo = notaEpocaPendente = 0;
+  trocaPendente = contaTrocada = 0;
+  notaEpoca[0] = 0;
   comecouMs = 0;
   falhasSeguidas = 0;
   estado = SMK_PARADO;
@@ -164,6 +222,14 @@ int simklauth_carregar_perfil(int p) {
   zerarEstado();
   pthread_mutex_unlock(&trava);
   return simklauth_carregar();
+}
+
+int simklauth_perfil(void) {
+  int p;
+  pthread_mutex_lock(&trava);
+  p = perfil;
+  pthread_mutex_unlock(&trava);
+  return p;
 }
 
 int simklauth_trocar_perfil(int p) {
@@ -179,23 +245,34 @@ int simklauth_trocar_perfil(int p) {
 }
 
 void simklauth_desconectar(void) {
+  // Desconexao DESTE perfil: a fila dos demais perfis nao e tocada — os
+  // vinculos sao por perfil e o dos outros continua valendo.
+  if (diario_provedor_revogar(1, simklauth_perfil()) < 0)
+    printf("[simkl] reenvio de notas isolado: revogacao sem marca confirmada\n");
   pthread_mutex_lock(&trava);
   geracao++;
   zerarEstado();
   dados_gravar(arq(perfil).s, "!");
+  bibliotecaApagar(perfil);
   pthread_mutex_unlock(&trava);
+  // As respostas derivadas sao compartilhadas, sem identificador de perfil.
+  // Invalida tambem as escritas em voo, preservando os demais vinculos.
+  if (simklprox_esquecer) simklprox_esquecer();
 }
 
 void simklauth_esquecer(void) {
   int p;
+  if (diario_provedor_revogar(1, -1) < 0)
+    printf("[simkl] reenvio de notas isolado: revogacao sem marca confirmada\n");
   pthread_mutex_lock(&trava);
   geracao++;
   zerarEstado();
   // LOGOUT: todos os perfis e o arquivo antigo.
-  for (p = 0; p <= SMK_PERFIS; p++) dados_apagar(arq(p).s);
+  for (p = 0; p <= SMK_PERFIS; p++) { dados_apagar(arq(p).s); bibliotecaApagar(p); }
   dados_apagar(SMK_ARQ_LEGADO);
   perfil = 1;
   pthread_mutex_unlock(&trava);
+  if (simklprox_esquecer) simklprox_esquecer();
 }
 
 // O Simkl respondeu 401 a um pedido que saiu com a credencial de geracao `cred`
@@ -211,6 +288,7 @@ int simklauth_invalidar_se(unsigned long long cred) {
     geracao++;
     zerarEstado();
     dados_apagar(arq(perfil).s);
+    bibliotecaApagar(perfil);
   }
   pthread_mutex_unlock(&trava);
   return atual;
@@ -227,7 +305,7 @@ static void *fioPedir(void *u) {
 
   if (!nuvem_simkl_cliente()[0]) {
     pthread_mutex_lock(&trava);
-    if (gerFio == geracao && mesmaConta(usuarioFio)) {
+    if (!codigoCancelado && gerFio == geracao && mesmaConta(usuarioFio)) {
       snprintf(erro, sizeof erro, "pacote sem a chave do Simkl");
       estado = SMK_ERRO;
     }
@@ -252,7 +330,7 @@ static void *fioPedir(void *u) {
   }
   pthread_mutex_lock(&trava);
   // PIN pedido por um perfil que ja saiu da tela: ninguem vai digita-lo.
-  if (gerFio != geracao || !mesmaConta(usuarioFio)) {
+  if (codigoCancelado || gerFio != geracao || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -321,7 +399,7 @@ static void *fioPoll(void *u) {
   snprintf(caminho, sizeof caminho, "/oauth/pin/%s", userCodeFio);
   r = pegar(caminho, &st);
   pthread_mutex_lock(&trava);
-  if (!mesmaConta(usuarioFio)) {
+  if (codigoCancelado || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -338,7 +416,7 @@ static void *fioPoll(void *u) {
     char t[300];
     if (r && st >= 200 && st < 300 &&
         js_texto(r, r + strlen(r), "access_token", t, sizeof t) && t[0]) {
-      gravarEm(perfilFio, t);
+      gravarEm(perfilFio, t, "");
       printf("[simkl] autorizacao do perfil %d chegou depois da troca; guardada no arquivo dele\n",
              perfilFio);
     }
@@ -350,7 +428,10 @@ static void *fioPoll(void *u) {
   { char t[300];
     switch (simklauth_classificar(st, r, t, sizeof t)) {
       case SMK_POLL_OK:
-        if (strcmp(token, t)) credGeracao++;
+        credGeracao++;
+        if (token[0] && strcmp(token, t)) trocaPendente = 1;
+        notaEpoca[0] = 0;
+        notaEpocaPendente = 1;
         snprintf(token, sizeof token, "%s", t);
         tokenNovo = 1;
         estado = SMK_LIGADO;
@@ -391,6 +472,7 @@ static void *fioPoll(void *u) {
 
 static void soltar(void *(*rotina)(void *)) {
   if (fioVivo) return;
+  codigoCancelado = 0;
   usuarioCopiar(usuarioFio);
   if (strcmp(usuarioFio, usuarioEstado)) return;
   fioPronto = 0;
@@ -422,10 +504,33 @@ void simklauth_passo(unsigned agoraMs) {
   // Pedido feito com um fio do perfil anterior ainda no ar: sai agora.
   if (estado == SMK_PEDINDO) { soltar(fioPedir); return; }
 
+  if (notaEpocaPendente) {
+    // O Diario toma a trava da credencial ao despachar. A revogacao deve
+    // ocorrer sem a trava do Simkl, antes de publicar a prova do novo PIN.
+    unsigned g = geracao;
+    int p = perfil;
+    int marca = diario_provedor_revogar(1, p);
+    pthread_mutex_lock(&trava);
+    if (g == geracao && notaEpocaPendente) {
+      if (marca >= 0) dados_uuid(notaEpoca, sizeof notaEpoca);
+      if (!gravarEm(p, token, notaEpoca)) {
+        notaEpoca[0] = 0;
+        // Sem gravar a nova, o proximo arranque voltaria calado para a conta trocada.
+        // A falha pode vir depois da troca do arquivo: so apaga o que nao e a nova.
+        if (trocaPendente) {
+          char *b = dados_ler(arq(p).s);
+          if (!b || strncmp(b, token, strlen(token))) dados_apagar(arq(p).s);
+          free(b);
+        }
+      }
+      notaEpocaPendente = 0;
+      if (trocaPendente) { bibliotecaApagar(p); trocaPendente = 0; contaTrocada = 1; }
+    }
+    pthread_mutex_unlock(&trava);
+  }
   if (tokenNovo) {
     Jsw c;
     int saiu;
-    gravar();
     jsw_iniciar(&c);
     jsw_obj_ini(&c);
     jsw_cs(&c, "access_token", token);
@@ -454,9 +559,15 @@ void simklauth_passo(unsigned agoraMs) {
   }
 }
 
+int simklauth_conta_trocada(void) { int t = contaTrocada; contaTrocada = 0; return t; }
 void simklauth_cancelar(void) {
-  if (estado == SMK_PEDINDO || estado == SMK_AGUARDANDO || estado == SMK_ERRO)
+  pthread_mutex_lock(&trava);
+  if (estado == SMK_PEDINDO || estado == SMK_AGUARDANDO || estado == SMK_ERRO) {
+    if (gerFio == geracao) codigoCancelado = 1;
+    userCode[0] = 0;
     estado = token[0] ? SMK_LIGADO : SMK_PARADO;
+  }
+  pthread_mutex_unlock(&trava);
 }
 
 SmkEstado   simklauth_estado(void) { return estado; }

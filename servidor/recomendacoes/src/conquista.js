@@ -2,7 +2,9 @@
 // Tabelas: migracao-013-conquista.sql. Mesma autenticacao das demais rotas
 // (index.js resolve `quem` antes de chamar).
 //
-//   GET  /v1/filmografia?pessoa=<tmdb>&papel=dir|ator
+//   GET  /v1/filmografia?pessoa=<tmdb>&papel=dir|ator|mus|fot
+//        mus = compositor, fot = diretor de fotografia: so os ESSENCIAIS longas
+//        mais votados (carreiras longas demais para "ver tudo").
 //        A filmografia ja classificada (longa / documentario pelo genero 99 /
 //        curta < 40 min / filme de TV pelo genero 10770) com o imdb de cada
 //        filme. Guardada no D1 por 14 dias e COMPARTILHADA: a segunda TV que
@@ -20,6 +22,7 @@
 // o alcance do dono >= 1 na hora da LEITURA — conferido em conquistasDe, nao
 // confiado ao que foi gravado.
 
+import { rotaFilmografiaPessoal } from "./filmografia.js";
 import { TRILHAS_PREMIOS } from "./trilhas-dados.js";
 
 const DIA = 86400;
@@ -31,8 +34,17 @@ const IMG = "https://image.tmdb.org/t/p/w185";
 // completa na fila lenta dela.
 const DETALHES_MAX = 40;
 const FILMES_MAX = 260;
-const CHAVE_RE = /^(dir|ator|saga|top|trakt|trilha):[A-Za-z0-9._\/-]{1,80}$/;
+export const ESSENCIAIS = 20;   // = CACA_ESSENCIAIS de src/caca.h
+const CARGOS = {
+  dir: ["Director"],
+  mus: ["Original Music Composer", "Music"],
+  fot: ["Director of Photography", "Cinematography"],
+};
+const CHAVE_RE = /^(dir|ator|mus|fot|saga|top|trakt|trilha):[A-Za-z0-9._\/-]{1,80}$/;
 export const CONQUISTAS_AMIGO = 6;
+const RARIDADE_AMOSTRA_MIN = 10;
+const AMIGOS_TRILHA_MAX = 6;
+const CHAVES_MAX = 128;
 
 const hoje = () => {
   const d = new Date();
@@ -56,16 +68,23 @@ export function classe(generos, duracao) {
 // Os creditos de /person/<id>/movie_credits -> filmes, sem repeticao, so os
 // lancados, em ordem de lancamento. Pura (testada em teste-conquista.mjs).
 export function filmesDosCreditos(corpo, papel, dia = hoje()) {
-  const lista = papel === "dir" ? (corpo?.crew || []).filter((c) => c.job === "Director")
-                                : (corpo?.cast || []).filter((c) => !COMO_SI.test(c.character || ""));
-  const vistos = new Set(), out = [];
+  const cargos = CARGOS[papel];
+  const lista = cargos ? (corpo?.crew || []).filter((c) => cargos.includes(c.job))
+                       : (corpo?.cast || []).filter((c) => !COMO_SI.test(c.character || ""));
+  const vistos = new Set(), votos = new Map();
+  let out = [];
   for (const c of lista) {
     const data = dataNum(c.release_date);
     if (!c.id || vistos.has(c.id) || c.adult || !data || data > dia || !c.title) continue;
     vistos.add(c.id);
+    votos.set(c.id, Number(c.vote_count) || 0);
     out.push({ tmdb: c.id, imdb: "", titulo: String(c.title).slice(0, 95),
                poster: c.poster_path || "", data, classe: classe(c.genre_ids, 0) });
   }
+  // Empate: menor id primeiro, igual a caca_ler_creditos na TV.
+  if (papel === "mus" || papel === "fot")
+    out = out.filter((f) => f.classe === 0)
+      .sort((a, b) => votos.get(b.tmdb) - votos.get(a.tmdb) || a.tmdb - b.tmdb).slice(0, ESSENCIAIS);
   out.sort((a, b) => a.data - b.data);
   return out.slice(0, FILMES_MAX);
 }
@@ -79,7 +98,8 @@ async function tmdb(env, caminho, fetchFn) {
 
 async function rotaFilmografia(env, url, h, fetchFn) {
   const pessoa = parseInt(url.searchParams.get("pessoa") || "", 10);
-  const papel = url.searchParams.get("papel") === "ator" ? "ator" : "dir";
+  const papel = url.searchParams.get("papel") || "dir";
+  if (papel !== "ator" && !CARGOS[papel]) return h.erro("papel invalido", 400);
   if (!Number.isInteger(pessoa) || pessoa <= 0) return h.erro("pessoa invalida", 400);
   const t = h.agora();
   const guardada = await env.DB.prepare(
@@ -159,7 +179,181 @@ export async function conquistasDe(env, alvo) {
   }
 }
 
+function chavesPedidas(url) {
+  const bruto = url?.searchParams?.get("chaves") || "";
+  if (!bruto) return [];
+  const out = [];
+  const vistos = new Set();
+  for (const parte of bruto.split(",")) {
+    const k = parte.trim();
+    if (!k || vistos.has(k) || !CHAVE_RE.test(k)) continue;
+    vistos.add(k);
+    out.push(k);
+    if (out.length >= CHAVES_MAX) break;
+  }
+  return out;
+}
+
+async function calcularMapa(env, pessoaId) {
+  const decadas = new Array(11).fill(0);
+  const titulos = new Map();
+  let linhas = null;
+  try {
+    const r = await env.DB.prepare(
+      "SELECT d.chave AS chave, d.ano AS d_ano, COALESCE(tm.ano, 0) AS m_ano, " +
+      "COALESCE(tm.paises, '') AS paises, COALESCE(tm.idiomas, '') AS idiomas " +
+      "FROM diario d " +
+      "LEFT JOIN titulo_meta tm ON tm.imdb = CASE WHEN instr(d.chave, '_') > 0 " +
+      "  THEN substr(d.chave, 1, instr(d.chave, '_') - 1) ELSE d.chave END " +
+      "WHERE d.pessoa = ? AND (d.flags & 256) = 0"
+    ).bind(pessoaId).all();
+    linhas = r.results || [];
+  } catch {
+    try {
+      const r = await env.DB.prepare(
+        "SELECT chave, ano AS d_ano, 0 AS m_ano, '' AS paises, '' AS idiomas " +
+        "FROM diario WHERE pessoa = ? AND (flags & 256) = 0"
+      ).bind(pessoaId).all();
+      linhas = r.results || [];
+    } catch {
+      linhas = null;
+    }
+  }
+  if (!linhas || linhas.length === 0) {
+    try {
+      const r = await env.DB.prepare(
+        "SELECT DISTINCT e.imdb AS chave, 0 AS d_ano, COALESCE(tm.ano, 0) AS m_ano, " +
+        "COALESCE(tm.paises, '') AS paises, COALESCE(tm.idiomas, '') AS idiomas " +
+        "FROM evento e JOIN titulo_meta tm ON tm.imdb = e.imdb " +
+        "WHERE e.pessoa = ? AND e.ev = 'fim'"
+      ).bind(pessoaId).all();
+      linhas = r.results || [];
+    } catch {
+      linhas = [];
+    }
+  }
+  for (const row of linhas) {
+    const base = String(row.chave || "").split("_")[0];
+    if (!base) continue;
+    let cur = titulos.get(base);
+    if (!cur) { cur = { ano: 0, paises: "", idiomas: "" }; titulos.set(base, cur); }
+    const ano = Number(row.m_ano) > 0 ? Number(row.m_ano) : Number(row.d_ano) || 0;
+    if (ano > 0 && !cur.ano) cur.ano = ano;
+    if (row.paises && !cur.paises) cur.paises = String(row.paises);
+    if (row.idiomas && !cur.idiomas) cur.idiomas = String(row.idiomas);
+  }
+  const paisCount = new Map();
+  const idiomaCount = new Map();
+  const somarLista = (dst, bruto) => {
+    const vistos = new Set();
+    for (const parte of String(bruto || "").split(/[,;|]/)) {
+      const s = parte.trim();
+      if (!s || vistos.has(s)) continue;
+      vistos.add(s);
+      dst.set(s, (dst.get(s) || 0) + 1);
+    }
+  };
+  for (const item of titulos.values()) {
+    if (item.ano >= 1920 && item.ano <= 2029) {
+      const idx = Math.floor((item.ano - 1920) / 10);
+      if (idx >= 0 && idx < 11) decadas[idx]++;
+    }
+    somarLista(paisCount, item.paises);
+    somarLista(idiomaCount, item.idiomas);
+  }
+  const ordenar = (m) => [...m.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 100)
+    .map(([k]) => k);
+  const paises = ordenar(paisCount);
+  const idiomas = ordenar(idiomaCount);
+  const ok = decadas.some((n) => n > 0) || paises.length > 0 || idiomas.length > 0 ? 1 : 0;
+  return { ok, decadas, paises, idiomas };
+}
+
+async function rotaConquistas(env, quem, url, h) {
+  const pedidas = chavesPedidas(url);
+  let minhas = [];
+  try {
+    const r = await env.DB.prepare(
+      "SELECT chave, nivel, quando, visivel, nome, vistos, total FROM conquista " +
+      "WHERE pessoa = ? ORDER BY quando DESC"
+    ).bind(quem.id).all();
+    minhas = (r.results || []).map((x) => ({
+      chave: x.chave,
+      nivel: Number(x.nivel) || 0,
+      quando: Number(x.quando) || 0,
+      visivel: x.visivel ? 1 : 0,
+      nome: x.nome || "",
+      vistos: Number(x.vistos) || 0,
+      total: Number(x.total) || 0,
+    }));
+  } catch {}
+
+  const raridade = {};
+  try {
+    const tot = await env.DB.prepare("SELECT COUNT(DISTINCT pessoa) AS n FROM conquista").first();
+    const totalPerfis = Number(tot?.n) || 0;
+    if (totalPerfis >= RARIDADE_AMOSTRA_MIN) {
+      let rows;
+      if (pedidas.length) {
+        const marcas = pedidas.map(() => "?").join(",");
+        const r = await env.DB.prepare(
+          `SELECT chave, COUNT(DISTINCT pessoa) AS n FROM conquista WHERE chave IN (${marcas}) GROUP BY chave`
+        ).bind(...pedidas).all();
+        rows = r.results || [];
+      } else {
+        const r = await env.DB.prepare(
+          "SELECT chave, COUNT(DISTINCT pessoa) AS n FROM conquista GROUP BY chave ORDER BY n DESC LIMIT 200"
+        ).all();
+        rows = r.results || [];
+      }
+      for (const row of rows) {
+        raridade[row.chave] = Math.max(0, Math.min(1000, Math.round((Number(row.n) * 1000) / totalPerfis)));
+      }
+    }
+  } catch {}
+
+  const amigosNaTrilha = {};
+  const chavesTrilha = pedidas.length ? pedidas : [...new Set(minhas.map((x) => x.chave))].slice(0, CHAVES_MAX);
+  if (chavesTrilha.length) {
+    try {
+      const marcas = chavesTrilha.map((_, i) => `?${i + 2}`).join(",");
+      const r = await env.DB.prepare(
+        "SELECT cq.chave AS chave, p.id AS id, COALESCE(p.nome, '') AS nome, cq.nivel AS nivel " +
+        "FROM conquista cq " +
+        "JOIN pessoa p ON p.id = cq.pessoa " +
+        "JOIN contato c1 ON c1.a = ?1 AND c1.b = cq.pessoa " +
+        "JOIN contato c2 ON c2.a = cq.pessoa AND c2.b = ?1 " +
+        `WHERE cq.chave IN (${marcas}) AND cq.pessoa <> ?1 AND cq.visivel = 1 AND p.alcance >= 1 ` +
+        "AND NOT EXISTS (SELECT 1 FROM bloqueio b WHERE (b.quem = ?1 AND b.alvo = cq.pessoa) OR (b.quem = cq.pessoa AND b.alvo = ?1)) " +
+        "ORDER BY cq.nivel DESC, cq.quando DESC, p.nome ASC"
+      ).bind(quem.id, ...chavesTrilha).all();
+      for (const row of r.results || []) {
+        const lista = (amigosNaTrilha[row.chave] ||= []);
+        if (lista.length < AMIGOS_TRILHA_MAX) {
+          lista.push({ id: row.id, nome: row.nome || "", nivel: Number(row.nivel) || 1 });
+        }
+      }
+    } catch {}
+  }
+
+  const mapa = await calcularMapa(env, quem.id);
+
+  let comunidade = 0;
+  try {
+    const r = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM resenha WHERE pessoa = ? AND visivel = 1 AND (spoiler = 1 OR texto <> '')"
+    ).bind(quem.id).first();
+    comunidade = Number(r?.n) || 0;
+  } catch {}
+
+  return h.json({ minhas, raridade, amigosNaTrilha, mapa, comunidade });
+}
+
 export async function rotaCaca(rota, metodo, env, quem, corpo, url, h, fetchFn = fetch) {
+  const pessoal = await rotaFilmografiaPessoal(rota, metodo, env, quem, corpo, url, h, fetchFn);
+  if (pessoal) return pessoal;
   if (rota === "/v1/filmografia" && metodo === "GET") return rotaFilmografia(env, url, h, fetchFn);
   if (rota === "/v1/trilhas" && metodo === "GET") return h.json(catalogo(env));
   if (rota === "/v1/trilha" && metodo === "GET") {
@@ -169,5 +363,6 @@ export async function rotaCaca(rota, metodo, env, quem, corpo, url, h, fetchFn =
     return h.json({ id: t.id, nome: t.nome.en, ordem: t.ordem, filmes: t.filmes });
   }
   if (rota === "/v1/conquista" && metodo === "POST") return rotaConquista(env, quem, corpo, h);
+  if (rota === "/v1/conquistas" && metodo === "GET") return rotaConquistas(env, quem, url, h);
   return null;
 }

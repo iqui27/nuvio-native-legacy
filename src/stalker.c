@@ -145,7 +145,9 @@ static void carregarTravado(void) {
   int p = perfis_ativo();
   char *b, *linha, *fim;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
-  if (lido && p == perfilLido && sessao == sessaoLida) return;
+  // Token renovado: o cadastro e do perfil, nao da sessao. Reler zeraria o token
+  // do portal e a tabela no meio de um pedido.
+  if (lido && p == perfilLido && nv_perfil_fonte_mesma(sessaoLida, sessao)) return;
   perfilLido = p; sessaoLida = sessao; lido = 1;
   portal[0] = mac[0] = deviceId[0] = serial[0] = 0;
   limparSessao();
@@ -213,7 +215,7 @@ int stalker_conta_definir(const char *p,const char *m) {
   pthread_mutex_lock(&travaSessao);carregarTravado();
   char antigoP[sizeof portal],antigoM[sizeof mac];memcpy(antigoP,portal,sizeof antigoP);memcpy(antigoM,mac,sizeof antigoM);
   snprintf(portal,sizeof portal,"%s",normal);snprintf(mac,sizeof mac,"%s",m);
-  int atual=nv_perfil_sessao_travar(sessaoLida),ok=atual && gravar();
+  int atual=nv_perfil_fonte_travar(sessaoLida),ok=atual && gravar();
   if(atual)nv_perfil_sessao_destravar();
   if(!ok) { memcpy(portal,antigoP,sizeof antigoP);memcpy(mac,antigoM,sizeof antigoM); }
   else limparSessao();
@@ -324,9 +326,9 @@ static char *pedir(const char *portalLocal, const char *macLocal,
   char url[2048], c1[128], c2[192], c3[320];
   cabecalhos(portalLocal, macLocal, cab, tok, c1, sizeof c1, c2, sizeof c2, c3, sizeof c3);
   snprintf(url, sizeof url, "%s%s?%s&JsHttpRequest=1-xml", portalLocal, rota, consulta);
-  if (!nv_perfil_sessao_atual(sessao)) return NULL;
+  if (!nv_perfil_fonte_atual(sessao)) return NULL;
   char *corpo = rede_baixar_com(url, ST_PRAZO_S, cab);
-  if (!nv_perfil_sessao_atual(sessao)) { free(corpo); return NULL; }
+  if (!nv_perfil_fonte_atual(sessao)) { free(corpo); return NULL; }
   return corpo;
 }
 
@@ -389,7 +391,7 @@ typedef struct {
 
 static int conexaoLer(StConexao *c, NvPerfilSessao sessao) {
   pthread_mutex_lock(&travaSessao);
-  if (!nv_perfil_sessao_travar(sessao)) { pthread_mutex_unlock(&travaSessao); return 0; }
+  if (!nv_perfil_fonte_travar(sessao)) { pthread_mutex_unlock(&travaSessao); return 0; }
   carregarTravado();
   snprintf(c->portalCopia, sizeof c->portalCopia, "%s", portal);
   snprintf(c->macCopia, sizeof c->macCopia, "%s", mac);
@@ -404,7 +406,10 @@ static int conexaoLer(StConexao *c, NvPerfilSessao sessao) {
 
 // Serializa so as renovacoes, nunca os getters do desenho. O HTTP usa uma
 // copia do cadastro; trocar perfil/editar cadastro nao espera o portal.
-static int renovarToken(NvPerfilSessao sessao, const char *usado, int renovarAntes) {
+// `viva` diz ate quando o pedido vale (ver canaisCb): entre duas rotas, a varredura
+// do guia vencida para aqui, senao a carga nova espera o portal recusar todas.
+static int sessaoExata(uint64_t sessao) { return nv_perfil_sessao_atual(sessao); }
+static int renovarToken(NvPerfilSessao sessao, const char *usado, int renovarAntes, int (*viva)(uint64_t)) {
   StConexao c;
   int k, lembrada, ok = 0;
   pthread_mutex_lock(&travaHandshake);
@@ -415,7 +420,7 @@ static int renovarToken(NvPerfilSessao sessao, const char *usado, int renovarAnt
     ok = 1; goto fim;
   }
   lembrada = c.rota[0] != 0;
-  for (k = 0; nv_perfil_sessao_atual(sessao); k++) {
+  for (k = 0; viva(sessao); k++) {
     char *corpo, base[256];
     const char *rota;
     // Rota que ja provou funcionar entra primeiro nas vezes seguintes; na
@@ -439,7 +444,7 @@ static int renovarToken(NvPerfilSessao sessao, const char *usado, int renovarAnt
                                            "&stb_type=MAG250&image_version=218&auth_second_step=0", sessao);
         if (corpo) free(corpo);
         pthread_mutex_lock(&travaSessao);
-        if (nv_perfil_sessao_travar(sessao)) {
+        if (nv_perfil_fonte_travar(sessao)) {
           if (!strcmp(portal, c.portalCopia) && !strcmp(mac, c.macCopia)) {
             snprintf(token, sizeof token, "%s", t);
             snprintf(caminho, sizeof caminho, "%s", rota);
@@ -468,10 +473,10 @@ fim:
 // (create_link) chamam concorrente. Dois handshakes em paralelo geram dois
 // tokens e o segundo invalida o primeiro — o sintoma seria uma lista que
 // carrega e um canal que nao abre, alternando, sem erro nenhum no log.
-static char *chamar(const char *consulta, int renovarAntes, NvPerfilSessao sessao) {
+static char *chamar(const char *consulta, int renovarAntes, NvPerfilSessao sessao, int (*viva)(uint64_t)) {
   StConexao c;
   char *corpo;
-  if (!renovarToken(sessao, NULL, renovarAntes) || !conexaoLer(&c, sessao) || !c.tokenCopia[0]) return NULL;
+  if (!renovarToken(sessao, NULL, renovarAntes, viva) || !viva(sessao) || !conexaoLer(&c, sessao) || !c.tokenCopia[0]) return NULL;
   corpo = pedir(c.efetiva[0] ? c.efetiva : c.portalCopia, c.macCopia, c.rota, c.tokenCopia, consulta, sessao);
   if (temJs(corpo)) return corpo;
   if (corpo) free(corpo);
@@ -484,7 +489,7 @@ static char *chamar(const char *consulta, int renovarAntes, NvPerfilSessao sessa
   // comparacao com `tok`, o token que esta requisicao usou. Sem ela, dois
   // handshakes seguidos gerariam dois tokens e o segundo invalidaria o
   // primeiro.
-  if (!renovarToken(sessao, c.tokenCopia, 0) || !conexaoLer(&c, sessao) || !c.tokenCopia[0]) return NULL;
+  if (!renovarToken(sessao, c.tokenCopia, 0, viva) || !viva(sessao) || !conexaoLer(&c, sessao) || !c.tokenCopia[0]) return NULL;
   corpo = pedir(c.efetiva[0] ? c.efetiva : c.portalCopia, c.macCopia, c.rota, c.tokenCopia, consulta, sessao);
   if (temJs(corpo)) return corpo;
   if (corpo) free(corpo);
@@ -495,7 +500,7 @@ static char *chamar(const char *consulta, int renovarAntes, NvPerfilSessao sessa
 
 static void tabelaPor(const char *id, const char *cmd, NvPerfilSessao sessao) {
   int i;
-  if (!nv_perfil_sessao_travar(sessao)) return;
+  if (!nv_perfil_fonte_travar(sessao)) return;
   pthread_mutex_lock(&travaTabela);
   for (i = 0; i < nTabela; i++)
     if (!strcmp(tabela[i].id, id)) break;
@@ -513,8 +518,8 @@ static void tabelaPor(const char *id, const char *cmd, NvPerfilSessao sessao) {
 
 typedef struct { char id[24], titulo[64]; } StGen;
 
-static int lerGeneros(StGen **saida, NvPerfilSessao sessao) {
-  char *corpo = chamar("type=itv&action=get_genres", 0, sessao);
+static int lerGeneros(StGen **saida, NvPerfilSessao sessao, int (*viva)(uint64_t)) {
+  char *corpo = chamar("type=itv&action=get_genres", 0, sessao, viva);
   const char *p;
   int n = 0;
   if (!corpo) return 0;
@@ -548,17 +553,20 @@ static const char *tituloDoGenero(const StGen *gen, int nGen, const char *id) {
   return "Outros";
 }
 
-int stalker_canais_cb_sessao(StalkerCb cb, void *u, uint64_t sessao) {
+// `viva` diz ate quando a varredura vale: a do guia para na sessao exata, porque
+// a renovacao zera o guia e a carga nova espera esta sair; a de quem abriu um
+// canal segue com o mesmo dono.
+static int canaisCb(StalkerCb cb, void *u, uint64_t sessao, int (*viva)(uint64_t)) {
   StGen *gen = NULL;
-  int nGen, pagina, n = 0, parar = 0;
+  int nGen, pagina, n = 0, parar = 0, falhou = 0;
   unsigned long anterior = 0;
-  if (!nv_perfil_sessao_atual(sessao) || !stalker_configurado() || !cb) return 0;
-  nGen = lerGeneros(&gen, sessao);
+  if (!viva(sessao) || !stalker_configurado() || !cb) return 0;
+  nGen = lerGeneros(&gen, sessao, viva);
 
   // genre=* traz TODOS os canais numa varredura paginada, com o genero de cada
   // um no proprio item. Pedir genero a genero seria uma requisicao por
   // categoria — em portal com 40 generos, 40 idas so para montar a mesma lista.
-  for (pagina = 1; nv_perfil_sessao_atual(sessao) && !parar; pagina++) {
+  for (pagina = 1; viva(sessao) && !parar; pagina++) {
     char consulta[128];
     char *corpo;
     const char *p;
@@ -566,8 +574,9 @@ int stalker_canais_cb_sessao(StalkerCb cb, void *u, uint64_t sessao) {
     snprintf(consulta, sizeof consulta,
              "type=itv&action=get_ordered_list&genre=*&force_ch_link_check="
              "&fav=0&sortby=number&hd=0&p=%d", pagina);
-    corpo = chamar(consulta, 0, sessao);
-    if (!corpo) break;
+    corpo = chamar(consulta, 0, sessao, viva);
+    if (!corpo) { falhou = 1; break; }
+    if (!js_array_presente(corpo, NULL, "data")) { free(corpo); falhou = 1; break; }
     // Stop portals ignoring p without truncating valid later pages.
     unsigned long hash = 5381;
     for (const unsigned char *s = (const unsigned char *)corpo; *s; s++) hash = hash * 33 + *s;
@@ -604,7 +613,10 @@ int stalker_canais_cb_sessao(StalkerCb cb, void *u, uint64_t sessao) {
   // le o stdout do app e o desenha NA TELA (ver a nota no topo do header).
   printf("[stalker] portal ok, %d canal(is) em %d categoria(s)\n", n, nGen);
   free(gen);
-  return nv_perfil_sessao_atual(sessao) ? n : 0;
+  return !falhou && viva(sessao) ? n : 0;
+}
+int stalker_canais_cb_sessao(StalkerCb cb, void *u, uint64_t sessao) {
+  return canaisCb(cb, u, sessao, sessaoExata);
 }
 
 typedef struct { StalkerCanal *saida; int n, max; } StVetor;
@@ -652,10 +664,10 @@ static int resolverSessao(const char *id, char *url, unsigned n, uint64_t sessao
   char *corpo;
   char bruto[1024];
   const char *p;
-  if (!nv_perfil_sessao_atual(sessao) || !stalker_e_id(id) || !url || n < 2) return 0;
+  if (!nv_perfil_fonte_atual(sessao) || !stalker_e_id(id) || !url || n < 2) return 0;
   if (!stalker_configurado()) return 0;
   if (!cmdDe(id, cmd, sizeof cmd)) {
-    stalker_canais_cb_sessao(procurarCmd, (void *)id, sessao);
+    canaisCb(procurarCmd, (void *)id, sessao, nv_perfil_fonte_atual);
     if (!cmdDe(id, cmd, sizeof cmd)) return 0;
   }
   urlenc(cmd, enc, sizeof enc);
@@ -665,7 +677,7 @@ static int resolverSessao(const char *id, char *url, unsigned n, uint64_t sessao
   // 1 no segundo argumento: ESTE e o caminho que nao pode falhar por token
   // velho. A lista pode ser refeita sem ninguem notar; um zap que morre e a
   // pessoa olhando a tela.
-  corpo = chamar(consulta, 1, sessao);
+  corpo = chamar(consulta, 1, sessao, nv_perfil_fonte_atual);
   if (!corpo) return 0;
   if (!textoResposta(corpo, "cmd", bruto, sizeof bruto)) {
     free(corpo);
@@ -682,7 +694,7 @@ static int resolverSessao(const char *id, char *url, unsigned n, uint64_t sessao
   // Um espaco depois da URL (alguns portais anexam parametros de STB) termina
   // o endereco: o pipeline nao os entende e eles nao fazem falta.
   { char *esp = strchr(url, ' '); if (esp) *esp = 0; }
-  if (!nv_perfil_sessao_atual(sessao)) { url[0] = 0; return 0; }
+  if (!nv_perfil_fonte_atual(sessao)) { url[0] = 0; return 0; }
   return url[0] != 0;
 }
 
@@ -711,6 +723,20 @@ int stalker_fonte_canais_cb(unsigned id, StalkerCb cb, void *u, uint64_t sessao)
   int n = cb ? stalker_canais_cb_sessao(canalDaFonte, &x, sessao) : 0;
   usarFonte(anterior);
   return n;
+}
+// Editar o portal: o MAC e credencial e nao sai daqui; vazio em `definir` mantem o atual.
+void stalker_fonte_dados(unsigned id,char *p,unsigned n){
+  unsigned a=usarFonte(id);
+  pthread_mutex_lock(&travaSessao);carregarTravado();snprintf(p,n,"%s",portal);pthread_mutex_unlock(&travaSessao);
+  usarFonte(a);
+}
+int stalker_fonte_definir(unsigned id,const char *p,const char *m){
+  char atual[sizeof ((FonteContexto *)0)->mac_];
+  unsigned a=usarFonte(id);
+  pthread_mutex_lock(&travaSessao);carregarTravado();memcpy(atual,mac,sizeof atual);pthread_mutex_unlock(&travaSessao);
+  int r=stalker_conta_definir(p,m&&*m?m:atual);
+  usarFonte(a);memset(atual,0,sizeof atual);
+  return r;
 }
 void stalker_fonte_esquecer(unsigned id){unsigned a=usarFonte(id);stalker_esquecer();usarFonte(a);}
 int stalker_resolver_sessao(const char *id,char *out,unsigned n,uint64_t sessao){

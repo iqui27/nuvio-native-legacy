@@ -33,6 +33,7 @@ int  perfil_iniciar(void);
 void perfil_encerrar(void);
 
 void perfil_abrir(void);
+void perfil_abrir_aba(int aba);
 // perfil_abrir_lateral / perfil_lateral / perfil_pediu_completo FORAM REMOVIDAS.
 //
 // Eram o painel "Sua atividade": um cartao de 776px na direita, com "Fechar",
@@ -42,6 +43,8 @@ void perfil_abrir(void);
 // abre esta tela inteira. Sem chamador, o modo lateral era codigo morto
 // desenhando um terceiro estado que ninguem mais alcancava.
 void perfil_fechar(void);
+void perfil_suspender(void);
+void perfil_retomar(void);
 int  perfil_aberto(void);
 int  perfil_quer_sair(void);       // consome o pedido de voltar
 int  perfil_pediu_relogio(void);
@@ -49,17 +52,37 @@ int  perfil_pediu_relogio(void);
 // Enquanto carrega, a tela preserva a estrutura com esqueletos. Um snapshot
 // NULL/sem atividade produz o estado vazio, nunca numeros inventados.
 void perfil_definir_carregando(int carregando);
+unsigned perfil_geracao_t9(void);
+int  perfil_servico_atual(void);
 void perfil_definir_dados(const PerfilDados *dados);
+void perfil_definir_dados_geracao(const PerfilDados *dados, unsigned geracao);
+void perfil_definir_dados_pedido(const PerfilDados *dados, int perfil, int servico,
+                                 int ano, int mes, unsigned geracao);
 // Preserva o ultimo snapshot ao falhar uma atualizacao. Sem snapshot, OK
 // pede nova tentativa. O chamador faz a rede e consome a flag abaixo.
 void perfil_definir_erro(const char *mensagem);
 void perfil_definir_estado(PerfilEstado estado, const char *mensagem);
+void perfil_definir_estado_geracao(PerfilEstado estado, const char *mensagem, unsigned geracao);
+void perfil_definir_estado_pedido(PerfilEstado estado, const char *mensagem,
+                                  int perfil, int servico, int ano, int mes, unsigned geracao);
 PerfilEstado perfil_estado(void);
 int  perfil_pediu_atualizar(void);
+// Botao Conquistas do cabecalho (resumo): OK nele pede a tela de conquistas;
+// quem a abre e o roteador. O segundo diz se o foco esta nele (testes).
+int  perfil_pediu_conquistas(void);
+int  perfil_foco_conquistas(void);
 
 void perfil_evento(const SDL_Event *e);
 void perfil_atualizar(float dt, Uint32 agora);
 void perfil_desenhar(Uint32 agora);
+
+// O cartao da jornada: o indice dela na lista de caca.h, ou -1.
+int  perfil_pediu_jornada(void);
+int  perfil_pediu_pessoa(void);    // "Encontrar uma pessoa"
+int  perfil_pediu_trakt(void);     // mes vazio: conectar o Trakt em Ajustes
+int  perfil_pediu_grupo(void);     // Amigos: assistir juntos
+// Mapa: o classico que abre uma decada ainda apagada (id do IMDb).
+int  perfil_pediu_titulo(char *id, size_t tam, int *tocar);
 
 // Retorna 1 uma vez apos OK num destaque. `saida`, se nao NULL, recebe copia
 // estavel do item para o app abrir detalhes sem depender do storage interno.
@@ -68,7 +91,29 @@ int perfil_item_selecionado(PerfilDestaque *saida);
 // Retorna 1 uma vez apos OK no seletor do duelo ("Voce e Fulano"): `id`
 // recebe o pessoaId de socialvis para o app abrir o perfil do amigo.
 int perfil_pediu_amigo(char *id, size_t tam);
-// Depois de perfil_abrir, na volta do perfil do amigo: reabre o duelo.
-void perfil_voltar_ao_duelo(void);
+// Retorna 1 uma vez apos OK no botao "Caca" do canto: o app abre a tela Caca.
+int perfil_pediu_caca(void);
+
+// Retorna 1 uma vez apos OK em "Diario" dentro da folha "Mais do perfil".
+int perfil_pediu_diario(void);
+/* Só a porta Celulares do Hub, independente da conexão S-21. */
+int perfil_celulares_abertos(void);
+int perfil_travas_abertas(void);
+// Retorna 1 uma vez apos OK em uma entrada de "Pegou no sono" ("Sobre voce").
+int perfil_pediu_retomar_sono(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
+int perfil_pediu_login(void);
+void perfil_focar_chave(const char *chave);
+const char *perfil_foco_chave(void);
+void perfil_mes_selecionado(int *ano, int *mes);
+void perfil_definir_sync_epoch(long long epoch);
+
+#ifdef NV_PERFIL_TEST
+float perfil_teste_t9_esqueleto(void);
+void perfil_teste_definir_agora_ms(Uint32 agoraMs, long long epochAgora);
+void perfil_teste_estado_t9(PerfilEstado est, const char *msg, int carregando, Uint32 inicioCargaMs);
+void perfil_teste_abrir_mapa(int abrir);
+void perfil_teste_sobre_focar(int zonaSobre, int idxSonos, int idxDecada);
+void perfil_teste_definir_aba(int aba);
+#endif
 
 #endif

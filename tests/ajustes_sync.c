@@ -61,11 +61,20 @@ static void login(void) {
   sessao_iniciar(); assert(sessao_logada());
   sync_reaplicar_ajustes();
 }
+static void cycleSettle(void) {
+  // sync_passo may start another cycle by itself: wait for that one too.
+  for (int n = 0; n < 4; n++) {
+    for (int i = 0; i < 5000 && sync_estado() == SYNC_RODANDO; i++) usleep(1000);
+    assert(sync_estado() == SYNC_PRONTO);
+    sync_passo(SDL_GetTicks());
+    if (sync_estado() != SYNC_RODANDO) return;
+  }
+}
 static void cycle(void) {
   sync_iniciar();
-  for (int i = 0; i < 5000 && sync_estado() == SYNC_RODANDO; i++) usleep(1000);
-  assert(sync_estado() == SYNC_PRONTO);
-  sync_passo(SDL_GetTicks());
+  cycleSettle();
+  // The first cycle of a new TV stops until someone picks a profile (#19).
+  if (perfis_precisa_escolher()) { perfis_definir_ativo(1); sync_iniciar(); cycleSettle(); }
 }
 static void check(int ok, const char *name) {
   if (!ok) { fprintf(stderr, "FAIL: %s\n", name); exit(1); }
@@ -74,6 +83,8 @@ static void check(int ok, const char *name) {
 #ifndef SYNCJANK_TEST
 int main(int argc, char **argv) {
   assert(argc == 3);
+  check(!strcmp(OPCOES[AJ_SYNC].rotulo, "Sincronização (LegaSync)"),
+        "account sync is discoverable as LegaSync");
   if (!strcmp(argv[2], "device")) return recovery(argv[0], argv[1]);
   if (!strncmp(argv[2], "device-", 7)) return recoveryStage(argv[1], argv[2]);
   setenv("NUVIO_DADOS", argv[1], 1);

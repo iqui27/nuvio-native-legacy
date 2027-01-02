@@ -86,7 +86,7 @@ static void coNo(float cx, float cy, float d, int cheio, float ar, float ag, flo
 
 // O que cada exibicao tem ALEM dos cartazes. `ov` = o quanto ela esta na tela (0..1).
 // Os numerais do Ranking vao ANTES dos cartazes: o cartaz cobre a ponta deles.
-static void coAntes(float bx, float by, float ov, float ar, float ag, float ab, float a) {
+static void coAntes(float bx, float by, float ov, float a) {
   static const char *const NUM[6] = { "1", "2", "3", "4", "5", "6" };
   int i;
   if (ov < 0.01f) return;
@@ -98,9 +98,8 @@ static void coAntes(float bx, float by, float ov, float ar, float ag, float ab, 
       float vao = 76.0f + 0.22f * r.w, e = vao / (float)nu.w, nw, nh;
       if (e > r.h * 0.86f / (float)nu.h) e = r.h * 0.86f / (float)nu.h;
       nw = (float)nu.w * e; nh = (float)nu.h * e;
-      gfx_rect((GfxRect){ bx + r.x + 0.22f * r.w - nw, by + r.y + r.h - nh * NV_TOP10_NUM_BASE, nw, nh },
-               nu.tex, GFX_TEXTO, 0, 0, 0, 0.0f, i < 3 ? ar : 0.91f, i < 3 ? ag : 0.92f, i < 3 ? ab : 0.94f,
-               ov * a * (i < 3 ? 0.95f : 0.62f));
+      txt_desenhar_rect(nu, (GfxRect){ bx + r.x + 0.22f * r.w - nw, by + r.y + r.h - nh * NV_TOP10_NUM_BASE, nw, nh },
+                        1, 1, 1, ov * a * (i < 3 ? 0.95f : 0.62f));
     }
   }
 }
@@ -243,7 +242,7 @@ static void cenaColecao(GfxRect p, float t, float a) {
     }
   }
 
-  coAntes(bx, by, ov[2], ar, ag, ab, a);
+  coAntes(bx, by, ov[2], a);
   for (i = 0; i < CO_N; i++) {
     CoR r0, r1;
     float a0, a1, al, m;

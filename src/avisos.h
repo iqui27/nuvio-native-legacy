@@ -81,6 +81,7 @@ const char *avisos_pediu_abrir(void);
 // aba Amigos, onde cada pedido tem Aceitar e Recusar).
 enum { AVISOS_NADA = 0, AVISOS_ABRIR_SALVOS, AVISOS_ABRIR_ATUALIZACAO, AVISOS_ABRIR_AMIGOS };
 int  avisos_pediu(void);
+int  avisos_pediu_espiar(void);   // le a intencao sem consumir
 
 // ENVIO MANUAL DO REGISTRO DESTA SESSAO, pela linha "Enviar registro" dos
 // Ajustes. Mesmo destino e mesmo teto (200 KB) do cartao de crash; o estado
@@ -131,6 +132,21 @@ void avisos_teste_queda(const char *texto);
 #include <stddef.h>
 #define AVISOS_LINHA_H 164.0f
 int   avisos_lista_n(void);
+// Revisao do conteudo (itens e marcas de lido): a chave da folha da Dock.
+unsigned avisos_revisao(void);
+// FNV-1a do conteudo montado da lista: a chave da folha da Dock.
+unsigned long long avisos_lista_assinatura(void);
+// Fluxo 04: a aba Avisos da Dock pede o desenho da prancha; colX = foco no X.
+void  avisos_lista_estilo_dock(int on, int colX);
+void  avisos_lista_confirmar(int estado);   // D5-07: 0 fechada, 1 Cancelar, 2 Dispensar todos
+void  avisos_lista_animar(const float *focos, int nf, float col, float menu);   // foco por linha, X e menu aberto, 0..1
+// Dispensar com Desfazer por 5 s (D5-09/D5-10), so na Dock: a linha fica com "Aviso dispensado"
+// e sai sozinha quando o prazo vence. Um de cada vez. _passo roda por quadro e devolve a linha
+// que acabou de sair (-1 = nenhuma); sem a aba na tela ele dispensa na hora.
+int   avisos_lista_dispensar_com_volta(int linha);
+int   avisos_lista_pendente(void);
+void  avisos_lista_desfazer(void);
+int   avisos_lista_passo(float dt, int visivel);
 float avisos_lista_altura(void);
 float avisos_lista_altura_linha(int linha, int focoLinha);
 float avisos_lista_y(int linha, int focoLinha);

@@ -79,7 +79,7 @@ static inline int jfid_montar(char *dst, size_t tam, const char *servidorId,
 static inline int jfid_partes_p(const char *prefixo, const char *id, char tag[JFID_TAG + 1],
                                 char item[JFID_ITEM + 1]) {
   size_t i, n;
-  if (!id || memcmp(id, prefixo, 3)) return 0;
+  if (!id || strncmp(id, prefixo, 3)) return 0;
   id += 3;
   for (i = 0; i < JFID_TAG; i++) if (!jfid_hex(id[i])) return 0;
   if (id[JFID_TAG] != '.') return 0;

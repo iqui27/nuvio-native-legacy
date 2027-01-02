@@ -15,6 +15,9 @@
 //   bash tests/audiomemoria.sh
 #include "audiomemoria.h"
 #include "audioescolha.h"
+// weak_import nao resolve no ld64 do host: forte de ensaio com o padrao
+// anterior a feature (tudo permitido), que e o que estas provas assumem.
+int ajustes_bitstream_codec(int codec) { (void)codec; return 1; }
 #include "dados.h"
 #include "linguas.h"
 #include <stdio.h>
@@ -82,6 +85,56 @@ static void reiniciarApp(int perfil) {
   audiomem_definir_perfil(perfil);
 }
 
+static void rotuloAndroid(void) {
+  const char *t = "tt9000025";
+  AudioCand p[] = {
+    A("por", "audio/ac3", "Português  ·  AC-3 2.0 · Principal", 3),
+    A("por", "audio/ac3", "Português  ·  AC-3 2.0 · Comentario do diretor", 2),
+  };
+  int o;
+  audioesc_fonte_binge("mesma");
+  audioesc_titulo(t);
+  audioesc_lembrar_faixa("por", "audio/ac3", p[1].rotulo, 2, 3);
+  reiniciarApp(1);
+  audioesc_titulo(t);
+  const AudioLembrada *m = audioesc_lembrada();
+  ok(m && !strcmp(m->rotulo, p[1].rotulo), "os 49 bytes do rótulo Android voltam do perfil");
+  ok(audioesc_escolher(p, 2, &o) == 1 && o == AUDIOESC_LEMBRADA,
+     "o comentário volta na nova posição depois de reiniciar");
+
+  // Perfil anterior ao aumento do campo. Um prefixo antigo pode servir na
+  // troca de fonte, mas não prova que um número válido deixou de valer.
+  AudioLembrada antiga = { "por", "audio/ac3", "", 2, 3, "mesma" };
+  memcpy(antiga.rotulo, p[1].rotulo, 47);
+  audiomem_gravar(t, &antiga);
+  reiniciarApp(1);
+  audioesc_titulo(t);
+  ok(audioesc_escolher(p, 2, &o) == 0, "rótulo de 47 bytes preserva o número no grupo antigo");
+  audioesc_fonte_binge("outra");
+  ok(audioesc_escolher(p, 2, &o) == 1, "rótulo de 47 bytes ainda identifica o prefixo em outra fonte");
+}
+
+static void tabelaCheia(void) {
+  AudioLembrada a = {0};
+  char id[64];
+  memset(a.rotulo, 'r', sizeof a.rotulo - 1);
+  memset(a.codec, 'c', sizeof a.codec - 1);
+  memset(a.idioma, 'i', sizeof a.idioma - 1);
+  memset(a.binge, 'b', sizeof a.binge - 1);
+  for (int i = 0; i < AUDIOMEM_MAX; i++) {
+    snprintf(id, sizeof id, "%063d", i);
+    audiomem_gravar(id, &a);
+  }
+  reiniciarApp(1);
+  int todas = 1;
+  for (int i = 0; i < AUDIOMEM_MAX; i++) {
+    snprintf(id, sizeof id, "%063d", i);
+    const AudioLembrada *m = audiomem_ler(id);
+    if (!m || strcmp(m->rotulo, a.rotulo) || strcmp(m->binge, a.binge)) todas = 0;
+  }
+  ok(todas, "a última linha inteira cabe no perfil cheio, inclusive com rótulos no limite");
+}
+
 int main(void) {
   const char *SP = "aio|SubsPlease|1080p", *ERAI = "aio|Erai|1080p";
   int o;
@@ -91,7 +144,9 @@ int main(void) {
 
   ok(abrir("tt9000001", SP, &o) == 0 && o == AUDIOESC_PREF1, "E1 abre no ingles preferido");
   escolherAMao(1);
-  ok(dados_ler("audiomemoria-p1.txt") != NULL, "a escolha foi gravada no arquivo do perfil 1");
+  char *gravada = dados_ler("audiomemoria-p1.txt");
+  ok(gravada != NULL, "a escolha foi gravada no arquivo do perfil 1");
+  free(gravada);
 
   // A sessao ja segurava isto antes; o caso e o mesmo titulo de novo (E2).
   ok(abrir("tt9000001", SP, &o) == 1 && o == AUDIOESC_LEMBRADA, "E2 na mesma sessao: japones");
@@ -130,6 +185,8 @@ int main(void) {
   reiniciarApp(1);
   ok(abrir("tt9000001", SP, &o) == 2, "linha com TAB gravada sem estragar as outras");
 
+  rotuloAndroid();
+  tabelaCheia();
   audiomem_esquecer();
   ok(!dados_ler("audiomemoria-p1.txt") && !dados_ler("audiomemoria-p2.txt"), "sair da conta apaga os arquivos");
   ok(abrir("tt9000001", SP, &o) == 0 && o == AUDIOESC_PREF1, "e a escolha nao volta");

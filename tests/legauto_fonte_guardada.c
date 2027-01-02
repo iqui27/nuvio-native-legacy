@@ -1,8 +1,11 @@
 // Retomar real de app.c: fonte fora da lista conserva o release e os extras.
 #define fontevolta_conferir teste_conferir
+#define fontevolta_conferir_fonte teste_conferir_fonte
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 #undef fontevolta_conferir
+#undef fontevolta_conferir_fonte
 #include "../src/legauto.c"
 #include <assert.h>
 
@@ -28,6 +31,7 @@ int fontevolta_pegar(const char *alvo, const char *conta, int perfil, Uint32 ago
   *s = guardada; return 1;
 }
 void teste_conferir(const char *u, const char *c) { (void)u; (void)c; }
+void teste_conferir_fonte(const Stream *s) { teste_conferir(s ? s->url : "", s ? s->cabecalhos : ""); }
 void marco(const char *s) { (void)s; }
 void stream_definir_atual(int i) { indiceFonte = i; }
 int stream_atual(void) { return indiceFonte; }
@@ -47,6 +51,28 @@ void addons_legendas_fonte(const char *id, const char *tipo, const char *arq,
 }
 uint64_t legsync_hash_url(const char *u) { uint64_t h = 5381; while (*u) h = h * 33 + (unsigned char)*u++; return h; }
 const char *i18n(const char *s) { return s; }
+int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste teste
+// Sem audio de outra fonte guardado (tests/app_audioext_retomar.c cobre o com).
+int fontevolta_audio(const char *a, const char *c, int p, FontevoltaAudio *o) { (void)a; (void)c; (void)p; (void)o; return 0; }
+void audioext_alvo(const char *a) { (void)a; assert(0); }
+void audioext_retomar(const char *u, const char *c, const char *n, const char *i, int f, int o, int v) {
+  (void)u; (void)c; (void)n; (void)i; (void)f; (void)o; (void)v; assert(0);
+}
+// Dependencias de app.c fora do escopo do retomar: folha manual desligada,
+// link guardado permitido, fonte viva e fora de servidores, sem filtro.
+int ajustes_fonte_manual(void) { return 0; }
+int ajustes_fonte_prioridade(void) { return 0; }
+int ajustes_link_reusar(void) { return 0; }
+void audioesc_fonte_binge(const char *b) { (void)b; }
+void fontefalha_sessao_liberar(FonteFalhaSessao *s) { (void)s; }
+long fontesmortas_idade(const Stream *s) { (void)s; return -1; }
+void fontevolta_esquecer_alvo(const char *a, const char *c, int p, const char *pq) { (void)a; (void)c; (void)p; (void)pq; }
+int fontevolta_toca_guardada(int m, int canal, int aberto) { (void)m; (void)canal; (void)aberto; return 1; }
+void player_erro_fonte(void) { assert(0); }
+int servidores_eh_fonte(const Stream *s) { (void)s; return 0; }
+int servidores_tem(const char *id, const char *tipo) { (void)id; (void)tipo; return 0; }
+int stream_filtro_permite(const Stream *s) { (void)s; return 1; }
+void tbabrir_procurar_cedo(const Stream *s, const char *pq) { (void)s; (void)pq; }
 
 int main(void) {
   snprintf(titulo.imdb, sizeof titulo.imdb, "tt205");
@@ -55,7 +81,7 @@ int main(void) {
   snprintf(guardada.arquivo, sizeof guardada.arquivo, "Show.WEB-DL.NTb.mkv");
   guardada.tamanhoBytes = 1000000;
   snprintf(guardada.videoHash, sizeof guardada.videoHash, "0123456789abcdef");
-  assert(tocarFonteGuardada() && indiceFonte == -1);
+  assert(tocarFonteGuardada(0) && indiceFonte == -1);
   legendasDaFonte(); // antes do primeiro quadro
   assert(!strcmp(legauto_midia(urlAberta), guardada.arquivo));
   Legenda v[2] = {0};

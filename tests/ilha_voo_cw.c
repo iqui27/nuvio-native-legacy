@@ -55,6 +55,7 @@ static float quadros(int n) {
 }
 
 int main(void) {
+  setvbuf(stdout, NULL, _IONBF, 0);   // as medidas saem mesmo se o assert parar
   const char *dir = getenv("NUVIO_DADOS");
   char ajustes[700];
   SDL_GLContext gl;

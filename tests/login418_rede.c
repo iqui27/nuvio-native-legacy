@@ -5,6 +5,12 @@
 void nv_tpk40_etapa(const char *s) { (void)s; }
 #endif
 #include "../src/rede.c"
+#ifdef __APPLE__
+// The standalone Darwin test links rede.c without the optional diagnostics UI.
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
+  (void)segundo; (void)kbps; (void)esperaMs;
+}
+#endif
 static int result, noHandle, http, verifyPeer, verifyHost;
 static long timeoutMs, connectMs;
 static void *init(void) { return noHandle ? NULL : malloc(1); }
@@ -36,7 +42,8 @@ int main(void) {
   assert(!r && st == 0 && strstr(rede_ultimo_erro(), "curl 6"));
   assert(!strstr(rede_ultimo_erro(), "SECRET"));
   assert(timeoutMs == 25000 && connectMs == 10000);
-  assert(verifyPeer == 0 && verifyHost == 0);
+  // Desde o porte do PR 600 todo POST https e verificado (login/token/sync).
+  assert(verifyPeer == 1 && verifyHost == 2);
   noHandle = 1;
   r = rede_postar_st("https://example.test/auth", 25, NULL, "{}", &st);
   assert(!r && st == 0 && strstr(rede_ultimo_erro(), "curl 27"));

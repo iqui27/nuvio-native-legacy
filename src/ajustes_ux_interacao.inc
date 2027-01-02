@@ -1,9 +1,11 @@
 static int aj2GrupoDe(int s);   // ajustes_ux_v2.inc: o grupo (coluna da grade) da categoria
-static void guiaIrCapitulo(const char *icone);   // ajustes_ux_guia.inc
 // #339: AJ2_T_LAYOUT e o segmentado "Painel | Lista" no fim da fileira das pilulas.
 enum { AJ2_T_BUSCA = 0, AJ2_T_AV, AJ2_T_PERFIL, AJ2_T_DIF, AJ2_T_LAYOUT, AJ2_T_TOUR, AJ2_T_RESOLVER, AJ2_T_N };
 static int aj2TopoVisivel(int t) { return t >= 0 && t < AJ2_T_N && (t != AJ2_T_LAYOUT || ajLayoutSelecionavel()); }
 static int ajEmLinha(int op);
+static int ajOrdenada(int op);
+static int triBladeLayout(void);   // ajustes_tri_desenho.inc: o layout Palco
+static int r2PopupEvento(SDL_Keycode k);   // ajustes_r2_popup.inc
 static int ajPaleta(int op) { return op == AJ_TEMA || op == AJ_FUNDO_DIN_COR; }
 static int ajReguaMover(int op, int v, int dx, int dy);
 // Interação do seletor: só OK aplica; foco e rascunho nunca persistem.
@@ -36,16 +38,49 @@ static void uxLayoutDisponibilidade(void) {
     if (uxDifs[i] == AJ_LAYOUT_AJUSTES) { uxListarDiferencas(); break; }
   if (uxTopo == AJ2_T_LAYOUT) uxTopo = AJ2_T_PERFIL;
 }
+static int triMutavel(int op);
+static int uxDiferencaElegivel(int op) {
+  return op >= 0 && op < AJ_N && ajOpcaoDisponivel(op) && uxDiferente(op) &&
+         (op != AJ_ICONE_APP || apoiador_ativo()) && triMutavel(op);
+}
+static int uxContarDiferencas(void) {
+  unsigned char visto[AJ_N] = {0};
+  int i, n = 0;
+  for (i = 0; i < AJ_N_TELA; i++) {
+    int op = TELA[i].op;
+    if (TELA[i].tipo == IT_OPC && op >= 0 && op < AJ_N && !visto[op] && uxDiferencaElegivel(op)) {
+      visto[op] = 1; n++;
+    }
+  }
+  return n;
+}
 static void uxListarDiferencas(void) {
+  unsigned char visto[AJ_N] = {0};
   int i;
   uxNDifs = 0;
-  for (i = 0; i < AJ_N_TELA; i++)
-    if (TELA[i].tipo == IT_OPC && ajOpcaoDisponivel(TELA[i].op) && uxDiferente(TELA[i].op) &&
-        (TELA[i].op != AJ_ICONE_APP || apoiador_ativo())) uxDifs[uxNDifs++] = TELA[i].op;
+  for (i = 0; i < AJ_N_TELA; i++) {
+    int op = TELA[i].op;
+    if (TELA[i].tipo == IT_OPC && op >= 0 && op < AJ_N && !visto[op] && uxDiferencaElegivel(op)) {
+      visto[op] = 1; uxDifs[uxNDifs++] = op;
+    }
+  }
   if (uxDifFoco >= uxNDifs) uxDifFoco = uxNDifs ? uxNDifs - 1 : 0;
 }
 static int uxRequisito(int op) {
+  if (ajustes_fonte_prioridade() == 3 &&
+      (op == AJ_FONTE_AUTO || op == AJ_FONTE_GRUPO || op == AJ_FONTE_GRUPO_SESSOES || op == AJ_LINK_REUSAR || op == AJ_LINK_PRAZO))
+    return AJ_FONTE_PRIORIDADE;
   switch (op) {
+    case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE:
+    case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
+    case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
+      return AJ_EXT_AUDIO;
+    case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE: return AJ_PAUSA_OVERLAY;
+    case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: return AJ_PLR_FORMATO;
+    case AJ_MANTER_PRAZO: return AJ_MANTER_VIDEO;
+    case AJ_DESCANSO_ESTILO: return AJ_ESMAECER;
+    case AJ_DESCANSO_FONTE: return valor[AJ_ESMAECER] == 0 ? AJ_ESMAECER : AJ_DESCANSO_ESTILO;
+    case AJ_EP_TAMANHO: return AJ_HOME_LAYOUT;
     case AJ_PROXIMO_CONTAGEM: return AJ_PROXIMO_AUTO;
     case AJ_FONTE_GRUPO_SESSOES: return AJ_FONTE_GRUPO;
     case AJ_LINK_PRAZO: return AJ_LINK_REUSAR;
@@ -62,12 +97,31 @@ static int uxRequisito(int op) {
     case AJ_EXPANDIR_ATRASO: return AJ_EXPANDIR;
     case AJ_CW_OK: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_CW_ESTILO: case AJ_CW_THUMB:
     case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM:
-    case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO: return AJ_CW_LIGADO;
+    case AJ_CW_RETOMAR_AUTO: case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO: return AJ_CW_LIGADO;
     case AJ_CW_BLUR_PROX: return !lig(AJ_CW_LIGADO) ? AJ_CW_LIGADO : AJ_CW_THUMB;
     case AJ_PROF_BORDA: case AJ_PROF_BRILHO: case AJ_PROF_COBERTURA:
     case AJ_PROF_POSTERS: case AJ_PROF_CW: case AJ_PROF_EPS:
     case AJ_PROF_ELENCO: case AJ_PROF_TRAILERS: return AJ_PROF;
+    case AJ_PROVEDORES_ESCOPO: case AJ_DEBRID_RD: case AJ_DEBRID_TB:
+    case AJ_DEBRID_PM: case AJ_DEBRID_AD: return AJ_DEBRID_LIGADO;
+    case AJ_SRV_GUIADO: case AJ_JF_ENTRAR: case AJ_EM_ENTRAR:
+    case AJ_PX_ENTRAR: return AJ_JF_LIGADO;
+    case AJ_ADDONS: case AJ_PLUGINS: case AJ_ADDONS_PRINCIPAL: return AJ_ADDONS_LIGADO;
+    case AJ_P2P_URL: case AJ_P2P_TESTAR: case AJ_P2P_LIMITE: case AJ_P2P_DESTINO:
+    case AJ_P2P_PRAZO_META: case AJ_DIRECT_CACHE_USB: case AJ_CASA_USAR:
+    case AJ_CASA_AJUDAR: return AJ_P2P_LIGADO;
+    case AJ_PREVIA_PROVEDOR: case AJ_SEEKR_CHAVE: case AJ_SEEKR_TESTAR:
+    case AJ_MINIATURA_RES:
+    case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_COMPART:
     case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE: return AJ_SEEKR_LIGADO;
+    case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:
+      return !lig(AJ_SEEKR_LIGADO) ? AJ_SEEKR_LIGADO :
+             previaOpenSeek() ? AJ_OPENSEEK_SERVIDOR : AJ_PREVIA_PROVEDOR;
+    case AJ_OPENSEEK_AJ_M30: case AJ_OPENSEEK_AJ_M5: case AJ_OPENSEEK_AJ_M1:
+    case AJ_OPENSEEK_AJ_P1: case AJ_OPENSEEK_AJ_P5: case AJ_OPENSEEK_AJ_P30:
+    case AJ_OPENSEEK_DESFAZER: case AJ_OPENSEEK_REJEITAR:
+      return !lig(AJ_SEEKR_LIGADO) ? AJ_SEEKR_LIGADO :
+             !previaOpenSeek() ? AJ_PREVIA_PROVEDOR : AJ_OPENSEEK_PAREAR;
     case AJ_SAIDA_PLAYER: return AJ_RELOGIO;
     case AJ_MANTER_VIDEO: return !lig(AJ_RELOGIO) ? AJ_RELOGIO : AJ_SAIDA_PLAYER;
     case AJ_TMDB_IDIOMA: case AJ_TMDB_ARTE: case AJ_TMDB_FICHA: case AJ_TMDB_DATAS:
@@ -83,7 +137,29 @@ static int uxRequisito(int op) {
     case AJ_POSTER_INST: case AJ_POSTER_TOKEN: case AJ_POSTER_EXTRA:
     case AJ_POSTER_CHAVE: case AJ_POSTER_MODELO: case AJ_POSTER_TESTAR:
     case AJ_ADDON_POSTER: return AJ_POSTER_PROV;
+    case AJ_TMDB_POSTER:
     case AJ_ADDON_LOGO: return lig(AJ_TMDB_LIGADO) ? AJ_TMDB_ARTE : AJ_TMDB_LIGADO;
+    case AJ_JF_SERVIDOR: case AJ_JF_SAIR:
+    case AJ_EM_SERVIDOR: case AJ_EM_SAIR:
+    case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
+      return AJ_JF_LIGADO;
+    case AJ_LEG1_TAMANHO: case AJ_LEG1_FONTE: case AJ_LEG1_COR: case AJ_LEG1_OPACIDADE:
+    case AJ_LEG1_FUNDO: case AJ_LEG1_POSICAO: case AJ_LEG1_BORDA: case AJ_LEG1_COR_BORDA:
+    case AJ_LEG1_NEGRITO: case AJ_LEG1_ATRASO: case AJ_LEG1_RESTAURAR:
+    case AJ_LEG1_FUNDO_OPAC: case AJ_LEG1_ESPACO:
+      return AJ_LEG_ESTILO_LIGADO;
+    case AJ_TIMESHIFT_LOCAL: return AJ_LIVETV_PROXY;
+    case AJ_SOURCE_BADGE_POSITION: return AJ_FONTE_TEXTO;
+    case AJ_TELA_INICIAL: return perfil_infantil_ativo() ? AJ_PERFIL_INFANTIL : AJ_PERFIL_LIVETV;
+    case AJ_PERFIL_LIVETV: return perfil_infantil_ativo() ? AJ_PERFIL_INFANTIL : -1;
+    case AJ_BITSTREAM_TRUEHD:
+    case AJ_BITSTREAM_DTSHD:
+    case AJ_BITSTREAM_EAC3: return AJ_AUDIO_PASSTHROUGH;
+    case AJ_DVR_SMB_HOST:
+    case AJ_DVR_SMB_SHARE:
+    case AJ_DVR_SMB_USER:
+    case AJ_DVR_SMB_PASS:
+    case AJ_DVR_SMB_TESTAR: return dvrSmbSuportado() ? AJ_DVR_SMB_ATIVO : -1;
     default: return -1;
   }
 }
@@ -106,7 +182,7 @@ static int uxLigarRequisitos(int op, int aplicar) {
   if (!aplicar || !res) return res;
   for (k = 0; k < n; k++)
     if (!definirValorDireto(ligar[k], 0)) {
-      uxNotificar(ligar[k] == AJ_SEEKR_LIGADO && !seekrChave[0] ? seekrPedirChave() :
+      uxNotificar(ligar[k] == AJ_SEEKR_LIGADO && !previaCredencial() ? previaPedirCredencial() :
                   "Não foi possível salvar. O valor anterior foi mantido.");
       return 0;
     }
@@ -114,8 +190,12 @@ static int uxLigarRequisitos(int op, int aplicar) {
   uxNotificar("Ajuste salvo nesta TV.");
   return res;
 }
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
+static void uxAplicar(void);
+#endif
 static void uxAbrirEditor(int op) {
   if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) || soLeitura(op)) return;
+  if (op == AJ_CAPITULOS) { capFolhaAbrir(); return; }   // check sheet, not a value list
   uxCancelar();
   if(op==AJ_GUIA_CATEGORIAS) {
     guia_preparar_busca();int n=guia_categorias(NULL,0);
@@ -128,10 +208,28 @@ static void uxAbrirEditor(int op) {
     }
     iptvListaSessao=nv_perfil_sessao_ler();
   }
+  if(op==AJ_IPTV_ACOES && ajIptvLinhaPropria())ajIptvAlvoAtual();
   uxOp = op; uxOriginal = uxValorAtual(op); uxPendente = uxOriginal;
   if(op==AJ_IPTV_CONTA || ajIptvGerenciador(op))iptvListaSessao=nv_perfil_sessao_ler();
   if(ajIptvGerenciador(op))iptvTipoPagina=ajIptvTipo(op);
-  uxEditor = inativa(op) ? 2 : 1;
+  uxEditor = inativa(op) ? 2 : 1; afDepFoco = 0;
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
+  // Simple catalog choices use Cocoa tracking; complex editors retain their routes.
+  if (layout_desktop_ativo() && uxEditor == 1 && OPCOES[op].tipo == OP_ESCOLHA &&
+      OPCOES[op].valores && nValores(op) == OPCOES[op].n && nValores(op) <= 64 && !ajPaleta(op) && !ehInterruptor(op)) {
+    DesktopMenuItem items[64]; char labels[64][192];
+    int n = nValores(op), w = 1440, h = 900;
+    SDL_Window *window = SDL_GL_GetCurrentWindow();
+    if (window) SDL_GetWindowSize(window, &w, &h);
+    for (int i = 0; i < n; i++) {
+      uxValorTexto(op, i, labels[i], sizeof labels[i]);
+      items[i] = (DesktopMenuItem){labels[i], NULL, i + 1, i == uxOriginal, 0};
+    }
+    int selected = desktop_native_menu(items, n, ponteiro_x() * w / NV_VTELA_W, ponteiro_y() * h / NV_VTELA_H);
+    if (selected > 0) { uxPendente = selected - 1; uxAplicar(); }
+    else uxCancelar();
+  }
+#endif
 }
 // The generic choice page supplies the provider list, account actions and
 // delete confirmation. A new account uses the normal Settings field controls.
@@ -144,6 +242,12 @@ static int ajIptvSelecionarAlvo(void) {
   }
   return 0;
 }
+// A conta escolhida vira o alvo das acoes e da remocao (linhas da propria pagina).
+static int ajIptvAlvoAtual(void) {
+  if(!iptv_conta_selecionada(&iptvAlvo))return 0;
+  iptvAlvoSessao=nv_perfil_sessao_ler();return 1;
+}
+static int ajIptvLinhaPropria(void) { return triBladeLayout() && (focoOp==AJ_IPTV_REMOVER || focoOp==AJ_IPTV_ACOES); }
 static void ajIptvListaAbrir(int tipo) {
   ajIptvLimparForm();
   int op=AJ_IPTV_LISTA_XTREAM+tipo-IPTV_XTREAM;
@@ -154,6 +258,7 @@ static void ajIptvNovaAbrir(int op) {
   int tipo=ajIptvTipo(op);
   if(iptv_contas(NULL,0)>=IPTV_MAX_CONTAS) { uxNotificar("Não foi possível agora. Tente novamente.");return; }
   uxCancelar();ajIptvLimparForm();
+  if(triBladeLayout()) { afCtAbrir(tipo);return; }
   iptvForm.tipo=tipo;iptvForm.nova=iptvForm.ativa=1;
   iptvForm.sessao=nv_perfil_sessao_ler();
   iptvTipoPagina=tipo;valor[AJ_IPTV_ATIVA]=0;
@@ -166,9 +271,12 @@ static void ajIptvNovaAbrir(int op) {
     tipo==IPTV_M3U?1099:64,tipo==IPTV_M3U?CUR_ALFA_URL:ST_ALFA_PORTAL,NULL);
   teclado_permitir_vazio(tipo==IPTV_M3U);
 }
+static int psFecharForm(void);   // ajustes_r2_servicos.inc
 static void ajIptvVoltar(void) {
   int op=uxEditor?uxOp:-1;
+  if(r2Ativo() && psFecharForm())return;
   uxCancelar();
+  if((op==AJ_IPTV_EXCLUIR || op==AJ_IPTV_ACOES) && ajIptvLinhaPropria())return;   // aberto da propria linha
   if(op==AJ_IPTV_EXCLUIR) { uxAbrirEditor(AJ_IPTV_ACOES);return; }
   if(op==AJ_IPTV_ACOES) { ajIptvListaAbrir(iptvTipoPagina);return; }
   if(ajIptvGerenciador(op)) { iptvTipoPagina=0;return; }
@@ -177,7 +285,7 @@ static void ajIptvVoltar(void) {
   int tipo=iptvForm.tipo,nova=iptvForm.nova;
   ajIptvLimparForm();teclado_esquecer();
   if(nova)ajIptvListaAbrir(tipo);
-  else if(ajIptvSelecionarAlvo())uxAbrirEditor(AJ_IPTV_ACOES);
+  else if(ajIptvSelecionarAlvo()) { focarOpcao(AJ_IPTV_LISTA_XTREAM+tipo-IPTV_XTREAM);uxAbrirEditor(AJ_IPTV_ACOES); }
   else ajIptvListaAbrir(tipo);
 }
 static void ajIptvEsquecer(const IptvConta *c) {
@@ -185,16 +293,15 @@ static void ajIptvEsquecer(const IptvConta *c) {
   else if(c->tipo==IPTV_M3U)m3u_fonte_esquecer(c->id);
   else stalker_fonte_esquecer(c->id);
 }
-static void ajIptvSalvar(void) {
-  if(!iptvForm.tipo || !iptvForm.nova || !nv_perfil_sessao_atual(iptvForm.sessao))return;
+// Grava o cadastro de iptvForm como conta nova: 1 = gravou, 0 = dados que nao
+// servem ou sem vaga, -1 = nao deu para salvar (a conta nova foi desfeita).
+static int ajIptvGravar(void) {
   int tipo=iptvForm.tipo,anterior=iptv_conta_indice(),ok;
   if((tipo==IPTV_XTREAM && (!iptvForm.servidor[0] || !iptvForm.usuario[0] || !iptvForm.senha[0])) ||
      (tipo==IPTV_STALKER && (!iptvForm.servidor[0] || strlen(iptvForm.mac)!=17)) ||
      (tipo==IPTV_M3U && (!iptvForm.url[0] || !m3u_url_valida(iptvForm.url) ||
-                        (iptvForm.epg[0] && !m3u_url_valida(iptvForm.epg))))) {
-    uxNotificar("Não foi possível agora. Tente novamente.");return;
-  }
-  if(!iptv_conta_adicionar(tipo)) { uxNotificar("Não foi possível agora. Tente novamente.");return; }
+                        (iptvForm.epg[0] && !m3u_url_valida(iptvForm.epg)))))return 0;
+  if(!iptv_conta_adicionar(tipo))return 0;
   ajIptvEspelhar();
   ok=tipo==IPTV_XTREAM?xtream_conta_definir(iptvForm.servidor,iptvForm.usuario,iptvForm.senha):
      tipo==IPTV_M3U?m3u_conta_definir(iptvForm.url,iptvForm.epg):stalker_conta_definir(iptvForm.servidor,iptvForm.mac);
@@ -203,10 +310,46 @@ static void ajIptvSalvar(void) {
   if(!ok) {
     IptvConta c;
     if(iptv_conta_remover(&c)) { ajIptvEsquecer(&c);iptv_conta_selecionar(anterior); }
-    ajIptvEspelhar();uxNotificar("Não foi possível salvar. O valor anterior foi mantido.");return;
+    ajIptvEspelhar();return -1;
   }
-  ajIptvEspelhar();guia_recarregar(1);registro_aviso_legal();
+  ajIptvEspelhar();guia_recarregar(1);
+  return 1;
+}
+static void ajIptvSalvar(void) {
+  if(!iptvForm.tipo || !iptvForm.nova || !nv_perfil_sessao_atual(iptvForm.sessao))return;
+  int tipo=iptvForm.tipo,r=ajIptvGravar();
+  if(r<=0) {
+    uxNotificar(r?"Não foi possível salvar. O valor anterior foi mantido.":"Não foi possível agora. Tente novamente.");return;
+  }
+  registro_aviso_legal_conta(ajIptvNome(iptv_conta_indice()));
+  if(afFora) { ajIptvLimparForm();uxAviso[0]=0;return; }   // fora dos Ajustes nao ha lista para abrir
   ajIptvListaAbrir(tipo);uxNotificar("Ajuste salvo nesta TV.");
+}
+// PELO COMPANION: a mesma gravacao, sem mexer na pagina nem no rascunho da TV.
+unsigned ajustes_celular_fonte(int tipo,const char *nome,const char *a,const char *b,const char *senha) {
+  IptvConta c;unsigned id=0;
+  if(tipo!=IPTV_XTREAM && tipo!=IPTV_M3U && tipo!=IPTV_STALKER)return 0;
+  static unsigned char guarda[sizeof iptvForm];
+  memcpy(guarda,&iptvForm,sizeof iptvForm);
+  memset(&iptvForm,0,sizeof iptvForm);
+  iptvForm.tipo=tipo;iptvForm.nova=iptvForm.ativa=1;
+  snprintf(iptvForm.nome,sizeof iptvForm.nome,"%s",nome);
+  if(tipo==IPTV_XTREAM) {
+    snprintf(iptvForm.servidor,sizeof iptvForm.servidor,"%s",a);
+    snprintf(iptvForm.usuario,sizeof iptvForm.usuario,"%s",b);
+    snprintf(iptvForm.senha,sizeof iptvForm.senha,"%s",senha);
+  } else if(tipo==IPTV_STALKER) {
+    snprintf(iptvForm.servidor,sizeof iptvForm.servidor,"%s",a);
+    snprintf(iptvForm.mac,sizeof iptvForm.mac,"%s",b);
+  } else {
+    snprintf(iptvForm.url,sizeof iptvForm.url,"%s",a);
+    snprintf(iptvForm.epg,sizeof iptvForm.epg,"%s",b);
+  }
+  if(ajIptvGravar()>0 && iptv_conta_selecionada(&c)) { id=c.id;registro_aviso_legal_conta(ajIptvNome(iptv_conta_indice())); }
+  compcofre_apagar(&iptvForm,sizeof iptvForm);
+  memcpy(&iptvForm,guarda,sizeof iptvForm);
+  compcofre_apagar(guarda,sizeof guarda);
+  return id;
 }
 static int uxRiscoFinal(int op, int novo) {
   if (op == AJ_FIL_LIMITE && fil_limite_pede_aviso(uxValorAtual(op), novo))
@@ -244,7 +387,7 @@ static void uxAplicar(void) {
       uxCancelar();ajIptvLimparForm();iptvForm.tipo=iptvAlvo.tipo;iptvForm.sessao=iptvAlvoSessao;
       focarOpcao(AJ_IPTV_NOME);scrollY=velY=0;return;
     }
-    if(!uxPendente) { uxAbrirEditor(AJ_IPTV_ACOES);return; }
+    if(!uxPendente) { if(ajIptvLinhaPropria())uxCancelar();else uxAbrirEditor(AJ_IPTV_ACOES);return; }
     IptvConta c;
     if(!iptv_conta_remover(&c)) { uxNotificar("Não foi possível agora. Tente novamente.");return; }
     ajIptvEsquecer(&c);ajIptvEspelhar();guia_recarregar(1);ajIptvListaAbrir(c.tipo);return;
@@ -264,8 +407,9 @@ static void uxAplicar(void) {
     uxAvisoRisco = bit; uxConfirmar = 0; return;
   }
   if (!definirValorDireto(uxOp, uxPendente)) {
-    uxNotificar(uxOp == AJ_SEEKR_LIGADO && !seekrChave[0] ? seekrPedirChave() :
-                "Não foi possível salvar. O valor anterior foi mantido.");
+    if (uxOp == AJ_DIARIO_NUVEM) { uxCancelar(); return; }
+    if (uxOp == AJ_SEEKR_LIGADO && uxPendente == 0 && !previaCredencial()) { uxCancelar(); previaAbrirFluxoCredencial(); return; }
+    uxNotificar("Não foi possível salvar. O valor anterior foi mantido.");
     return;
   }
   riscoNotar(uxOp, antes);
@@ -277,7 +421,8 @@ static void uxAplicar(void) {
 // pedir confirmacao. Nenhum interruptor tem aviso de risco (so os numeros de
 // memoria tem, e esses continuam passando pelo editor).
 static int uxAlternarDireto(int op) {
-  int antes, novo;
+  int antes, novo, focoAntes = focoItem;
+  float scAntes = scrollY;
   if (ajFalhaBackend(op)) ajFalhaEspelhar();
   if (!ehInterruptor(op) || soLeitura(op) || inativa(op)) return 0;
   uxCancelar();
@@ -286,11 +431,16 @@ static int uxAlternarDireto(int op) {
   uxOp = op;
   if (uxRiscoFinal(op, novo)) return 0;
   if (!definirValorDireto(op, novo)) {
-    uxNotificar(op == AJ_SEEKR_LIGADO && !seekrChave[0] ? seekrPedirChave() :
-                "Não foi possível salvar. O valor anterior foi mantido.");
+    if (op == AJ_DIARIO_NUVEM) return 1;
+    if (op == AJ_SEEKR_LIGADO && novo == 0 && !previaCredencial()) { previaAbrirFluxoCredencial(); return 1; }
+    uxNotificar("Não foi possível salvar. O valor anterior foi mantido.");
     return 1;
   }
   riscoNotar(op, antes);
+  if (focoOp == op && focoAntes >= 0 && focoAntes < AJ_N_TELA) {
+    focoItem = focoAntes;
+    scrollY = scAntes;
+  }
   uxNotificar("Ajuste salvo nesta TV.");
   return 1;
 }
@@ -308,6 +458,14 @@ static void uxCategoriaAlternar(int i) {
   if(i>=0 && i<uxNCategorias)uxCategorias[i].oculta=!uxCategorias[i].oculta;
 }
 static int uxEvento(SDL_Keycode k) {
+  if (triRTL()) {
+    if (k == SDLK_LEFT) k = SDLK_RIGHT;
+    else if (k == SDLK_RIGHT) k = SDLK_LEFT;
+  }
+  if (!uxEditor) {
+    if(iptvForm.tipo && uxVoltar(k)) { ajIptvVoltar();return 1; }
+    return triEvento(k);
+  }
   int layoutOculto = !ajLayoutSelecionavel() && (uxCabLayout || uxTopo == AJ2_T_LAYOUT ||
                        (uxEditor && uxOp == AJ_LAYOUT_AJUSTES));
   uxLayoutDisponibilidade();
@@ -343,25 +501,22 @@ static int uxEvento(SDL_Keycode k) {
       }
       return 1;
     }
+    if (r2PopupEvento(k)) return 1;   // as colunas: a escolha abre num popup
     // NA LINHA (segmentado, interruptor, cor de destaque): as setas laterais
     // movem o valor pendente; nao ha rodape de "Restaurar padrao" ali.
     // A REGUA DA COR: ← → na fileira, ↑ ↓ entre as fileiras (claros,
     // profundos, dinamicas, Textura), na ordem da tela.
     if (ajPaleta(uxOp) && ajEmLinha(uxOp) && uxEditor == 1 &&
+        (uxOp != AJ_TEMA || triBladeLayout()) &&
         (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN)) {
       uxPendente = ajReguaMover(uxOp, uxPendente, k == SDLK_RIGHT ? 1 : k == SDLK_LEFT ? -1 : 0,
                                 k == SDLK_DOWN ? 1 : k == SDLK_UP ? -1 : 0);
       return 1;
     }
-    if (ajEmLinha(uxOp) && uxEditor == 1 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
-      uxPendente += k == SDLK_RIGHT ? 1 : -1;
-      if (uxPendente < 0) uxPendente = 0;
-      if (uxPendente >= nValores(uxOp)) uxPendente = nValores(uxOp) - 1;
-      return 1;
-    }
-    // Barra horizontal: laterais editam, baixo/cima navegam para restaurar.
+    // Barra horizontal / OP_NUMERO antes do clamp de nValores(), senao negativos somem.
     if (uxEditor == 1 && OPCOES[uxOp].tipo == OP_NUMERO) {
       if (k == SDLK_UP || k == SDLK_DOWN) {
+        if (ajEmLinha(uxOp)) return 1;
         uxRodape = k == SDLK_DOWN && uxTemPadrao(uxOp); return 1;
       }
       if (k == SDLK_LEFT || k == SDLK_RIGHT) {
@@ -371,6 +526,20 @@ static int uxEvento(SDL_Keycode k) {
         return 1;
       }
     }
+    if (ajEmLinha(uxOp) && uxEditor == 1 && uxOp != AJ_TEMA) {
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+        int n = nOpcoesLista(uxOp), idx = ajOpcoesListaIdx(uxOp, uxPendente) + (k == SDLK_RIGHT ? 1 : -1);
+        if (idx < 0) idx = 0;
+        if (idx >= n) idx = n - 1;
+        uxPendente = ajOpcoesListaVal(uxOp, idx);
+        return 1;
+      }
+      if (k == SDLK_UP || k == SDLK_DOWN) return 1;
+    }
+    if (uxEditor == 2 && triBladeLayout()) {   // a pergunta da TV: ver o ajuste necessario ou fechar
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) afDepFoco = k == SDLK_RIGHT && uxRequisito(uxOp) >= 0;
+      if (uxOk(k) && afDepFoco) { uxCancelar(); return 1; }
+    } else
     if (k == SDLK_RIGHT && uxTemPadrao(uxOp)) { uxRodape = 1; return 1; }
     if (k == SDLK_LEFT) { uxRodape = 0; return 1; }
     if (uxOk(k)) {
@@ -390,13 +559,19 @@ static int uxEvento(SDL_Keycode k) {
       else if (OPCOES[uxOp].tipo == OP_NUMERO)
         uxPendente = limita(uxOp, uxPendente + d * OPCOES[uxOp].passo);
       else {
-        int ant = uxPendente;
-        do uxPendente += d;
-        while ((uxOp == AJ_TEX_MB || uxOp == AJ_SALVOS_DEST) && uxPendente >= 0 && uxPendente < nValores(uxOp) &&
-               (uxOp == AJ_TEX_MB ? texAcima(uxPendente)
-                                  : !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())));
-        if (uxPendente < 0) uxPendente = 0;
-        if (uxPendente >= nValores(uxOp)) uxPendente = nValores(uxOp) - 1;
+        int ant = uxPendente, n = nOpcoesLista(uxOp), idx = ajOpcoesListaIdx(uxOp, uxPendente);
+        if(uxOp==AJ_TEMA && uxPendente<12) {
+          static const int colors[]={6,1,2,3,4,5,0,7,8,9,10,11};
+          for(int i=0;i<12;i++)if(colors[i]==uxPendente) { int next=i+d;if(next>=0 && next<12)uxPendente=colors[next];return 1; }
+        }
+        do {
+          idx += d;
+          uxPendente = (idx >= 0 && idx < n) ? ajOpcoesListaVal(uxOp, idx) : idx;
+        } while ((uxOp == AJ_TEX_MB || uxOp == AJ_SALVOS_DEST) && idx >= 0 && idx < n &&
+                 (uxOp == AJ_TEX_MB ? texAcima(uxPendente)
+                                    : !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())));
+        if (idx < 0) uxPendente = ajOpcoesListaVal(uxOp, 0);
+        else if (idx >= n) uxPendente = ajOpcoesListaVal(uxOp, n - 1);
         if (uxOp == AJ_TEX_MB && texAcima(uxPendente)) uxPendente = ant;
         else if (uxOp == AJ_SALVOS_DEST &&
                  !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())) uxPendente = ant;
@@ -406,7 +581,7 @@ static int uxEvento(SDL_Keycode k) {
   }
   if(iptvForm.tipo && uxVoltar(k)) { ajIptvVoltar();return 1; }
   if (uxVoltar(k) && uxVeioBusca && uxRetornarOp < 0) {
-    uxPediuBusca = 2; uxVeioBusca = 0; return 1;
+    uxVoltarBusca(); return 1;
   }
   // #339: o segmentado "Painel | Lista" do cabecalho da categoria (Cima na
   // primeira linha). OK troca; a Direita escolhe Lista e a Esquerda Painel (no
@@ -445,11 +620,9 @@ static int uxEvento(SDL_Keycode k) {
         // Diferentes do padrao: abre a lista (degrau 1); Voltar devolve a pilula (uxTopo fica nela).
         if (t == AJ2_T_DIF) { uxListarDiferencas(); uxDifFoco = 0; uxIndice = 1; focoIndice = 0; return 1; }
         if (t == AJ2_T_LAYOUT) return uxAlternarLayout();   // o foco fica na pilula
-        // Os cartoes de descoberta abrem o Guia de uso (o tour completo, com
-        // "Ligar agora" por funcao, e da 2.1): o do problema ja no capitulo
-        // "Problemas comuns". Voltar devolve a este cartao.
+        if (t == AJ2_T_TOUR) { tourAbrir(); return 1; }
+        if (t == AJ2_T_RESOLVER) { resolver_abrir_diagnostico(); return 1; }
         guiaAbrir(0); guiaDoIndice = 1;
-        if (t == AJ2_T_RESOLVER) guiaIrCapitulo("aj_life-buoy");
         return 1;
       }
       if (k == SDLK_LEFT) {
@@ -521,6 +694,7 @@ static int uxEvento(SDL_Keycode k) {
   }
   if (k == SDLK_UP || k == SDLK_DOWN) {
     int dir = k == SDLK_DOWN ? 1 : -1, i;
+    sairArmado = 0;
     for (i = focoItem + dir; i > secIni[secAtual] && i < secFim(secAtual); i += dir)
       if (focavel(i)) { focar(i); return 1; }
     // #339: Cima na primeira linha sobe para o "Painel | Lista" do cabecalho.

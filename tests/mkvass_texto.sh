@@ -24,12 +24,18 @@ for codec in ('UTF8','WEBVTT'):
     cues=el(0x1c53bb6b,b''.join(el(0xbb,u(0xb3,t)+el(0xb7,u(0xf7,6)+u(0xf1,len(sh)+len(tr))+u(0xf0,r))) for t,r in zip((1250,5000),rel)))
     p.joinpath(codec+'.mkv').write_bytes(el(0x1a45dfa3,el(0x4282,b'matroska'))+el(0x18538067,sh+tr+cluster+cues+el(0xec,b'\0'*1024)))
 PY
-cc -Isrc -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/mkvass_texto.c "${MKVASS_SRC:-src/mkvass.c}" src/imgsub.c src/pgs.c src/legenda.c tests/mkvass_i18n.c src/assrender.c src/dados.c -o "$DIR/test"
+# mkvass.c inclui video.h, que tambem precisa de <SDL2/SDL_stdinc.h>.
+case "$(uname -s)" in
+  Darwin) prefix=/opt/homebrew; strip=-Wl,-dead_strip ;;
+  *) prefix=/usr; strip=-Wl,--gc-sections ;;
+esac
+sdl=$(pkg-config --variable=prefix sdl2 2>/dev/null || sdl2-config --prefix 2>/dev/null || echo "$prefix")
+includes=(-Isrc -I"$sdl/include" -I"$sdl/include/SDL2")
+"${CC:-cc}" "${includes[@]}" -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/mkvass_texto.c "${MKVASS_SRC:-src/mkvass.c}" src/fontefamilias.c src/imgsub.c src/pgs.c src/legenda.c src/asssinais.c tests/mkvass_i18n.c src/assrender.c src/dados.c src/pgs_mkv_restore.c src/assperf.c src/asspeso.c src/assfios.c -o "$DIR/test" -lz -lm
 mkdir "$DIR/dados"
 NUVIO_DADOS="$DIR/dados" "$DIR/test" "$DIR/UTF8.mkv" "$DIR/WEBVTT.mkv"
 for alvo in LG NV_TPK NV_ANDROID; do
-  cc -D"$alvo" tests/faixas_texto.c src/faixasmkv.c -Isrc -O1 \
-    -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-    -ffunction-sections -fdata-sections -Wl,-dead_strip -Wno-macro-redefined -o "$DIR/escolha"
+  "${CC:-cc}" -D"$alvo" tests/faixas_texto.c src/faixasmkv.c "${includes[@]}" -O1 \
+    -ffunction-sections -fdata-sections "$strip" -lm -o "$DIR/escolha" -lz
   "$DIR/escolha"
 done

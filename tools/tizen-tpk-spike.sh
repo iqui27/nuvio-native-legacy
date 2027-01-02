@@ -44,6 +44,8 @@ if ctr_check_system 2>/dev/null; then
   cp native/libnvspike.so native/spikebin native/teste/carrega.c "$T/"
   "$BIN/arm-linux-gnueabi-readelf" --dyn-syms -W native/libnvspike.so |
     awk '$7=="UND" && $8 ~ /^gl/ {print "void " $8 "(void){}"}' > "$T/gles.c"
+  # Requires the Debian buster armel image to run native gcc on ARM32 host libs.
+  TPK_SDK_REQUIRE_ARMEL=1
   source ../tools/tpk/sdk.sh
   (cd .. && tpk_sdk)
   ctr_run --rm --platform "$TPK_PLATFORM" -v "$T:/w" -w /w "$TPK_IMAGE" sh -c '

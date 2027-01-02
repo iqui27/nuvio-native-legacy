@@ -1,6 +1,8 @@
 #include "deeplink.h"
+#include "catalogo.h"
 #include <pthread.h>
 #include <string.h>
+extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 
 static int cmpPrefixo(const char *s, const char *p) {
   for (; *p; s++, p++) {
@@ -115,6 +117,26 @@ int deeplink_parse(const char *url, DeepLink *o) {
 
   fim = p + strcspn(p, "?#");
   query = *fim == '?' ? fim + 1 : "";
+  if (*query) {
+    const char *profile = strstr(query, "tvprofile=");
+    if (profile && (profile == query || profile[-1] == '&')) {
+      long value; profile += 10;
+      if (!numero(profile, strcspn(profile, "&#"), 9999, &value) || value < 1) goto lixo;
+      o->tvProfile = (int)value;
+    }
+    {   // ?t=<segundos>: abre naquele instante (marcar cena, marcacena.h)
+      const char *q = query;
+      while (*q && *q != '#') {
+        size_t z = strcspn(q, "&#");
+        if (z > 2 && q[0] == 't' && q[1] == '=') {
+          long value;
+          // Invalid values are ignored, not rejected: links that worked keep working.
+          if (numero(q + 2, z - 2, 99L * 3600, &value)) { o->inicioSeg = (int)value; o->temInicio = 1; }
+        }
+        q += z; if (*q == '&') q++;
+      }
+    }
+  }
   pn = (size_t)(fim - p);
   n = segmentos(p, pn, seg, len, 6);
   if (n < 1) return 0;
@@ -166,6 +188,8 @@ int deeplink_pegar(DeepLink *out) {
   ok = pendente.tipo != DL_NENHUM;
   if (ok) { *out = pendente; memset(&pendente, 0, sizeof pendente); }
   pthread_mutex_unlock(&trava);
+  if (ok && out->tipo != DL_BUSCA && farolsinal_uso_limpar_alvo)
+    farolsinal_uso_limpar_alvo(NULL);
   return ok;
 }
 

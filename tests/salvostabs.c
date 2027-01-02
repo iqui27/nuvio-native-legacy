@@ -15,6 +15,7 @@ int proof_new_recommendations(void) { return 0; }
 int proof_friends(void) { return 16; }
 #include <SDL2/SDL_image.h>
 #include <assert.h>
+#include <limits.h>
 #include "dados.h"
 
 static unsigned char *pixels;
@@ -60,7 +61,7 @@ int main(int argc, char **argv) {
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar()); assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(64);
-  { char art[1024]; assert(realpath("deploy/app/art", art)); gfx_icones_dir(art); }
+  { char art[PATH_MAX]; assert(realpath("deploy/app/art", art)); gfx_icones_dir(art); }
   /* Complete migrations before choosing matrix settings. */
   ajustes_dir(dir);
   pixels = malloc(1920 * 1080 * 4); assert(pixels);
@@ -68,36 +69,46 @@ int main(int argc, char **argv) {
   memset(linhas, 0, sizeof(*linhas) * 64);
   for (k = 0; k < 64; k++) snprintf(linhas[k].titulo, sizeof linhas[k].titulo, "Saved title %d", k + 1);
   entrada = entradaP = trocaT = 1; aberto = 1;
-  for (s = 0; s < 3; s++) for (g = 0; g < 2; g++) for (c = 0; c < 2; c++) for (l = 0; l < 3; l++) {
+  for (s = 0; s < 3; s++) for (g = 0; g < 2; g++) for (c = 0; c < 1; c++) for (l = 0; l < 3; l++) {   // c: o foco tingido, que saiu
     char path[1024]; FILE *settings;
     float scale = scales[s] / 100.0f;
-    int width = (int)ceilf(776 * scale), height = (int)ceilf(140 * scale);
+    int width = (int)ceilf(776 * scale), height = (int)ceilf(225 * scale);
     SDL_Surface *sheet = SDL_CreateRGBSurfaceWithFormat(0, width, height * 6, 32, SDL_PIXELFORMAT_RGBA32);
     assert(sheet);
     snprintf(path, sizeof path, "%s/ajustes.txt", dir); settings = fopen(path, "w"); assert(settings);
     fprintf(settings, "performanceAutoVersaoLocal 1\nidioma %d\nidiomaAutoLocal 0\nselected_theme 1\nfonteInterface 3\nvidroLocal %d\nfocoAcentoLocal %d\nescalaTextoLocal %d\n",
-            langs[l], !g, !c, s == 0 ? 0 : s == 1 ? 2 : 5);
+            langs[l], !g, 0, s == 0 ? 0 : s == 1 ? 2 : 5);
     fclose(settings); ajustes_dir(dir); ajustes_dir(dir);
     gfx_escala_ui_definir(1); gfx_escala_txt_definir(scale);
-    check(ajustes_foco_acento() == (g && c), "existing glass gate", scales[s], g, c, l, -1);
+    check(ajustes_foco_acento() == c, "old tinted focus key is ignored", scales[s], g, c, l, -1);
     for (t = 0; t < 6; t++) {
       float previous = gfx_escala_entrar();
-      float rowY = SP_ABAS_Y, kickY = SP_KICK_Y;
-      TxtLinha mini = txt_linha(TXT_MINI, i18n("Ligue ou desligue as abas e mude a ordem."), 243, 242, 239, 255);
       int x0 = (int)roundf(SP_X * scale), y0 = (int)roundf(SP_Y * scale), y;
       gfx_escala_sair(previous);
       aba = t == 5 ? SP_ABA_SOCIAL : t; editando = t == 5; foco = 0;
-      editLapis = 0; pilIni = 0; nAg = 0; nSocial = nAtv = 0;
-      check(kickY + mini.h + 12 <= rowY + .01f, "kicker bottom + 12 <= tabs top", scales[s], g, c, l, t);
+      editLapis = 0; nAg = 0; nSocial = nAtv = 0;
       for (k = 0; k < 2; k++) { frame(); SDL_Delay(2); }
-      if (t != 5) {
-        /* Sample inside the moving selection, clear of its icon/count and rim. */
+      /* D1-01/D1-13: summary line on top, then title and tab strip share one 56 px row. */
+      check(!spComKicker || SP_KICK_Y + 24.0f <= SP_CAB_Y, "summary above the title row", scales[s], g, c, l, t);
+      check(SP_ABAS_Y >= SP_CAB_Y && SP_ABAS_Y + 50.0f <= SP_CAB_Y + SP_CAB_H && SP_TIT_Y >= SP_CAB_Y,
+            "tabs share the title row", scales[s], g, c, l, t);
+      /* Friends leaves the strip without an account (abaNaFaixa): no pill to sample. */
+      if (t != 5 && abaNaFaixa(aba)) {
+        /* Sample inside the lit tab, clear of its icon/count and rim. */
         previous = gfx_escala_entrar();
-        int px = (int)roundf((pilX + pilW / 2) * scale);
+        float tabX = SP_X + SP_W - 32.0f - abasLarguraD1() + D1_PAD, tabW = 0;
+        for (int pos = 0, count; pos < SP_ABA_N; pos++) {
+          if (!abaNaFaixa(abaOrdem[pos])) continue;
+          tabW = abaLarguraItem(abaOrdem[pos], abaAcesa(abaOrdem[pos]), &count);
+          if (abaOrdem[pos] == aba) break;
+          tabX += tabW + D1_GAP;
+        }
+        int px = (int)roundf((tabX + tabW / 2) * scale);
         int py = (int)roundf((SP_ABAS_Y + SP_SEG_PAD + 6) * scale);
         gfx_escala_sair(previous);
         const unsigned char *p = pixels + ((1079 - py) * 1920 + px) * 4;
-        check(!g || !c || p[0] > p[1] + 10, "selected pill accent tint", scales[s], g, c, l, t);
+        /* $glass-seg-on: the open tab is a neutral step lighter, never the accent. */
+        check(abs(p[0] - p[1]) <= 12 && p[0] > 34, "selected pill is neutral", scales[s], g, c, l, t);
       }
       for (y = 0; y < height; y++)
         memcpy((char *)sheet->pixels + (t * height + y) * sheet->pitch,

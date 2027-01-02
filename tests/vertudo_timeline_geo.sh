@@ -11,10 +11,10 @@ python3 -I - <<'PY'
 import re
 from pathlib import Path
 src = Path('src/vertudo.c').read_text() + Path('src/layout.h').read_text()
-defs = dict(re.findall(r'^#define (VT_\w+|NV_ILHA_MARGEM_D)\s+([^\n/]+?)\s*(?://.*)?$', src, re.M))
+defs = dict(re.findall(r'^#define (VT_\w+|NV_ILHA_MARGEM_D|NV_CHROME_EDGE)\s+([^\n/]+?)\s*(?://.*)?$', src, re.M))
 def val(n):
     e = defs[n]
-    e = re.sub(r'\b(VT_\w+|NV_ILHA_MARGEM_D)\b', lambda m: '(%r)' % val(m.group(1)), e)
+    e = re.sub(r'\b(VT_\w+|NV_ILHA_MARGEM_D|NV_CHROME_EDGE)\b', lambda m: '(%r)' % val(m.group(1)), e)
     e = e.replace('NV_TELA_W', '1920.0').replace('NV_TELA_H', '1080.0')
     return float(eval(re.sub(r'(\d)f\b', r'\1', e)))
 ok = True
@@ -33,14 +33,17 @@ if 'botaoEstiloAbas' in src:
 # Cover Flow (dono, 14/10: "antes tava lindo"): os vizinhos ficam ATRAS do foco,
 # encostando nele (pilha com profundidade), nao numa fileira com vaos.
 import subprocess, tempfile, os
-m = re.search(r'(#define VT_FLX_W.*?\nstatic GfxRect fluxoRect\(.*?\n\})', src, re.S)
+m = re.search(r'(static float fluxoPos = -1.0f;.*?.*?\nstatic GfxRect fluxoRect\(.*?\n\})', src, re.S)
 c = '''#include <math.h>
 #include <stdio.h>
 typedef struct { float x, y, w, h; } GfxRect;
 #define NV_TELA_W 1920.0f
+#define NV_TELA_H 1080.0f
 #define VT_TOPO 244.0f
 static int vtTelefone(void) { return 0; }
 static float vtFim(void) { return NV_TELA_W - 48.0f; }
+static float vtInicio(void) { return 120.0f; }
+static float gfx_escala_txt(void) { return 1.0f; }
 ''' + m.group(1) + '''
 int main(void) {
   fluxoPos = 2.0f;

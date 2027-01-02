@@ -23,10 +23,44 @@ static char *ler(const char *dir, const char *nome) {
   return b;
 }
 
+static void testar_poster(const char *dir) {
+  const char *addon = "https://addon.example/original.jpg";
+  const char *lista = "{\"poster_path\":\"/raiz.jpg\",\"posters\":["
+    "{\"iso_639_1\":\"en\",\"file_path\":\"/en.jpg\"},"
+    "{\"iso_639_1\":null,\"file_path\":\"/neutro.jpg\"},"
+    "{\"iso_639_1\":\"pt\",\"file_path\":\"/../fora.jpg\"},"
+    "{\"iso_639_1\":\"pt\",\"file_path\":\"/br.jpg\"},"
+    "{\"iso_639_1\":\"pt\",\"file_path\":\"/outro.jpg\"}]}";
+  char url[256] = "intacto";
+  char *filme = ler(dir, "tmdb_movie_278_images.json");
+  OK(af_tmdb_poster(lista, "pt-BR", 0, addon, url, sizeof url) == addon,
+     "poster: desligado preserva o addon mesmo com arte pt");
+  OK(af_tmdb_poster(lista, "fr", 1, addon, url, sizeof url) == addon,
+     "poster: sem fr, nem raiz, ingles ou neutro substituem o addon");
+  OK(af_tmdb_poster("{\"posters\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/br.jpg\"}",
+                    "pt", 1, addon, url, sizeof url) == addon,
+     "poster: lista truncada preserva o addon");
+  OK(af_tmdb_poster(lista, "", 1, addon, url, sizeof url) == addon &&
+     af_tmdb_poster(NULL, "pt", 1, addon, url, sizeof url) == addon &&
+     af_tmdb_poster(lista, "pt", 1, addon, url, 4) == addon && !strcmp(url, "intacto"),
+     "poster: sem idioma, resposta ou espaco, preserva addon e buffer");
+  OK(af_tmdb_poster(lista, "pt-BR", 1, addon, url, sizeof url) == url &&
+     !strcmp(url, "https://image.tmdb.org/t/p/w342/br.jpg"),
+     "poster: primeiro pt valido em /images para pt-BR");
+  OK(af_tmdb_poster(filme, "pt", 1, addon, url, sizeof url) == addon,
+     "poster: filme com cartaz so em ingles preserva addon em pt");
+  OK(af_tmdb_poster(filme, "en", 1, addon, url, sizeof url) == url &&
+     !strcmp(url, "https://image.tmdb.org/t/p/w342/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg"),
+     "poster: cartaz en em images.posters da resposta de filme");
+  free(filme);
+}
+
 int main(int argc, char **argv) {
   const char *dir = argc > 1 ? argv[1] : "tests/fixtures/arte";
   char padrao[160], outro[160], u[600];
   char *j;
+
+  testar_poster(dir);
 
   // TMDB filme (append_to_response=images): padrao da raiz, outro = o sem
   // texto de maior nota que nao e o padrao; o com texto (en) nunca ganha.

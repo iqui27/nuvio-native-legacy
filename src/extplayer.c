@@ -32,6 +32,7 @@ int extplayer_escolher(int anime, int modoFilme, const char *pkgFilme,
 #include "android.h"
 #include "idioma.h"
 #include "ilha.h"
+#include "layout.h"
 #include "player.h"
 #include "video.h"
 #include <SDL2/SDL.h>
@@ -77,16 +78,20 @@ static char pendUrl[2048], pendTitulo[160];
 static void (*pendInterno)(const char *);
 static void (*pendSair)(void);
 
-static void abrirExterno(const char *url, const char *titulo, const char *pkg,
-                         void (*interno)(const char *), void (*sair)(void)) {
+static int abrirExterno(const char *url, const char *titulo, const char *pkg,
+                        void (*interno)(const char *), void (*sair)(void)) {
   if (android_abrir_externo(nv_media_url(url), titulo, pkg)) {
     printf("[extplayer] aberto no player externo\n");
-    sair();   // sem sincronia: o item fica como iniciado
-    return;
+    if (sair) sair();   // sem sincronia: o item fica como iniciado
+    return 1;
   }
   printf("[extplayer] nenhum app abriu; player interno\n");
-  player_toast(i18n("Player externo indisponível; usando o interno"), 3500u);
-  interno(url);
+  if (interno) {
+    player_toast_ex(i18n("Player externo indisponível; usando o interno"), 3500u, "aj_monitor-play", PLR_TOM_LIMITE);
+    interno(url);
+    return 1;
+  }
+  return 0;
 }
 
 int extplayer_tentar(const char *url, const char *titulo, int anime,
@@ -101,7 +106,7 @@ int extplayer_tentar(const char *url, const char *titulo, int anime,
                          extplayer_app_instalado, &pkg, &recuou);
   if (recuou) printf("[extplayer] app salvo nao esta instalado; perguntando\n");
   d = extplayer_decidir(d, video_cabecalhos(), &avisar);
-  if (avisar) player_toast(i18n("Player externo indisponível; usando o interno"), 3500u);
+  if (avisar) player_toast_ex(i18n("Player externo indisponível; usando o interno"), 3500u, "aj_monitor-play", PLR_TOM_LIMITE);
   if (d == EXTPLAYER_INTERNO) return 0;
   if (d == EXTPLAYER_EXTERNO) { abrirExterno(url, titulo, pkg ? pkg : "", interno, sair); return 1; }
   {
@@ -114,18 +119,44 @@ int extplayer_tentar(const char *url, const char *titulo, int anime,
     snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Player"));
     snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Onde reproduzir?"));
     snprintf(m.icone, sizeof m.icone, "aj_circle-play");
+    m.cabecalho = 1;
     m.tipo = ILHA_ACENTO;
     m.nBotoes = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Interno"));
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Externo"));
+    if (layout_tv_ativo()) {   // I01 (a0z1Rl)
+      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Player do Nuvio"));
+      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Outro app"));
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_circle-play");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_monitor-play");
+      if (pendTitulo[0])
+        snprintf(m.texto, sizeof m.texto, i18n("%s abre no player do Nuvio ou em outro app desta TV."), pendTitulo);
+    }
     memset(&e, 0, sizeof e);
-    e.chave = CHAVE_PERGUNTA; e.tipo = ILHA_ACENTO; e.icone = "aj_circle-play";
+    e.chave = CHAVE_PERGUNTA; e.tipo = ILHA_ACENTO; e.icone = "aj_monitor-play";
     e.texto = i18n("Onde reproduzir?"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
     ilha_avisar_ex(&e);
     perguntaAberta = 1;
     perguntaDesde = SDL_GetTicks();
     return 1;
   }
+}
+
+int extplayer_forcar(const char *url, const char *titulo, const char *cabs,
+                     void (*interno)(const char *), void (*sair)(void)) {
+  int avisar;
+  if (!url || !url[0]) return 0;
+  if (perguntaAberta) return 1;   // modal aberto: o segundo pedido espera a resposta
+  extplayer_atualizar_apps();
+  if (extplayer_decidir(EXTPLAYER_EXTERNO, cabs, &avisar) == EXTPLAYER_INTERNO) {
+    if (interno) {
+      if (avisar) player_toast_ex(i18n("Player externo indisponível; usando o interno"), 3500u, "aj_monitor-play", PLR_TOM_LIMITE);
+      interno(url);
+      return 1;
+    }
+    return 0;
+  }
+  return abrirExterno(url, titulo, "", interno, sair);
 }
 
 static void concluir(int externo) {

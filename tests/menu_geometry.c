@@ -4,17 +4,18 @@
 #include <stdio.h>
 
 static int layoutTeste = HOME_LAYOUT_MODERNA;
-float gfx_tex_aspect_atual;
-float gfx_card_forcar_cover_atual;
 int ajustes_home_layout(void) { return layoutTeste; }
 int ajustes_menu_explorar(void) { return 1; }
 int ajustes_menu_guia(void) { return 1; }
+int ajustes_menu_esportes(void) { return 1; }
 int ajustes_menu_agenda(void) { return 1; }
 int ajustes_menu_perfil(void) { return 1; }
 int ajustes_rail_recolhida(void) { return 0; }
 int ajustes_menu_topo(void) { return 0; }
+int layout_modo_mobile(void) { return 0; }
 static float escalaTeste = 1.0f;
-float gfx_escala_ui(void) { return escalaTeste; }
+float gfx_escala_ui_base(void) { return escalaTeste; }
+float gfx_escala_txt(void) { return 1.0f; }
 static float relogioW;
 float ilha_relogio_largura(void) { return relogioW; }
 

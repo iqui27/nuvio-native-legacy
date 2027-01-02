@@ -1,0 +1,3 @@
+$ bash tests/faixas_audioext_tv.sh
+tests/faixas_audioext_tv.sh: line 19: cc: command not found
+exit=127

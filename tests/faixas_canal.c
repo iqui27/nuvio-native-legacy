@@ -4,6 +4,7 @@
 // channel never asks for subtitles again (tocarCanal in app.c), so the
 // Subtitles sheet of a live channel listed the previous movie's OpenSubtitles
 // results. On a live channel only the stream's own tracks count.
+void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
 #include <assert.h>
 static Legenda filme[3];
@@ -12,6 +13,16 @@ static VideoFaixa emb[2];
 static const char *canal = "";
 int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
+int ajustes_audio_externo(void) { return 0; }
+int audioext_tem_marca(void) { return 0; }
+void ialegtrad_stats(IaLegTradStats *s) { *s = (IaLegTradStats){0}; }
+int ialegtrad_disponibilidade(void) { assert(!canal[0]); return IALEGTRAD_DISPONIVEL; }
+int audioext_tocando(void) { return 0; }
+const char *audioext_url(void) { return ""; }
+int audioext_carregando(void) { return 0; }
+void ajustes_modo_noite_definir(int n) { (void)n; }
+int video_legenda_atual(void) { return -1; }
+void legendasui_id_addon(const Legenda *l, char out[24]) { (void)l; out[0] = 0; }
 int mkvass_estado(void) { return 0; }
 int video_n_audio(void) { return 1; }
 int mkvass_varredura(void) { return 0; }
@@ -25,6 +36,15 @@ void player_leg_estilo_mudou(void) {}
 void player_leg_estilo_tocou(int m) { (void)m; }
 int assrender_ativo(void) { return 0; }
 int assrender_texto_simples(void) { return 0; }
+// The second-subtitle and option rows of the sheet (not exercised here).
+int ajustes_leg2_op(int campo) { (void)campo; return 0; }
+int ajustes_op_indice(int op) { (void)op; return 0; }
+int ajustes_op_definir(int op, int v) { (void)op; (void)v; return 0; }
+int ajustes_op_n(int op) { (void)op; return 1; }
+int legenda2_traduzida(void) { return 0; }
+Leg2Estado legenda2_estado(void) { return (Leg2Estado)0; }
+int legenda2_offset_manual(void) { return 0; }
+void legenda2_definir_offset_manual(int ms) { (void)ms; }
 int main(void) {
   // #439: every 10% step is selectable up to 300%, no wrap (the slider clamps).
   estilo.tamanho = 250;
@@ -44,7 +64,9 @@ int main(void) {
   nEmb = 1;
   assert(nLegendas() == 4 && nLinhas(1) == 5);
   // A live channel: the movie list left in memory must not show up.
+  assert(trResumo());
   canal = "xtream:1:42";
+  assert(!trResumo());  // nenhum pedido nem atalho de traducao em transmissao ao vivo
   nEmb = 0;
   assert(nLegendas() == 0 && nLinhas(1) == 1);   // only "Nenhuma"
   nEmb = 2;                                       // closed captions of the stream

@@ -175,7 +175,46 @@ static void metahubQualidade(void) {
   puts("ok  Metahub: alta nativa usa a mesma foto grande; card, navegador e reservas preservados");
 }
 
+// artereserva.c, fake: the picture from the episode's own list.
+static const char *daLista;
+static int fotoLista(const char *imdb, int temp, int ep, char *foto, size_t tam) {
+  if (!daLista || strcmp(imdb, "tt0213338:1:16") || temp != 1 || ep != 16) return 0;
+  snprintf(foto, tam, "%s", daLista);
+  return 1;
+}
+static int listaFalhou(const char *u) { return daLista && !strcmp(u, daLista); }
+
+// Idioma dos metadados (descoberta.c): "" nos casos de sempre.
+static const char *idiomaDuble = "";
+const char *desc_tmdb_idioma(void) { return idiomaDuble; }
+
+// A URL virtual e a chave do disco e da memoria: sem o idioma nela, trocar o
+// idioma continuava mostrando o logo e o fundo do idioma anterior.
+static void idiomaNaChave(void) {
+#define V "https://nuvio.invalid/arte/"
+  CatItem c = item("", "", "tt0111161");
+  snprintf(c.tipo, sizeof c.tipo, "movie");
+  idiomaDuble = "en-US";   // ingles: a url de sempre
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB), V "tmdb/w1280/tt0111161"));
+  assert(!strcmp(artehero_logo_sessao(&c), V "tmdblogo/w1280/tt0111161"));
+  idiomaDuble = "pt-BR";
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB), V "tmdb/w1280/tt0111161/pt"));
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB_OUTRO), V "tmdbalt/w1280/tt0111161/pt"));
+  artehero_logo_sessao_iniciar(&c);
+  assert(!strcmp(artehero_logo_sessao(&c), V "tmdblogo/w1280/tt0111161/pt"));
+  c.tmdb = 278;
+  idiomaDuble = "ja-JP";   // troca com o mesmo titulo em sessao
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB), V "tmdb/w1280/tt0111161/m278/ja"));
+  artehero_logo_sessao_iniciar(&c);
+  assert(!strcmp(artehero_logo_sessao(&c), V "tmdblogo/w1280/tt0111161/m278/ja"));
+  idiomaDuble = "";
+#undef V
+  puts("ok  idioma na chave da arte virtual do TMDB; ingles sem sufixo");
+}
+
 int main(void) {
+  idiomaNaChave();
+  artehero_definir_foto(fotoLista);
   metahubQualidade();
   // Escolhas Apple antigas precisam sair da chave do arquivo antigo em disco.
   { CatItem c = item("", "", "tt7");
@@ -467,6 +506,30 @@ int main(void) {
     assert(!strcmp(artehero_url(&c),
                    "https://images.metahub.space/background/medium/tt26545992/img")); }
   puts("ok  fundo por id tambem corta o :S:E");
+
+  // THE LIST'S OWN PICTURE FIRST, metahub's when it fails or there is none.
+  { CatItem c = item("", "", "tt0213338:1:16");
+    const char *metahub = "https://episodes.metahub.space/tt0213338/1/16/w1280.jpg";
+    c.temporada = 1; c.episodio = 16;
+    assert(!strcmp(artehero_url_episodio(&c), metahub));
+    daLista = "https://a.example/16.jpg";
+    for (int q = 0; q < 3; q++) { artehero_qualidade(q); assert(!strcmp(artehero_url_episodio(&c), daLista)); }
+    // TMDB's follows the low level, as metahub's does.
+    daLista = "https://image.tmdb.org/t/p/w1280/a16.jpg";
+    for (int q = 0; q < 3; q++) {
+      artehero_qualidade(q);
+      assert(!strcmp(artehero_url_episodio(&c), q ? daLista : "https://image.tmdb.org/t/p/w780/a16.jpg"));
+    }
+    daLista = "https://a.example/16.jpg";
+    artehero_qualidade(1);
+    c.episodio = 17;
+    assert(strstr(artehero_url_episodio(&c), "metahub.space/tt0213338/1/17/"));
+    c.episodio = 16;
+    artehero_definir_falhou(listaFalhou);
+    assert(!strcmp(artehero_url_episodio(&c), metahub));
+    artehero_definir_falhou(NULL);
+    daLista = NULL; }
+  puts("ok  still: the list's own picture before metahub's");
 
   // Filme (sem episodio) e serie sem id do IMDb nao montam url de still.
   { CatItem c = item("https://b/back.jpg", "", "tt0111161");

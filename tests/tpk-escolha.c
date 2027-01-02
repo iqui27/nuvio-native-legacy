@@ -26,7 +26,9 @@ int debrid_tb_link(int usenet, int item, int file, char *dst, unsigned n) {
   return 0;
 }
 const char *i18n(const char *s) { return s; }
+#include "tpk_ling_stub.h"
 const char *ling_nome(const char *c) { return c; }
+const char *ling_do_player_tizen(const char *c) { return (c && !strcmp(c, "der")) ? "de" : c; }   // #1289, igual a linguas.c
 int ling_casa(const char *c, const char *p) { (void)c; (void)p; return 0; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio2(void) { return ""; }
@@ -103,6 +105,15 @@ int main(void) {
   video_tocar("http://x/filme.mkv");
   nv_tpk_video_evento(6, 1920, 1080);
   nv_tpk_video_evento(1, 100000, 0);
+  Uint64 stamp, before = SDL_GetTicks64();
+  fakePosMs = 12500;
+  ok("native sample reads host position", video_pos_amostra(&stamp) == 12.5 && stamp >= before);
+  fakePosMs = 0;
+  video_velocidade(150); video_taxa_sync(950); video_bombear();
+  ok("sync multiplies without replacing personal speed", ultVel == 143 && video_velocidade_atual() == 150);
+  video_taxa_sync(1000); video_bombear();
+  ok("clearing sync restores personal speed", ultVel == 150);
+  video_velocidade(100); video_bombear(); nVels = 0;
   // 1 audio (ko) and 2 subtitles (ru, en); the file opens on its own default.
   nv_tpk_video_faixa(0, 0, "ko");
   nv_tpk_video_faixa(1, 0, "ru");
@@ -176,7 +187,7 @@ int main(void) {
   }
 
   // --- 1c. a seek that never confirms must not withhold the subtitle ----------
-  // The host sends no EV_BUSCOU when the seek fails, so the hold needs a ceiling.
+  // The host sends neither EV_BUSCOU nor EV_BUSCA_FALHOU, so the hold needs a ceiling.
   {
     int escritas;
     video_tocar("http://x/seek-preso.mkv"); nv_tpk_video_evento(1,100000,0);
@@ -184,8 +195,6 @@ int main(void) {
     video_escolher_legenda(1);
     nv_tpk_video_evento(2,0,0); fakePosMs = 300; video_bombear();
     video_buscar(49.0); escritas = nLegs;
-    // The host answers the failure and never confirms the seek.
-    nv_tpk_video_evento(12, 49000, 0);
     SDL_Delay(2600); video_bombear();
     ok("an unconfirmed seek still holds at first", nLegs == escritas);
     // Our own ceiling is 10 s, so the choice must go out after it.
@@ -250,6 +259,7 @@ int main(void) {
   // track to the app overlay. It used to be a constant 2 ("not MKV") here.
   video_definir_reconexao(1);
   video_definir_mp4(0);
+  video_definir_reconexao(1);
   video_tocar("http://x/sonda.mkv");
   ok("probe pending on a fresh MKV source", video_mkv_sondado() == 0);
   video_definir_mp4(1);

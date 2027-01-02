@@ -13,13 +13,16 @@ using NuvioTpk;
 using Tizen.Multimedia;
 class Test {
     static readonly Queue<Action> queue = new Queue<Action>();
-    static int failures, presos, alvoPreso, completed;
+    static int failures, presos, alvoPreso, completed, prepareErrors;
     static Video video;
     static readonly List<int> erros = new List<int>();
     static int Erros { get { lock (erros) return erros.Count; } }
     static void Check(bool ok, string what) { Console.WriteLine((ok ? "ok: " : "FAIL: ") + what); if (!ok) failures++; }
+    // #783: o metodo nao existe na base; a chamada via reflexao entao nunca
+    // emite EV_PRESO e as afirmacoes de retomada falham (red comportamental).
+    static void Retomar() => typeof(Video).GetMethod("RetomarDoSistema", BindingFlags.Instance|BindingFlags.Public)?.Invoke(video, null);
     static void Entry(string field, params object[] args) => ((Delegate)typeof(Video).GetField(field, BindingFlags.Instance|BindingFlags.NonPublic).GetValue(video)).DynamicInvoke(args);
-    static object EntryPos() => ((Delegate)typeof(Video).GetField("fPos", BindingFlags.Instance|BindingFlags.NonPublic).GetValue(video)).DynamicInvoke();
+    static object EntryPos(string field = "fPos") => ((Delegate)typeof(Video).GetField(field, BindingFlags.Instance|BindingFlags.NonPublic).GetValue(video)).DynamicInvoke();
     static void Pump() { for (;;) { Action a; lock (queue) { if (queue.Count == 0) return; a = queue.Dequeue(); } a(); } }
     static void Wait(Func<bool> ready) { var sw = Stopwatch.StartNew(); while (!ready() && sw.ElapsedMilliseconds < 3000) { Pump(); Thread.Sleep(1); } Check(ready(), "host respondeu a tempo"); }
     static void Setup() {
@@ -30,14 +33,34 @@ class Test {
     }
     static void Open() {
         var p = Marshal.StringToHGlobalAnsi("https://test/movie");
-        try { Entry("fAbrir", p, IntPtr.Zero); } finally { Marshal.FreeHGlobal(p); }
+        try { Entry("fAbrir", p, IntPtr.Zero, (uint)1); } finally { Marshal.FreeHGlobal(p); }
     }
     static void OpenTocado() { Open(); Wait(() => Player.All.Count > 0 && Player.All[Player.All.Count - 1].Starts == 1); }
     static int Main() {
-        NvVid.Registrar = (a,b,c,d,e,f,g) => {}; NvVid.RegistrarFaixas = a => {}; NvVid.RegistrarAspecto = a => {};
+        NvVid.Registrar = (a,b,c,d,e,f,g) => {}; NvVid.RegistrarFaixas = a => {}; NvVid.RegistrarAspecto = a => {}; NvVid.RegistrarPosLida = _ => {};
+        NvVid.RegistrarBuscaGeracao = _ => {};
+        NvVid.RegistrarGeracao = a => {}; NvVid.ErroGeracao = (g,c,p) => { if (p == 1 && g == 1) Interlocked.Increment(ref prepareErrors); lock (erros) erros.Add(c); };
         NvVid.Evento = (t,a,b) => { if (t == 4) Interlocked.Increment(ref completed); if (t == 5) lock (erros) erros.Add(a); if (t == 9) { alvoPreso = a; Interlocked.Increment(ref presos); } };
         NvVid.LogNativo = Console.WriteLine;
         NvVid.Faixa = (a,b,c) => {}; NvVid.FaixasFim = (a,b) => {};
+
+        Setup(); Player.Defer = true; Open();
+        Wait(() => Player.All.Count > 0 && Player.All[0].State == PlayerState.Preparing);
+        Player.All[0].Erro();
+        Wait(() => prepareErrors == 1);
+        Check(Erros == 1 && !Player.All[0].Prepared.Task.IsCompleted, "prepare callback reports immediately while task is pending");
+        Player.All[0].Prepared.SetException(new Exception("prepare failed"));
+        Thread.Sleep(100); Pump();
+        Check(Erros == 1 && prepareErrors == 1, "prepare exception does not duplicate callback");
+        Entry("fParar"); Wait(() => Player.All[0].Disposed);
+        Setup(); Player.Defer = true; Open();
+        Wait(() => Player.All.Count > 0 && Player.All[0].State == PlayerState.Preparing);
+        var racing = Player.All[0];
+        Task.WaitAll(Task.Run(() => racing.Erro()), Task.Run(() => racing.Prepared.SetException(new Exception("prepare failed"))));
+        Wait(() => Erros == 1);
+        Thread.Sleep(100); Pump();
+        Check(Erros == 1, "concurrent callback and exception emit one error");
+        Entry("fParar"); Wait(() => racing.Disposed);
 
         // #302: a segment notification is not EOS while the native pipeline plays.
         Setup(); OpenTocado(); var live = Player.All[0]; int ends = completed;
@@ -134,7 +157,10 @@ class Test {
         Check(alvoPreso == 1200000 && (int)EntryPos() == 0 && old.State == PlayerState.Playing,
               "seek tocando preso conserva alvo sem inventar progresso");
         Entry("fParar"); Open(); Wait(() => Player.All.Count == 2 && Player.All[1].Starts == 1);
-        Entry("fBuscar", alvoPreso); Wait(() => (int)EntryPos() == 1200000);
+        Player.All[1].PositionMs = 1199680; // Quadro-chave real, antes do alvo solicitado.
+        Entry("fBuscar", alvoPreso); Wait(() => (int)EntryPos("fPosLida") == 1199680);
+        Check(Player.All[1].SeekTarget == alvoPreso && (int)EntryPos() == 1199680,
+              "nova sessao recebe o alvo e publica a posicao confirmada pelo player");
         Check(old.Disposed && Player.Overlap == 0, "seek tocando recupera no alvo numa sessao nova");
         old.SeekPending.SetResult(true);
         Entry("fParar"); Wait(() => Player.All[1].Disposed);
@@ -183,9 +209,59 @@ class Test {
         // P2: seek pausado concluido publica o alvo no relogio.
         Setup(); OpenTocado(); old = Player.All[0];
         Entry("fPausar", 1); Wait(() => old.State == PlayerState.Paused);
-        Entry("fBuscar", 1200000); Wait(() => (int)EntryPos() == 1200000);
-        Check((int)EntryPos() == 1200000 && old.State == PlayerState.Paused && old.PositionCalls == 0, "seek pausado atualiza relogio sem consultar o player");
+        // A pausa mede uma vez de imediato e outra após a estabilização.
+        Wait(() => old.PositionCalls >= 2 && (int)EntryPos("fPosLida") == 1234);
+        int antesDaBusca = old.PositionCalls;
+        old.PositionMs = 1199920;
+        Entry("fBuscar", 1200000); Wait(() => (int)EntryPos("fPosLida") == 1199920);
+        Check(old.SeekTarget == 1200000 && (int)EntryPos() == 1199920 &&
+              old.State == PlayerState.Paused && old.PositionCalls == antesDaBusca + 1,
+              "seek pausado confirma o quadro do player sem reiniciar a reproducao");
         Entry("fParar"); Wait(() => old.Disposed);
+
+        // #783: Home para a sessao de proposito; a retomada da plataforma pede
+        // UMA EV_PRESO com o ultimo relogio, em vez dos 15 s do watchdog.
+        Setup(); OpenTocado(); old = Player.All[0];
+        video.Tique(); Wait(() => (int)EntryPos() == 1234);
+        antes = presos;
+        video.PausarPeloSistema(); Wait(() => old.Disposed);
+        Check(presos == antes && Player.All.Count == 1, "segundo plano nao reabre nem avisa o C");
+        Retomar();
+        Check(presos == antes + 1 && alvoPreso == 1234 && Player.All.Count == 1,
+              "Home->retomada avisa uma vez com o ultimo relogio sem reabrir no host");
+        Retomar();
+        Check(presos == antes + 1, "segunda retomada nao duplica o aviso");
+        // Pausa manual + Home + retomada: avisa; o C reabre pausado (reconPausa).
+        Setup(); OpenTocado(); old = Player.All[0];
+        Entry("fPausar", 1); Wait(() => old.State == PlayerState.Paused);
+        video.PausarPeloSistema(); Wait(() => old.Disposed);
+        antes = presos; Retomar();
+        Check(presos == antes + 1, "pausado pelo usuario + Home: retomada avisa (C reabre pausado)");
+        // Sem sessao aberta (partida fria / OnResume sintetica): nada.
+        Setup();
+        antes = presos; video.PausarPeloSistema(); Retomar();
+        Check(presos == antes && Player.All.Count == 0, "sem sessao a retomada e no-op");
+        // Encerrada antes da Home: a retomada nao ressuscita.
+        Setup(); OpenTocado(); old = Player.All[0]; int fim0 = completed;
+        old.Complete(true); Wait(() => completed == fim0 + 1);
+        video.PausarPeloSistema(); Wait(() => old.Disposed);
+        antes = presos; Retomar();
+        Check(presos == antes && Player.All.Count == 1, "sessao encerrada antes da Home nao retoma");
+        // Parada do app antes da Home: idem.
+        Setup(); OpenTocado(); old = Player.All[0];
+        Entry("fParar"); Wait(() => old.Disposed);
+        video.PausarPeloSistema();
+        antes = presos; Retomar();
+        Check(presos == antes && Player.All.Count == 1, "sessao parada pelo app nao retoma");
+        // Fonte nova entre Home e retomada: a sessao dela vale, a velha morreu.
+        Setup(); OpenTocado(); old = Player.All[0];
+        video.PausarPeloSistema(); Wait(() => old.Disposed);
+        antes = presos;
+        Open(); Wait(() => Player.All.Count == 2 && Player.All[1].Starts == 1);
+        Retomar();
+        Check(presos == antes && Player.All.Count == 2 && Player.All[1].State == PlayerState.Playing,
+              "fonte nova entre Home e retomada nao herda aviso da sessao velha");
+        Entry("fParar"); Wait(() => Player.All[1].Disposed);
         return failures == 0 ? 0 : 1;
     }
 }
@@ -196,8 +272,8 @@ namespace Tizen.Multimedia {
     public class Display {}
     public class MediaUriSource { public MediaUriSource(string s) {} }
     public class Info { public int Selected {get;set;} public int GetCount()=>1; public string GetLanguageCode(int i)=>"eng"; }
-    public class Props { public int Channels=2, SampleRate=48000; public Props Size=>this; public int Width=1920, Height=1080; }
-    public class Stream { public int GetDuration()=>60000; public Props GetVideoProperties()=>new Props(); public Props GetAudioProperties()=>new Props(); }
+    public class Props { public int Channels=2, SampleRate=48000, Fps=24, BitRate=4200000; public Props Size=>this; public int Width=1920, Height=1080; }
+    public class Stream { public string GetVideoCodec()=>"H264"; public string GetAudioCodec()=>"AAC"; public int GetDuration()=>60000; public Props GetVideoProperties()=>new Props(); public Props GetAudioProperties()=>new Props(); }
     public class Settings { public PlayerDisplayMode Mode {get;set;} public void SetRoi(Rectangle r) {} }
     public class Event : EventArgs { public int Error,Percent,Duration; public string Reason,Text; }
     public class Player {
@@ -221,11 +297,12 @@ namespace Tizen.Multimedia {
         public void Start() { Starts++; State=PlayerState.Playing; } public void Stop() { StopCalls++; StopEntered.Set(); if(BlockStop) StopRelease.Wait(); if(FailStop) throw new InvalidOperationException("stop InvalidOperation"); State=PlayerState.Ready; }
         public void Pause() { if(FailPause) throw new InvalidOperationException("pause InvalidOperation"); State=PlayerState.Paused; } public void Unprepare() { UnprepareCalls++; if(State != PlayerState.Ready && State != PlayerState.Playing && State != PlayerState.Paused) throw new InvalidOperationException("unprepare em " + State); if(FailUnprepare) throw new InvalidOperationException("unprepare InvalidOperation"); State=PlayerState.Idle; }
         public void Dispose() { DisposeCalls++; DisposeEntered.Set(); if(BlockDispose) DisposeRelease.Wait(); if(FailDispose) throw new Exception("dispose recusado"); if(FailDisposeTimes>0) { FailDisposeTimes--; throw new InvalidOperationException("dispose InvalidOperation"); } Disposed=true; }
-        public int PositionDelayMs, PositionCalls;
+        public int PositionDelayMs, PositionCalls, PositionMs = 1234, SeekTarget;
         public ManualResetEventSlim PositionEntered = new ManualResetEventSlim();
-        public int GetPlayPosition() { Interlocked.Increment(ref PositionCalls); PositionEntered.Set(); Thread.Sleep(PositionDelayMs); return 1234; }
+        public int GetPlayPosition() { Interlocked.Increment(ref PositionCalls); PositionEntered.Set(); Thread.Sleep(PositionDelayMs); return PositionMs; }
         public void Complete(bool ended) { if (ended) State = PlayerState.Ready; PlaybackCompleted?.Invoke(this, new Event()); }
+        public void Erro() { ErrorOccurred?.Invoke(this, new Event { Error = -123 }); }
         public void Interromper() { State=PlayerState.Paused; PlaybackInterrupted?.Invoke(this, new Event()); }
-        public Task SetPlayPositionAsync(int ms,bool precise) { SeekCalls++; if(FailSeek) throw new InvalidOperationException("seek InvalidOperation"); return SeekPending?.Task ?? Task.CompletedTask; }
+        public Task SetPlayPositionAsync(int ms,bool precise) { SeekTarget = ms; SeekCalls++; if(FailSeek) throw new InvalidOperationException("seek InvalidOperation"); return SeekPending?.Task ?? Task.CompletedTask; }
     }
 }

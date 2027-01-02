@@ -1,6 +1,8 @@
+#define NV_TEST_FONTE_PROPRIA
 // Posplay + cache + addons reais; transporte controlado, sem rede/video/debrid.
 #define main teste_vod_existente
 #define rede_baixar transporte_fixture
+#define FONTECACHE_VOD_SEM_PEDIR 1
 #include "fontecache_vod.c"
 #undef rede_baixar
 #undef main
@@ -10,6 +12,18 @@
 #include "rede.h"
 #include "idbase.h"
 #include "proximopreparo.h"
+#include "juntos.h"
+
+// TV sem sala ou política de movimento. O transporte do teste já tem
+// bloqueio próprio e não instala um cancelador global.
+int layout_modo_mobile(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
+int juntos_no_player(void) { return 0; }
+int juntos_pode_controlar(void) { return 1; }
+int juntos_ao_proximo(const char *alvo) { (void)alvo; abort(); }
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
+  (void)parar; (void)usuario; return (RedePararEstado){0};
+}
 
 // Intro HTTP is outside this metadata-prefetch fixture.
 int rede_pedir(const RedePedido *pedido, RedeResposta *resposta) {
@@ -17,6 +31,10 @@ int rede_pedir(const RedePedido *pedido, RedeResposta *resposta) {
 }
 void rede_resposta_limpar(RedeResposta *resposta) {
   (void)resposta; abort();
+}
+// No watch-together hold in this fixture: the next episode is never held.
+int travaui_proximo_segura(const char *imdb, int idxCat, int t, int e) {
+  (void)imdb; (void)idxCat; (void)t; (void)e; return 0;
 }
 
 static CatItem titulo;
@@ -29,10 +47,17 @@ char *rede_baixar(const char *url, int timeout) {
   while (atomic_load(&bloquear)) usleep(1000);
   return transporte_fixture(url, timeout);
 }
+// addons.c fetches streams through the measured call; route it via the wrapper.
+char *rede_baixar_medido(const char *url, int seconds, const char *const *headers, RedeMedida *m) {
+  char *r = rede_baixar(url, seconds); (void)headers;
+  *m = (RedeMedida){ .status = r ? 200 : 0 };
+  return r;
+}
 const CatItem *cat_item(int i) { (void)i; return &titulo; }
 int cat_indice_vivo(int i, const char *id) { (void)id; return i; }
 int cat_n_episodios(int i) { (void)i; return 2; }
 const CatEp *cat_episodio(int i, int e) { (void)i; return e >= 0 && e < 2 ? &episodios[e] : NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 2; return episodios; }
 int cat_id_stream(int i, int t, int e, char *dst, unsigned tam) {
   char base[64]; (void)i;
   if (e == 2 && episodios[1].vid[0]) { snprintf(dst, tam, "%s", episodios[1].vid); return 1; }
@@ -44,23 +69,31 @@ void player_episodio_atual(int *t, int *e) { *t = atualT; *e = atualE; }
 int player_velocidade_efetiva(void) { return velocidade; }
 void player_aprender_creditos(void) {}
 int ajustes_fonte_preparar(void) { return preparar; }
-// This fixture exercises metadata prefetch with native video preparation off.
-int ajustes_fonte_precarregar(void) { return 0; }
+// A janela de video usa um controlador simulado. O de metadados e real.
+static int videoLigado, agendados, renovados;
+int ajustes_fonte_precarregar(void) { return videoLigado; }
 int ajustes_fonte_manual(void) { return 0; }
 int proximopreparo_agendar(int c, int t, int e, const char *atual, const char *alvo,
                           const FontecacheEscopo *escopo) {
   (void)c; (void)t; (void)e; (void)atual; (void)alvo; (void)escopo;
-  assert(!"native video preparation is disabled"); return 0;
+  assert(videoLigado && !strcmp(atual, "tt42:1:1") && !strcmp(alvo, "tt42:1:2"));
+  agendados++; return 1;
 }
 void proximopreparo_passo(const char *atual) { (void)atual; }
 static int cancelamentos556;
+static uint64_t baseTeste;
+int perfis_fonte_atual(uint64_t g) { return g >= baseTeste && g <= sessaoCache; }
+int perfis_fonte_travar(uint64_t g) { return perfis_fonte_atual(g); }
+uint64_t perfis_fonte_base(void) { return baseTeste; }
 void proximopreparo_cancelar(void) { cancelamentos556++; }
 int proximopreparo_renovar(const char *atual, const char *alvo) {
   (void)atual; (void)alvo;
-  assert(!"native video preparation is disabled"); return 0;
+  assert(videoLigado && !strcmp(atual, "tt42:1:1") && !strcmp(alvo, "tt42:1:2"));
+  renovados++; return 1;
 }
 int ajustes_proximo_auto(void) { return 1; }
-int ajustes_proximo_contagem(void) { return 5; }
+static int contagem = 5;
+int ajustes_proximo_contagem(void) { return contagem; }
 double video_creditos(void) { return credito; }
 // A regra temporal real e exercitada tambem em tests/posplay.sh.
 int player_janela_proximo(double antecedencia) {
@@ -224,6 +257,31 @@ int main(void) {
   }
   listaAddon();
   const char *caso = getenv("R2_CASO");
+  if (!caso) {
+    videoLigado = 1; credito = 1050;
+    for (velocidade = 50; velocidade <= 200; velocidade *= 2) {
+      iniciar(); agendados = renovados = 0;
+      quadro(credito - 60 * velocidade / 100.0, 1);
+      quadro(credito - 11 * velocidade / 100.0, 1);
+      assert(agendados == 1 && !renovados);
+      quadro(credito - 10 * velocidade / 100.0, 1);
+      quadro(credito - 1, 1);
+      assert(agendados == 1 && renovados == 1);
+    }
+    videoLigado = 0; velocidade = 100;
+    puts("PASS video: renovacao unica antes do cartao, inclusive creditos longos");
+    iniciar(); contagem = 60; antes = pedidos;
+    quadro(1040, 1); esperarFim(); assert(cacheProximo() == 2);
+    atomic_fetch_add(&relogio, 10000); quadro(1050, 1);
+    atomic_fetch_add(&relogio, 49000); quadro(1099, 1); esperarFim();
+    assert(!cacheProximo() && pedidos == antes + 1);
+    atomic_fetch_add(&relogio, 1000); quadro(1100, 1); esperarFim();
+    assert(cacheProximo() == 2 && pedidos == antes + 2);
+    atomic_fetch_add(&relogio, 10000); quadro(1110, 1);
+    assert(posplay_pediu_episodio(NULL, NULL) && cacheProximo() == 2 && pedidos == antes + 2);
+    contagem = 5; credito = 0;
+    puts("PASS metadados: contagem de 60 s renova uma vez a 10 s de Next, longe do fim fisico");
+  }
   if (!caso || !strcmp(caso, "ttl")) testarContagem();
   if (!caso || !strcmp(caso, "extras")) testarExtras();
   if (caso) { addons_encerrar(); free(listaAtiva); return 0; }
@@ -281,6 +339,15 @@ int main(void) {
     if (modo == 4) addons_alternar(0);
   }
   puts("PASS: fechamento, Voltar, Baixo, episodio, addons, perfil e ajuste cancelam resposta tardia");
+  // O token renova com o proximo ja preparado: nada e pedido nem perdido.
+  iniciar(); quadro(1140, 1); esperarFim(); assert(cacheProximo() == 2);
+  antes = pedidos;
+  { int c = cancelamentos556;
+    sessaoCache++; quadro(1141, 1);
+    assert(cancelamentos556 == c && cacheProximo() == 2 && pedidos == antes);
+    baseTeste = ++sessaoCache; quadro(1142, 1);   // outro dono
+    assert(cancelamentos556 == c + 1 && !cacheProximo()); }
+  puts("PASS: token renovado conserva o proximo preparado; outro dono descarta");
 
   iniciar(); quadro(1140, 1); esperarFim(); assert(cacheProximo() == 2);
   quadro(1150, 1); dispensar(SDLK_BACKSPACE); assert(cacheProximo() == 0);

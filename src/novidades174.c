@@ -6,6 +6,7 @@
 #include "gfx.h"
 #include "idioma.h"
 #include "layout.h"
+#include "modal21.h"
 #include "ponteiro.h"
 #include "qr.h"
 #include "tex_cache.h"
@@ -395,9 +396,10 @@ static void selo(float x, float y, float a) {
   GfxRect s = { x + 24.0f, y + 24.0f, (float)l.w + 36.0f, 44.0f };
   float tA = anim_suave(transicao);
   int i;
-  if (naPrevia) gfx_cor(s, 0.5f, LARANJA_R, LARANJA_G, LARANJA_B, a);
-  else gfx_cor(s, 0.5f, AMEIXA_R, AMEIXA_G, AMEIXA_B, 0.72f * a);
-  txt_desenhar_alpha(naPrevia ? lf : l, s.x + 18.0f, s.y + (s.h - (float)l.h) * 0.5f, a * tA);
+  float f = modal21_foco(&naPrevia, 0, naPrevia);
+  if (f < 0.998f) gfx_cor(s, 0.5f, AMEIXA_R, AMEIXA_G, AMEIXA_B, 0.72f * a);
+  if (f > 0.002f) gfx_cor(s, 0.5f, LARANJA_R, LARANJA_G, LARANJA_B, a * f);
+  txt_desenhar_alpha(f > 0.5f ? lf : l, s.x + 18.0f, s.y + (s.h - (float)l.h) * 0.5f, a * tA);
   seloRect = s;
   for (i = 0; i < N174_NC; i++) {
     float tw = 26.0f, gap = 8.0f;
@@ -523,8 +525,8 @@ void novidades174_desenhar(Uint32 agora) {
                      CREME2_I, 255, bD.x - 32.0f - (N174_X + N174_PAD));
       txt_desenhar_alpha(h, N174_X + N174_PAD + 4.0f, yBase - N174_BT_H * 0.5f - (float)h.h * 0.5f,
                          a * 0.9f); }
-    pilula(bD, rotD, NULL, !naPrevia && foco == B_DEPOIS ? 1.0f : 0.0f, 0, a);
-    pilula(bOk, rotOk, "check", !naPrevia && foco == B_OK ? 1.0f : 0.0f, 1, a);
+    pilula(bD, rotD, NULL, modal21_foco(&foco, B_DEPOIS, !naPrevia && foco == B_DEPOIS), 0, a);
+    pilula(bOk, rotOk, "check", modal21_foco(&foco, B_OK, !naPrevia && foco == B_OK), 1, a);
     if (aberto) {
       ponteiro_alvo(bD.x, bD.y, bD.w, bD.h, ponteiroFoco, ponteiroOk, B_DEPOIS, 0);
       ponteiro_alvo(bOk.x, bOk.y, bOk.w, bOk.h, ponteiroFoco, ponteiroOk, B_OK, 0);

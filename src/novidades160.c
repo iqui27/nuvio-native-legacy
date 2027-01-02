@@ -39,6 +39,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "modal21.h"
 #include "ponteiro.h"
 #include "tex_cache.h"
 #include "text.h"
@@ -192,19 +193,20 @@ static void miniHome(GfxRect tela, float t, float a) {
   int i;
   float pw = 44.0f, ph = 66.0f, gap = 8.0f;
   float px0 = tela.x + 14.0f, py = tela.y + tela.h - ph - 12.0f;
-  float pos = fmodf(t / 0.95f, 5.0f), fx;
-  int k = (int)pos;
+  float pos = fmodf(t / 0.95f, 5.0f);
+  int k = (int)pos, vai = (k + 1) % 5;
   float m = anim_suave(anim_clamp((pos - (float)k) / 0.28f, 0.0f, 1.0f));
   acento(&ar, &ag, &ab);
   arte(F_SAMSUNG, tela, 4.0f, 0.85f, a);
   logoTitulo(L_SAMSUNG, tela.x + 16.0f, tela.y + 64.0f, 120.0f, 40.0f, a);
   for (i = 0; i < 5; i++)
     poster(i, (GfxRect){ px0 + (float)i * (pw + gap), py, pw, ph }, a);
-  // O anel desliza de um cartaz ao outro (a volta do 4 para o 0 e um salto).
-  fx = px0 + ((float)k + (k < 4 ? m : 0.0f)) * (pw + gap);
-  if (k == 4 && m > 0.0f) fx = px0 + 4.0f * (pw + gap);
-  gfx_anel_fora((GfxRect){ fx, py, pw, ph }, rr(6.0f, (GfxRect){0, 0, pw, ph}), 2.0f, 2.0f,
-                ar, ag, ab, a);
+  // O anel apaga num cartaz e acende no outro, no lugar.
+  for (i = 0; i < 5; i++) {
+    float f = i == vai ? m : i == k ? 1.0f - m : 0.0f;
+    if (f > 0.0f) gfx_anel_fora((GfxRect){ px0 + (float)i * (pw + gap), py, pw, ph }, rr(6.0f, (GfxRect){0, 0, pw, ph}),
+                                2.0f, 2.0f, ar, ag, ab, a * f);
+  }
 }
 
 // Moldura da TV, tela e pe. `pes`: 0 = pedestal central, 1 = dois pes (os
@@ -385,22 +387,19 @@ static void cenaInterface(float x, float y, float t, float a) {
   float pos = t / N160_LAY_S;
   int L = ((int)pos) % 3, Lant = (L + 2) % 3;
   float m = (int)pos == 0 ? 1.0f : passo(pos - floorf(pos), 0.0f, 0.45f / N160_LAY_S);
-  float tabX[3], tabW[3], tx = x + N160_M;
+  float tx = x + N160_M;
   int i;
   acento(&ar, &ag, &ab);
-  // As abas: texto claro na ativa e o traco curto no realce; o traco desliza.
+  // As abas: texto claro na ativa e o traco curto no realce, que apaga e acende com a aba.
   for (i = 0; i < 3; i++) {
     TxtLinha on = txt_linha(TXT_CALLOUT, LAYOUTS[i], 244, 246, 250, 255);
     TxtLinha off = txt_linha(TXT_CALLOUT, LAYOUTS[i], 150, 156, 170, 255);
     float on_a = i == L ? m : (i == Lant ? 1.0f - m : 0.0f);
-    tabX[i] = tx; tabW[i] = (float)on.w;
+    if (on_a > 0.0f) gfx_cor((GfxRect){ tx, y + 140.0f, (float)on.w, 3.0f }, 0.5f, ar, ag, ab, a * on_a);
     txt_desenhar_alpha(off, tx, y + 100.0f, a * (1.0f - on_a));
     txt_desenhar_alpha(on, tx, y + 100.0f, a * on_a);
     tx += (float)on.w + 36.0f;
   }
-  { float ix = tabX[Lant] + (tabX[L] - tabX[Lant]) * m;
-    float iw = tabW[Lant] + (tabW[L] - tabW[Lant]) * m;
-    gfx_cor((GfxRect){ ix, y + 140.0f, iw, 3.0f }, 0.5f, ar, ag, ab, a); }
 
   recorteDentro(F);
   { void (*const DES[3])(GfxRect, float, float) = { layModerna, layPadrao, layDinamica };
@@ -642,40 +641,39 @@ static const int VAZAO[3] = { 86, 41, 63 };
 
 static void cenaFontes(float x, float y, float t, float a) {
   float fr, fg, fb, ti = botao_cor_foco(&fr, &fg, &fb);
-  int tinta = (int)(ti * 255.0f + 0.5f);
   GfxRect folha = { x + 32.0f, y + 88.0f, N160_PV_W - 64.0f, 430.0f };
   float pos = fmodf(t / 1.3f, 4.0f);
-  int k = (int)pos, i;
+  int k = (int)pos, vai = (k + 1) % 4, i;
   float m = passo(pos - (float)k, 0.0f, 0.3f);
   float ry0 = folha.y + 88.0f, rh = 72.0f, rg = 10.0f;
-  float fy = ry0 + ((float)k + (k < 3 ? m : 0.0f)) * (rh + rg);
   arte(F_FONTES, (GfxRect){ x, y, N160_PV_W, N160_PV_H }, N160_PV_RAIO, 1.0f, 0.55f * a);
   gfx_vidro_ou_solido(folha, rr(20.0f, folha), GFX_VIDRO_DENS_MODAL, a, 0.060f, 0.064f, 0.076f, 0.96f);
   { TxtLinha h = txt_linha(TXT_HEADLINE, i18n("Fontes"), 244, 246, 250, 255);
     txt_desenhar_alpha(h, folha.x + 28.0f, folha.y + 24.0f, a); }
-  // O foco: accent solido com a luz macia por tras, deslizando de linha em linha.
-  { GfxRect fl = { folha.x + 16.0f, k == 3 && m > 0.0f ? ry0 + 3.0f * (rh + rg) : fy, folha.w - 32.0f, rh };
-    botao_luz(fl, 1.0f, a);
-    gfx_cor(fl, rr(16.0f, fl), fr, fg, fb, a); }
   for (i = 0; i < 4; i++) {
     GfxRect r = { folha.x + 16.0f, ry0 + (float)i * (rh + rg), folha.w - 32.0f, rh };
-    float on = fabsf(fy - r.y) < rh * 0.5f ? 1.0f : 0.0f;
-    int c = on > 0.5f ? tinta : 238;
-    float mc = on > 0.5f ? ti : 0.92f;
-    TxtLinha nm = txt_linha(TXT_BODY, FONTES[i].nome, c, c, c, 255);
+    // O foco: accent solido com a luz macia por tras, que acende na linha.
+    float on = i == vai ? m : i == k ? 1.0f - m : 0.0f, tn = modal21_tinta(on);
+    float mc = anim_mistura(0.92f, ti, tn), cn = anim_mistura(238.0f / 255.0f, ti, tn);
+    TxtLinha nm = txt_linha(TXT_BODY, FONTES[i].nome, 255, 255, 255, 255);
     char gb[16];
     TxtLinha sz;
     float mx = r.x + 240.0f, mh = 30.0f, my = r.y + (r.h - mh) * 0.5f;
     snprintf(gb, sizeof gb, "%d GB", FONTES[i].gb);
-    sz = txt_linha(TXT_CAPTION2, gb, on > 0.5f ? tinta : 190, on > 0.5f ? tinta : 196,
-                   on > 0.5f ? tinta : 208, 255);
-    txt_desenhar_alpha(nm, r.x + 24.0f, r.y + (r.h - (float)nm.h) * 0.5f, a);
+    if (on > 0.0f) {
+      botao_luz(r, on, a);
+      gfx_cor(r, rr(16.0f, r), fr, fg, fb, a * on);
+    }
+    sz = txt_linha(TXT_CAPTION2, gb, 255, 255, 255, 255);
+    txt_desenhar_tom(nm, r.x + 24.0f, r.y + (r.h - (float)nm.h) * 0.5f, cn, cn, cn, a);
     mx += marca_formato(FONTES[i].res, mx, my, mh, mc, mc, mc, a) + 12.0f;
     if (FONTES[i].hdr >= 0) mx += marca_formato((FormatoMarca)FONTES[i].hdr, mx, my, mh, mc, mc, mc, a) + 12.0f;
     if (FONTES[i].experimental)
       badge_desenhar(mx, r.y + (r.h - BADGE_H) * 0.5f, i18n("Experimental"),
                      on > 0.5f ? BADGE_SOBRE_REALCE : BADGE_APAGADO, a);
-    txt_desenhar_alpha(sz, r.x + r.w - 24.0f - (float)sz.w, r.y + (r.h - (float)sz.h) * 0.5f, a);
+    txt_desenhar_tom(sz, r.x + r.w - 24.0f - (float)sz.w, r.y + (r.h - (float)sz.h) * 0.5f,
+                     anim_mistura(190.0f / 255.0f, ti, tn), anim_mistura(196.0f / 255.0f, ti, tn),
+                     anim_mistura(208.0f / 255.0f, ti, tn), a);
   }
   // Teste de velocidade: o ciclo completo, uma barra por add-on.
   { GfxRect p = { folha.x, folha.y + folha.h + 22.0f, folha.w, 228.0f };
@@ -990,8 +988,9 @@ static void selo(float x, float y, float a) {
   GfxRect s = { x + 24.0f, y + 24.0f, (float)l.w + 36.0f, 44.0f };
   float tA = anim_suave(transicao);
   gfx_cor(s, 0.5f, 0.02f, 0.02f, 0.03f, 0.58f * a);
-  if (naPrevia) { botao_luz(s, 1.0f, a); gfx_cor(s, 0.5f, fr, fg, fb, a); }
-  txt_desenhar_alpha(naPrevia ? lf : l, s.x + 18.0f, s.y + (s.h - (float)l.h) * 0.5f, a * tA);
+  float f = modal21_foco(&naPrevia, 0, naPrevia);
+  if (f > 0.002f) { botao_luz(s, f, a); gfx_cor(s, 0.5f, fr, fg, fb, a * f); }
+  txt_desenhar_alpha(f > 0.5f ? lf : l, s.x + 18.0f, s.y + (s.h - (float)l.h) * 0.5f, a * tA);
   seloRect = s;
   // Os tracos tambem numa pilula escura: sobre arte clara eles sumiam.
   { float tw = 26.0f, gap = 8.0f, lw = (float)N160_NC * (tw + gap) - gap;
@@ -1156,9 +1155,9 @@ static void novidades160_desenharCorpo_(Uint32 agora) {
                      150, 156, 170, 255, bD.x - 32.0f - (N160_X + N160_PAD));
       txt_desenhar_alpha(h, N160_X + N160_PAD + 4.0f, yBase - BOTAO_H_PRIMARIO * 0.5f - (float)h.h * 0.5f,
                          a * 0.9f); }
-    botao_pilula(bD, rotD, NULL, !naPrevia && foco == B_DEPOIS ? 1.0f : 0.0f, 0, 0, a);
-    botao_pilula(bV, rotV, NULL, !naPrevia && foco == B_VIDRO ? 1.0f : 0.0f, 0, 0, a);
-    botao_pilula(bL, rotL, NULL, !naPrevia && foco == B_LAYOUT ? 1.0f : 0.0f, 1, 0, a);
+    botao_pilula(bD, rotD, NULL, modal21_foco(&foco, B_DEPOIS, !naPrevia && foco == B_DEPOIS), 0, 0, a);
+    botao_pilula(bV, rotV, NULL, modal21_foco(&foco, B_VIDRO, !naPrevia && foco == B_VIDRO), 0, 0, a);
+    botao_pilula(bL, rotL, NULL, modal21_foco(&foco, B_LAYOUT, !naPrevia && foco == B_LAYOUT), 1, 0, a);
     if (aberto) {
       ponteiro_alvo(bD.x, bD.y, bD.w, bD.h, ponteiroFoco, NULL, B_DEPOIS, 0);
       ponteiro_alvo(bV.x, bV.y, bV.w, bV.h, ponteiroFoco, NULL, B_VIDRO, 0);

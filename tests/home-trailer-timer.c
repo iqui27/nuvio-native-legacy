@@ -100,6 +100,7 @@ static int lastNoCartao, rectCalls;
 void trailer_no_cartao(int sim) { lastNoCartao = sim; }
 void trailer_rect(GfxRect r) { lastRect = r; rectCalls++; if (asyncGeometry) geometryReady = 0; }
 GfxRect trailer_retangulo(void) { return lastRect; }
+float gfx_escala_tela_txt(void) { return 1.0f; }
 float gfx_escala_txt_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float anterior) { (void)anterior; }
 static int fraco;
@@ -118,6 +119,10 @@ void trailer_abrir(const char *source, GfxRect r, int som, int cheia) {
   opened = 1;
   playing = 0;
 }
+// home.c calls the preview entry point; keep it wired to the same stub.
+void trailer_abrir_preview_home(const char *source, GfxRect r, int som, int cheia) {
+  trailer_abrir(source, r, som, cheia);
+}
 
 void trailerapple_pedir(const char *imdb, const char *titulo, const char *meta, int serie) {
   (void)imdb; (void)titulo; (void)meta; (void)serie;
@@ -127,6 +132,8 @@ const char *trailerapple_url(const char *imdb) {
   (void)imdb;
   return appleReady ? "https://media.test/apple.m3u8" : NULL;
 }
+static int appleIdioma;
+int trailerapple_idioma_preferido(const char *imdb) { (void)imdb; return appleIdioma; }
 int trailerapple_respondeu(const char *imdb) { (void)imdb; return appleReady; }
 
 // IMDb (#136): na Samsung ele existe quando a build tem o servico de
@@ -152,6 +159,33 @@ int extras_hero_trailer_obter(const char *imdb, char *dst, unsigned cap) {
 // Trailer audio (Ajustes): -1 TMDB pending, 1 its first trailer is the chosen language.
 static int youtubeIdioma;
 int extras_hero_trailer_idioma_preferido(const char *imdb) { (void)imdb; return youtubeIdioma; }
+
+// Local YouTube resolver boundary (#1033): deterministic, already answered.
+static int ytLocalAnswered;
+static int ytLocalTipo;
+static int videoMp4;
+static char ytLocalPedido[16];
+static const char ytLocalUrl[] = "http://127.0.0.1:8102/stream?token=teste";
+void traileryt_sondar(void) {}
+void traileryt_pedir(const char *ytId, const char *lang, int maxHeight) {
+  (void)lang; (void)maxHeight;
+  if (ytId) snprintf(ytLocalPedido, sizeof ytLocalPedido, "%s", ytId);
+}
+const char *traileryt_url(const char *ytId, int *tipo) {
+  if (tipo) *tipo = ytLocalTipo;
+  if (!ytLocalAnswered || !ytId || strcmp(ytId, ytLocalPedido)) return NULL;
+  return ytLocalUrl;
+}
+int traileryt_respondeu(const char *ytId) {
+  (void)ytId;
+  return ytLocalAnswered;
+}
+void traileryt_falhou_url(const char *url) { (void)url; }
+void extras_trailer_audio_iso(char *dst) { if (dst) snprintf(dst, 16, "pt"); }
+int ajustes_trailer_qualidade(void) { return 720; }
+void video_definir_cabecalhos(const char *cabs) { (void)cabs; }
+void video_definir_dv(int dv) { (void)dv; }
+void video_definir_mp4(int ehMp4) { videoMp4 = ehMp4; }
 
 static int check(const char *name, int ok) {
   if (!ok) { fprintf(stderr, "FALHOU: %s\n", name); return 1; }
@@ -181,8 +215,6 @@ static void resetState(const char *id) {
   heroTrailerAppleFalhou = 0;
   heroTrailerFalhas = 0;heroTrailerQual = 0;
   heroTrailerFade = 0.0f;
-  heroTrailerTocouN = 0;   // cada caso reinicia a memoria da sessao no teste
-  heroTrailerMemoriaFalhou = 0;
   trailerSetting = 1;
   heroEnabled = 1;
   posterSetting = 0;
@@ -190,11 +222,13 @@ static void resetState(const char *id) {
   fonteSetting = TRF_AUTO;
   lastSom = -1;
   somSetting = 0;
-  appleReady = 0;
+  appleReady = appleIdioma = 0;
   appleOpenFails = 0;
   imdbOpenFails = 0;layoutSetting = HOME_LAYOUT_PADRAO;
   youtubeReady = 0; youtubeIdioma = 0;
+  ytLocalAnswered = 0; ytLocalTipo = TRYT_TIPO_DESCONHECIDO; videoMp4 = -1; ytLocalPedido[0] = 0;
   imdbReady = 0; imdbAnswered = 1;
+  trailerfonte_definir_yt_local(0);
   trailerfonte_definir_imdb_tizen(1);
   trailerfonte_definir_imdb_primeiro_destaque(0); /* baseline LG/WGT order */
   opened = 0;
@@ -208,8 +242,9 @@ int main(void) {
   const Uint32 start = 100;
   int rc = 0;
 
-  // UM TRAILER POR TITULO NA SESSAO (dono, 30/09). Tocou (o `playing` chegou),
-  // o foco sai do destaque e volta: a arte fica, o trailer nao recomeca.
+  // UMA TENTATIVA POR PARADA DE FOCO (#353). Depois de tocar, o mesmo titulo
+  // parado no destaque nao entra em loop; ao sair para outro titulo e voltar,
+  // a volta e uma parada nova e o trailer toca outra vez.
   resetState("tt0000080");
   appleReady = 1;
   home_trailer_passo(1, 0.016f, start);
@@ -217,46 +252,34 @@ int main(void) {
   rc |= check("primeira vez: o trailer abre", opened && openedCount == 1);
   playing = 1;
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS + 1);
-  rc |= check("tocando marca o titulo como ja tocado", heroTrailerJaTocou("tt0000080"));
   rc |= check("tocando ainda segura a rotacao", heroTrailerSegurando(start + NV_TRAILER_HERO_ESPERA_MS + 1));
-  home_trailer_passo(0, 0.016f, start + 5000);   // o foco saiu do destaque: fecha
-  rc |= check("saiu de cena: fecha o trailer", !opened);
-  focoHero = 1;
-  sourceRequests = 0;
-  home_trailer_passo(1, 0.016f, start + 6000);
-  home_trailer_passo(1, 0.016f, start + 6000 + NV_TRAILER_HERO_MAX_ESPERA_MS + NV_TRAILER_HERO_ESPERA_MS);
-  rc |= check("voltou ao mesmo titulo: nao toca de novo", !opened && openedCount == 1);
-  rc |= check("titulo ja tocado nao consulta fontes novamente", sourceRequests == 0);
-  rc |= check("titulo ja tocado nao segura a rotacao", !heroTrailerSegurando(start + 6000 + NV_TRAILER_HERO_ESPERA_MS));
-  // Outro titulo continua tocando normalmente.
+  opened = 0; playing = 0;   // como trailer_atualizar faz quando o video termina
+  home_trailer_passo(1, 0.016f, start + 5000);
+  home_trailer_passo(1, 0.016f, start + 5000 + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("terminou no mesmo titulo: nao entra em loop", !opened && openedCount == 1);
   snprintf(item.imdb, sizeof item.imdb, "%s", "tt0000081");
-  home_trailer_passo(1, 0.016f, start + 20000);
-  home_trailer_passo(1, 0.016f, start + 20000 + NV_TRAILER_HERO_ESPERA_MS);
+  home_trailer_passo(1, 0.016f, start + 9000);
+  home_trailer_passo(1, 0.016f, start + 9000 + NV_TRAILER_HERO_ESPERA_MS);
   rc |= check("outro titulo ainda toca", opened && openedCount == 2);
-  // Trailer que abriu mas NUNCA tocou (sem `playing`) nao conta como tocado.
+  playing = 1;
+  snprintf(item.imdb, sizeof item.imdb, "%s", "tt0000080");
+  home_trailer_passo(1, 0.016f, start + 14000);
+  home_trailer_passo(1, 0.016f, start + 14000 + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("voltou ao titulo depois de outro: toca de novo", opened && openedCount == 3);
+  // Voltar direto para a home sem outro titulo tambem encerra a parada: a arte
+  // fecha na saida e a proxima visita pode pedir/tocar de novo.
   resetState("tt0000082");
   appleReady = 1;
   home_trailer_passo(1, 0.016f, start);
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS);
-  rc |= check("abriu sem tocar: nao marca", opened && !heroTrailerJaTocou("tt0000082"));
-
-  // Um catalogo longo nao pode expulsar titulo ja tocado da memoria da sessao.
-  heroTrailerMarcarTocou("tt-session-old");
-  for (int i = 0; i < 160; i++) {
-    char id[24];
-    snprintf(id, sizeof id, "tt-session-%07d", i);
-    heroTrailerMarcarTocou(id);
-  }
-  rc |= check("played title stays blocked beyond 96 titles",
-              heroTrailerJaTocou("tt-session-old"));
-
-  resetState("tt0000083");
-  heroTrailerMemoriaFalhou = 1;
-  sourceRequests = 0;
-  home_trailer_passo(1, 0.016f, start);
-  rc |= check("sem memoria: nao consulta fonte nem prende rotacao",
-              sourceRequests == 0 && !heroTrailerSegurando(start + 1));
-
+  rc |= check("segunda cena: primeira reproducao abre", opened && openedCount == 1);
+  playing = 1;
+  home_trailer_passo(0, 0.016f, start + 5000);
+  rc |= check("saiu de cena: fecha o trailer", !opened);
+  focoHero = 1;
+  home_trailer_passo(1, 0.016f, start + 6000);
+  home_trailer_passo(1, 0.016f, start + 6000 + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("voltou depois de sair da home: toca de novo", opened && openedCount == 2);
   // Apple is ready and opens, but fails before playback. The next source on
   // Samsung is IMDb (#136) and it is attempted exactly once. YouTube, even
   // with an id in hand, never opens in the hero: its iframe costs ~1 s of main
@@ -291,6 +314,38 @@ int main(void) {
   home_trailer_passo(1, 0.016f, start);
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS);
   rc |= check("audio do trailer: TMDB mudo cai na Apple no fim da janela", opened && strstr(lastSource, "apple"));
+#endif
+
+#ifndef __EMSCRIPTEN__
+  // #1033: the native TPK hero must hand the preferred-language TMDB YouTube
+  // id to the local resolver; before the fix heroTrailerYoutube() was still
+  // Emscripten-only, so Apple/IMDb always won even with the resolver ready.
+  resetState("tt0001033");
+  appleReady = 1; imdbReady = 1;
+  youtubeReady = 1; youtubeIdioma = 1; ytLocalAnswered = 1; ytLocalTipo = TRYT_TIPO_MP4;
+  trailerfonte_definir_yt_local(1);
+  home_trailer_passo(1, 0.016f, start);
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("TPK: id dublado do TMDB chega ao resolver local",
+              !strcmp(ytLocalPedido, "dQw4w9WgXcQ"));
+  rc |= check("TPK: hero prefere o YouTube dublado resolvido",
+              opened && strstr(lastSource, "127.0.0.1:8102/stream"));
+  rc |= check("TPK: hero marca stream MP4 do resolver antes de abrir", videoMp4 == 1);
+
+  // A resolver response arriving after the hero budget still wins over the
+  // English fallback instead of being treated as a timeout.
+  resetState("tt0001033late");
+  appleReady = 1; imdbReady = 1;
+  youtubeReady = 1; youtubeIdioma = 1; ytLocalAnswered = 0;
+  trailerfonte_definir_yt_local(1);
+  home_trailer_passo(1, 0.016f, start);
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS);
+  rc |= check("TPK: resposta tardia mantém a espera pelo dublado", !opened && openedCount == 0 &&
+              heroTrailerSegurando(start + NV_TRAILER_HERO_MAX_ESPERA_MS));
+  ytLocalAnswered = 1; ytLocalTipo = TRYT_TIPO_DASH;
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS + 1);
+  rc |= check("TPK: resposta tardia abre o YouTube dublado", opened && strstr(lastSource, "127.0.0.1:8102/stream"));
+  trailerfonte_definir_yt_local(0);
 #endif
 
   // A source which never reaches playing gets its own preparation window.
@@ -402,7 +457,7 @@ int main(void) {
   rc |= check("IMDb fixo com servico: so IMDb", openedCount == 1 && opened && strstr(lastSource, "imdb"));
   rc |= check("hero da Samsung abre mudo", lastSom == 0);
 
-  // IMDb fixo SEM o servico na build: nada, com prazo finito.
+  // Sem proxy de IMDb, o navegador encerra a espera e o player nativo abre direto.
   resetState("tt0000012b");
   trailerfonte_definir_imdb_tizen(0);
   fonteSetting = TRF_IMDB;
@@ -410,12 +465,12 @@ int main(void) {
   appleReady = 1;
   home_trailer_passo(1, 0.016f, start);
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS);
-#ifdef NV_TPK
-  rc |= check("native IMDb needs no browser proxy capability",openedCount==1&&opened&&strstr(lastSource,"imdb"));
-#else
-  rc |= check("IMDb fixo sem servico: nada abre", openedCount == 0 && heroTrailerTentado &&
-              !heroTrailerSegurando(start + NV_TRAILER_HERO_ESPERA_MS));
-#endif
+  if (trailerfonte_tizen())
+    rc |= check("IMDb fixo sem servico: nada abre", openedCount == 0 && heroTrailerTentado &&
+                !heroTrailerSegurando(start + NV_TRAILER_HERO_ESPERA_MS));
+  else
+    rc |= check("native IMDb needs no browser proxy capability", openedCount == 1 && opened &&
+                strstr(lastSource, "imdb"));
 
   // Automatico mantem a ordem: com todas prontas, a Apple.
   resetState("tt0000013");
@@ -693,6 +748,16 @@ int main(void) {
   home_trailer_passo(1,.016f,start);home_trailer_passo(1,.016f,start+NV_TRAILER_HERO_ESPERA_MS);
   home_trailer_passo(1,.016f,start+NV_TRAILER_HERO_ESPERA_MS+1);
   rc|=check("native explicit IMDb never silently switches to Apple",!opened&&openedCount==1&&heroTrailerFonte==3);
+  resetState("tt687localized");trailerfonte_definir_imdb_primeiro_destaque(1);
+  appleReady=imdbReady=appleIdioma=1;
+  home_trailer_passo(1,.016f,start);home_trailer_passo(1,.016f,start+NV_TRAILER_HERO_ESPERA_MS);
+  // TPK Apple is video-only (trailerfonte.c gate): localized-but-silent
+  // Apple must NOT bypass IMDb-with-audio there.
+  rc|=check("localized Apple respects video-only IMDb-first on TPK",opened&&strstr(lastSource,"imdb")&&openedCount==1);
+  opened=playing=0;appleFailure=1;imdbOpenFails=1;
+  home_trailer_passo(1,.016f,start+NV_TRAILER_HERO_ESPERA_MS+1);
+  rc|=check("IMDb failure still falls back to localized Apple",opened&&strstr(lastSource,"apple")&&openedCount==2);
+
 #endif
 
   puts(rc ? "home-trailer-timer: FALHOU" : "home-trailer-timer: tudo ok");

@@ -12,6 +12,9 @@
 #define PERFIL_MAX_GENEROS    4
 #define PERFIL_MAX_DESTAQUES  4
 #define PERFIL_MAX_DIAS       42
+#define PERFIL_MAX_CORES      48
+#define PERFIL_MAX_PARCEIROS  4
+#define PERFIL_MAX_SONOS      4
 
 typedef struct {
   char nome[40];
@@ -47,6 +50,7 @@ typedef struct PerfilDados {
   int diasAtivosAno;
   int primeiroDiaSemana;     // 0=domingo..6=sabado
   int nDias;
+  int diaHoje;               // 1-based day in this snapshot month; 0 when unknown.
   unsigned short atividade[PERFIL_MAX_DIAS];
 
   int nGeneros;
@@ -59,6 +63,60 @@ typedef struct PerfilDados {
   int anoCompleto;
   int streakCompleto;
   char aviso[160];
+  int ano;
+  int mes;
+  int destaquesRecentes;
+  int temDataAprox;
+  long long ultimaSync;
 } PerfilDados;
+
+typedef struct {
+  uint32_t cor;              // 0xRRGGBB extraida pela corviva
+  char id[64];
+  char titulo[128];
+  long long quando;
+} PerfilCor;
+
+typedef struct {
+  int perfil;                // indice de perfil do Nuvio (1..4)
+  char nome[96];
+  int sessoes;
+} PerfilParceiro;
+
+typedef struct {
+  char id[64];
+  char titulo[128];
+  int t;
+  int e;
+  int dormiuSeg;
+  int durSeg;
+  long long quando;
+} PerfilSono;
+
+typedef struct {
+  int ano;
+  int mes;
+  int relogio[7][24];
+  int relogioFilmes[7][24];
+  int relogioSeries[7][24];
+  int picoDia;               // 0=domingo..6=sabado; -1 se vazio
+  int picoHora;              // 0..23; -1 se vazio
+  int picoSessoes;
+  int nCores;
+  PerfilCor cores[PERFIL_MAX_CORES];
+  int nParceiros;
+  PerfilParceiro parceiros[PERFIL_MAX_PARCEIROS];
+  int sonosMes;
+  int nSonos;
+  PerfilSono sonos[PERFIL_MAX_SONOS];
+} PerfilSobre;
+
+typedef struct {
+  int dia;
+  int mes;
+  int nTitulos;
+  char resumo[160];
+  int totalMinutos;
+} PerfilDiaAtivo;
 
 #endif

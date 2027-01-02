@@ -19,16 +19,19 @@ cd "$(dirname "$0")/../.."
 BASE="${1:-http://127.0.0.1:8799}"
 NV_D1="${NV_D1:-$(find servidor/recomendacoes/.wrangler -name '*.sqlite' ! -name 'metadata.sqlite' 2>/dev/null | head -1)}"
 H=(-H "content-type: application/json")
+# No Bash 3.2 do macOS a expansão com chaves escapadas enviava JSON inválido.
+corpo_vazio='{}'
 # chamada: quem metodo rota [corpo]
 api() { local q="$1" m="$2" r="$3" b="${4:-}"
   if [ "$m" = GET ]; then curl -s -H "authorization: Bearer tok-$q" -H "x-nuvio-auth: nuvio" "$BASE$r"
-  else curl -s -X POST -H "authorization: Bearer tok-$q" -H "x-nuvio-auth: nuvio" "${H[@]}" -d "${b:-{\}}" "$BASE$r"; fi; }
-cod() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "authorization: Bearer tok-$1" -H "x-nuvio-auth: nuvio" "${H[@]}" -d "${3:-{\}}" "$BASE$2"; }
+  else curl -s -X POST -H "authorization: Bearer tok-$q" -H "x-nuvio-auth: nuvio" "${H[@]}" -d "${b:-$corpo_vazio}" "$BASE$r"; fi; }
+cod() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "authorization: Bearer tok-$1" -H "x-nuvio-auth: nuvio" "${H[@]}" -d "${3:-$corpo_vazio}" "$BASE$2"; }
 ok=0; falhou=0
 checa() { if [ "$2" = "$3" ]; then ok=$((ok+1)); printf 'ok   %s\n' "$1"
   else falhou=$((falhou+1)); printf 'FALHOU %s\n  esperado: %s\n  obtido:   %s\n' "$1" "$2" "$3"; fi; }
 tem() { printf '%s' "$1" | grep -c -- "$2"; }      # n de linhas que casam (0/1)
-sql() { sqlite3 "$NV_D1" "$1"; }
+# O Worker também pode estar finalizando uma transação ao preparar a fixture.
+sql() { sqlite3 -cmd '.timeout 30000' "$NV_D1" "$1" || exit 2; }
 
 [ -n "$NV_D1" ] || { echo "sem sqlite do D1 local (rode preparar-local.sh e o wrangler dev antes)"; exit 2; }
 
@@ -92,6 +95,12 @@ r=$(api g POST /v1/perfis/ver "{\"pub\":\"$pub_f\"}")
 checa "cartao mostra apelido, bio e genero" 3 "$(( $(tem "$r" 'fabi cine') + $(tem "$r" 'fa de terror') + $(tem "$r" '"terror"') ))"
 checa "cartao sem vistos recentes por padrao" 1 "$(tem "$r" '"recentes":\[\]')"
 checa "cartao nao vaza nome nem id" 0 "$(tem "$r" 'Fabiana\|nuvio:')"
+checa "sem vinculo nao recebe contatoId" false "$(printf '%s' "$r" | jq -r 'has("contatoId")')"
+# Um contato legado de um lado só não dá acesso ao atalho do outro perfil.
+sql "INSERT INTO contato (a,b,criado) VALUES ('nuvio:ggg','nuvio:fff',1);"
+unilateral=$(api g POST /v1/perfis/ver "{\"pub\":\"$pub_f\"}")
+checa "vinculo unilateral nao recebe contatoId" true "$(printf '%s' "$unilateral" | jq -r --arg pub "$pub_f" '.pub == $pub and (has("contatoId") | not)')"
+sql "DELETE FROM contato WHERE a='nuvio:ggg' AND b='nuvio:fff' AND criado=1;"
 checa "handle inexistente da 404" 404 "$(cod g /v1/perfis/ver '{"pub":"aaaaaaaaaa"}')"
 checa "handle do proprio perfil da 404" 404 "$(cod f /v1/perfis/ver "{\"pub\":\"$pub_f\"}")"
 
@@ -123,6 +132,9 @@ pub_h2=$(api f GET /v1/pedidos | jq -r '.recebidos[0].pub')
 checa "F aceita H" 1 "$(tem "$(api f POST /v1/pedidos/aceitar "{\"pub\":\"$pub_h2\"}")" '"estado":"amigo"')"
 checa "amizade simetrica (F ve H)" 1 "$(tem "$(api f GET /v1/contatos)" 'nuvio:hhh')"
 checa "amizade simetrica (H ve F)" 1 "$(tem "$(api h GET /v1/contatos)" 'nuvio:fff')"
+r=$(api h POST /v1/perfis/ver "{\"pub\":\"$pub_f\"}")
+checa "cartao do amigo usa o id do contato" "nuvio:fff" "$(printf '%s' "$r" | jq -r .contatoId)"
+checa "busca nao expoe contatoId nem de amigo" true "$(api h POST /v1/perfis/buscar '{"q":"fabi"}' | jq -r '(.resultados | length) == 1 and (.resultados[0] | has("contatoId") | not)')"
 checa "aceitar sem pedido e 404" 404 "$(cod f /v1/pedidos/aceitar "{\"pub\":\"$pub_g\"}")"
 # pedido pendurado de quem JA e amigo (vinculo por outro caminho) nao aparece
 # na caixa: aceitar seria um botao sem efeito (06/10: 2 de 21 em producao)
@@ -198,6 +210,9 @@ checa "mas F nao recebe nada" 1 "$(tem "$(api f GET /v1/pedidos)" '"recebidos":\
 cod_f=$(api f POST /v1/eu | jq -r .codigo)
 checa "codigo de F nao vincula G (responde como inexistente)" 404 "$(cod g /v1/contatos "{\"codigo\":\"$cod_f\"}")"
 checa "F ve G na lista de bloqueados" 1 "$(tem "$(api f GET /v1/bloqueados)" "$pub_g")"
+criado=$(sql "SELECT criado FROM bloqueio WHERE quem='nuvio:fff' AND alvo='nuvio:ggg'")
+checa "so o titular ve a data do bloqueio" "$criado" "$(api f GET /v1/bloqueados | jq -r --arg pub "$pub_g" '.bloqueados[] | select(.pub == $pub) | .criado')"
+checa "o outro lado nao recebe esse bloqueio" true "$(api g GET /v1/bloqueados | jq -r --arg pub "$pub_f" 'all(.bloqueados[]; .pub != $pub)')"
 # bloquear um AMIGO derruba a amizade nos dois lados (por id, como na lista)
 checa "F bloqueia H (amigo) pelo id" 1 "$(tem "$(api f POST /v1/bloquear '{"id":"nuvio:hhh"}')" '"ok":1')"
 checa "F nao tem mais H" 0 "$(tem "$(api f GET /v1/contatos)" 'nuvio:hhh')"
@@ -234,7 +249,13 @@ checa "apagar zera atividade e nivel" "0|0" "$(sql "SELECT (SELECT COUNT(*) FROM
 
 # --- 11. LIMITE DE USO E LIMPEZA ------------------------------------------------------
 # E ainda nao buscou: 40 buscas passam, a 41a e barrada (janela de 1 h).
-for i in $(seq 1 40); do cod e /v1/perfis/buscar '{"q":"zzz"}' > /dev/null; done
+aceitas=0
+for i in $(seq 1 40); do
+  if [ "$(cod e /v1/perfis/buscar '{"q":"zzz"}')" = 200 ]; then
+    aceitas=$((aceitas + 1))
+  fi
+done
+checa "as 40 primeiras buscas foram aceitas" 40 "$aceitas"
 checa "a 41a busca da hora e 429" 429 "$(cod e /v1/perfis/buscar '{"q":"zzz"}')"
 checa "o limite e por pessoa: outra busca normal" 200 "$(cod a /v1/perfis/buscar '{"q":"zzz"}')"
 

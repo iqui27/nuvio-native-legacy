@@ -1,0 +1,21 @@
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto something short for tonight
+espera 800
+foto 61-digitado
+tecla OK
+espera 4000
+foto 63-resposta
+tecla VOLTAR
+espera 1500
+foto 64-voltar
+tecla APAGAR
+tecla APAGAR
+espera 600
+foto 65-apagar
+sair

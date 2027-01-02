@@ -1,0 +1,95 @@
+src/avatar_store.c:51:35: warning: macro 'ATOMIC_VAR_INIT' has been marked as deprecated [-Wdeprecated-pragma]
+   51 | static atomic_uint cacheGeracao = ATOMIC_VAR_INIT(1);
+      |                                   ^
+/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h:62:41: note: macro marked 'deprecated' here
+   62 | #pragma clang deprecated(ATOMIC_VAR_INIT)
+      |                                         ^
+1 warning generated.
+src/ctxmenu.c:2976:3: warning: label followed by a declaration is a C23 extension [-Wc23-extensions]
+ 2976 |   const float yRod = y + h - 66.0f;   /* rodape: divisoria + S/M/L + More styles */
+      |   ^
+1 warning generated.
+src/senseregras.c:47:35: warning: macro 'ATOMIC_VAR_INIT' has been marked as deprecated [-Wdeprecated-pragma]
+   47 | static atomic_uint     srTmpSeq = ATOMIC_VAR_INIT(0);
+      |                                   ^
+/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h:62:41: note: macro marked 'deprecated' here
+   62 | #pragma clang deprecated(ATOMIC_VAR_INIT)
+      |                                         ^
+1 warning generated.
+[txt] SDL 2.32.74, SDL_ttf 2.24.0, italic TTF_STYLE_ITALIC
+reserva CJK: 3 fonte(s), 1a /System/Library/Fonts/ヒラギノ角ゴシック W3.ttc
+reserva CJK-sc: 4 fonte(s), 1a /System/Library/Fonts/Hiragino Sans GB.ttc
+reserva CJK-tc: 3 fonte(s), 1a /System/Library/Fonts/STHeiti Light.ttc
+reserva arabe: 3 fonte(s), 1a deploy/app/fonts/NotoSansArabic-Regular-Subset.ttf
+reserva tailandes: 2 fonte(s), 1a deploy/app/fonts/NotoSansThai-Regular.ttf
+reserva hebraico: 2 fonte(s), 1a deploy/app/fonts/NotoSansHebrew-Regular.ttf
+reserva resto: 3 fonte(s), 1a /System/Library/Fonts/Supplemental/Arial Unicode.ttf
+[t] 23810959 fontes: inicio
+fonte: Inter (327 estilos, 3 arquivos)
+[t] 23811015 fontes: prontas
+[tex] orcamento de texturas: 96 MB (RAM desconhecida: NV_TEX_ORCAMENTO_MB; MemTotal=0 MB)
+[tex] padrao do aparelho: 96 MB, 4 fios de rede, heroi 1920 px (RAM 0 MB)
+[selos] perfil 1: 0 pacote(s), ativo: Do Nuvio
+[tex] mip=gpu GL_RENDERER=Apple M4 GL_VERSION=2.1 Metal - 91.7
+UNSUPPORTED (log once): POSSIBLE ISSUE: unit 0 GLD_TEXTURE_INDEX_2D is unloadable and bound to sampler type (Float) - using zero texture because texture unloadable
+[gpu-nivel] painel 2560x1440 (SDL desktop (fallback))
+[jpeg] decode escalado: libjpeg do sistema aberta
+[cor] extracao: 292 us (128x128, sem cor)
+[tex-trace] upload-total hash=73770fc1de0d788b total_ms=90 gl_ms=5 bytes=4665600 mip=0 queue=64
+[tex-trace] fila-upload hash=3b0a903b6e6bf28a wait=255
+[tex-trace] fila-upload hash=3dc60abb2085a6f7 wait=277
+[tex-trace] fila-upload hash=2718ea691d9b0af2 wait=295
+[tex-trace] fila-upload hash=7028a3fbf9f7fa9c wait=309
+[tex-trace] fila-upload hash=3b93ec2c696e3005 wait=303
+[tex-trace] fila-upload hash=eae1afeff0a647dc wait=317
+[tex-trace] fila-upload hash=36094a1cd5ce6db6 wait=332
+[tex-trace] fila-upload hash=be8d7bd43e5f2e19 wait=348
+[tex-trace] fila-upload hash=4bcbf4eeba8b470e wait=361
+[tex-trace] fila-upload hash=a6ad17f70c6c9ac2 wait=380
+[tex-trace] fila-upload hash=3658b518068279c6 wait=397
+[tex-trace] fila-upload hash=931b31ec9d43832d wait=413
+[tex-trace] fila-upload hash=b67cb821fa197b87 wait=430
+[tex-trace] fila-upload hash=da7714cc441edde2 wait=445
+[tex-trace] fila-upload hash=2320c77e2f1d725 wait=462
+[tex-trace] fila-upload hash=739d9ebf561cc475 wait=478
+[tex-trace] fila-upload hash=374fe193781edd71 wait=496
+[tex-trace] fila-upload hash=83f6b4a46994eecb wait=513
+[tex-trace] fila-upload hash=7506e7d088e0b9fa wait=531
+[tex-trace] fila-upload hash=8778889f699acab5 wait=552
+[tex-trace] fila-upload hash=7070eb3d12fb5e3d wait=570
+[tex-trace] fila-upload hash=fba6edcd8ffdda93 wait=586
+[tex-trace] fila-upload hash=1a8cdee6160312e6 wait=604
+[tex-trace] fila-upload hash=1cfc898345b1d7a9 wait=621
+[tex-trace] fila-upload hash=ae48171e466dc98 wait=640
+[tex-trace] fila-upload hash=a67e98c800c5fbcc wait=656
+[tex-trace] fila-upload hash=8915306e168a2316 wait=673
+[tex-trace] fila-upload hash=186b6484d5d7e23 wait=691
+[tex-trace] fila-upload hash=b90392e540ed1e22 wait=677
+[tex-trace] fila-upload hash=616b1f487887b0f2 wait=680
+[tex-trace] fila-upload hash=fabe0bc485483d56 wait=658
+[tex-trace] fila-upload hash=3f1fcfb4a65f2c23 wait=650
+[cor] fundo frost conferido: em 0.14,0.08 esperado 90,39,65 (sem luz 20,21,25); tela 90,39,66; quadro pequeno 90,39,66
+[fundo-dump] /tmp/nuvio-fundo-frost.bmp: gravado, /tmp/nuvio-fundo-frost-assado.bmp: gravado
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-q240.png
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-02.png
+Settings motion frame 2: transition=1
+[tex-trace] fila-upload hash=b5d918537439eecc wait=376
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-04.png
+Settings motion frame 4: transition=1
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-06.png
+Settings motion frame 6: transition=1
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-08.png
+Settings motion frame 8: transition=1
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-10.png
+Settings motion frame 10: transition=1
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-12.png
+Settings motion frame 12: transition=1
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-14.png
+Settings motion frame 14: transition=0
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-16.png
+Settings motion frame 16: transition=0
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-20.png
+Settings motion frame 20: transition=0
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/motion/native/motion-bl-secao-motion-60.png
+Settings motion frame 60: transition=0
+PASS: capturas da tela de Ajustes gravadas.

@@ -47,6 +47,8 @@ int main(int argc, char **argv) {
     e.key.keysym.sym = SDLK_DOWN; stream_folha_evento(&e);
     e.key.keysym.sym = SDLK_RETURN;
     stream_folha_evento(&e);
+    e.type = SDL_KEYUP;
+    stream_folha_evento(&e);
     assert(stream_folha_escolheu(&pick) && pick == 1);
     puts("PASS: manual resume opens sheet, waits, focuses saved source");
   } else {

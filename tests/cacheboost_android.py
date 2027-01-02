@@ -16,79 +16,13 @@ from pathlib import Path
 import os
 import subprocess
 import tempfile
-import zipfile
 
-root = Path(__file__).resolve().parent.parent
-kt = root / "android/app/src/main/java/space/nuvio/nativelegacy"
-cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
-compiler = list(cache.glob("org.jetbrains.kotlin/*/2.0.21/*/*.jar"))
-compiler += list(cache.glob("org.jetbrains.intellij.deps/trove4j/*/*/*.jar"))
-compiler += list(cache.glob("org.jetbrains/annotations/13.0/*/*.jar"))
-compiler += list(cache.glob("org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/*/*/*.jar"))
-stdlib = next(cache.glob("org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar"))
-sdk = Path(os.environ.get("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))) / "platforms/android-35/android.jar"
-sdl = Path(os.environ.get("NUVIO_ANDROID_CACHE", str(Path.home() / ".cache/nuvio-android"))) / "src/SDL2-2.30.9/android-project/app/src/main/java"
-assert sdk.is_file() and any("compiler-embeddable" in str(x) for x in compiler)
-cp = os.pathsep.join(map(str, compiler))
-java = os.environ.get("NUVIO_TEST_JAVA") or str(next((Path.home() / ".local/jdks").glob("jdk-17*/Contents/Home/bin/java")))
-
-
-def kotlinc(sources, out, classpath, extra=()):
-    subprocess.run([java, "-cp", cp, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
-                    "-no-reflect", "-no-stdlib", "-jvm-target", "17", "-classpath", classpath,
-                    *extra, "-d", str(out), *map(str, sources)], check=True)
-
-
-def aar_jar(group, name, version, tmp):
-    aar = next(cache.glob(f"{group}/{name}/{version}/*/{name}-{version}.aar"))
-    dst = tmp / f"{name}-{version}.jar"
-    with zipfile.ZipFile(aar) as z:
-        dst.write_bytes(z.read("classes.jar"))
-    return dst
-
-
-def jar(group, name, version):
-    return next(cache.glob(f"{group}/{name}/{version}/*/{name}-{version}.jar"))
-
+prelude = (Path(__file__).parent / "streamfit_passiva_android.py").read_text().split("with tempfile.TemporaryDirectory", 1)[0]
+exec(compile(prelude, "streamfit_passiva_android.py", "exec"))
 
 with tempfile.TemporaryDirectory(prefix="nuvio-cacheboost-android-", dir=os.environ.get("TMPDIR")) as tmp:
     tmp = Path(tmp)
-    deps = [sdk, stdlib]
-    media3 = {}
-    for name in ("media3-common", "media3-datasource", "media3-exoplayer", "media3-decoder",
-                 "media3-extractor", "media3-container", "media3-database"):
-        media3[name] = aar_jar("androidx.media3", name, "1.8.0", tmp)
-        deps.append(media3[name])
-    deps.append(aar_jar("androidx.core", "core", "1.13.1", tmp))
-    deps.append(jar("androidx.annotation", "annotation-jvm", "1.6.0"))
-    deps.append(aar_jar("androidx.annotation", "annotation-experimental", "1.4.0", tmp))
-    guava = jar("com.google.guava", "guava", "33.3.1-android")
-    deps.append(guava)
-    sources = [kt / n for n in ("NvPlayer.kt", "ParaleloDataSource.kt", "PassivoMedidor.kt", "NuvioActivity.kt",
-                                "CacheSessao.kt", "CacheMidia.kt", "GanhoMath.kt", "GanhoAudioProcessor.kt",
-                                "AudioSyncTap.kt", "AudioSyncSink.kt", "RecriaHdr.kt", "ArranqueVigia.kt",
-                                "TouchViewport.kt", "Tombstone.kt")]
-    java_roots = []
-    if sdl.is_dir():
-        java_roots = ["-Xjava-source-roots=" + str(sdl)]
-        sources.append(sdl)
-    else:
-        # A Activity real so devolve o foco aqui; SDL nao e necessario neste teste.
-        activity = tmp / "NuvioActivity.kt"
-        activity.write_text("package space.nuvio.nativelegacy\n"
-                            "class NuvioActivity : android.app.Activity() {\n"
-                            "  fun devolverFoco() {}\n"
-                            "  fun nativeQuadros(): Long = -1L\n"
-                            "  fun nativeEtapa(): String = \"lib-nao-carregou\"\n"
-                            "  fun estadoSdl(): String = \"\"\n"
-                            "  fun nativeRecUrl(): String = \"\"\n"
-                            "}\n")
-        sources.remove(kt / "NuvioActivity.kt")
-        sources.insert(0, activity)
-        print("note: SDL Java sources missing; NuvioActivity.kt stubbed here")
-    kotlinc(sources, tmp / "app", os.pathsep.join(map(str, deps)), java_roots + (["-Werror"] if os.environ.get("NV_KT_WERROR") else []))
-    print("compile-check: NvPlayer/CacheMidia/CacheSessao/GanhoMath/GanhoAudioProcessor (+ParaleloDataSource/PassivoMedidor"
-          + ("/NuvioActivity" if java_roots else "") + ") against android-35 + Media3 1.8.0: OK")
+    deps = compile_player(tmp, ["-Werror"] if os.environ.get("NV_KT_WERROR") else [])
 
     replay = tmp / "Replay.kt"
     replay.write_text(r"""
@@ -152,6 +86,9 @@ fun main() {
         guardar(); check(vaga.vencer(100 + CacheSessao.LIMITE_MS, 768 * MB) && !f.exists())
         guardar(); check(vaga.vencer(101, 512 * MB - 1) && !f.exists())
         guardar(); check(vaga.pegar("title", "different source", 256, 102) == null && !f.exists())
+        f.writeText("variant A")
+        check(vaga.guardar(f, "title", "url", 256, 100, 768 * MB, "X-Variant: A"))
+        check(vaga.pegar("title", "url", 256, 102, "X-Variant: B") == null && !f.exists())
         raizWarm.deleteRecursively()
     }
 
@@ -260,7 +197,7 @@ fun main() {
     println("cacheboost_android: PASS (statvfs fit, key/names, leftover cleanup without following links, ENOSPC guard, gain exact/linear/limited/monotonic, processor 16-bit/float/bitstream)")
 }
 """)
-    rt = os.pathsep.join(map(str, (stdlib, media3["media3-common"], guava, sdk)))
+    rt = os.pathsep.join(map(str, deps))
     kotlinc([kt / "CacheSessao.kt", kt / "GanhoMath.kt", kt / "GanhoAudioProcessor.kt", replay], tmp / "replay",
             os.pathsep.join(map(str, deps)))
     # android.jar is only stubs: at run time it must come AFTER the real jars

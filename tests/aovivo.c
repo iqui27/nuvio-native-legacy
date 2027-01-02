@@ -11,7 +11,10 @@
 #include <string.h>
 #include <time.h>
 #include "../src/aovivo.h"
+#include "../src/avgesto.h"
+#include "../src/f05_mov.h"
 #include "../src/rede.h"
+#include <math.h>
 
 // dubles do que epg.c e aovivo.c referenciam e o teste nao exercita
 char *rede_baixar_bin(const char *u, int s, long *n) { (void)u; (void)s; (void)n; return 0; }
@@ -23,6 +26,7 @@ char *rede_baixar_bin_medido_controle(const char *url, int segundos, const char 
   if (m) { memset(m, 0, sizeof *m); }
   return NULL;
 }
+int ajustes_guia_dias(void) { return 0; }
 char *dados_ler(const char *n)        { (void)n; return 0; }
 int   dados_gravar_leve(const char *n, const char *c) { (void)n;(void)c; return 1; }
 void  dados_marcar_sujo(int l)        { (void)l; }
@@ -53,6 +57,9 @@ static void debounce(void) {
   AoVivoZap z = {0};
   int off = 99;
   assert(!aovivo_zap_pronto(&z, 1000, &off));            // nada pendente
+  // o toque sozinho troca na hora, e o seguinte (menos de 1,5 s depois) ja soma
+  aovivo_zap_apertar(&z, 1, 500);
+  assert(aovivo_zap_pronto(&z, 500, &off) && off == 1 && !z.pend);
   aovivo_zap_apertar(&z, 1, 1000);
   assert(z.pend == 1);
   assert(!aovivo_zap_pronto(&z, 1000 + AV_ZAP_MS - 1, &off));   // ainda dentro do prazo
@@ -62,6 +69,11 @@ static void debounce(void) {
   assert(!aovivo_zap_pronto(&z, 1900 + AV_ZAP_MS - 1, &off));
   assert(aovivo_zap_pronto(&z, 1900 + AV_ZAP_MS, &off) && off == 3 && z.pend == 0);
   assert(!aovivo_zap_pronto(&z, 9999, &off));            // so dispara uma vez
+  aovivo_zap_apertar(&z, 1, 1900 + AV_ZAP_SOZINHO_MS);
+  assert(aovivo_zap_pronto(&z, 1900 + AV_ZAP_SOZINHO_MS, &off) && off == 1);   // sozinho de novo
+  // dois toques no mesmo quadro nao sao um toque sozinho
+  aovivo_zap_apertar(&z, 1, 4990); aovivo_zap_apertar(&z, 1, 4991);
+  assert(!aovivo_zap_pronto(&z, 4991, &off)); z.pend = 0;
   // CH+ e CH- que se cancelam: vence a zero, nao troca nada, e limpa o estado
   aovivo_zap_apertar(&z, 1, 5000);
   aovivo_zap_apertar(&z, -1, 5100);
@@ -78,6 +90,65 @@ static void debounce(void) {
   { AoVivoZap w = {0};
     aovivo_zap_apertar(&w, 1, 0xFFFFFF00u);
     assert(aovivo_zap_pronto(&w, 0xFFFFFF00u + AV_ZAP_MS, &off) && off == 1); }
+}
+
+static void gesto(void) {
+  AoVivoGesto g = {0};
+  // toque curto: sai ao soltar, uma vez
+  aovivo_gesto_baixar(&g, AV_T_OK, 1000);
+  assert(aovivo_gesto_passo(&g, 1499) == AV_G_NADA);
+  assert(aovivo_gesto_soltar(&g, AV_T_OK) == AV_G_TOQUE);
+  assert(aovivo_gesto_soltar(&g, AV_T_OK) == AV_G_NADA);
+  // OK segurado sem repeticao: vale aos 500 ms, uma vez, e soltar nao toca
+  aovivo_gesto_baixar(&g, AV_T_OK, 2000);
+  assert(aovivo_gesto_passo(&g, 2500) == AV_G_SEGURO);
+  assert(aovivo_gesto_passo(&g, 2600) == AV_G_NADA);
+  assert(aovivo_gesto_morta(&g, AV_T_OK, 2630) && aovivo_gesto_morta(&g, AV_T_OK, 2900));
+  assert(aovivo_gesto_soltar(&g, AV_T_OK) == AV_G_NADA);
+  assert(!aovivo_gesto_morta(&g, AV_T_OK, 2950));
+  // seta segurada, com a repeticao sem marca do aparelho
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 4000); aovivo_gesto_baixar(&g, AV_T_BAIXO, 4130);
+  assert(g.desde == 4000 && aovivo_gesto_passo(&g, 4500) == AV_G_SEGURO);
+  { Uint32 t; for (t = 4600; t < 9000; t += 130) { aovivo_gesto_baixar(&g, AV_T_BAIXO, t);
+      assert(aovivo_gesto_passo(&g, t) == AV_G_NADA); } }        // um canal por gesto
+  // KEYUP perdido: depois do silencio, a tecla volta a valer
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 9600);
+  assert(aovivo_gesto_soltar(&g, AV_T_BAIXO) == AV_G_TOQUE);
+  // seta sem KEYUP e sem repeticao e toque, nunca troca de canal
+  aovivo_gesto_baixar(&g, AV_T_CIMA, 11000);
+  assert(aovivo_gesto_passo(&g, 11500) == AV_G_NADA);        // a primeira repeticao ainda pode vir
+  assert(aovivo_gesto_passo(&g, 11000 + AV_GESTO_PRIMEIRA_MS) == AV_G_TOQUE);
+  // a primeira repeticao chega depois dos 500 ms: e segurar, uma vez, e nao toque
+  memset(&g, 0, sizeof g);
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 30000);
+  assert(aovivo_gesto_passo(&g, 30500) == AV_G_NADA && aovivo_gesto_passo(&g, 30590) == AV_G_NADA);
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 30600);
+  assert(aovivo_gesto_passo(&g, 30600) == AV_G_SEGURO);
+  assert(aovivo_gesto_morta(&g, AV_T_BAIXO, 30730) && aovivo_gesto_passo(&g, 30730) == AV_G_NADA);
+  assert(aovivo_gesto_soltar(&g, AV_T_BAIXO) == AV_G_NADA);
+  // soltar entre os 500 ms e esse prazo age na hora
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 32000);
+  assert(aovivo_gesto_passo(&g, 32550) == AV_G_NADA && aovivo_gesto_soltar(&g, AV_T_BAIXO) == AV_G_TOQUE);
+  // outra tecla no meio: vale a ultima
+  memset(&g, 0, sizeof g);
+  aovivo_gesto_baixar(&g, AV_T_CIMA, 12000); aovivo_gesto_baixar(&g, AV_T_OK, 12100);
+  assert(aovivo_gesto_soltar(&g, AV_T_CIMA) == AV_G_NADA);
+  assert(aovivo_gesto_soltar(&g, AV_T_OK) == AV_G_TOQUE);
+  // tecla que ja agiu ao baixar: as repeticoes, inclusive a primeira (que demora
+  // mais), nao armam gesto; depois de soltar ela volta a valer
+  aovivo_gesto_gastar(&g, AV_T_CIMA, 13000);
+  assert(aovivo_gesto_passo(&g, 13000 + AV_SEGURA_MS) == AV_G_NADA);
+  { Uint32 t; for (t = 13000 + AV_GESTO_PRIMEIRA_MS; t < 15000; t += 130) assert(aovivo_gesto_morta(&g, AV_T_CIMA, t)); }
+  assert(aovivo_gesto_soltar(&g, AV_T_CIMA) == AV_G_NADA && !g.tecla);
+  aovivo_gesto_gastar(&g, AV_T_CIMA, 16000);                  // sem KEYUP: o silencio solta
+  assert(!aovivo_gesto_morta(&g, AV_T_CIMA, 16000 + AV_GESTO_PRIMEIRA_MS + 1));
+  aovivo_gesto_gastar(&g, AV_T_CIMA, 0xFFFFFFF0u);
+  assert(aovivo_gesto_morta(&g, AV_T_CIMA, 0xFFFFFFF0u + 500u));
+  memset(&g, 0, sizeof g);
+  // o relogio que da a volta
+  aovivo_gesto_baixar(&g, AV_T_OK, 0xFFFFFF00u);
+  assert(aovivo_gesto_passo(&g, 0xFFFFFF00u + 499u) == AV_G_NADA);
+  assert(aovivo_gesto_passo(&g, 0xFFFFFF00u + 500u) == AV_G_SEGURO);
 }
 
 static EpgProg P(time_t ini, time_t fim, const char *t) { EpgProg p; p.ini = ini; p.fim = fim; p.titulo = t; return p; }
@@ -152,8 +223,32 @@ static void grade(void) {
   assert(!aovivo_epg_montar(-1, NULL, time(NULL), &e));
 }
 
+static void t9_cursor_e_salto(void) {
+  // D-05: programa 21h00-22h05 (3900 s), ao vivo em 21h33 (1980 s), pausa 134 s atras.
+  double vivo = 1980.0 / 3900.0;
+  double cur = f05_t9_cursor(vivo, 134.0, 3900.0);
+  double liveX = 96.0 + 1728.0 * vivo;
+  assert(fabs(liveX - 973.29) < 0.2);
+  assert(cur >= 0.0 && cur < vivo);
+  assert(fabs((vivo - cur) * 3900.0 - 134.0) < 1e-6);
+  // Duracao invalida: oculta a fracao (< 0).
+  assert(f05_t9_cursor(0.5, 30.0, 0.0) < 0.0);
+  assert(f05_t9_cursor(0.5, 30.0, -60.0) < 0.0);
+  // Buffer cruzando o inicio do programa: limita em 0.0 sem atraso negativo.
+  assert(f05_t9_cursor(0.05, 600.0, 3600.0) == 0.0);
+  // Salto -30 s limitado a multiplos de 30 dentro do buffer.
+  assert(f05_t9_salto_30s(0, 29) == 0);
+  assert(f05_t9_salto_30s(0, 30) == 30);
+  assert(f05_t9_salto_30s(0, 59) == 30);
+  assert(f05_t9_salto_30s(0, 60) == 30);
+  assert(f05_t9_salto_30s(30, 60) == 60);
+  assert(f05_t9_salto_30s(60, 60) == 60);
+  assert(f05_t9_salto_30s(45, 95) == 75);
+  assert(f05_t9_salto_30s(75, 95) == 90);
+}
+
 int main(void) {
-  ordem(); debounce(); selecao(); grade();
+  ordem(); debounce(); gesto(); selecao(); grade(); t9_cursor_e_salto();
   puts("aovivo: ok");
   return 0;
 }

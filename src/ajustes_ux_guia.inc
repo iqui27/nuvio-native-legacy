@@ -25,7 +25,7 @@
 #include "buscanorm.h"
 
 typedef struct { const char *titulo, *icone, *sub; } GuiaCap;
-enum { GT_NADA = 0, GT_GUIA_TV, GT_BIBLIOTECA, GT_AGENDA, GT_EXPLORAR, GT_PERFIL };
+enum { GT_NADA = 0, GT_GUIA_TV, GT_BIBLIOTECA, GT_AGENDA, GT_EXPLORAR, GT_PERFIL, GT_FAROL };
 enum { GX_NADA = 0, GX_N180_FONTES, GX_N180_ILHA, GX_N170_ILHA, GX_N170_SPOT };
 enum { GV_NADA = 0, GV_GUIA, GV_LAYOUTS, GV_FILEIRAS, GV_FONTES, GV_ILHA, GV_ASS, GV_VIDRO,
        GV_N170_SPOT, GV_N170_ILHA };
@@ -45,6 +45,10 @@ typedef struct {
 static const char *guiaTxt(const GuiaEnt *g) {
   if (g->alvo == AJ_P2P_LIGADO && p2pmotor_disponivel())
     return "Toca torrents sem link. Sem servidor na rede, o próprio aparelho baixa e compartilha enquanto toca, com teto de disco, e apaga tudo ao fechar o player. O automático nunca escolhe P2P.";
+  // "No aparelho" (miniatura.c, .tpk 6+ / webOS): o cartao gerado fala da
+  // chave do Seekr; com as miniaturas feitas na TV ela nem existe.
+  if (g->alvo == AJ_SEEKR_LIGADO && previaLocal())
+    return "A TV faz as miniaturas enquanto o vídeo toca: primeiro onde você procura, depois perto da posição atual e então o filme todo. Pausa sozinha se faltar memória.";
   return g->txt;
 }
 
@@ -57,11 +61,11 @@ static const char *const GUIA_CAP_TXT[GUIA_NCAPS] = {
   "Legendas, áudio e o idioma do app e do conteúdo.",
   "A pílula do canto da tela, os avisos que saem dela e a central onde eles ficam.",
   "O que você guarda, as listas da conta e dos serviços, a agenda das séries e o Explorar.",
-  "Amigos no Nuvio, quem pode te encontrar, Trakt e Simkl, perfis e addons.",
-  "O Guia de TV, os canais dos addons e do seu provedor, e o que fazer quando um canal não abre.",
+  "Amigos no Nuvio, quem pode te encontrar, Trakt e Simkl, perfis e add-ons.",
+  "O Guia de TV, os canais dos add-ons e do seu provedor, e o que fazer quando um canal não abre.",
   "Vidro ou sólido, a cor de destaque, a fonte e os cartazes.",
   "Medir esta TV e deixar o app mais leve ou mais bonito, conforme ela aguenta.",
-  "Sem internet, addon fora do ar, Trakt desconectado, canal que não abre e vídeo que trava.",
+  "Sem internet, add-on fora do ar, Trakt desconectado, canal que não abre e vídeo que trava.",
 };
 
 // --- ESTADO ----------------------------------------------------------------------
@@ -81,6 +85,9 @@ static int guiaExemplo;
 static float guiaExT, guiaRol, guiaRolAlvo, guiaRolV;
 static GuiaVista gv = { GI_CAP0, GC_INDICE, -1, 0, 0, 0 };
 static GfxMini guiaMiniVis, guiaMiniEx;
+static int guiaSoAssar;          // a TV assa a cena agora e desenha depois (ajustes_guia_tv.inc)
+#define PG_W_SOBRE 22.0f         // guia e tour por cima da pagina
+static float guiaVis, guiaVisV;  // na TV o guia entra e sai por cima da pagina
 static int guiaDesenhandoMini;   // dentro da miniatura do proprio guia: sem FBO aninhado
 #ifdef NV_TOUCH_UI
 static float guiaIdxRol, guiaInspRol;
@@ -138,6 +145,7 @@ static const char *guiaRotTela(int t) {
     case GT_AGENDA: return "Abrir a Agenda";
     case GT_EXPLORAR: return "Abrir o Explorar";
     case GT_PERFIL: return "Abrir Perfil e Stats";
+    case GT_FAROL: return FT_ABRIR_FAROL;
     default: return "";
   }
 }
@@ -147,11 +155,13 @@ static const char *guiaIcTela(int t) {
     case GT_BIBLIOTECA: return "aj_library";
     case GT_AGENDA: return "aj_calendar";
     case GT_EXPLORAR: return "aj_telescope";
+    case GT_FAROL: return "aj_farol";
     default: return "aj_chart-column";
   }
 }
 
 static void guiaAbrir(int daNov) {
+  if (pfBloqueado()) return;
   guiaAberto = 1;
   guiaExemplo = 0;
   memset(&gv, 0, sizeof gv);
@@ -170,7 +180,7 @@ static void guiaFechar(void) {
   guiaDoIndice = 0;
   guiaExemplo = 0;
   gfx_mini_liberar(&guiaMiniVis);
-  gfx_mini_liberar(&guiaMiniEx);
+  if (!triBladeLayout()) gfx_mini_liberar(&guiaMiniEx);   // na TV sai depois da despedida
 }
 // Sai pelo Voltar: para o cartao, se veio dele; senao, a linha do guia em
 // Sobre e ajuda.
@@ -181,17 +191,6 @@ static void guiaSair(void) {
   else if (doIndice) focoIndice = 1;   // volta ao cartao da grade (uxTopo ficou nele)
   else focarOpcao(AJ_GUIA);
 }
-// "Resolver um problema" (grade, 2.0.3): o guia ja no capitulo cujo icone e
-// este, com a primeira entrada em foco.
-static void guiaIrCapitulo(const char *icone) {
-  int c;
-  for (c = 0; c < GUIA_NCAPS; c++)
-    if (!strcmp(GUIA_CAPS[c].icone, icone)) {
-      gv.idx = GI_CAP0 + c; gv.col = GC_LISTA; gv.ent = guiaPrimeira(gv.idx);
-      return;
-    }
-}
-
 // --- GEOMETRIA --------------------------------------------------------------------
 #define GU_IDX_W   380.0f
 #define GU_INSP_X 1176.0f
@@ -243,7 +242,7 @@ static float guiaNovoMarca(const char *s, float x, float yc, float a) {
   gfx_cor((GfxRect){ x, yc - 3, 6, 6 }, 0.5f, ar, ag, ab, a);
   { char up[64];
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(s));
-    w = txt_tracking(TXT_AJ_MINI12, up, r, g, b, x + 13, yc - 7.5f, a, 1.56f); }
+    w = txt_tracking(TXT_PAPEL_MIN, up, r, g, b, x + 13, yc - 7.5f, a, 1.56f); }
   return 13 + w;
 }
 // O "Onde fica": cada alternativa numa linha ("ou" na frente da segunda), os
@@ -337,15 +336,15 @@ static float guiaFonteLinha(int foco, const char *mk, int pilula, const char *gb
     char up[64];
     float tw;
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(mk));
-    tw = txt_tracking(TXT_AJ_MINI12, up, 0, 0, 0, -1, 0, 0, 1.44f);
+    tw = txt_tracking(TXT_PAPEL_MIN, up, 0, 0, 0, -1, 0, 0, 1.44f);
     gfx_cor((GfxRect){ x, yy, tw + 22, 23 }, 0.5f, ar, ag, ab, 1);
-    { int t = ajTinta(); txt_tracking(TXT_AJ_MINI12, up, t, t, t, x + 11, yy + 4.5f, 1, 1.44f); }
+    { int t = ajTinta(); txt_tracking(TXT_PAPEL_MIN, up, t, t, t, x + 11, yy + 4.5f, 1, 1.44f); }
     yy += 33;
   } else if (mk) {
     char up[64];
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(mk));
     gfx_cor((GfxRect){ x, yy + 4, 7, 7 }, 0.5f, ar, ag, ab, 1);
-    txt_tracking(TXT_AJ_CAPS13, up, r8, g8, b8, x + 15, yy, 1, 1.56f);
+    txt_tracking(TXT_PAPEL_MIN, up, r8, g8, b8, x + 15, yy, 1, 1.56f);
     yy += 21;
   }
   { TxtLinha n = txt_linha(TXT_G26B, "3 Body Problem", AJ_TX), e = ajTxt(TXT_AJ_18, "Temporada 1 Episódio 3");
@@ -465,7 +464,7 @@ static void guiaCenaIlha(void) {
   gfx_cor((GfxRect){ 0, 0, 1920, 1080 }, 0, 0, 0, 0, 0.30f);
   guiaPilulaIlha(36, "aj_wifi-off", 0.910f, 0.722f, 0.290f, i18n("Sem internet. Mostrando o que já estava salvo."), NULL, NULL, 0);
   // "O addon %s nao respondeu": o nome em Bold, como ilha_forte.
-  snprintf(b, sizeof b, "%s", i18n("O addon %s não respondeu"));
+  snprintf(b, sizeof b, "%s", i18n("O add-on %s não respondeu"));
   p = strstr(b, "%s");
   if (p) { *p = 0; guiaPilulaIlha(116, "aj_puzzle", 0.910f, 0.722f, 0.290f, b, "Torrentio", p + 2, 0); }
   ajIlha(c, 36, 1, 0);
@@ -516,7 +515,7 @@ static void guiaPainelMaterial(float x, int vidro, const char *nome) {
     { 21, "Lost", "Série · T2 E7" }, { 0, "Fallout", "Série · T1 E3" } };
   int salvo = valor[AJ_VIDRO], i;
   float y;
-  valor[AJ_VIDRO] = vidro ? 0 : 1;   // a ilha deste lado no material pedido
+  valor[AJ_VIDRO] = vidro ? (layout_tv_ativo() ? 2 : 0) : 1;   // a ilha deste lado no material pedido
   ajIlha(r, 36, 1, 0);
   ajKicker("Salvos", x + 44, r.y + 40, 1);
   { TxtLinha t = ajTxt(TXT_ILHA_TITULO, nome); txt_desenhar(t, x + 44, r.y + 63); }
@@ -595,7 +594,7 @@ static int guiaMiniCena(GfxMini *m, int tipo, int ent, GfxRect r, float x0, floa
   }
   if (fade) gfx_mini_esvanecer((GfxRect){ x0, y0 + (r.h - 60) / esc, r.w / esc, 60 / esc }, 0.85f);
   gfx_mini_terminar();
-  gfx_mini_desenhar(m, r, raio, 1);
+  if (!guiaSoAssar) gfx_mini_desenhar(m, r, raio, 1);
   return 1;
 }
 
@@ -657,7 +656,7 @@ static void guiaDesenharIndice(const GuiaVista *v, float a) {
       ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, il.y, il.y + il.h,
                           guiaPontIndice, guiaPontIndiceAbrir, j, 0);
 #endif
-    if (foco) { if (!gfx_foco_placa(r, .5f, 1, a)) ajNeutro(r, 27, 0.14f, 0.169f, 0.176f, 0.204f, a); }
+    if (foco) { if (!gfx_foco_placa(r, .5f, 1, a)) ajNeutro(r, 27, 0.14f, NV_COR_FOCO_RGB, a); }
     else if (at) gfx_cor((GfxRect){ r.x + 7, r.y + 24.5f, 5, 5 }, 0.5f, ar, ag, ab, a);
     ajIcone(ic, r.x + 18, r.y + 15, 24, (foco || at ? 1.0f : 0.55f) * a);
     { char n[16];
@@ -1051,10 +1050,14 @@ static void guiaDesenhar(void) {
   gfx_opacidade_grupo = 1.0f;
   if (guiaExemplo) guiaDesenharExemplo();
 }
+static void guiaTvAtualizar(float dt);
+static void guiaTvEvento(const SDL_Event *e);
 static void guiaAtualizar(float dt) {
+  if (triBladeLayout()) { guiaTvAtualizar(dt); return; }
+  guiaVis = 0;
   if (!guiaAberto) return;
 #ifdef NV_TOUCH_UI
-  if (!ajTelaCheia() || !ajToqueLivre[AJT_LISTA]) {
+  if (!ajRolagemLivre() || !ajToqueLivre[AJT_LISTA]) {
 #endif
   guiaRolar();
   guiaRol = ajustes_animacoes_reduzidas() ? guiaRolAlvo : anim_mola2(&guiaRolV, guiaRol, guiaRolAlvo, dt, 14.0f);
@@ -1105,10 +1108,30 @@ static void guiaInspetorAjustes(GfxRect ir) {
 static void guiaAgir(int b) {
   int e = gv.ent, bs[3], nb = guiaBotoes(e, bs);
   if (e < 0 || b < 0 || b >= nb) return;
+  // Trava infantil antes de qualquer botao: nem o exemplo abre sobre PF_BLOQUEIO;
+  // "Abrir em Ajustes" e o Farol so levam o foco a linha, sem abrir nada.
+  if (pfBloqueado()) {
+    guiaFechar();
+    if (bs[b] == GB_AJUSTES) focarOpcao(GUIA_ENT[e].alvo);
+    else if (bs[b] == GB_TELA && GUIA_ENT[e].tela == GT_FAROL) focarOpcao(AJ_FAROL);
+    return;
+  }
   if (bs[b] == GB_EXEMPLO) { guiaExemplo = GUIA_ENT[e].exemplo; guiaExT = 0; return; }
-  if (bs[b] == GB_AJUSTES) { int op = GUIA_ENT[e].alvo; guiaFechar(); focarOpcao(op); return; }
+  if (bs[b] == GB_AJUSTES) {
+    int op = GUIA_ENT[e].alvo;
+    guiaFechar();
+    if (op >= 0 && ((uxAvancada(op) && !lig(AJ_AVANCADAS)) || uxDepOculta(op)))
+      triAbrirBuscaAutorizacao(op, 0);
+    else
+      focarOpcao(op);
+    return;
+  }
+  if (GUIA_ENT[e].tela == GT_FAROL) {
+    guiaFechar(); focarOpcao(AJ_FAROL);
+    resolver_abrir_diagnostico();
+    return;
+  }
   pediuTela = GUIA_ENT[e].tela;
-  guiaFechar();
 }
 static int guiaVoltar(SDL_Keycode k, const SDL_Event *e) {
   return k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || e->key.keysym.scancode == NV_SCANCODE_BACK;
@@ -1161,6 +1184,7 @@ static void guiaPontVoltar(int passo, int b) {
 static void guiaEvento(const SDL_Event *e) {
   SDL_Keycode k;
   int ok;
+  if (triBladeLayout()) { guiaTvEvento(e); return; }
   if (!e || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
@@ -1244,10 +1268,10 @@ void ajustes_guia_imagem(int e, float x, float y, float w, float h) {
 // Abre o guia ja na entrada `e` (o OK num resultado do Spotlight).
 void ajustes_guia_ir(int e) {
   if (e < 0 || e >= GUIA_NENT) return;
+  if (pfBloqueado()) { focarOpcao(AJ_GUIA); return; }
   if (!guiaAberto) guiaAbrir(0);
   gv.idx = GI_CAP0 + GUIA_ENT[e].cap;
   gv.col = GC_LISTA;
   gv.ent = e;
   guiaRol = guiaRolV = 0;
 }
-

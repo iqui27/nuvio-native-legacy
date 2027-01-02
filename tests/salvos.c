@@ -71,6 +71,15 @@ void cat_definir_na_lista(int i, int naLista) {
   else cat[i].listaFontes &= ~bit;
   cat[i].naLista = cat[i].listaFontes != 0;
 }
+int cat_definir_na_lista_lote(const char *const *ids, int qtd, int naLista, int *primeiros) {
+  int achados = 0;
+  for (int k = 0; k < qtd; k++) {
+    int i = cat_indice_por_imdb(ids[k]);
+    if (primeiros) primeiros[k] = i;
+    if (i >= 0) { cat_definir_na_lista(i, naLista); achados++; }
+  }
+  return achados;
+}
 static void poeNoCatalogo(const char *imdb, const char *titulo, int naLista,
                           int progresso, int t, int e) {
   CatItem *c = &cat[nCat++];

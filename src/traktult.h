@@ -21,7 +21,14 @@
 #include <string.h>
 #include <stdio.h>
 
-typedef struct { char imdb[24]; int temporada, episodio; long long quandoMs; int tvdbEp; } TkUltimo;
+#include "trakt.h"
+typedef struct {
+  char imdb[24];
+  int temporada, episodio;
+  long long quandoMs;
+  int tvdbEp;
+  TraktVisto tituloVisto;
+} TkUltimo;
 
 // Uma linha de episodio do historico (que vem do mais novo para o mais velho).
 // Devolve 1 se criou ou trocou a entrada da serie.

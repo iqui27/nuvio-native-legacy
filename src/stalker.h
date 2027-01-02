@@ -109,5 +109,7 @@ int stalker_fonte_configurado(unsigned id);
 int stalker_fonte_canais(unsigned id,StalkerCanal *out,int max,uint64_t sessao);
 int stalker_fonte_canais_cb(unsigned id, StalkerCb cb, void *u, uint64_t sessao);
 void stalker_fonte_esquecer(unsigned id);
+void stalker_fonte_dados(unsigned id,char *portal,unsigned n);
+int stalker_fonte_definir(unsigned id,const char *portal,const char *mac);   // MAC vazio mantem o atual
 void stalker_fontes_invalidar(void);
 #endif

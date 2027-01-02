@@ -25,7 +25,7 @@ int main(void) {
   assRenderer = ass_renderer_init(assLib); assert(assRenderer);
   ass_set_frame_size(assRenderer, 1920, 1080);
   ass_set_fonts(assRenderer, NULL, "Noto Naskh Arabic", ASS_FONTPROVIDER_NONE, NULL, 1);
-  plainass_arabic_bold = 0; assNaskhBold = 0;
+  assNaskhBold = 0;
   LegendaCue cue = {0}; cue.inicio = 1; cue.fim = 3;
   snprintf(cue.texto, sizeof cue.texto, "مرحبا بالعالم");
   for (int plain = 0; plain <= 1; plain++) {

@@ -63,11 +63,16 @@ int  reacao_estado(const char *imdb);
 void reacao_responder(const char *imdb, int reacao);
 
 // Nota em meia estrela, 1 a 10 (0 = sem nota). `imdb` do titulo ou "tt:S:E".
+// 1 quando notas*.txt do perfil ativo ja foi lido (sem disparar carga).
+int  reacao_notas_lida(void);
 int  reacao_nota(const char *imdb);
 unsigned reacao_tags(const char *id);
 int reacao_episodio_abrir(const CatItem *ci, int temporada, int episodio);
 void reacao_player_episodio(int temporada, int episodio);
+void reacao_player_avaliar(const CatItem *ci, int t, int e, Uint32 agora);
+int reacao_player_aberta(void);
 void reacao_nota_definir(const char *imdb, int nota);
+void reacao_nota_sincronizar(const char *imdb, int nota);
 int  reacao_nota_para_reacao(int nota);   // >=7 gostei, 4-6 mais ou menos, 1-3 nao
 
 // --- player -----------------------------------------------------------------------
@@ -81,7 +86,17 @@ int  reacao_evento(const SDL_Event *e, int controlesVisiveis);
 void reacao_desenhar(Uint32 agora, float baseY);
 // Fecha sem responder (a pendencia, se houve pergunta, fica). Titulo novo.
 void reacao_fechar(void);
+void reacao_recolher(void);   // sai para outra pergunta do player
 int  reacao_aberta(void);
+int  reacao_detalhe_visivel(void);   // aberta ou ainda saindo da pagina do titulo
+// F11-28 (P5c): Folha 640 px nascendo da Ilha (aberta por Cima de P5b).
+// Pausa a contagem e escurece P5b a 55% enquanto ativa; pos-voto exibe Salvo + Desfazer (4 s).
+#define REACAO_P5C_SALVO_MS 4000u
+int  reacao_p5c_abrir(const CatItem *ci, int ehSerie, int temporada, int episodio);
+int  reacao_p5c_ativa(void);
+int  reacao_p5c_salvo_ativo(void);
+// Altura do corpo da folha P5c no estado inicial de cinco escolhas.
+float reacao_p5c_altura_corpo(void);
 
 // --- pagina do titulo ----------------------------------------------------------
 // 1 quando ha pergunta pendente para `ci` (e o ajuste esta ligado).

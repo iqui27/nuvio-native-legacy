@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "pr": 1294,
+  "head": "55fce8c",
+  "scope": {
+    "atlasTotalStates": 167,
+    "inScopeStates": 135,
+    "inScopeFamilies": ["N", "P", "I"],
+    "deferred": {
+      "family": "S",
+      "states": 32,
+      "reason": "Sense será tratado em outro fluxo"
+    }
+  },
+  "matrix": [
+    {
+      "platform": "macOS",
+      "status": "PASS",
+      "evidence": [
+        "evidence/platform/desktop-syntax.log",
+        "evidence/platform/desktop-ui.log",
+        "evidence/native-capture.log",
+        "evidence/motion/native/motion-check.log"
+      ],
+      "notes": "Capturas frescas Cocoa/Metal e motion gate PASS."
+    },
+    {
+      "platform": "Linux portable",
+      "status": "PASS",
+      "evidence": ["evidence/platform/portable-gates.log", "evidence/platform/tokens-check.log"],
+      "notes": "Portable gates PASS=25 WARN=2 SKIP=0 FAIL=0."
+    },
+    {
+      "platform": "Android TV",
+      "status": "PARTIAL",
+      "evidence": ["evidence/platform/miniatura-matrix.log", "evidence/platform/dts-android.log", "evidence/platform/afr-android.log"],
+      "notes": "Miniatura e DTS PASS. AFR bloqueado pelo erro de harness flags[@] unbound variable."
+    },
+    {
+      "platform": "Android Mobile",
+      "status": "PARTIAL",
+      "evidence": ["evidence/platform/miniatura-matrix.log", "evidence/platform/dts-android.log", "evidence/platform/afr-android.log"],
+      "notes": "Gates compartilhados PASS. AFR bloqueado pelo erro de harness flags[@] unbound variable."
+    },
+    {
+      "platform": "Tizen",
+      "status": "PASS",
+      "evidence": ["evidence/platform/miniatura-matrix.log", "evidence/platform/tizen-config.log"],
+      "notes": "Resolução e guard de configuração PASS."
+    },
+    {
+      "platform": "webOS",
+      "status": "PASS",
+      "evidence": ["evidence/platform/miniatura-matrix.log", "evidence/platform/webos-abi.log"],
+      "notes": "Resolução e ABI PASS."
+    },
+    {
+      "platform": "iOS",
+      "status": "BLOCKED",
+      "evidence": ["evidence/platform/ios-build.log", "evidence/platform/toolchain.log"],
+      "notes": "Build bloqueado por cmake ausente neste host."
+    },
+    {
+      "platform": "Windows",
+      "status": "BLOCKED",
+      "evidence": ["evidence/platform/desktop-syntax.log", "evidence/platform/toolchain.log"],
+      "notes": "Cross-compiler x86_64-w64-mingw32-gcc ausente."
+    }
+  ],
+  "qualityGates": [
+    {
+      "name": "diff-colors",
+      "status": "FAIL",
+      "evidence": "evidence/platform/diff-colors.log",
+      "notes": "43 loose RGB floats em linhas adicionadas contra base 86d59fe21. Fora do gate visual deste PR."
+    },
+    {
+      "name": "catalog-tv-touch",
+      "status": "FAIL",
+      "evidence": ["evidence/platform/catalog-tv.log", "evidence/platform/catalog-touch.log"],
+      "notes": "Leitura residual de ajustes_borda_foco e bug de harness flags[@]."
+    },
+    {
+      "name": "dts-matrix",
+      "status": "FAIL",
+      "evidence": "evidence/platform/dts-matrix.log",
+      "notes": "Harness espera macro OPC(AJ_DTS_AC3), ausente no catálogo atual."
+    },
+    {
+      "name": "escala-100",
+      "status": "FAIL",
+      "evidence": "evidence/platform/escala-100.log",
+      "notes": "Assertion de escala textual falha no teste existente."
+    },
+    {
+      "name": "desktop-polish",
+      "status": "BLOCKED",
+      "evidence": ["evidence/platform/desktop-polish.log", "evidence/platform/desktop-core.log"],
+      "notes": "Harness inclui SDL2/SDL.h com include path incorreto. desktop-ui e desktop-syntax passam."
+    }
+  ]
+}

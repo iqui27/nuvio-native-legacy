@@ -67,19 +67,32 @@ int main(void) {
   ok("el casa gr (Samsung)", ling_casa("gr", "el"));
   ok("id casa in (Samsung)", ling_casa("in", "id"));
   ok("ms casa ma (Samsung)", ling_casa("ma", "ms"));
+  // #1289: alemao chega do player Samsung como "der". So a leitura do player
+  // traduz; na tabela generica "der" segue sendo deori (ISO 639-3).
+  ok("player der -> de",           !strcmp(ling_do_player_tizen("der"), "de"));
+  ok("player der casa ger",        ling_casa(ling_do_player_tizen("der"), "ger"));
+  ok("player eng passa igual",     !strcmp(ling_do_player_tizen("eng"), "eng"));
+  ok("player NULL passa",          ling_do_player_tizen(NULL) == NULL);
+  ok("der do MKV (deori) NAO casa de",  !ling_casa("der", "de"));
+  ok("der do MKV (deori) NAO casa ger", !ling_casa("der", "ger"));
   ok("nome de jp",  !strcmp(ling_nome("jp"), "Japonês"));
   ok("nome de cz",  !strcmp(ling_nome("cz"), "Tcheco"));
   ok("nome de du",  !strcmp(ling_nome("du"), "Holandês"));
+  ok("nome de der nao e Alemão", strcmp(ling_nome("der"), "Alemão") != 0);
+  ok("nome do der do player e Alemão", !strcmp(ling_nome(ling_do_player_tizen("der")), "Alemão"));
   ok("nome de ces", !strcmp(ling_nome("ces"), "Tcheco"));
-  ok("nome de es-419", !strcmp(ling_nome("es-419"), "Espanhol"));
+  ok("nome de es-419", strstr(ling_nome("es-419"), "Latinoam") != NULL);
   ok("nome de zh-Hans", !strcmp(ling_nome("zh-Hans"), "Chinês"));
   ok("nome de hrv", !strcmp(ling_nome("hrv"), "Croata"));
   ok("nome de bs", !strcmp(ling_nome("bs"), "Bósnio"));
   // #429: hr/sr/bs entraram NO FIM (regra de compatibilidade do ajustes.txt,
   // que grava o indice): 31, 32, 33 — nunca no meio da lista.
-  ok("opcao hr no fim", !strcmp(ling_opcao_codigo(ling_opcao_n() - 3), "hr"));
-  ok("opcao sr no fim", !strcmp(ling_opcao_codigo(ling_opcao_n() - 2), "sr"));
-  ok("opcao bs no fim", !strcmp(ling_opcao_codigo(ling_opcao_n() - 1), "bs"));
+  ok("opcao hr antes das variantes", !strcmp(ling_opcao_codigo(ling_opcao_n() - 6), "hr"));
+  ok("opcao sr antes das variantes", !strcmp(ling_opcao_codigo(ling_opcao_n() - 5), "sr"));
+  ok("opcao bs antes das variantes", !strcmp(ling_opcao_codigo(ling_opcao_n() - 4), "bs"));
+  ok("opcao es-419 no fim", !strcmp(ling_opcao_codigo(ling_opcao_n() - 3), "es-419"));
+  ok("opcao pt-pt no fim", !strcmp(ling_opcao_codigo(ling_opcao_n() - 2), "pt-pt"));
+  ok("opcao es-es no fim", !strcmp(ling_opcao_codigo(ling_opcao_n() - 1), "es-es"));
   // Indices JA GRAVADOS em ajustes.txt nao podem mudar: 16 e "id" (nao "hr")
   // e o "~" fica no indice LING_OPC_ORIGINAL, antes dos idiomas novos.
   ok("indice 16 continua id", !strcmp(ling_opcao_codigo(16), "id"));
@@ -91,10 +104,20 @@ int main(void) {
     ok("Hebrew (Auto-Subs) vira heb", !strcmp(c, "heb") && ling_casa(c, "he"));
     ling_normalizar("Spanish (Auto-Subs)", c, sizeof c);
     ok("Spanish (Auto-Subs) vira spa", ling_casa(c, "es"));
+    ling_normalizar("ESPA\xc3\x91OL", c, sizeof c);
+    ok("ESPA\xc3\x91OL vira spa", !strcmp(c, "spa") && ling_casa(c, "es"));
     ling_normalizar("Czech", c, sizeof c);
     ok("Czech casa cs", ling_casa(c, "cs"));
     ling_normalizar("ces", c, sizeof c);
     ok("ces fica ces e casa cs", !strcmp(c, "ces") && ling_casa(c, "cs"));
+    ling_normalizar("es-419", c, sizeof c);
+    ok("es-419 normalizado casa es", ling_casa(c, "es") && !strcmp(ling_selo(c), "LA"));
+    ling_normalizar("es-MX", c, sizeof c);
+    ok("es-MX normalizado casa es", ling_casa(c, "es") && !strcmp(ling_selo(c), "LA"));
+    ling_normalizar("es-ES", c, sizeof c);
+    ok("es-ES normalizado casa es", ling_casa(c, "es") && !strcmp(ling_selo(c), "ES"));
+    ling_normalizar("Castellano", c, sizeof c);
+    ok("Castellano vira spa", !strcmp(c, "spa") && ling_casa(c, "es"));
     ling_normalizar("pt-BR", c, sizeof c);
     ok("pt-BR normalizado casa pt", ling_casa(c, "pt") && !strcmp(ling_selo(c), "PT-BR"));
   }
@@ -147,6 +170,10 @@ int main(void) {
   ok("letreiro: Signs & Songs", ling_letreiro("Signs & Songs", 0));
   ok("letreiro: English [Forced]", ling_letreiro("English [Forced]", 0));
   ok("letreiro: songs", ling_letreiro("songs", 0));
+  ok("embutida ForcedSubs", ling_tipo_legenda("English ForcedSubs", 0, 0) == LING_LEG_FORCADA);
+  ok("embutida ForcedNarrative", ling_tipo_legenda("ForcedNarrative", 0, 0) == LING_LEG_FORCADA);
+  ok("embutida SignsSongs", ling_tipo_legenda("SignsSongs", 0, 0) == LING_LEG_LETREIROS);
+  ok("embutida completa com placas", !ling_letreiro("Full + SignsSongs", 0));
   ok("letreiro: Português (Forçada)", ling_letreiro("Portugu\xc3\xaas (For\xc3\xa7" "ada)", 0));
   ok("letreiro: flag do arquivo", ling_letreiro("", 1));
   ok("letreiro: Full nao", !ling_letreiro("Full + Songs", 0));
@@ -195,6 +222,32 @@ int main(void) {
     ok("auto287: leg en, audio pt -> completa en antes da SDH",
        ling_legenda_auto_tipo("en", "por", 1, emb, tp, 4, 1, add, 2, 1) == 3);
     ok("auto287: none -> nada", ling_legenda_auto_tipo("none", "por", 1, emb, tp, 4, 1, add, 2, 1) == LING_AUTO_NADA); }
+  { // 06/11: formato. en: PGS, SRT, ASS (nessa ordem no arquivo) -> a ASS.
+    const char *emb[] = { "eng", "eng", "eng" };
+    const int tp[] = { LING_LEG_COMUM, LING_LEG_COMUM, LING_LEG_COMUM };
+    const int fm[] = { LING_FMT_IMAGEM, LING_FMT_TEXTO, LING_FMT_ASS };
+    ok("fmt: ASS antes de SRT e PGS", ling_legenda_auto_fmt("en", "", 0, emb, tp, fm, 3, 1, NULL, 0, 1) == 2);
+    const int fm2[] = { LING_FMT_IMAGEM, LING_FMT_TEXTO, LING_FMT_IMAGEM };
+    ok("fmt: SRT antes de PGS", ling_legenda_auto_fmt("en", "", 0, emb, tp, fm2, 3, 1, NULL, 0, 1) == 1);
+    ok("fmt: sem formato, a ordem do arquivo", ling_legenda_auto_fmt("en", "", 0, emb, tp, NULL, 3, 1, NULL, 0, 1) == 0);
+    ok("fmt: codec", ling_formato_legenda("S_TEXT/ASS") == LING_FMT_ASS && ling_formato_legenda("S_TEXT/SSA") == LING_FMT_ASS &&
+       ling_formato_legenda("S_TEXT/UTF8") == LING_FMT_TEXTO && ling_formato_legenda("S_HDMV/PGS") == LING_FMT_IMAGEM &&
+       ling_formato_legenda("") == LING_FMT_TEXTO); }
+  { // SDH em ASS nao passa a frente da comum em SRT (o tipo vem antes do formato).
+    const char *emb[] = { "eng", "eng" };
+    const int tp[] = { LING_LEG_SDH, LING_LEG_COMUM }, fm[] = { LING_FMT_ASS, LING_FMT_TEXTO };
+    ok("fmt: comum SRT antes de SDH ASS", ling_legenda_auto_fmt("en", "", 0, emb, tp, fm, 2, 1, NULL, 0, 1) == 1); }
+  { // Audio no idioma, opcao ligada: letreiros ASS > forcada ASS > forcada outra > letreiros outra.
+    const char *emb[] = { "eng", "eng", "eng", "eng", "eng" };
+    const int tp[] = { LING_LEG_COMUM, LING_LEG_LETREIROS, LING_LEG_FORCADA, LING_LEG_FORCADA, LING_LEG_LETREIROS };
+    const int fm[] = { LING_FMT_ASS, LING_FMT_TEXTO, LING_FMT_IMAGEM, LING_FMT_ASS, LING_FMT_ASS };
+    ok("fmt287: letreiros ASS primeiro", ling_legenda_auto_fmt("en", "eng", 1, emb, tp, fm, 5, 1, NULL, 0, 1) == 4);
+    const int fm2[] = { LING_FMT_ASS, LING_FMT_TEXTO, LING_FMT_IMAGEM, LING_FMT_ASS, LING_FMT_TEXTO };
+    ok("fmt287: depois forcada ASS", ling_legenda_auto_fmt("en", "eng", 1, emb, tp, fm2, 5, 1, NULL, 0, 1) == 3);
+    const int fm3[] = { LING_FMT_ASS, LING_FMT_TEXTO, LING_FMT_IMAGEM, LING_FMT_TEXTO, LING_FMT_TEXTO };
+    ok("fmt287: depois forcada em outro formato (texto antes de imagem)", ling_legenda_auto_fmt("en", "eng", 1, emb, tp, fm3, 5, 1, NULL, 0, 1) == 3);
+    const int tp4[] = { LING_LEG_COMUM, LING_LEG_LETREIROS, LING_LEG_COMUM, LING_LEG_COMUM, LING_LEG_COMUM };
+    ok("fmt287: por fim letreiros em outro formato", ling_legenda_auto_fmt("en", "eng", 1, emb, tp4, fm3, 5, 1, NULL, 0, 1) == 1); }
   { // so SDH e forcada em ingles; addon pt
     const char *emb[] = { "eng", "eng" }, *add[] = { "pob" };
     const int tp[] = { LING_LEG_FORCADA, LING_LEG_SDH };

@@ -44,6 +44,7 @@ namespace NuvioTpk
         // Referencias vivas: o C guarda os ponteiros.
         FnAbrir fAbrir; FnFechar fFechar;
         TextField campo;
+        readonly OkCampo ok = new OkCampo();   // o OK ainda apertado nao confirma o campo (OkRetido.cs)
         InputMethodContext imf;
         SttClient stt;
         bool aberto, sttPronto, viuPainel;
@@ -93,9 +94,12 @@ namespace NuvioTpk
             campo.TextChanged += (s, e) => { if (aberto) nv_tpk_texto_valor(campo.Text ?? ""); };
             campo.KeyEvent += (s, e) =>
             {
-                if (!aberto || e.Key.State != Key.StateType.Down) return false;
+                if (!aberto) return false;
+                // ANTES da confirmacao direta: OK com a tecla ainda apertada nao confirma.
+                if (ok.Engolir(e.Key.KeyPressedName, e.Key.State == Key.StateType.Down)) return true;
+                if (e.Key.State != Key.StateType.Down) return false;
                 string k = e.Key.KeyPressedName;
-                if (k == "Return" || k == "KP_Enter" || k == "Select") { Terminar(true); return true; }
+                if (k == "Return" || k == "KP_Enter" || k == "Select") { ok.Confirmou(k); Terminar(true); return true; }
                 if (k == "XF86Back" || k == "Escape") { Terminar(false); return true; }
                 return false;
             };

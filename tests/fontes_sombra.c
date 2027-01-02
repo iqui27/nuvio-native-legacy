@@ -1,6 +1,6 @@
 // Sources sheet: (1) no drop shadow around it on any entry point (detail with
 // the clock island, player island, standalone); (2) a tab change animates, the
-// focus pill slides through intermediate positions. Writes a settled frame and
+// new tab lights in place through intermediate values (no pill travels). Writes a settled frame and
 // a 3-frame tab strip.
 //   bash tests/fontes_sombra.sh <dir> [git-ref-for-old-streams.c]
 #include "catalogo.h"
@@ -16,6 +16,7 @@
 #include "player.h"
 #include "plrilha.h"
 #include "layout.h"
+#include "anim.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <assert.h>
@@ -30,7 +31,7 @@ static Uint32 relogio = 100000;
 static SDL_Surface *strip;
 static int noPlayer, semRelogio;
 #ifndef NV_BASELINE
-float stream_folha_pilula_x(void);
+float stream_folha_aba_acesa(void);
 #endif
 
 static unsigned char q[LW * LH * 3];
@@ -54,6 +55,7 @@ extern unsigned gfx_shot_sombras;
 
 static void quadro(void) {
   relogio += 16;
+  anim_dt_quadro = 1.f / 60; anim_quadro_id++;   // what app_desenhar does
   SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(8);
   if (detail_aberto()) detail_atualizar(1.f / 60, relogio);
   stream_folha_atualizar(1.f / 60, relogio);
@@ -180,21 +182,19 @@ int main(int argc, char **argv) {
   printf("%s: submitted fill %.6f screens, shadow fill %.6f screens\n",
          mode, gfx_fill, gfx_fill_modo[GFX_SOMBRA]);
 
-  // (2) Tab change: pill slides through intermediate positions.
+  // (2) Tab change: the chosen tab lights in place, from the first frame.
 #ifndef NV_BASELINE
-  { float p0 = stream_folha_pilula_x(), mid, last, end;
+  { float p0 = stream_folha_aba_acesa(), first, mid, end;
     SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT;
     stream_folha_evento(&e);
-    quadro(); salvar(pre, 2);
-    for (int i = 0; i < 6; i++) quadro();
-    mid = stream_folha_pilula_x(); salvar(pre, 3);
-    for (int i = 0; i < 5; i++) quadro();
-    last = stream_folha_pilula_x();
-    for (int i = 0; i < 30; i++) quadro();
-    end = stream_folha_pilula_x(); salvar(pre, 4);
-    printf("%s: pill x %.1f -> mid %.1f -> %.1f -> end %.1f\n", mode, p0, mid, last, end);
-    assert(end > p0 + 20);
-    assert(mid > p0 + 2 && mid < end - 2 && "pill jumped instead of sliding"); }
+    quadro(); first = stream_folha_aba_acesa(); salvar(pre, 2);
+    for (int i = 0; i < 3; i++) quadro();
+    mid = stream_folha_aba_acesa(); salvar(pre, 3);
+    for (int i = 0; i < 38; i++) quadro();
+    end = stream_folha_aba_acesa(); salvar(pre, 4);
+    printf("%s: tab light %.2f -> first %.2f -> mid %.2f -> end %.2f\n", mode, p0, first, mid, end);
+    assert(p0 == 1.0f && end == 1.0f);
+    assert(first > 0.0f && first < mid && mid < 1.0f && "tab light jumped"); }
 #else
   { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT;
     stream_folha_evento(&e);
@@ -207,7 +207,8 @@ int main(int argc, char **argv) {
     stream_folha_evento(&e); // All
     for (int i = 0; i < 30; i++) quadro();
     stream_folha_evento(&e); // Where to watch (no services in this fixture)
-    quadro(); ler(q);
+    for (int i = 0; i < 7; i++) quadro(); // The old list leaves first (80 ms).
+    ler(q);
     for (int i = 0; i < 30; i++) quadro();
     ler(qa);
     // Sum bright message pixels, above the dark panel, over its whole slide.

@@ -14,11 +14,18 @@ for source in src/*.c src/dts/*.c; do
 done
 bin="$(mktemp "${TMPDIR:-/tmp}/nuvio-colecao-exibicao.XXXXXXXX")"
 trap 'rm -f "$bin"' EXIT
-"${CC:-cc}" "${sources[@]}" tests/colecao_exibicao.c -Isrc -o "$bin" "${flags[@]}" \
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined 2>&1 \
-  | { grep -E "colecao_exibicao|vertudo|error" || true; }
+if [[ "$OSTYPE" == darwin* ]]; then
+  "${CC:-cc}" "${sources[@]}" tests/colecao_exibicao.c -Isrc -o "$bin" "${flags[@]}" \
+    -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined 2>&1 \
+    | { grep -E "colecao_exibicao|vertudo|error" || true; }
+else
+  "${CC:-cc}" "${sources[@]}" tests/colecao_exibicao.c -Isrc -o "$bin" "${flags[@]}" \
+    -I/usr/include/SDL2 -lSDL2 -lSDL2_image -lSDL2_ttf -lz -lGL -lm -ldl -lpthread \
+    -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined 2>&1 \
+    | { grep -E "colecao_exibicao|vertudo|error" || true; }
+fi
 if [ "$#" -gt 0 ]; then
   "$bin" "$1"
 else

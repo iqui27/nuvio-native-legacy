@@ -14,19 +14,20 @@ def function(source, name):
     return match[0]
 functions = [function(app, 'app_na_home')]
 if 'int app_home_recebe_teclas(void)' in app:
-    functions += [function(app, 'relogioCamadaAberta'), function(app, 'app_home_recebe_teclas')]
+    functions += [function(app, 'relogioInterrompido'), function(app, 'relogioCamadaAberta'), function(app, 'app_home_recebe_teclas')]
 functions += [function(main, 'fpsEstado')]
 if 'int app_home_recebe_teclas(void)' in app:
     startup = main[main.index('// FPS REGRESSION SCENES'):]
     assert re.search(r'if \(osd \?.* : app_home_recebe_teclas\(\)\)', startup)
 names = set(re.findall(r'\b(\w+)\(\)', '\n'.join(functions)))
-names -= {'app_na_home', 'app_home_recebe_teclas', 'relogioCamadaAberta'}
+names -= {'app_na_home', 'app_home_recebe_teclas', 'relogioInterrompido', 'relogioCamadaAberta'}
 layers = ['ctx_aberto', 'menu_aberto', 'spainel_aberto', 'vertudo_aberta',
           'central_aberta', 'ilha_modal_aberto', 'celb_aberto', 'spot_aberto',
           'registro_aberto', 'registro_envio_aberto', 'estatvivo_aberto',
           'avisos_aberto', 'faixas_aberta', 'episodios_aberto',
           'stream_folha_aberta', 'guia_overlay_aberta', 'novidades201_aberto',
           'diagnostico_intro_aberto', 'recenviar_aberto', 'pessoas_aberto',
+          'travaui_aberta', 'travaui_transicao_ativa', 'companionui_aberta', 'grupoui_aberta',
           'teclado_aberto', 'texto_sistema_aberto']
 names.update(layers)
 code = '#include <assert.h>\n#include <string.h>\n#include <stdio.h>\n#include "fpscena.h"\n'

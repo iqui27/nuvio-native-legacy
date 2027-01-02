@@ -1,0 +1,5 @@
+$ bash tests/f10_lote1_core.sh
+tests/f10_lote1_core.sh: line 14: pkg-config: command not found
+tests/f10_lote1_core.sh: line 15: pkg-config: command not found
+tests/f10_lote1_core.sh: line 18: cc: command not found
+exit=127

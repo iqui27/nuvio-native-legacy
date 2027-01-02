@@ -16,6 +16,7 @@ premio do Wikidata tambem fica nos produtores que receberam a estatueta.
 import json
 import pathlib
 import re
+import sys
 import urllib.parse
 import urllib.request
 
@@ -37,6 +38,29 @@ PREMIOS = {
         "it": "Oscar al miglior film internazionale"}),
 }
 
+# Premiados honorarios, de antes de a categoria existir (1956). O Wikidata guarda
+# esses premios em outro item, entao entram aqui, com os ids conferidos nele.
+# The Walls of Malapaga ja vem na consulta.
+HONORARIOS = {
+    "oscar-filme-internacional": [
+        (43469, "tt0038913", "Shoeshine", 19460427),
+        (43460, "tt0039632", "Monsieur Vincent", 19470101),
+        (5156, "tt0040522", "Bicycle Thieves", 19480101),
+        (548, "tt0042876", "Rashomon", 19500825),
+        (5000, "tt0043686", "Forbidden Games", 19520509),
+        (43349, "tt0045935", "Gate of Hell", 19530101),
+        (31372, "tt0047444", "Samurai I: Musashi Miyamoto", 19540101),
+    ],
+}
+
+
+def com_honorarios(tid, filmes):
+    tem = {f["imdb"] for f in filmes}
+    novos = [{"tmdb": t, "imdb": i, "titulo": n, "data": d}
+             for t, i, n, d in HONORARIOS.get(tid, []) if i not in tem]
+    return sorted(filmes + novos, key=lambda f: f["data"])
+
+
 CONSULTA = """
 SELECT ?f ?fLabel ?imdb ?tmdb (MIN(?d) AS ?data) WHERE {
   ?f p:P166 ?s . ?s ps:P166 wd:%s .
@@ -54,7 +78,14 @@ def consultar(q):
         return json.load(r)["results"]["bindings"]
 
 
+def ler_saida():
+    texto = SAIDA.read_text(encoding="utf-8")
+    return json.loads(texto[texto.index("{"):texto.rindex("}") + 1])
+
+
 def main():
+    # Sem nome em ingles, o Wikidata devolve o numero do item: fica o titulo que ja havia.
+    antes = {f["imdb"]: f["titulo"] for t in ler_saida().values() for f in t["filmes"]}
     trilhas = {}
     for tid, (premio, nomes) in PREMIOS.items():
         vistos, filmes = set(), []
@@ -64,10 +95,13 @@ def main():
                 continue
             vistos.add(imdb)
             m = re.match(r"\+?(\d{4})-(\d{2})-(\d{2})", b.get("data", {}).get("value", ""))
+            titulo = b["fLabel"]["value"]
+            if re.fullmatch(r"Q\d+", titulo):
+                titulo = antes.get(imdb, titulo)
             filmes.append({"tmdb": int(b["tmdb"]["value"]), "imdb": imdb,
-                           "titulo": b["fLabel"]["value"],
+                           "titulo": titulo,
                            "data": int("".join(m.groups())) if m else 0})
-        filmes.sort(key=lambda f: f["data"])
+        filmes = com_honorarios(tid, filmes)
         trilhas[tid] = {"id": tid, "tipo": "trilha", "nome": nomes, "ordem": "lancamento", "filmes": filmes}
         print(f"{tid}: {len(filmes)} filmes")
     SAIDA.write_text(
@@ -76,5 +110,42 @@ def main():
         encoding="utf-8")
 
 
+def exportar_local():
+    """Embarca IDs ja versionados; --local nao consulta a rede."""
+    trilhas = ler_saida()
+    # IDs do Oscar preservam src/conquistas_oscar.inc; os metadados completos
+    # embarcam junto: a tela de trilha le titulo, ano e id sem depender de rede.
+    ids = [f['imdb'] for f in trilhas['oscar-melhor-filme']['filmes']]
+    linhas = ['// Gerado por tools/trilhas-wikidata.py --local, do catalogo Wikidata CC0 versionado.',
+              'static const char *const OSCAR_FILMES[] = {']
+    for i in range(0, len(ids), 7):
+        linhas.append('  ' + ', '.join(json.dumps(k) for k in ids[i:i + 7]) + ',')
+    linhas.append('};')
+    (RAIZ / 'src' / 'conquistas_oscar.inc').write_text('\n'.join(linhas) + '\n', encoding='utf-8')
+
+    linhas = ['// Gerado por tools/trilhas-wikidata.py --local, do catalogo Wikidata CC0 versionado.',
+              'typedef CqPasso CqPassoG;']
+    for tid, trilha in trilhas.items():
+        nome = trilha['nome'].get('pt-BR') or trilha['nome'].get('en') or tid
+        tabela = re.sub(r'[^A-Za-z0-9]', '_', tid.upper())
+        linhas.append(f'static const CqPassoG G_{tabela}[] = {{')
+        for f in trilha['filmes']:
+            ano = int(f['data'] / 10000) if f['data'] else 0
+            linhas.append('  { %s, %s, %d, %d },' % (
+                json.dumps(f['titulo'], ensure_ascii=False), json.dumps(f['imdb']), f['tmdb'], ano))
+        linhas.append('};')
+    linhas.append('static const CqTrilha TRILHAS_G[] = {')
+    for tid, trilha in trilhas.items():
+        nome = trilha['nome'].get('pt-BR') or trilha['nome'].get('en') or tid
+        tabela = re.sub(r'[^A-Za-z0-9]', '_', tid.upper())
+        linhas.append('  { %s, %s, %s, %d, (const CqPasso *)G_%s },' % (
+            json.dumps(tid), json.dumps(nome, ensure_ascii=False),
+            json.dumps('ordem de lançamento', ensure_ascii=False), len(trilha['filmes']), tabela))
+    linhas += ['};', 'static const int TRILHAS_G_N = (int)(sizeof TRILHAS_G / sizeof TRILHAS_G[0]);']
+    (RAIZ / 'src' / 'trilhas_catalogo.inc').write_text('\n'.join(linhas) + '\n', encoding='utf-8')
+
+
 if __name__ == "__main__":
-    main()
+    if "--local" not in sys.argv:
+        main()
+    exportar_local()

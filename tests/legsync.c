@@ -18,6 +18,18 @@
 
 static const char *DIR;
 // legsyncui.c (provedor do seletor do F04) sem SDL: stubs do que ele chama.
+// Reserva por audio (Android): backend falso que so anota as chamadas.
+static int raArmou, raAssumiu, raParou, raN; static char raChave[300];
+static void raArmar(int moveis) { (void)moveis; raArmou++; }
+static void raAssumir(const char *c, const char *i, const LegendaDocumento *d) {
+  (void)i; raAssumiu++; snprintf(raChave, sizeof raChave, "%s", c); legenda_documento_dados(d, &raN);
+}
+static void raParar(void) { raParou++; }
+static const LegSyncAudio raFalso = { raArmar, raAssumir, raParar };
+static int trocasUrl;
+static int trocadorUrlTeste(const char *url, char *nome, unsigned tam) {
+  trocasUrl++; snprintf(nome, tam, "Audio-ok"); legsync_primaria_externa(url, "pt", "Prov"); return 1;
+}
 #include "legendasui.h"
 static LegendasSyncProvider prov; static int provLigado;
 void legendasui_definir_sync(const LegendasSyncProvider *p) { provLigado = p != NULL; if (p) prov = *p; }
@@ -58,8 +70,14 @@ static int baixar2(const char *url, long maxBytes, unsigned prazoMs, int (*parar
 }
 // Download da legenda externa (legenda.c): "ext://atraso_ms/arquivo".
 static _Atomic int downloads;
+#ifdef NV_TPK
+static _Atomic int liberarAte;
+#endif
 char *rede_baixar_bin(const char *url, int segundos, long *n) {
   downloads++;
+#ifdef NV_TPK
+  while (liberarAte && downloads > liberarAte) usleep(1000);
+#endif
   int ms = 0; char nome[200]; (void)segundos;
   if (sscanf(url, "ext://%d/%199s", &ms, nome) != 2) return NULL;
   if (ms) usleep((useconds_t)ms * 1000);
@@ -304,6 +322,115 @@ static LegendaDocumento *janelaLocal(const char *url, uint64_t sessao, const int
   legenda_documento_liberar(todo); return d;
 }
 
+#ifdef NV_TPK
+#include "legauto.h"
+void rede_fio_fechar(void) {}
+static Legenda lista[7];
+static int total;
+int ajustes_legenda_evitar_sdh(void) { return 0; }
+int addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas) {
+  (void)geracao; (void)prontas;
+  assert(max >= total);
+  memcpy(dst, lista, total * sizeof *dst);
+  return total;
+}
+static void candidata(const char *url, const char *arquivo) {
+  Legenda *l = &lista[total++];
+  strcpy(l->url, url);
+  strcpy(l->idioma, "pt");
+  strcpy(l->arquivo, arquivo);
+}
+static void esperarDownload(int n) {
+  for (int i = 0; i < 2000 && downloads < n; i++) { passo(MKV, 0); usleep(1000); }
+  assert(downloads == n);
+}
+
+static void ritmoVerificacao(int pausa) {
+  legenda_pre_reiniciar();
+  legsync_iniciar(MKV);
+  total = trocasUrl = downloads = 0;
+  liberarAte = 1;
+  candidata("ext://0/ext_ruim2.srt", "Film");
+  candidata("ext://0/ext_curta.srt", "Film");
+  candidata("ext://0/ext_mais2500.srt", "Film");
+  legsync_primaria_externa("ext://0/ext_ruim.srt", "pt", "Prov");
+  unsigned g = legenda_geracao();
+  esperarDownload(2);
+  passo(MKV, pausa);
+  if (pausa) {
+    // O download em voo termina durante o seek. O seguinte deve aguardar
+    // inclusive se, terminado o seek, o buffer ainda estiver curto.
+    liberarAte = 2;
+    usleep(100000);
+    assert(downloads == 2);
+    agora += 50000;
+    legsync_passo(MKV, 30, 2, 0, agora);
+    usleep(100000);
+    assert(downloads == 2 && legsync_visao(0).autoFase == 1);
+    passo(MKV, 0);
+    esperarDownload(3);
+  } else {
+    // Tres downloads de 18s no relogio do player. Nenhum ficou 45s parado.
+    for (int n = 2; n <= 4; n++) {
+      agora += 18000;
+      passo(MKV, 0);
+      assert(legsync_visao(0).autoFase == 1);
+      if (n < 4) {
+        liberarAte = n;
+        esperarDownload(n + 1);
+        passo(MKV, 0);
+      }
+    }
+  }
+  assert(!trocasUrl && legenda_geracao() == g);
+  liberarAte = 0;
+  LegSyncVisao v = esperarAuto(MKV, 2);
+  assert(trocasUrl == 1 && downloads == 4 && abs(v.offsetAutoMs - 2500) <= 25);
+}
+
+static void silenciosa(void) {
+  const char *original = "ext://0/ext_ruim.srt";
+  legsync_definir_trocador_url(trocadorUrlTeste);
+  legauto_fonte("Film.WEB-DL.mkv");
+  ritmoVerificacao(0);
+  ritmoVerificacao(1);
+  for (int caso = 0; caso < 3; caso++) {
+    legenda_pre_reiniciar();
+    legsync_iniciar(MKV);
+    total = trocasUrl = downloads = 0;
+    candidata(original, "Film.WEB-DL");
+    candidata("ext://1/ext_menos1200.srt", "Film.WEB-DL.Forced");
+    candidata("ext://0/ext_ruim2.srt", "Film.WEB-DL");
+    candidata("ext://0/ext_ruim2.srt", "Film.WEB-DL");
+    candidata("ext://0/ext_curta.srt", "Film.WEB-DL");
+    if (caso == 0) {
+      candidata("ext://0/ext_menos1200.srt", "Other");
+      candidata("ext://0/ext_mais2500.srt", "Film");
+    }
+    if (caso == 2) candidata("ext://200/ext_mais2500.srt", "Film");
+    legsync_primaria_externa(original, "pt", "Prov");
+    unsigned g = legenda_geracao();
+    if (caso == 2) {
+      for (int i = 0; i < 1000 && downloads < 4; i++) { passo(MKV, 0); usleep(1000); }
+      assert(downloads == 4 && legenda_geracao() == g);
+      assert(legsync_visao(0).fase == LEGSYNC_ANALISANDO);
+      legsync_auto_habilitar(0);
+      usleep(300000);
+      passo(MKV, 0);
+      assert(!trocasUrl && legenda_geracao() == g);
+    } else {
+      LegSyncVisao v = esperarAuto(MKV, caso ? 3 : 2);
+      assert(downloads == (caso ? 3 : 4));
+      assert(trocasUrl == !caso && legenda_geracao() == g + !caso);
+      if (!caso) assert(v.autoTrocou && abs(v.offsetAutoMs - 2500) <= 25);
+    }
+  }
+  legsync_destruir();
+  legenda_pre_reiniciar();
+  puts("TPK fallback silencioso ok");
+}
+#endif
+
 int main(int argc, char **argv) {
   LegSyncVisao v; int casos = 0;
   DIR = argc > 1 ? argv[1] : nvt("/nv-legref-fx");
@@ -345,6 +472,10 @@ int main(int argc, char **argv) {
     return 0;
   }
   legsync_teste_leitor(lerMkv, NULL);
+#ifdef NV_TPK
+  silenciosa();
+  return 0;
+#endif
   if (getenv("AUTOSYNC_PGS")) {
     const char *pgs = "local:/pgs.mkv";
     legsync_ui_ligar(); legsync_auto_habilitar(1); legsync_audio_habilitar(0);
@@ -602,7 +733,11 @@ int main(int argc, char **argv) {
     assert(trocas == 1 && voltou == 0 && v.autoFase == 3 && v.autoTrocou && legsync_offset_ms(0) == 0);
     assert(v.motivo == LEGSYNC_M_REGION_DISAGREEMENT);
     assert(strstr(prov.estado(0, prov.u), "N\xc3\xa3o deu para sincronizar"));
-    assert(prov.acoes(0, rot, 8, prov.u) == 0);
+    // 06/11: the "only what changes the result" menu runs on every platform:
+    // after the region refusal only Completa may be offered, never audio.
+    { int na = prov.acoes(0, rot, 8, prov.u);
+      for (int k = 0; k < na; k++) assert(!strcmp(rot[k], "Completa") || !strcmp(rot[k], "Desfazer"));
+      assert(na <= 1); }
 
     // 12c2. Candidata com menos da metade das falas da original: volta a original.
     { char c[700]; FILE *f; snprintf(c, sizeof c, "%s/ext_curta.srt", DIR); f = fopen(c, "wb"); assert(f);
@@ -655,6 +790,70 @@ int main(int argc, char **argv) {
     legsync_iniciar(MKV); trocas = 0; cand[0] = "ext_mais2500.srt"; nCand = 1; candIdioma = "en";
     legsync_primaria_externa("ext://0/ext_ruim.srt", "pt", "Ruim");
     v = esperarAuto(MKV, 3); assert(trocas == 0); candIdioma = "pt";
+
+    // 12e2. 06/11: THE AUDIO TAKES OVER (Android backend, Reshaped). The
+    //       backend is armed when the plan starts; the embedded reference
+    //       refuses the subtitle and there is no other one in its language,
+    //       so the backend gets THIS subtitle; its mapping (stretches) is
+    //       what the overlay applies. Withdrawn, failed, one switch per
+    //       episode, and nothing for the audio when the embedded accepts.
+    { int k; const char *RUIM = "ext://0/ext_ruim.srt";
+      LegSyncAudioTrecho tr[2] = { { 0, 1.0, 2500.0 }, { 60000, 1.0, 3000.0 } };
+      legsync_audio_backend(&raFalso); legsync_definir_trocador_url(trocadorUrlTeste); legsync_audio_habilitar(1);
+      raArmou = raAssumiu = raParou = 0; trocasUrl = 0;
+      legsync_iniciar(MKV); trocas = 0; nCand = 0;
+      legsync_primaria_externa(RUIM, "pt", "Ruim");
+      for (k = 0; k < 4000 && !raAssumiu; k++) { passo(MKV, 0); usleep(500); }
+      assert(raArmou == 1 && raAssumiu == 1 && !strcmp(raChave, RUIM) && raN > 100 && trocas == 0);
+      v = legsync_visao(0);
+      assert(v.audio && v.autoFase == 1 && v.fase == LEGSYNC_ANALISANDO && legsync_posicao(100.0) == 100.0);
+      for (k = 0; k < 2000; k++) passo(MKV, 0);                  // no ceiling while the audio listens
+      assert(legsync_visao(0).autoFase == 1);
+      legsync_audio_modelo("ext://0/outra.srt", tr, 1, 0);        // another subtitle's answer: ignored
+      assert(legsync_visao(0).autoFase == 1);
+      legsync_audio_modelo(RUIM, tr, 2, 1);                       // early estimate: applied
+      v = legsync_visao(0);
+      assert(v.audio && v.autoFase == 2 && v.fase == LEGSYNC_ACEITA && v.offsetAutoMs == -2500);
+      assert(fabs(legsync_posicao(30.0) - 27.5) < 1e-6 && fabs(legsync_posicao(100.0) - 97.0) < 1e-6);
+      assert(legsync_offset_ms(0) == 0);
+      legsync_audio_modelo(RUIM, NULL, 0, 0);                      // withdrawn: back to the file's timing
+      v = legsync_visao(0); assert(v.autoFase == 1 && legsync_posicao(100.0) == 100.0);
+      legsync_audio_modelo(RUIM, tr, 1, 0);
+      // Undo: the map goes, the backend stops, the manual delay stays.
+      raParou = 0; assert(legsync_acao(LEGSYNC_ACAO_DESFAZER)); passo(MKV, 0);
+      assert(raParou == 1 && legsync_posicao(100.0) == 100.0 && legsync_visao(0).fase == LEGSYNC_DESFEITA);
+      // The audio fits another subtitle better: one switch, which adopts the audio.
+      legsync_iniciar(MKV); trocas = 0; nCand = 0; raAssumiu = 0;
+      legsync_primaria_externa(RUIM, "pt", "Ruim");
+      for (k = 0; k < 4000 && !raAssumiu; k++) { passo(MKV, 0); usleep(500); }
+      assert(raAssumiu == 1);
+      legsync_audio_trocar(RUIM, "ext://0/ext_mais2500.srt");
+      for (k = 0; k < 4000 && raAssumiu < 2; k++) { passo(MKV, 0); usleep(500); }
+      assert(trocasUrl == 1 && raAssumiu == 2 && !strcmp(raChave, "ext://0/ext_mais2500.srt"));
+      v = legsync_visao(0); assert(v.autoTrocou && !strcmp(v.autoNome, "Audio-ok") && v.autoFase == 1);
+      legsync_audio_modelo("ext://0/ext_mais2500.srt", tr, 1, 0);
+      assert(legsync_visao(0).autoFase == 2);
+      legsync_audio_trocar("ext://0/ext_mais2500.srt", RUIM);      // second switch this episode: refused
+      for (k = 0; k < 20; k++) passo(MKV, 0);
+      assert(trocasUrl == 1);
+      // The backend gives up (too few lines / no detector): the plan says it did not work.
+      legsync_iniciar(MKV); trocas = 0; nCand = 0; raAssumiu = 0;
+      legsync_primaria_externa(RUIM, "pt", "Ruim");
+      for (k = 0; k < 4000 && !raAssumiu; k++) { passo(MKV, 0); usleep(500); }
+      legsync_audio_falhou(RUIM, "teste");
+      v = legsync_visao(0); assert(v.autoFase == 3 && legsync_posicao(100.0) == 100.0);
+      // Accepted embedded match: armed, then stopped; the audio never takes over.
+      legsync_iniciar(MKV); trocas = 0; nCand = 0;
+      passo(MKV, 0); raArmou = raAssumiu = raParou = 0;          // the failed session's stop went out
+      legsync_primaria_externa("ext://0/ext_mais2500.srt", "pt", "Boa");
+      v = esperarAuto(MKV, 2);
+      for (k = 0; k < 20; k++) passo(MKV, 0);
+      assert(!v.audio && abs(v.offsetAutoMs - 2500) <= 25 && raArmou == 1 && raParou == 1 && raAssumiu == 0);
+      // Setting off (or no backend): nothing is armed.
+      legsync_audio_habilitar(0); raArmou = 0;
+      legsync_iniciar(MKV); legsync_primaria_externa("ext://0/ext_mais2500.srt", "pt", "Boa");
+      v = esperarAuto(MKV, 2); assert(raArmou == 0);
+      legsync_audio_backend(NULL); legsync_definir_trocador_url(NULL); casos++; }
 
     // 12f. REGRESSAO "fala que ta ok e ta fora de sincronia" (dono, 04/10).
     //      Traducao de verdade: outro corte das falas (juntadas e partidas),

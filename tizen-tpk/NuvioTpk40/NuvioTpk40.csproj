@@ -7,6 +7,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>tizen40</TargetFramework>
+    <DefineConstants>$(DefineConstants);NV_TPK40</DefineConstants>
     <RootNamespace>NuvioTpk</RootNamespace>
     <AssemblyName>NuvioTpk40</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
@@ -14,6 +15,7 @@
   <ItemGroup>
     <Compile Include="Program40.cs" />
     <Compile Include="../Apps.cs" />
+    <Compile Include="../NetLog.cs" />
     <Compile Include="../Video.cs" />
     <Compile Include="../VideoWindowMetrics.cs" />
     <Compile Include="../Carga.cs" />

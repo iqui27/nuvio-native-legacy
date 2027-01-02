@@ -1,5 +1,5 @@
 #!/bin/bash
-# Orcamento do vidro: barra, ilha e painel numa captura por quadro. Ver tests/vidro_orcamento.c.
+# Orcamento do vidro da Home e do menu de contexto. Ver tests/vidro_orcamento.c.
 #
 #   bash tests/vidro_orcamento.sh
 set -eu
@@ -10,9 +10,19 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   [ "$source" != src/main.c ] && sources+=("$source")
 done
-cc "${sources[@]}" tests/vidro_orcamento.c -Isrc -o "$work/test" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
-mkdir -p "$work/dados"
-NUVIO_DADOS="$work/dados" NUVIO_TESTE_DIR="$work/dados" "$work/test"
+flags=(-O1 -g -Isrc -Wno-deprecated-declarations)
+if [ "$(uname -s)" = Darwin ]; then
+  flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-macro-redefined)
+  libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+else
+  deps=(sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  read -r -a cflags <<< "$(pkg-config --cflags "${deps[@]}")"
+  read -r -a libs <<< "$(pkg-config --libs "${deps[@]}")"
+  flags+=(-DNV_LINUX_DESKTOP "${cflags[@]}")
+  libs+=(-ldl -pthread -lm)
+  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-offscreen}"
+  fi
+fi
+cc "${flags[@]}" "${sources[@]}" tests/vidro_orcamento.c -o "$work/test" "${libs[@]}"
+"$work/test"

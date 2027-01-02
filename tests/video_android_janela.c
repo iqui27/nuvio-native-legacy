@@ -9,6 +9,9 @@
 void *SDL_AndroidGetJNIEnv(void);
 void *SDL_AndroidGetActivity(void);
 #include "../src/video_android.c"
+#ifdef LEGSYNC_AUDIO_TRECHOS
+#include "video_android_reserva_stub.h"
+#endif
 #include "../src/cacheboost.c"
 #include <assert.h>
 #include <stdarg.h>
@@ -18,7 +21,13 @@ void *SDL_AndroidGetActivity(void);
 int xtream_url_limitada(const char *u) { (void)u; return 0; }
 int xtream_conexoes_limitadas(void) { return 0; }
 int xtream_conta_ler(XtreamConta *c) { memset(c, 0, sizeof *c); return 0; }
+int juntos_precarregando(void) { return 0; }
 int stream_kbps_atual(void) { return 0; }
+// Session-source edges of video_tocar_retomada (player.c/streams.c are not
+// linked): a plain VOD with no saved source, as in the cacheboost fixture.
+int player_eh_canal(void) { return 0; }
+const Stream *stream_fonte_reproducao(const char *u, const char *c) { (void)u; (void)c; return NULL; }
+int stream_kbps(const Stream *s) { (void)s; return 0; }
 static int cap4k[4];
 void stream_definir_decoder4k(int h, int a, int v, int av) {
   cap4k[0] = h; cap4k[1] = a; cap4k[2] = v; cap4k[3] = av;
@@ -36,9 +45,27 @@ static unsigned relogio = 100;
 void *SDL_AndroidGetJNIEnv(void) { return &env; }
 void *SDL_AndroidGetActivity(void) { return NULL; }
 Uint32 SDL_GetTicks(void) { return relogio; }
-SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
+// Mutexes reais (pthread) como no fixture cacheboost: video_parar limpa
+// legTexto sob travaLeg e o JNI de legenda/posicao pode correr em paralelo
+// no replay — dublê noop esvaziaria a prova de exclusão.
+SDL_mutex *SDL_CreateMutex(void) {
+  pthread_mutex_t *m = malloc(sizeof *m);
+  if (m) pthread_mutex_init(m, NULL);
+  return (SDL_mutex *)m;
+}
+int SDL_LockMutex(SDL_mutex *m) { return m ? pthread_mutex_lock((pthread_mutex_t *)m) : -1; }
+int SDL_UnlockMutex(SDL_mutex *m) { return m ? pthread_mutex_unlock((pthread_mutex_t *)m) : -1; }
+void SDL_DestroyMutex(SDL_mutex *m) {
+  if (!m) return;
+  pthread_mutex_destroy((pthread_mutex_t *)m);
+  free(m);
+}
 void marco(const char *s) { (void)s; }
 const char *ling_audio(void) { return ""; }
+const char *ling_audio_preferido(void) { return ""; }
+int ajustes_audio_normalizar(void) { return 0; }
+int ajustes_buffer_preset(void) { return 0; }
+int video_taxa_efetiva(void) { return 100; }
 void tex_pressao_reproducao(int l) { (void)l; }
 void vel_log(int cent, const char *estado) { (void)cent; (void)estado; }
 
@@ -152,6 +179,30 @@ int main(void) {
   zoomLeve();
   assert(chamadasJanela == 7);
   puts("ok abertura nova reentrega; repetidos seguem dedupados");
+
+  // 7. A janela PREVISTA (trailer) sai antes do tamanho do video. O video que
+  // confirma a proporcao nao troca a janela: na TCL trocar recria a superficie.
+  assert(video_tocar_posicao("https://example.invalid/trailer.mp4", 0));
+  video_janela_prevista(1280, 720, 162, 92, 954, 536, 0, 0, 1920, 1080);
+  assert(chamadasJanela == 8 && janelaX == -326 && janelaY == -185 && janelaW == 2576 && janelaH == 1451 && !janelaEncaixa);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, EV_TAMANHO, 1920, 1080);
+  video_janela_fonte(244, 138, 1432, 804, 0, 0, 1920, 1080);   // poucos pixels de diferenca
+  assert(chamadasJanela == 8);
+  video_recorte_reaplicar();                                    // reenvia a que esta em vigor
+  assert(chamadasJanela == 9 && janelaX == -326 && janelaW == 2576);
+  // Outra proporcao: corrige, e dali em diante a folga nao vale mais.
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, EV_TAMANHO, 1920, 804);
+  video_janela_fonte(246, 0, 1428, 804, 0, 0, 1920, 1080);
+  assert(chamadasJanela == 10 && janelaY == 0 && janelaH == 1080 && janelaW > 2576);
+  video_janela_fonte(244, 0, 1432, 804, 0, 0, 1920, 1080);
+  assert(chamadasJanela == 11);
+  // O player nao herda a folga: um ajuste de poucos pixels chega inteiro.
+  assert(video_tocar_posicao("https://example.invalid/filme.mp4", 0));
+  video_janela(0, 0, 1920, 1080);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, EV_TAMANHO, 1920, 1080);
+  video_janela_fonte(0, 0, 1920, 1080, 0, 2, 1920, 1076);
+  assert(chamadasJanela == 13 && janelaY == 2 && janelaH == 1076);
+  puts("ok janela prevista: o video que confirma nao troca a janela");
 
   puts("video Android janela: PASS (dedupe do reenvio, reaplicar intacto, reset por sessao)");
 }

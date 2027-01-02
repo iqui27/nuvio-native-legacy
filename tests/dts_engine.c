@@ -37,6 +37,11 @@ char *rede_baixar_trecho64_vigiado(const char *u,const char *h,int64_t s,int64_t
  (void)urgent;(void)idle;if(stalled)*stalled=0;
  return rede_baixar_trecho64_final(u,h,s,e,n,t,status,c,f,x);
 }
+char *rede_baixar_trecho64_vigiado_retry(const char *u,const char *h,int64_t s,int64_t e,long *n,
+ int64_t *t,int *status,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
+ void (*retry)(void *,int),void *arg) {
+ (void)retry;(void)arg;return rede_baixar_trecho64_vigiado(u,h,s,e,n,t,status,c,f,x,urgent,idle,stalled);
+}
 char *rede_baixar_trecho64_final(const char *url,const char *headers,int64_t start,int64_t end,long *size,int64_t *total,int *status,volatile int *cancelled,char *final,int *cross) {
   if(final) final[0]=0;
   if(cross) *cross=0;
@@ -144,7 +149,9 @@ int main(int argc,char **argv) {
   { int n=0; int64_t prev=INT64_MIN;
     while((r=dts_engine_next(e,&f))>0) if(f.kind==DTS_AUDIO) {
       assert(f.size==2560 && f.data[0]==0x0b && f.data[1]==0x77);   /* AC3 sync word */
-      if(prev!=INT64_MIN) assert(f.pts_ns-prev==32000000);
+      assert(f.pts_ns>=0 && f.dts_ns>=0);
+      if(!n) assert(f.pts_ns==0 && f.duration_ns>0 && f.duration_ns<32000000);
+      if(n>1) assert(f.pts_ns-prev==32000000);
       prev=f.pts_ns; n++;
     }
     check(e,r); assert(n>100); }

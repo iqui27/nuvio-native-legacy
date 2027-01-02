@@ -3,8 +3,13 @@
 #include <unistd.h>
 #include <string.h>
 #include <stdlib.h>
+// A bancada local não inicializa o monitor de vazão da TV.
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
+  (void)segundo; (void)kbps; (void)esperaMs;
+}
 static const char *cabs(void) { return getenv("CABS"); }
 int main(int c, char **v) {
+  if (getenv("LEGREF_INDICE")) legref_modo_indice(1);   // modo so indice: Cues em fluxo
   LegRef *r = legref_criar(NULL, NULL);
   legref_fonte_cabecalhos(cabs);
   LegRefOrcamento o = { 12LL << 20, 6000, 50 };

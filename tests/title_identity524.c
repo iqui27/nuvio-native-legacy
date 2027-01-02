@@ -253,6 +253,45 @@ int main(int argc, char **argv) {
     return !awaitTitle("tt9054364", "series", "That Time I Got Reincarnated as a Slime") ||
            pediu("/meta/movie/tt9054364.json");
   }
+  if (!strcmp(mode, "tmdb-anime-collision")) {
+    // Uncertain type ("anime") from TMDB probes /tv + /meta/series first and
+    // stops when seasons confirm a series, never resolving colliding /movie/82684.
+    desc_pedir_titulo_tmdb(82684, "anime");
+    return !awaitTitle("tt9054364", "series", "That Time I Got Reincarnated as a Slime") ||
+           pediu("/movie/82684/external_ids") || pediu("/meta/movie/");
+  }
+  if (!strcmp(mode, "tmdb-anime-movie-fallback")) {
+    // Uncertain type ("anime") falls through to /movie when /tv has no seasons.
+    nRotas = nPedidos = 0;
+    rota("/tv/82684/external_ids?", "{\"imdb_id\":null}");
+    rota("/meta/series/tmdb:82684.json",
+         "{\"meta\":{\"id\":\"tmdb:82684\",\"type\":\"series\",\"name\":\"No seasons\",\"videos\":[]}}");
+    rota("/movie/82684/external_ids?", "{\"imdb_id\":\"tt1629757\"}");
+    rota("catalog.nuvio.tv", "{\"meta\":{}}");
+    rota("/meta/movie/tt1629757.json", CHASING_MOVIE);
+    desc_pedir_titulo_tmdb(82684, "anime");
+    return !awaitTitle("tt1629757", "movie", "Chasing Mavericks") ||
+           !pediu("/tv/82684/external_ids?") || !pediu("/movie/82684/external_ids?");
+  }
+  if (!strcmp(mode, "tmdb-imdb-cache-typed")) {
+    // Series and movie external_id lookups share TMDB id 82684 without poisoning
+    // the opposite type's imdb-type cache entry.
+    char ttSerie[32] = "", ttMovie[32] = "";
+    int okS = desc_imdb_para("tmdb:82684", 1, ttSerie, sizeof ttSerie);
+    int okM = desc_imdb_para("tmdb:82684", 0, ttMovie, sizeof ttMovie);
+    if (!okS || strcmp(ttSerie, "tt9054364") || !okM || strcmp(ttMovie, "tt1629757")) {
+      printf("initial lookup mismatch s=%s (%d) m=%s (%d)\n", ttSerie, okS, ttMovie, okM);
+      return 1;
+    }
+    nPedidos = 0;
+    ttSerie[0] = ttMovie[0] = 0;
+    okS = desc_imdb_para("tmdb:82684", 1, ttSerie, sizeof ttSerie);
+    okM = desc_imdb_para("tmdb:82684", 0, ttMovie, sizeof ttMovie);
+    printf("cached lookup s=%s (%d) m=%s (%d) requests=%d\n",
+           ttSerie, okS, ttMovie, okM, nPedidos);
+    return !okS || strcmp(ttSerie, "tt9054364") ||
+           !okM || strcmp(ttMovie, "tt1629757") || nPedidos != 0;
+  }
   fprintf(stderr, "unknown scenario: %s\n", mode);
   return 2;
 }

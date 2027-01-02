@@ -1,4 +1,5 @@
 #include "xtream.h"
+#include "ltvkind.h"
 #include "iptvid.h"
 int ajustes_livetv_formato(void);  // ajustes.h puxa SDL; o teste do xtream nao
 #include "rede.h"
@@ -102,7 +103,9 @@ static void carregarTravado(void) {
   int p = perfis_ativo();
   char *b, *linha, *fim;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
-  if (lido && p == perfilLido && sessao == sessaoLida) return;
+  // Token renovado: o cadastro e do perfil, nao da sessao. Reler zeraria a
+  // conta que um pedido em voo acabou de ler.
+  if (lido && p == perfilLido && nv_perfil_fonte_mesma(sessaoLida, sessao)) return;
   perfilLido = p; sessaoLida = sessao; lido = 1;
   servidor[0] = usuario[0] = senha[0] = 0;
   memset(&conta, 0, sizeof conta); formatoOk = -1; conexoesModo = autoLimitada = 0;
@@ -163,7 +166,7 @@ int xtream_conta_definir(const char *s,const char *u,const char *p) {
   char antigoS[sizeof servidor],antigoU[sizeof usuario],antigoP[sizeof senha];
   memcpy(antigoS,servidor,sizeof antigoS);memcpy(antigoU,usuario,sizeof antigoU);memcpy(antigoP,senha,sizeof antigoP);
   snprintf(servidor,sizeof servidor,"%s",normal);snprintf(usuario,sizeof usuario,"%s",u);snprintf(senha,sizeof senha,"%s",p);
-  int atual=nv_perfil_sessao_travar(sessaoLida),ok=atual && gravar();
+  int atual=nv_perfil_fonte_travar(sessaoLida),ok=atual && gravar();
   if(atual)nv_perfil_sessao_destravar();
   if(!ok) { memcpy(servidor,antigoS,sizeof antigoS);memcpy(usuario,antigoU,sizeof antigoU);memcpy(senha,antigoP,sizeof antigoP); }
   else { autoLimitada=0; memset(&conta,0,sizeof conta);formatoOk=-1; }
@@ -302,30 +305,31 @@ static void urlenc(const char *s, char *dst, unsigned tam) {
 // que falam com ele: o do guia (lista) e o da grade curta (xtream_epg_curto).
 // Uma trava so para a rede do Xtream faz os dois esperarem a vez.
 static pthread_mutex_t travaRede = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t travaMetadata = PTHREAD_MUTEX_INITIALIZER;
 // Retry-After do ultimo pedido ao painel (s; 0 = nao veio). xtepg.c le depois
 // de um 429.
 
-static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao sessao) {
-  char srv[256], u[300], s[300], url[1100];
+static char *consultar(const char *srv, const char *user, const char *password,
+                       const char *acao, int prazo, int *status, NvPerfilSessao sessao, int background) {
+  pthread_mutex_t *network_lock=background?&travaMetadata:&travaRede;
+  int metadata_retry=0;
+  char u[300], s[300], url[1100];
   char *r;
   int st = 0;
   if (status) *status = 0;
-  pthread_mutex_lock(&trava);
-  if (!nv_perfil_sessao_travar(sessao)) { pthread_mutex_unlock(&trava); return NULL; }
-  carregarTravado();
-  snprintf(srv, sizeof srv, "%s", servidor);
-  urlenc(usuario, u, sizeof u);
-  urlenc(senha, s, sizeof s);
-  nv_perfil_sessao_destravar();
-  pthread_mutex_unlock(&trava);
-  if (!srv[0] || !u[0] || !s[0]) return NULL;
+  urlenc(user, u, sizeof u);
+  urlenc(password, s, sizeof s);
+  if (!srv || !srv[0] || !u[0] || !s[0]) return NULL;
   if (acao && acao[0])
     snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=%s",
              srv, u, s, acao);
   else
     snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s", srv, u, s);
-  pthread_mutex_lock(&travaRede);
-  if (!nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(&travaRede); return NULL; }
+  /* Apply the same list budget to direct and browser/proxy transports. */
+  if (!background && acao && (!strncmp(acao,"get_vod_",8) || !strncmp(acao,"get_series",10) ||
+               !strncmp(acao,"get_live_",9)) && prazo < 120) prazo = 120;
+  pthread_mutex_lock(network_lock);
+  if (!nv_perfil_fonte_atual(sessao)) { pthread_mutex_unlock(network_lock); return NULL; }
 #if XT_PROXY
   // SAMSUNG (#112): o Chromium do Tizen barra TODO `http://` que sai do app
   // (log D1 1647, 1.4.1: a lista morria aqui com o painel respondendo CORS),
@@ -344,17 +348,70 @@ static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao s
     char via[300];
     snprintf(via, sizeof via, "%s/v1/xtream", NV_REC_URL);
     r = rede_postar_st(via, prazo, cab, url, &st);
-    pthread_mutex_unlock(&travaRede);
-    if (!nv_perfil_sessao_atual(sessao)) { free(r); return NULL; }
+    pthread_mutex_unlock(network_lock);
+    if (!nv_perfil_fonte_atual(sessao)) { free(r); return NULL; }
     if (status) *status = st;
     return r;
   }
 #endif
-  r = rede_baixar_st_retry(url, prazo, NULL, &st, &retryAfterUltimo);
-  pthread_mutex_unlock(&travaRede);
-  if (!nv_perfil_sessao_atual(sessao)) { free(r); return NULL; }
+  // UA DE PLAYER NO CAMINHO DIRETO (#995). O proxy da Samsung ja fala com o
+  // painel como VLC/3.0.20 (servidor/recomendacoes/src/xtream.js) porque ha
+  // painel — e a frente Cloudflare de varios — que responde 403/pagina HTML
+  // a UA desconhecido de bot. O caminho direto saia com o "Nuvio/1.0 (webOS)"
+  // da opcoesComuns: mesmo painel, mesma conta, a Samsung (proxy) listava e o
+  // Android/webOS (direto) recebia pagina de WAF e a TV ao vivo ficava
+  // carregando para sempre. Um User-Agent em cabecalho explicito substitui o
+  // OPT_USERAGENT no pedido (regra da libcurl).
+  static const char *const uaPainel[] = { "User-Agent: VLC/3.0.20 LibVLC/3.0.20", NULL };
+  r = rede_baixar_st_retry(url, prazo, uaPainel, &st, background?&metadata_retry:&retryAfterUltimo);
+  pthread_mutex_unlock(network_lock);
+  if (!nv_perfil_fonte_atual(sessao)) { free(r); return NULL; }
   if (status) *status = st;
   return r;
+}
+// Draft account (setup wizard): never persisted, same serialized transport.
+char *xtream_consultar(const char *srv, const char *user, const char *password,
+                       const char *acao, int prazo, int *status) {
+  return consultar(srv, user, password, acao, prazo, status, nv_perfil_sessao_ler(), 0);
+}
+char *xtream_consultar_metadata(const char *srv, const char *user, const char *password,
+                               const char *acao, int prazo, int *status) {
+  return consultar(srv,user,password,acao,prazo,status,nv_perfil_sessao_ler(),1);
+}
+static char *chamarSt(const char *acao, int prazo, int *status, NvPerfilSessao sessao) {
+  char srv[256], user[96], password[96];
+  char *r;
+  if (status) *status = 0;
+  pthread_mutex_lock(&trava);
+  if (!nv_perfil_fonte_travar(sessao)) { pthread_mutex_unlock(&trava); return NULL; }
+  carregarTravado();
+  snprintf(srv, sizeof srv, "%s", servidor);
+  snprintf(user, sizeof user, "%s", usuario);
+  snprintf(password, sizeof password, "%s", senha);
+  nv_perfil_sessao_destravar();
+  pthread_mutex_unlock(&trava);
+  r = consultar(srv, user, password, acao, prazo, status, sessao, 0);
+  memset(password, 0, sizeof password);
+  return r;
+}
+void xtream_dados_copiar(char *server,unsigned ns,char *user,unsigned nu,char *password,unsigned np){
+  pthread_mutex_lock(&trava);carregarTravado();
+  snprintf(server,ns,"%s",servidor);snprintf(user,nu,"%s",usuario);snprintf(password,np,"%s",senha);
+  pthread_mutex_unlock(&trava);
+}
+char *xtream_consultar_salvo(const char *action,int seconds,int *status){return chamarSt(action,seconds,status,nv_perfil_sessao_ler());}
+int xtream_vod_url(const char *id,const char *ext,int episode,char *out,unsigned cap) {
+  char user[300],password[300];
+  if(!id || !*id || !ext || !*ext)return 0;
+  for(const char *p=id;*p;p++)if(*p<'0'||*p>'9')return 0;
+  for(const char *p=ext;*p;p++)if(!((*p>='a'&&*p<='z')||(*p>='0'&&*p<='9')))return 0;
+  pthread_mutex_lock(&trava);carregarTravado();
+  urlenc(usuario,user,sizeof user);urlenc(senha,password,sizeof password);
+  int n=snprintf(out,cap,"%s/%s/%s/%s/%s.%s",servidor,episode?"series":"movie",user,password,id,ext);
+  int ok=servidor[0]&&user[0]&&password[0]&&n>0&&(unsigned)n<cap;
+  pthread_mutex_unlock(&trava);memset(password,0,sizeof password);
+  if(!ok && cap)out[0]=0;
+  return ok;
 }
 #define retryCanal (fonteFio()->retry)
 int xtream_ultimo_retry_after(void) { return retryCanal; }
@@ -474,7 +531,11 @@ int xtream_canais_cb_sessao(void (*cat)(const char *nome, int ordem, int n, void
   // uso, formatos) e o que a tela precisa quando a lista falha. Sem resposta
   // aqui a lista ainda e tentada — o login pode ter caido por prazo.
   { XtreamConta c; contaLerSessao(&c, sessao); }
+  // A LISTA E DO GUIA e segue a sessao exata: a renovacao zera o guia, e a carga
+  // nova espera esta sair. Entre dois pedidos, parar em vez de baixar o resto.
+  if (!nv_perfil_sessao_atual(sessao)) return 0;
   cats = lerCategorias(&nCat, sessao);
+  if (!nv_perfil_sessao_atual(sessao)) { free(cats); return 0; }
   // PRAZO MAIOR SO PARA A LISTA. get_live_streams de um provedor europeu passa
   // de 7 MB (pesquisa do #158); 20 s num painel lento estoura antes do fim.
   corpo = chamarSt("get_live_streams", XT_PRAZO_LISTA_S, &st, sessao);
@@ -543,7 +604,7 @@ int xtream_canais_cb_sessao(void (*cat)(const char *nome, int ordem, int n, void
         if (passo == 0) { contagens[ci >= 0 ? ci : nCat]++; total++; }
         else {
           XtreamItem it;
-          char arq[8];
+          char arq[8],streamType[32]="",ext[16]="mp4",vodUrl[2048]="";
           memset(&it, 0, sizeof it);
           snprintf(c.id, sizeof c.id, "xtream:%s", sid);
           c.logo[0] = c.epgId[0] = 0;
@@ -556,6 +617,10 @@ int xtream_canais_cb_sessao(void (*cat)(const char *nome, int ordem, int n, void
             if (strncmp(s, "http://", 7) && strncmp(s, "https://", 8)) *s = 0;
             memmove(c.logo, s, strlen(s) + 1); }
           js_texto(p, fim, "epg_channel_id", c.epgId, sizeof c.epgId);
+          js_texto(p,fim,"stream_type",streamType,sizeof streamType);
+          it.kind=ltv_kind(streamType,"",c.nome,"",c.epgId,0);
+          if(it.kind){js_texto(p,fim,"container_extension",ext,sizeof ext);xtream_vod_url(sid,ext[0]?ext:"mp4",it.kind==3,vodUrl,sizeof vodUrl);}
+          it.url=vodUrl;
           it.id = c.id; it.nome = c.nome; it.logo = c.logo; it.epgId = c.epgId;
           it.categoria = ci >= 0 ? cats[ci].nome : "Outros";
           it.catOrdem = ci >= 0 ? cats[ci].ordem : nCat;
@@ -684,6 +749,21 @@ int xtream_conta_parse(const char *json, XtreamConta *c) {
         c->temTs = strstr(lista, "\"ts\"") != NULL;
       }
     } }
+  // O catch-up e pedido na hora LOCAL do painel: time_now e a parede dele,
+  // timestamp_now o instante. A diferenca e o fuso, em quartos de hora.
+  { const char *s = strstr(json, "\"server_info\""), *f;
+    char q[40];
+    int a, m, d, h, mi, se = 0;
+    if (s && (s = strchr(s, '{')) && (f = js_fim(s)) && js_texto(s, f, "time_now", q, sizeof q) &&
+        sscanf(q, "%d-%d-%d %d:%d:%d", &a, &m, &d, &h, &mi, &se) >= 5 &&
+        campoTextoOuNumero(s, f, "timestamp_now", b, sizeof b) && atoll(b) > 0 && a > 2000 && m >= 1 && m <= 12) {
+      long long y = m <= 2 ? a - 1 : a, era = y / 400, yoe = y - era * 400;
+      long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+      long long dias = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+      long long dif = dias * 86400 + h * 3600 + mi * 60 + se - atoll(b);
+      dif = (dif >= 0 ? dif + 450 : dif - 450) / 900 * 900;
+      if (dif >= -14 * 3600 && dif <= 14 * 3600) { c->fusoS = (int)dif; c->temFuso = 1; }
+    } }
   return 1;
 }
 
@@ -691,7 +771,7 @@ static int contaLerSessao(XtreamConta *out, NvPerfilSessao sessao) {
   XtreamConta c;
   int st = 0, classe;
   char *corpo = chamarSt("", XT_PRAZO_S, &st, sessao);
-  if (!nv_perfil_sessao_atual(sessao)) {
+  if (!nv_perfil_fonte_atual(sessao)) {
     free(corpo); if (out) memset(out, 0, sizeof *out); return 0;
   }
   classe = classificar(corpo);
@@ -713,7 +793,7 @@ static int contaLerSessao(XtreamConta *out, NvPerfilSessao sessao) {
   fflush(stdout);
   free(corpo);
   pthread_mutex_lock(&trava);
-  int atual = nv_perfil_sessao_travar(sessao);
+  int atual = nv_perfil_fonte_travar(sessao);
   if (atual) {
     conta = c;
     if (c.valido && c.maxConexoes > 0 && (c.maxConexoes <= 1 || c.conexoes >= c.maxConexoes)) autoLimitada = 1;
@@ -946,13 +1026,35 @@ int xtream_formatos_canal(const char *id, const char *ext[2]) {
   unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return 0;
   unsigned a = usarFonte(f); int r = xtream_formatos(ext); usarFonte(a); return r;
 }
+int xtream_canal_limitado(const char *id) {
+  unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return 0;
+  unsigned a = usarFonte(f); int r = xtream_conexoes_limitadas(); usarFonte(a); return r;
+}
 int xtream_conta_canal(const char *id, XtreamConta *out) {
   unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return 0;
   unsigned a = usarFonte(f); int r = xtream_conta(out); usarFonte(a); return r;
 }
+int xtream_fonte_conta(unsigned id, XtreamConta *out) {
+  unsigned a = usarFonte(id); int r = xtream_conta(out); usarFonte(a); return r;
+}
 void xtream_formato_canal_funcionou(const char *id, const char *url) {
   unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return;
   unsigned a = usarFonte(f); xtream_formato_funcionou(url); usarFonte(a);
+}
+// Editar a conta sem devolver a senha a tela: sai so servidor e usuario, e uma
+// senha vazia na volta quer dizer "a que ja estava".
+void xtream_fonte_dados(unsigned id, char *server, unsigned ns, char *user, unsigned nu) {
+  char p[sizeof ((FonteContexto *)0)->senha_];
+  unsigned a = usarFonte(id); xtream_dados_copiar(server, ns, user, nu, p, sizeof p); usarFonte(a);
+  memset(p, 0, sizeof p);
+}
+int xtream_fonte_definir(unsigned id, const char *s, const char *u, const char *p) {
+  char sv[sizeof ((FonteContexto *)0)->servidor_], us[sizeof ((FonteContexto *)0)->usuario_], pw[sizeof ((FonteContexto *)0)->senha_];
+  unsigned a = usarFonte(id);
+  xtream_dados_copiar(sv, sizeof sv, us, sizeof us, pw, sizeof pw);
+  int r = xtream_conta_definir(s, u, p && *p ? p : pw);
+  usarFonte(a); memset(pw, 0, sizeof pw);
+  return r;
 }
 void xtream_fonte_esquecer(unsigned id) {
   unsigned a = usarFonte(id); xtream_esquecer(); usarFonte(a);

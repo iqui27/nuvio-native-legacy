@@ -5,7 +5,11 @@
 #endif
 #include "../src/ajustes.c"
 #include "../src/focoprof.h"
+#ifdef NV_LINUX_DESKTOP
+#include <SDL2/SDL.h>
+#else
 #include <OpenGL/OpenGL.h>
+#endif
 #include <assert.h>
 #include <math.h>
 
@@ -43,12 +47,23 @@ static double cartaz(int brilho, int prof, int leves, float foco) {
   return media(170,220,60,60);
 }
 static void contexto(void) {
+#ifdef NV_LINUX_DESKTOP
+  SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
+  assert(SDL_Init(SDL_INIT_VIDEO) == 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_Window *w = SDL_CreateWindow("vidro410", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  assert(w && SDL_GL_CreateContext(w));
+  printf("GL: %s | Ajustes: %s\n", glGetString(GL_RENDERER),
+#else
   CGLPixelFormatAttribute a[]={kCGLPFAAllowOfflineRenderers,0};
   CGLPixelFormatObj f; CGLContextObj c; GLint n;
   assert(CGLChoosePixelFormat(a,&f,&n)==kCGLNoError && n);
   assert(CGLCreateContext(f,NULL,&c)==kCGLNoError);
   CGLDestroyPixelFormat(f); assert(CGLSetCurrentContext(c)==kCGLNoError);
   printf("GL: %s | Ajustes: %s\n", glGetString(GL_RENDERER),
+#endif
 #ifdef NV_TPK
          "NV_TPK"
 #else
@@ -119,15 +134,34 @@ int main(void) {
             "Tamanho 80/90/100% preserva alvo 1080p e restaura escala");
   }
   // #410 item 4: contorno do cartao (gfx_vidro_cartao, Home/Biblioteca/Amigos).
-  // Antes o fio ficava igual com a opcao desligada.
+  // Em TV 2.1 o cartaz NUNCA recebe contorno mesmo com Contorno ligado; apenas elevacao.
   double aro[2];
-  for(int on=0;on<2;on++) {
-    quadro(); valor[AJ_VIDRO_CONTORNO]=on?0:1;
-    gfx_vidro_cartao((GfxRect){100,100,200,300},0.05f,1.0f,1.0f);
-    aro[on]=media(96,180,3,20);
+  if (layout_tv_ativo()) {
+    double sh[2];
+    for(int on=0;on<2;on++) {
+      quadro(); valor[AJ_VIDRO_CONTORNO]=on?0:1;
+      gfx_vidro_cartao((GfxRect){100,100,200,300},0.05f,1.0f,1.0f);
+      aro[on]=media(96,180,3,20);
+    }
+    printf("contorno do cartao TV: desligado=%.2f ligado=%.2f\n",aro[0],aro[1]);
+    confere(fabs(aro[1]-aro[0])<1.0,"TV cartaz nunca recebe contorno mesmo com Contorno ligado");
+    for(int f=0;f<2;f++) {
+      quadro();
+      glClearColor(0.5f,0.5f,0.5f,1.0f); glClear(GL_COLOR_BUFFER_BIT);
+      if (f) gfx_vidro_cartao((GfxRect){100,100,200,300},0.05f,1.0f,1.0f);
+      sh[f]=media(170,400,60,8);
+    }
+    printf("elevacao cartaz TV: fundo=%.2f com_sombra=%.2f\n",sh[0],sh[1]);
+    confere(sh[1]<sh[0]-1.5,"TV cartaz desenha elevacao/sombra em foco");
+  } else {
+    for(int on=0;on<2;on++) {
+      quadro(); valor[AJ_VIDRO_CONTORNO]=on?0:1;
+      gfx_vidro_cartao((GfxRect){100,100,200,300},0.05f,1.0f,1.0f);
+      aro[on]=media(96,180,3,20);
+    }
+    printf("contorno do cartao: desligado=%.2f ligado=%.2f\n",aro[0],aro[1]);
+    confere(aro[1]>aro[0]+20,"Contorno liga o fio do cartao em foco");
   }
-  printf("contorno do cartao: desligado=%.2f ligado=%.2f\n",aro[0],aro[1]);
-  confere(aro[1]>aro[0]+20,"Contorno liga o fio do cartao em foco");
   assert(glGetError()==GL_NO_ERROR);
   printf("vidro410: %d falha(s)\n",falhas);
   return falhas ? 1 : 0;

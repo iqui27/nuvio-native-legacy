@@ -21,6 +21,7 @@
 // catalogo.c pede identidade e pasta gravavel para o cache em disco. Aqui nada
 // e gravado: o catalogo entra por cat_definir_tudo, em memoria.
 int ajustes_idioma_ingles(void) { return 0; }
+int ajustes_cw_concluido(void) { return 90; }
 int ajustes_idioma(void) { return 0; }
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
@@ -31,6 +32,9 @@ const char *desc_genero_pt(const char *g) { return g; }
 int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+}
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
 }
 
 // --- APOIO -------------------------------------------------------------------

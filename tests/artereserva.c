@@ -2,10 +2,12 @@
 // desc_chave_tmdb sao dubles, e o teste olha so o que arte_reserva_url faz
 // com a URL e com a resposta do /find.
 #include "artereserva.h"
+#include "arteurl.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <time.h>
 
 static const char *chave = "CHAVE";
 static const char *resposta = NULL;      // resposta do /find
@@ -194,6 +196,23 @@ int main(void) {
     OK(pedidos == 0 && ultimaUrl[0] == 0, "negativa nao consulta TMDB");
     respostasColisao = 0;
   }
+  // URL de addon de 900 bytes (limite compartilhado NV_ARTE_URL_MAX): registra e
+  // acha o IMDb no fallback; so a URL de tamanho acima do limite e recusada.
+  {
+    static char longa[NV_ARTE_URL_MAX + 8];
+    memset(longa, 'a', sizeof longa - 1);
+    memcpy(longa, "https://addon/poster/", 21);
+    longa[900] = 0;
+    resposta = "{\"movie_results\":[{\"id\":278,\"poster_path\":\"/longa.jpg\"}],\"tv_results\":[]}";
+    OK(arte_reserva_registrar(longa, "tt0111161", 1) == 1, "registra URL de 900 bytes");
+    OK(arte_reserva_url(longa, s, sizeof s) == 1 &&
+       !strcmp(s, "https://image.tmdb.org/t/p/w342/longa.jpg"),
+       "fallback da URL de 900 bytes acha o IMDb");
+    memset(longa + 900, 'a', NV_ARTE_URL_MAX - 900); longa[NV_ARTE_URL_MAX] = 0;
+    OK(arte_reserva_registrar(longa, "tt0111161", 1) == 0, "URL de NV_ARTE_URL_MAX bytes e recusada");
+    longa[NV_ARTE_URL_MAX - 1] = 0;
+    OK(arte_reserva_registrar(longa, "tt0111161", 1) == 1, "URL de NV_ARTE_URL_MAX-1 bytes e aceita");
+  }
   ultimaUrl[0] = 0;
   chave = "";
   OK(arte_reserva_url("https://images.metahub.space/poster/medium/tt0111161/img", s, sizeof s) == 0, "sem chave");
@@ -344,25 +363,25 @@ int main(void) {
              "{\"file_path\":\"/txt.jpg\",\"iso_639_1\":\"en\",\"vote_average\":9},"
              "{\"file_path\":\"/alt.jpg\",\"iso_639_1\":null,\"vote_average\":6}]}}";
   pedidos = 0;
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0111161/m278", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0111161/m278/pt", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w1280/pad.jpg") && pedidos == 1, "tmdb com id: um pedido");
   OK(strstr(ultimaUrl, "/3/movie/278?append_to_response=images&include_image_language=pt,null,en&api_key=CHAVE") != NULL &&
      !strstr(ultimaUrl, "/find/"), "tmdb com id: /movie/{id}, sem /find");
   resposta = NULL;
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdbalt/w780/tt0111161/m278", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdbalt/w780/tt0111161/m278/pt", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w780/alt.jpg") && pedidos == 1, "tmdb outro: veio no mesmo pedido, sem texto");
-  OK(arte_fonte_resolvida("https://nuvio.invalid/arte/tmdbalt/w1280/tt0111161", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolvida("https://nuvio.invalid/arte/tmdbalt/w1280/tt0111161/pt", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w1280/alt.jpg"), "resolvida: sem rede, da memoria");
-  OK(arte_fonte_resolvida("https://nuvio.invalid/arte/tmdb/w1280/tt0000042", s, sizeof s) == 0, "resolvida: nao sabe = 0");
+  OK(arte_fonte_resolvida("https://nuvio.invalid/arte/tmdb/w1280/tt0000042/pt", s, sizeof s) == 0, "resolvida: nao sabe = 0");
   // Serie sem id: /find (padrao + id), depois /tv/{id}/images para o outro.
   resposta = "{\"movie_results\":[],\"tv_results\":[{\"id\":1396,\"backdrop_path\":\"/bb.jpg\"}],"
              "\"backdrops\":[{\"file_path\":\"/bb.jpg\"},{\"file_path\":\"/bb2.jpg\"}]}";
   pedidos = 0;
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdbalt/w1280/tt0903747", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdbalt/w1280/tt0903747/pt", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w1280/bb2.jpg") && pedidos == 2, "tmdb outro sem id: /find + /images");
   OK(strstr(ultimaUrl, "/3/tv/1396/images?include_image_language=pt,null,en&api_key=CHAVE") != NULL, "tmdb outro: /tv/{id}/images");
   resposta = NULL;
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0903747", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0903747/pt", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w1280/bb.jpg") && pedidos == 2, "o /find ja guardou o padrao");
   OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w500/tt0903747", s, sizeof s) == -1, "w500 nao e tamanho de fundo");
   // Titulo que o TMDB nao conhece: o outro vira negativa e nao repete o /find.
@@ -423,17 +442,86 @@ int main(void) {
   arte_bytes_registrar("https://image.tmdb.org/t/p/w1280/alt.jpg", "OUTRA", 5);
   OK(arte_mesma_imagem("https://catalogo/bg.jpg", "https://images.metahub.space/background/medium/tt0111161/img"),
      "mesma imagem: bytes iguais em urls diferentes");
-  OK(!arte_mesma_imagem("https://nuvio.invalid/arte/tmdbalt/w1280/tt0111161", "https://catalogo/bg.jpg"),
+  OK(!arte_mesma_imagem("https://nuvio.invalid/arte/tmdbalt/w1280/tt0111161/pt", "https://catalogo/bg.jpg"),
      "mesma imagem: virtual resolvida com bytes diferentes");
-  OK(arte_mesma_imagem("https://nuvio.invalid/arte/tmdbalt/w1280/tt0111161", "https://image.tmdb.org/t/p/w1280/alt.jpg"),
+  OK(arte_mesma_imagem("https://nuvio.invalid/arte/tmdbalt/w1280/tt0111161/pt", "https://image.tmdb.org/t/p/w1280/alt.jpg"),
      "mesma imagem: virtual resolvida para a mesma url");
   OK(!arte_mesma_imagem("https://nao/sei.jpg", "https://catalogo/bg.jpg"), "mesma imagem: sem assinatura = nao sabe");
+  {
+    enum { HB_N = 262144, HB_VOLTAS = 20 };
+    unsigned char *hb = malloc(HB_N);
+    uint64_t h1 = 0, h2 = 0, acc = 0;
+    double melhor = 1e9, melhorFnv = 1e9;
+    OK(hb != NULL, "hash: memoria da bancada");
+    for (int i = 0; i < HB_N; i++) hb[i] = (unsigned char)(i * 31u + 7u);
+    OK(arte_bytes_hash("a", 1) == 0xd24ec4f1a98c6e5bull &&
+       arte_bytes_hash("abc", 3) == 0x44bc2cf5ad770999ull, "hash de bytes: vetores XXH64 seed 0");
+    h1 = arte_bytes_hash(hb, HB_N);
+    hb[HB_N - 1] ^= 1;
+    h2 = arte_bytes_hash(hb, HB_N);
+    hb[HB_N - 1] ^= 1;
+    OK(h1 != h2 && arte_bytes_hash(hb, HB_N) == h1, "hash de bytes: deterministico e sensivel ao fim");
+    for (int r = 0; r < HB_VOLTAS; r++) {
+      struct timespec a, b;
+      double ms;
+      clock_gettime(CLOCK_MONOTONIC, &a);
+      acc += arte_bytes_hash(hb, HB_N);
+      clock_gettime(CLOCK_MONOTONIC, &b);
+      ms = (double)(b.tv_sec - a.tv_sec) * 1000.0 + (double)(b.tv_nsec - a.tv_nsec) / 1e6;
+      if (ms < melhor) melhor = ms;
+    }
+    for (int r = 0; r < HB_VOLTAS; r++) {
+      struct timespec a, b;
+      double ms;
+      uint64_t h = 1469598103934665603ull;
+      clock_gettime(CLOCK_MONOTONIC, &a);
+      for (int i = 0; i < HB_N; i++) { h ^= hb[i]; h *= 1099511628211ull; }
+      clock_gettime(CLOCK_MONOTONIC, &b);
+      acc += h;
+      ms = (double)(b.tv_sec - a.tv_sec) * 1000.0 + (double)(b.tv_nsec - a.tv_nsec) / 1e6;
+      if (ms < melhorFnv) melhorFnv = ms;
+    }
+    printf("     hash de 256 KiB (dedupe de arte): FNV %.3f ms -> XXH64 %.3f ms no host; acc=%llx\n",
+           melhorFnv, melhor, (unsigned long long)acc);
+    free(hb);
+  }
   // ONE PIECE: a numeracao do Cinemeta nao e a do TMDB (ver respostaOP).
   {
     char *cine = lerArquivo("tests/fixtures/onepiece/cinemeta_tt0388629.json");
     OK(cine != NULL, "fixture do Cinemeta");
     arte_fonte_cache_limpar();
     modoOP = 1;
+    // A CARD WHOSE PAGE WAS NEVER OPENED (arte_reserva_still). S22E38 is on
+    // neither metahub nor TMDB, and "none" is already remembered.
+    { const char *u = "https://episodes.metahub.space/tt0388629/22/38/w1280.jpg";
+      const char *tvdb = "https://artworks.thetvdb.com/banners/v4/episode/11069445/screencap/67f2952c19907.jpg";
+      char pelaData[400] = "";
+      OK(arte_reserva_url(u, s, sizeof s) == 0, "S22E38 without help: no picture");
+      arte_reserva_still("tt0388629", 22, 38, "https://episodes.metahub.space/tt0388629/22/38/w780.jpg", 1122, "2025-04-05T14:15:00.000Z");
+      OK(arte_reserva_url(u, pelaData, sizeof pelaData) == 1 && strstr(pelaData, "image.tmdb.org"), "a list without its own picture: TMDB, by date");
+      arte_reserva_still("tt0388629:22:38", 22, 38, tvdb, 1122, "2025-04-05T12:00:00.000Z");
+      pedidosOP = 0;
+      OK(arte_reserva_foto("tt0388629:22:38", 22, 38, s, sizeof s) == 1 && !strcmp(s, tvdb) && !pedidosOP, "the list's own picture, no request");
+      // The card falls back to metahub when that one fails: then TMDB, not the same again.
+      OK(arte_reserva_url(u, s, sizeof s) == 1 && !strcmp(s, pelaData), "the list's picture failed: TMDB, by date");
+      OK(arte_reserva_foto("tt0388629", 22, 37, s, sizeof s) == 0, "only that episode");
+      OK(arte_reserva_foto("tt0388628", 22, 38, s, sizeof s) == 0, "only that show");
+      OK(arte_reserva_foto("tt0388629", 22, 38, s, 20) == 0 && arte_reserva_foto(NULL, 1, 1, s, sizeof s) == 0, "too long, no id");
+      arte_reserva_still("tt0388629", 22, 1123, "https://image.tmdb.org/t/p/w500/5VFdm.jpg", 1123, "");
+      OK(arte_reserva_foto("tt0388629", 22, 1123, s, sizeof s) == 1 &&
+         !strcmp(s, "https://image.tmdb.org/t/p/w1280/5VFdm.jpg"), "a TMDB picture, large enough for the hero");
+      arte_reserva_still("tt76", 1, 1, "https://episodes.metahub.space/tt76/1/1/w780.jpg", 1, "");
+      OK(arte_reserva_foto("tt76", 1, 1, s, sizeof s) == 0, "metahub's is not the list's own");
+      for (int i = 1; i <= 210; i++) arte_reserva_still("tt77", 1, i, tvdb, i, "");
+      OK(arte_reserva_foto("tt77", 1, 210, s, sizeof s) == 1 && arte_reserva_foto("tt77", 1, 1, s, sizeof s) == 0, "the oldest goes first");
+      arte_reserva_still(NULL, 1, 1, tvdb, 1, ""); arte_reserva_still("tt78", 1, 1, NULL, 0, NULL);
+      arte_reserva_stills_esquecer();
+      OK(arte_reserva_foto("tt77", 1, 210, s, sizeof s) == 0 && arte_reserva_foto("tt0388629", 22, 1123, s, sizeof s) == 0, "all forgotten");
+      // The same answer as with the whole list registered.
+      arte_fonte_cache_limpar();
+      arte_reserva_episodios("tt0388629", cine);
+      OK(arte_reserva_url(u, s, sizeof s) == 1 && !strcmp(s, pelaData), "same picture as from the page's list");
+      arte_fonte_cache_limpar(); }
     OK(arte_reserva_episodios("tt0388629", cine) == 1179, "1179 episodios de temporada > 0 registrados");
     free(cine);
     // S2E3 do Cinemeta = absoluto 11 = TMDB S1E11 (mesma data, 2000-01-26).
@@ -488,25 +576,73 @@ int main(void) {
              "{\"file_path\":\"/sem.jpg\",\"iso_639_1\":null,\"vote_average\":7},"
              "{\"file_path\":\"/ar.jpg\",\"iso_639_1\":\"ar\",\"vote_average\":5},"
              "{\"file_path\":\"/sem2.jpg\",\"iso_639_1\":null,\"vote_average\":6}]}}";
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0000500/m500", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0000500/m500/ar", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w1280/ar.jpg"), "tmdb idioma: ar vence o coreano da raiz");
   OK(strstr(ultimaUrl, "include_image_language=ar,null,en&") != NULL, "tmdb idioma: pede ar");
   resposta = NULL;
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdbalt/w1280/tt0000500/m500", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdbalt/w1280/tt0000500/m500/ar", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w1280/sem.jpg"), "tmdb idioma: outro = sem texto, nao repete o padrao");
   arte_fonte_cache_limpar();
   resposta = "{\"backdrop_path\":\"/ko.jpg\",\"id\":501,\"images\":{\"backdrops\":["
              "{\"file_path\":\"/ko.jpg\",\"iso_639_1\":\"ko\",\"vote_average\":9},"
              "{\"file_path\":\"/sem.jpg\",\"iso_639_1\":null,\"vote_average\":7}]}}";
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0000501/m501", s, sizeof s) == 1 &&
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0000501/m501/ar", s, sizeof s) == 1 &&
      !strcmp(s, "https://image.tmdb.org/t/p/w1280/sem.jpg"), "tmdb idioma: sem ar, o sem texto (nunca ko)");
   arte_fonte_cache_limpar();
   resposta = "{\"backdrop_path\":\"/ko.jpg\",\"id\":502,\"images\":{\"backdrops\":["
              "{\"file_path\":\"/ko.jpg\",\"iso_639_1\":\"ko\",\"vote_average\":9}]}}";
-  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0000502/m502", s, sizeof s) != 1,
+  OK(arte_fonte_resolver("https://nuvio.invalid/arte/tmdb/w1280/tt0000502/m502/ar", s, sizeof s) != 1,
      "tmdb idioma: so coreano = nenhum fundo do TMDB (fica a arte atual)");
   idiomaTmdb = "pt-BR";
   resposta = NULL;
+    // IDIOMA NA CHAVE (cada lingua pergunta e guarda a sua). O idioma que vale e
+  // o do segmento, nao o dos Ajustes na hora de resolver.
+  arte_fonte_cache_limpar();
+  { static const char *const F[] = { "tmdblogo", "tmdb", "tmdbalt" };
+    char url[160], quero[160];
+    int i;
+    for (i = 0; i < 3; i++) {
+      snprintf(url, sizeof url, ARTE_VIRTUAL_PREFIXO "%s/w1280/tt0000600/m600/pt", F[i]);
+      resposta = "{\"backdrop_path\":\"/pt.jpg\",\"images\":{\"logos\":[{\"file_path\":\"/pt.png\",\"iso_639_1\":\"pt\"}],"
+                 "\"backdrops\":[{\"file_path\":\"/pt.jpg\",\"iso_639_1\":\"pt\"},{\"file_path\":\"/s1.jpg\",\"iso_639_1\":null}]}}";
+      idiomaTmdb = "ja-JP";   // trocou no meio: o pedido continua sendo pt
+      arte_fonte_cache_limpar();
+      OK(arte_fonte_resolver(url, s, sizeof s) == 1 && strstr(ultimaUrl, "include_image_language=pt,null,en&"),
+         "idioma: vale o do segmento, nao o do momento");
+      snprintf(url, sizeof url, ARTE_VIRTUAL_PREFIXO "%s/w1280/tt0000600/m600/ja", F[i]);
+      resposta = "{\"backdrop_path\":\"/ja.jpg\",\"images\":{\"logos\":[{\"file_path\":\"/ja.png\",\"iso_639_1\":\"ja\"}],"
+                 "\"backdrops\":[{\"file_path\":\"/ja.jpg\",\"iso_639_1\":\"ja\"},{\"file_path\":\"/s2.jpg\",\"iso_639_1\":null}]}}";
+      pedidos = 0;
+      snprintf(quero, sizeof quero, "https://image.tmdb.org/t/p/w1280/%s",
+               i == 0 ? "ja.png" : i == 1 ? "ja.jpg" : "s2.jpg");
+      OK(arte_fonte_resolver(url, s, sizeof s) == 1 && !strcmp(s, quero) && pedidos == 1,
+         "idioma: outra lingua faz pedido novo e nao herda a anterior");
+    }
+    idiomaTmdb = "pt-BR";
+    resposta = "{\"images\":{\"logos\":[{\"file_path\":\"/en.png\",\"iso_639_1\":\"en\"}]}}";
+    OK(arte_fonte_resolver(ARTE_VIRTUAL_PREFIXO "tmdblogo/w1280/tt0000601/m601", s, sizeof s) == 1 &&
+       strstr(ultimaUrl, "include_image_language=null,en&"), "idioma: url sem sufixo e ingles");
+  }
+  resposta = NULL;
+  // Still de episodio com endereco maior que o campo: apelido, real, limites.
+  // Por ultimo: enche a tabela, que vale pela sessao.
+  { char longa[2100], outra[2100], ap[512], ap2[512], real[2100], mini[40];
+    int tr = 9, i, n;
+    memset(longa, 'a', sizeof longa); memcpy(longa, "https://x.test/", 15); longa[792] = 0;
+    memcpy(outra, longa, sizeof outra); outra[791] = 'b';
+    OK(arte_longa_apelido(longa, ap, sizeof ap) == 1 && !strncmp(ap, ARTE_VIRTUAL_PREFIXO, strlen(ARTE_VIRTUAL_PREFIXO)), "longa: ganha apelido");
+    OK(arte_longa_apelido(longa, ap2, sizeof ap2) == 1 && !strcmp(ap, ap2), "longa: o mesmo endereco, o mesmo apelido");
+    OK(arte_longa_apelido(outra, ap2, sizeof ap2) == 1 && strcmp(ap, ap2), "longa: outro endereco, outro apelido");
+    OK(arte_fonte_resolver_transporte(ap, real, sizeof real, &tr) == 1 && !strcmp(real, longa) && tr == 0, "longa: resolve sem rede");
+    OK(arte_fonte_resolver(ap, mini, sizeof mini) == -1, "longa: saida curta nao recebe um prefixo");
+    OK(arte_fonte_resolver(ARTE_VIRTUAL_PREFIXO "longa/0000000000000001", real, sizeof real) == -1, "longa: apelido desconhecido falha");
+    OK(arte_longa_apelido("", ap2, sizeof ap2) == 0 && !ap2[0], "longa: vazio");
+    memset(longa, 'a', sizeof longa); longa[2048] = 0;
+    OK(arte_longa_apelido(longa, ap2, sizeof ap2) == 0 && !ap2[0], "longa: acima do teto de arte");
+    longa[600] = 0;
+    for (i = n = 0; i < 9000; i++) { snprintf(longa + 590, 11, "%010d", i); n += arte_longa_apelido(longa, ap2, sizeof ap2); }
+    OK(n > 5000 && n < 9000 && !ap2[0], "longa: a tabela tem limite e, cheia, o campo fica vazio");
+    OK(arte_fonte_resolver(ap, real, sizeof real) == 1 && strlen(real) == 792, "longa: cheia, os antigos continuam"); }
   printf("%s\n", falhas ? "artereserva: FALHOU" : "artereserva: ok");
   return falhas ? 1 : 0;
 }

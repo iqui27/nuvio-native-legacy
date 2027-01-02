@@ -23,7 +23,15 @@ static int ehOk(SDL_Keycode k) {
 
 int ctxhold_evento(CtxHold *h, const SDL_Event *e, int celulaAceita) {
   SDL_Keycode k;
-  if (!h || !e || (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP)) return CTXH_NADA;
+  if (!h || !e) return CTXH_NADA;
+  if (e->type == SDL_WINDOWEVENT) {
+    Uint8 ev = e->window.event;
+    if (ev == SDL_WINDOWEVENT_FOCUS_LOST || ev == SDL_WINDOWEVENT_MINIMIZED ||
+        ev == SDL_WINDOWEVENT_HIDDEN)
+      ctxhold_cancelar(h);
+    return CTXH_NADA;
+  }
+  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return CTXH_NADA;
   k = e->key.keysym.sym;
   if (!ehOk(k)) {
     if (e->type == SDL_KEYDOWN) ctxhold_cancelar(h);
@@ -39,14 +47,21 @@ int ctxhold_evento(CtxHold *h, const SDL_Event *e, int celulaAceita) {
   // KEYUP. Sem armar aqui nao e clique (a mesma guarda da home): o OK que
   // fechou a barra lateral ou o menu solta sobre esta tela.
   if (!h->armado) return CTXH_NADA;
+  if (h->longo) {
+    ctxhold_cancelar(h);
+    return CTXH_CONSUMIDO;
+  }
   ctxhold_cancelar(h);
   if (ponteiro_ok_longo()) return CTXH_LONGO;
   return CTXH_TOQUE;
 }
 
 float ctxhold_progresso(const CtxHold *h, Uint32 agora) {
+  Sint32 decorrido;
   if (!h || !h->armado) return 0.0f;
-  return anim_clamp((float)(agora - h->desde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
+  decorrido = (Sint32)(agora - h->desde);
+  if (decorrido <= 0) return 0.0f;
+  return anim_clamp((float)decorrido / (float)NV_HOLD_MS, 0.0f, 1.0f);
 }
 
 int ctxhold_passo(CtxHold *h, Uint32 agora, int feedback) {
@@ -55,7 +70,7 @@ int ctxhold_passo(CtxHold *h, Uint32 agora, int feedback) {
   if (ctx_aberto()) { ctxhold_cancelar(h); return 0; }
   p = ctxhold_progresso(h, agora);
   if (p >= 1.0f && segurar_venceu(agora, h->desde ? h->desde : 1, "lista")) { h->longo = 1; return 1; }
-  if (feedback && agora - h->desde >= CTXH_TOQUE_MS)
+  if (feedback && (Sint32)(agora - h->desde) >= (Sint32)CTXH_TOQUE_MS)
     ilha_atividade(i18n("Segure para opções"), p);
   return 0;
 }

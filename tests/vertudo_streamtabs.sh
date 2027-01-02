@@ -12,7 +12,7 @@ def function(name):
     while depth:
         depth += (s[end] == '{') - (s[end] == '}'); end += 1
     return s[m.start():end]
-# --- Streaming page tabs: catalog order, first tab at the logo, sliding focus.
+# --- Streaming page tabs: catalog order, first tab at the logo, focus in place.
 # Order/geometry/animation live in small pure helpers extracted from vertudo.c.
 code = '''
 #include <assert.h>
@@ -21,6 +21,7 @@ code = '''
 #include <string.h>
 #include <strings.h>
 #include "src/anim.h"
+#include "src/focovivo.h"
 #define COL_SOURCE_MAX 16
 typedef struct { char title[128], type[16], catId[64]; } ColSource;
 typedef struct { char title[128]; ColSource *sources; int nSources; } ColFolder;
@@ -29,7 +30,7 @@ static int tabFocus, tabCursor;
 #define VT_ABA_FADE 72.0f
 #define NV_MOLA_FOCO 25.0f
 #define NV_MOLA_DESFOCO 25.0f
-static float capX, capW = -1.0f, capAlvoX, capAlvoW, capA;
+static float tabAnim[COL_SOURCE_MAX];
 enum { VT_AB_CHIPS, VT_AB_MENU, VT_AB_BARRA, VT_AB_PAGINAS, VT_AB_TOPO };
 static int estAbas = VT_AB_CHIPS;
 static int estiloAbas(void) { return estAbas; }
@@ -41,7 +42,9 @@ static const char *desc_nome_catalogo(const char *b, const char *t, const char *
   { (void)b; (void)t; (void)c; return ""; }
 static const char *baseDaFonte(const ColSource *s) { (void)s; return ""; }
 ''' + function('abaRotulos') + function('abaRolRecentrar') + function('abaFade') + \
-    function('abasCapsulaAtualizar') + '''
+    '''
+static void abasPasso(void) { anim_quadro_id++;
+  for (int i = 0; i < 4; i++) tabAnim[i] = foco_vivo(tabAnim, i, tabFocus == 1 && i == tabCursor); }
 int main(void) {
   ColSource fs[4]; ColFolder pasta;
   char rot[4][180];
@@ -97,50 +100,36 @@ int main(void) {
   assert(abaFade(1300.0f, 330.0f, 0.0f, 1271.0f, 0, 1) == 0.0f);  // not yet entering
   assert(abaFade(1200.0f, 330.0f, 0.0f, 1271.0f, 0, 1) > 0.0f);   // sliver entering: visible
 
-  // 3) FOCUS CAPSULE INTERPOLATES over frames (spring, not a one-frame jump).
-  estAbas = VT_AB_CHIPS; tabFocus = 1; tabCursor = 0;
-  capAlvoX = 0.0f; capAlvoW = 330.0f;
-  abasCapsulaAtualizar(1.0f / 60.0f);
-  assert(capX == 0.0f && capW == 330.0f && capA > 0.0f);
-  tabCursor = 3; capAlvoX = 1020.0f; capAlvoW = 340.0f;
-  { float x0 = capX;
-    abasCapsulaAtualizar(1.0f / 60.0f);
-    assert(capX > x0 && capX < capAlvoX);   // mid-flight: between the two tabs
-    for (int i = 0; i < 40; i++) abasCapsulaAtualizar(1.0f / 60.0f);
-    assert(fabsf(capX - capAlvoX) < 1.0f);  // settles on the target tab
-    assert(fabsf(capW - capAlvoW) < 1.0f); }
-  estAbas = VT_AB_TOPO; tabCursor = 2;      // the Topo style uses the same capsule
-  abasCapsulaAtualizar(1.0f / 60.0f);
-  assert(capA > 0.05f);
-  estAbas = VT_AB_BARRA;                    // other styles: no capsule
-  for (int i = 0; i < 90; i++) abasCapsulaAtualizar(1.0f / 60.0f);
-  assert(capA < 0.02f);
-  printf("streamtabs: order, logo-aligned strip, spring capsule ok\\n");
+  // 3) FOCUS LIGHTS IN PLACE: each tab owns its value, nothing travels between.
+  anim_dt_quadro = 1.0f / 60.0f; tabFocus = 1; tabCursor = 0;
+  abasPasso();
+  assert(tabAnim[0] == 1.0f && tabAnim[3] == 0.0f);   // born settled
+  tabCursor = 3; abasPasso();
+  assert(tabAnim[0] > 0.5f && tabAnim[0] < 1.0f && tabAnim[3] > 0.0f && tabAnim[3] < 0.5f);
+  assert(tabAnim[1] == 0.0f && tabAnim[2] == 0.0f);   // the tabs in between never light
+  for (int i = 0; i < 40; i++) abasPasso();
+  assert(tabAnim[0] == 0.0f && tabAnim[3] == 1.0f);
+  printf("streamtabs: order, logo-aligned strip, focus in place ok\\n");
 }
 '''
 with tempfile.TemporaryDirectory() as d:
     p = Path(d) / 'test.c'; p.write_text(code)
-    subprocess.run(['cc', '-fsanitize=address', str(p), '-I.', '-o', d + '/test'], check=True)
+    subprocess.run(['cc', '-fsanitize=address', str(p), '-I.', '-o', d + '/test', '-lm'], check=True)
     subprocess.run([d + '/test'], check=True)
 
 # Anchors of the fixes that the helpers alone cannot see.
 assert 'botaoEstiloAbas' not in s                          # style toggle is inside the layout pill
 assert 'ponteiro_alvo(seg.x' in function('botaoExibicao')  # the segment is the D-pad target
 assert 'aj_layout-list' in function('botaoExibicao')
-assert 'float cx=x0+capX-tabRol;' in function('themeHeader')  # capsule is absolute: strip offset + the logo inset
 abaBloco = function('themeHeader')
-caps = abaBloco.index('if(capA>.01f)')
-texto = abaBloco.index('txt_desenhar_alpha(t,x+PAD')      # capsule drawn BEFORE the labels
-assert caps < texto, 'focus capsule must draw before the tab labels'
-assert 'capW,H},1.0f,ca)' in abaBloco                  # capsule alpha applied once (ca), not capA*capA
+assert abaBloco.index('focoAbaFonte(pill,fa,ah)') < abaBloco.index('vtTexto(t,x+PAD')   # plate drawn BEFORE its label
+assert 'capX' not in s                                    # no plate runs between the tabs
 assert 'foco_anel(pill,NV_RAIO_PILL,1,ah)' not in abaBloco   # stiff ring gone
-assert 'selecionada&&!f' in abaBloco                      # open tab marker hides when the capsule is on it
+assert '(1.0f-fa)' in abaBloco                            # open tab marker fades as the plate lights
 assert 'faixas' in function('degradeMarca')               # brand band fades out in alpha
 assert 'tabRol = 0.0f;   // a faixa renasce' in s      # reset on open, not only on touch builds
-assert 'capAlvoX=pos[focoAba]' in s                       # capsule follows the cursor tab
-assert 'abasCapsulaAtualizar(dt);' in s                   # animated every frame
+assert 'tabAnim[i] = foco_vivo(tabAnim, i,' in s          # animated every frame, per tab
 g = Path('src/gfx.c').read_text()
 assert 'uPar.x > 0.0' in g                                # GFX_FUNDO_DIN alpha fade
-assert 'if(fa>.001f) focoAbaFonte(pill, fa, ah)' not in s  # per-tab instant focus gone
-print('vertudo_streamtabs: PASS (catalog order, first tab on the logo, sliding focus, smooth band)')
+print('vertudo_streamtabs: PASS (catalog order, first tab on the logo, focus in place, smooth band)')
 PY

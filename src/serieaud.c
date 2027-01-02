@@ -216,8 +216,8 @@ static int lerStats(const char *corpo, SaEp *d) {
   if (w < 0.0) return 0;
   d->watchers    = (long)w;
   d->plays       = (long)js_num(corpo, NULL, "plays", 0.0);
-  d->comentarios = (int)js_num(corpo, NULL, "comments", 0.0);
-  d->votos       = (int)js_num(corpo, NULL, "votes", 0.0);
+  d->comentarios = js_int(corpo, NULL, "comments", 0.0);
+  d->votos       = js_int(corpo, NULL, "votes", 0.0);
   d->tem         = 1;
   return 1;
 }
@@ -742,6 +742,9 @@ static int eixoBruto(int i, int eixo) {
 #define BL_CAB      104.0f    // titulo + linha de apoio
 #define BL_GAP       24.0f
 #include "telefoneui.h"
+#include "focovivo.h"
+#define NV_ESCALA_TELA_ATIVA   // desenhado dentro da camada da pagina do titulo
+#include "escala.h"
 static int blocoEmpilhado(void) { return telefoneui_ativo() && NV_TELA_W < 1500; }
 #define BL_ESQ_W    (blocoEmpilhado() ? NV_TELA_W - 192.0f : 884.0f)
 #define BL_RET_H    396.0f
@@ -761,7 +764,7 @@ float serieaud_bloco_altura(void) {
 // uma pela outra faz a secao parecer quebrada.
 static const char *estadoVazio(int aberto) {
   if (!aberto) return "Uma consulta por episódio: carrega quando você desce até aqui";
-  return serieaud_carregando() ? "Carregando…" : "Sem dados desta temporada";
+  return aberto > 0 && serieaud_carregando() ? "Carregando…" : "Sem dados desta temporada";
 }
 static void mensagem(float x, float y, float w, const char *s, float a) {
   txt_bloco_corta(TXT_BODY, i18n(s), 150, 153, 162, x, y, w, 34.0f, a, 2);
@@ -914,13 +917,19 @@ static void cardRetencao(GfxRect c, const SaBloco *b, int usar, float a) {
     for (i = 0; i < nEps; i++) {
       int sel = i == b->sel;
       TxtLinha l;
-      if (!sel && i % k && i != nEps - 1) continue;
-      if (!sel && dentro(b->sel) && i != b->sel &&
-          fabsf((float)(i - b->sel)) * passo < larg) continue;
+      // O numero em foco acende no lugar; o vizinho que ele cobre apaga antes.
+      int cabe = !sel && !(i % k && i != nEps - 1) &&
+                 !(dentro(b->sel) && fabsf((float)(i - b->sel)) * passo < larg);
+      float f = foco_vivo(&nEps, i, sel), r = foco_vivo(&nEps, 4096 + i, cabe);
       snprintf(txt, sizeof txt, "E%d", eps[i].ep);
-      l = sel ? txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255)
-              : txt_linha(TXT_ILHA_NUM, txt, 130, 134, 142, 255);
-      txt_desenhar_alpha(l, gx + passo * (float)i - (float)l.w * 0.5f, bot + 10.0f, a);
+      if (r > 0.0f) {
+        l = txt_linha(TXT_ILHA_NUM, txt, 130, 134, 142, 255);
+        txt_desenhar_alpha(l, gx + passo * (float)i - (float)l.w * 0.5f, bot + 10.0f, a * r);
+      }
+      if (f > 0.0f) {
+        l = txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255);
+        txt_desenhar_alpha(l, gx + passo * (float)i - (float)l.w * 0.5f, bot + 10.0f, a * f);
+      }
     } }
 #undef BL_RY
 }
@@ -975,13 +984,17 @@ static void cardDigital(GfxRect c, const SaBloco *b, int usar, float a) {
   // Cabecalho: o numero de cada episodio, o em foco em branco forte.
   for (i = 0; i < nEps; i++) {
     float cx = gx + (cw + BL_CEL_GAP) * (float)i + cw * 0.5f;
-    int sel = i == b->sel;
+    float f = foco_vivo(&nEps, 8192 + i, i == b->sel);
     TxtLinha l;
-    if (!sel && i % passoNum) continue;
     snprintf(txt, sizeof txt, "%d", eps[i].ep);
-    l = sel ? txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255)
-            : txt_linha(TXT_V2_18, txt, 115, 120, 130, 255);
-    txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, py, a);
+    if (f < 1.0f && !(i % passoNum)) {
+      l = txt_linha(TXT_V2_18, txt, 115, 120, 130, 255);
+      txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, py, a * (1.0f - f));
+    }
+    if (f > 0.0f) {
+      l = txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255);
+      txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, py, a * f);
+    }
   }
   py += 30.0f;
   // Uma fileira por medida. A cor (ou a opacidade) e a posicao do episodio
@@ -1064,11 +1077,13 @@ float serieaud_bloco(float x, float y, const SaBloco *b, float a) {
   if (y >= NV_TELA_H || y + alt <= 0.0f) return alt;
   aberto = textogate_aberto(&gateBloco);
   aa = aberto ? a * textogate_passo(&gateBloco, 0, SDL_GetTicks()) : NV_TXTGATE_AQUECER;
-  usar = b->aberto && nEps > 0 && serieaud_temporada() == b->temporada;
-  { TxtLinha l;
+  usar = b->aberto > 0 && nEps > 0 && serieaud_temporada() == b->temporada;
+  { float cabX = b->cabW > 0 ? b->cabX : x;
+    float cabW = b->cabW > 0 ? b->cabW : NV_TELA_W - 2.0f * x;
     snprintf(txt, sizeof txt, i18n("Números da temporada %d"), b->temporada);
-    l = txt_linha(TXT_HEADLINE, txt, 245, 248, 255, 255);
-    txt_desenhar_alpha(l, x, y, aa);
+    TxtLinha l = b->cabW > 0 ? txt_linha_corta(TXT_HEADLINE, txt, 245, 248, 255, 255, cabW)
+                             : txt_linha(TXT_HEADLINE, txt, 245, 248, 255, 255);
+    txt_desenhar_alpha(l, cabX, y, aa);
     // A linha de apoio e o indice da SERIE INTEIRA, dito pelo que ele e: o
     // Trakt nao publica reproducoes por temporada.
     if (usar && serieaud_rever_serie() > 0) {
@@ -1080,8 +1095,8 @@ float serieaud_bloco(float x, float y, const SaBloco *b, float a) {
                i18n("Série inteira: %s reproduções para %s pessoas — %.1f por espectador, somando todos os episódios"),
                s1, s2, serieaud_rever_serie() / 100.0);
       idioma_decimal_texto(txt, ajustes_idioma());
-      ls = txt_linha_corta(TXT_DET_META2, txt, 180, 184, 192, 255, NV_TELA_W - 2.0f * x);
-      txt_desenhar_alpha(ls, x, y + (float)l.h + 8.0f, aa);
+      ls = txt_linha_corta(TXT_DET_META2, txt, 180, 184, 192, 255, cabW);
+      txt_desenhar_alpha(ls, cabX, y + (float)l.h + 8.0f, aa);
     } }
   cardRetencao((GfxRect){ x, y0, BL_ESQ_W, BL_RET_H }, b, usar, aa);
   cardDigital((GfxRect){ x, y0 + BL_RET_H + BL_GAP, BL_ESQ_W, BL_DIG_H }, b, usar, aa);

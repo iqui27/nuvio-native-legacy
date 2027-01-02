@@ -8,8 +8,11 @@
 #define sessao_logada teste_sessao_logada
 #define sessao_usuario teste_sessao_usuario
 #define perfis_ativo teste_perfis_ativo
+#define perfis_item_ativo teste_perfis_item_ativo
+#define diario_perfil_dados teste_diario_perfil_dados
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 #include <assert.h>
 
 static int tkLigado, skLigado, tkOk, skOk, tkChamadas, skChamadas;
@@ -23,6 +26,14 @@ int teste_simkl_ativo(void) { return skLigado; }
 int teste_sessao_logada(void) { return 1; }
 const char *teste_sessao_usuario(void) { return contaAtual; }
 int teste_perfis_ativo(void) { return perfilAtual; }
+const ContaPerfil *teste_perfis_item_ativo(void) { return NULL; }
+int teste_diario_perfil_dados(int perfil, PerfilDados *d, long long agora) {
+  (void)perfil; (void)d; (void)agora; return 0;
+}
+int diario_perfil_dados_mes(int perfil, int ano, int mes, PerfilDados *d, long long agora) {
+  (void)ano; (void)mes;
+  return teste_diario_perfil_dados(perfil, d, agora);
+}
 int teste_trakt_perfil(PerfilDados *d) {
   tkChamadas++;
   snprintf(d->nome, sizeof d->nome, "Trakt");
@@ -41,6 +52,7 @@ static void consultar(int tk, int sk, int okTk, int okSk, int antigo) {
   tkChamadas=skChamadas=0;
   p->geracao=atomic_load(&perfilGeracao) - (unsigned)antigo;
   p->perfil=1;
+  p->logado=1;
   snprintf(p->conta, sizeof p->conta, "conta-teste");
   memset(&perfilPendente, 0, sizeof perfilPendente);
   perfilSucesso=0;

@@ -6,6 +6,7 @@
 #include "trakt.h"
 #include "artefontes.h"
 #include "artetamanho.h"
+#include "arteurl.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -90,6 +91,7 @@ static int lerStill(const char *url, char *id, size_t tId, int *temp, int *ep) {
 // ---------------------------------------------------------------------------
 static int arfLer(const char *chave, char *valor, size_t n);
 static void arfGravar(const char *chave, const char *valor);
+static void arfEsquecerNegativa(const char *chave);
 
 // Dias desde 1970-01-01 de "AAAA-MM-DD..." (algoritmo civil, sem fuso: e so
 // para comparar datas entre si). 0 = sem data.
@@ -136,7 +138,7 @@ int arte_reserva_episodios(const char *imdb, const char *corpo) {
   for (p = js_array(corpo, NULL, "videos"); p && n < AEP_MAX; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     char d[32] = "";
-    int t = (int)js_num(p, f, "season", -1), e = (int)js_num(p, f, "episode", -1);
+    int t = js_int(p, f, "season", -1), e = js_int(p, f, "episode", -1);
     if (t <= 0 || e <= 0 || t > 65535 || e > 65535) continue;
     js_texto(p, f, "released", d, sizeof d);
     tmp[n].temp = (uint16_t)t; tmp[n].ep = (uint16_t)e; tmp[n].dia = (int32_t)diaCivil(d);
@@ -170,6 +172,76 @@ static int aepLer(const char *id, int temp, int ep, int *absoluto, long *dia) {
     if (ok) aep[i].uso = ++aepUso;
   }
   pthread_mutex_unlock(&aepTrava);
+  return ok;
+}
+
+// One episode at a time (arte_reserva_still). As many as simklprox.c saves; the
+// oldest goes first. ~70 KB.
+#define DICA_N 200
+typedef struct { char imdb[16], foto[300]; int temp, ep, absoluto; long dia; } Dica;
+static Dica dicas[DICA_N];
+static int dicaProx;
+static pthread_mutex_t dicaTrava = PTHREAD_MUTEX_INITIALIZER;
+
+static Dica *dicaAchar(const char *id, int temp, int ep) {
+  for (int i = 0; i < DICA_N; i++)
+    if (dicas[i].temp == temp && dicas[i].ep == ep && !strcmp(dicas[i].imdb, id)) return &dicas[i];
+  return NULL;
+}
+
+void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data) {
+  Dica d = {0}, *v;
+  char mem[ARF_CHAVE];
+  const char *w;
+  int nova;
+  if (!imdb || strncmp(imdb, "tt", 2) || strcspn(imdb, ":") >= sizeof d.imdb || temp < 1 || ep < 1) return;
+  snprintf(d.imdb, sizeof d.imdb, "%.*s", (int)strcspn(imdb, ":"), imdb);
+  d.temp = temp; d.ep = ep; d.absoluto = absoluto; d.dia = diaCivil(data);
+  if (foto && !strncmp(foto, "http", 4) && !strstr(foto, "metahub.space/") && strlen(foto) + 2 < sizeof d.foto) {
+    // Nuvio's list has TMDB pictures at 500 px, too small for the hero.
+    w = strstr(foto, "image.tmdb.org/t/p/w500/");
+    if (w) snprintf(d.foto, sizeof d.foto, "%.*sw1280%s", (int)(w - foto) + 19, foto, w + 23);
+    else snprintf(d.foto, sizeof d.foto, "%s", foto);
+  }
+  pthread_mutex_lock(&dicaTrava);
+  v = dicaAchar(d.imdb, temp, ep);
+  nova = !v || v->absoluto != d.absoluto || v->dia != d.dia;
+  if (!v) { v = &dicas[dicaProx]; dicaProx = (dicaProx + 1) % DICA_N; }
+  *v = d;
+  pthread_mutex_unlock(&dicaTrava);
+  // "TMDB has none" was answered without this.
+  snprintf(mem, sizeof mem, "still/%s/%d/%d", d.imdb, temp, ep);
+  if (nova) arfEsquecerNegativa(mem);
+}
+
+void arte_reserva_stills_esquecer(void) {
+  pthread_mutex_lock(&dicaTrava);
+  memset(dicas, 0, sizeof dicas);
+  dicaProx = 0;
+  pthread_mutex_unlock(&dicaTrava);
+}
+
+static int dicaLer(const char *id, int temp, int ep, Dica *d) {
+  const Dica *v;
+  pthread_mutex_lock(&dicaTrava);
+  if ((v = dicaAchar(id, temp, ep))) *d = *v;
+  pthread_mutex_unlock(&dicaTrava);
+  return v != NULL;
+}
+
+int arte_reserva_foto(const char *imdb, int temp, int ep, char *foto, size_t tam) {
+  char id[16];
+  const Dica *v;
+  int ok = 0;
+  size_t n = imdb ? strcspn(imdb, ":") : 0;
+  if (!n || n >= sizeof id || temp < 1 || ep < 1) return 0;
+  memcpy(id, imdb, n); id[n] = 0;
+  pthread_mutex_lock(&dicaTrava);
+  if ((v = dicaAchar(id, temp, ep)) && v->foto[0] && strlen(v->foto) < tam) {
+    snprintf(foto, tam, "%s", v->foto);
+    ok = 1;
+  }
+  pthread_mutex_unlock(&dicaTrava);
   return ok;
 }
 
@@ -252,7 +324,7 @@ static int tmdbTemporadas(const char *chave, const char *id, long idTv, int *num
   valor[0] = 0;
   for (p = js_array(resp, NULL, "seasons"); p && n < AR_TEMPS; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
-    int a = (int)js_num(p, f, "season_number", -1), b = (int)js_num(p, f, "episode_count", 0);
+    int a = js_int(p, f, "season_number", -1), b = js_int(p, f, "episode_count", 0);
     size_t L = strlen(valor);
     if (a <= 0 || b <= 0) continue;
     num[n] = a; cnt[n] = b; n++;
@@ -349,6 +421,10 @@ static int reservaStill(const char *chave, const char *id, int temp, int ep,
       arfGravar(chaveId, tid);
     }
     temInfo = aepLer(id, temp, ep, &absoluto, &dia);
+    if (!temInfo) {
+      Dica d;
+      if (dicaLer(id, temp, ep, &d) && d.absoluto > 0) { temInfo = 1; absoluto = d.absoluto; dia = d.dia; }
+    }
     snprintf(api, sizeof api,
              "https://api.themoviedb.org/3/tv/%ld/season/%d/episode/%d?api_key=%s", idTv, temp, ep, chave);
     // Com o codigo HTTP: 404 e "o TMDB nao tem este numero" (vale casar e
@@ -403,7 +479,7 @@ static int reservaStill(const char *chave, const char *id, int temp, int ep,
 // URLs distintas, ou antes disso se a arena for preenchida por URLs longas,
 // novas reservas sao omitidas de forma explicita.
 #define AR_REG 4096u
-#define AR_URL_MAX 512u
+#define AR_URL_MAX ((unsigned)NV_ARTE_URL_MAX)
 #define AR_TEXT_MAX (2u * 1024u * 1024u)
 typedef struct {
   uint32_t h;
@@ -413,7 +489,19 @@ typedef struct {
   char imdb[24];
 } ArteRegistro;
 static ArteRegistro reg[AR_REG];
-static char regTexto[AR_TEXT_MAX];
+static char *regTexto;           // cresce ate AR_TEXT_MAX (regTextoCabe), sob regTrava
+static uint32_t regTextoCap;
+static int regTextoCabe(size_t precisa) {
+  uint32_t cap = regTextoCap ? regTextoCap : 64u * 1024u;
+  char *novo;
+  if (precisa <= regTextoCap) return 1;
+  while (cap < precisa) cap *= 2u;
+  if (cap > AR_TEXT_MAX) cap = AR_TEXT_MAX;
+  novo = precisa <= cap ? realloc(regTexto, cap) : NULL;
+  if (!novo) return 0;
+  regTexto = novo; regTextoCap = cap;
+  return 1;
+}
 static uint32_t regTextoN;
 static pthread_mutex_t regTrava = PTHREAD_MUTEX_INITIALIZER;
 static int regAvisouCheia, regAvisouTexto, regAvisouUrlLonga;
@@ -467,7 +555,7 @@ int arte_reserva_registrar(const char *url, const char *imdb, int poster) {
     return 0;
   }
   if (!achou) {
-    if (regTextoN + n > AR_TEXT_MAX) {
+    if (regTextoN + n > AR_TEXT_MAX || !regTextoCabe(regTextoN + n)) {
       if (!regAvisouTexto) {
         regAvisouTexto = 1;
         fprintf(stderr, "[tex] reserva addon: arena de URLs cheia (%u bytes), fallback omitido\n", AR_TEXT_MAX);
@@ -613,6 +701,13 @@ static unsigned long long relogioMonotonico(void) {
 }
 static unsigned long long (*arfRelogio)(void) = relogioMonotonico;
 
+static void arfEsquecerNegativa(const char *chave) {
+  pthread_mutex_lock(&arfTrava);
+  for (unsigned i = 0; i < ARF_N; i++)
+    if (arfMem[i].uso && !arfMem[i].valor[0] && !strcmp(arfMem[i].chave, chave)) memset(&arfMem[i], 0, sizeof arfMem[i]);
+  pthread_mutex_unlock(&arfTrava);
+}
+
 void arte_fonte_cache_limpar(void) {
   pthread_mutex_lock(&arfTrava);
   memset(arfMem, 0, sizeof arfMem);
@@ -675,6 +770,7 @@ typedef struct {
   char fonte[10], tamanho[12], id[40];
   char tipoTmdb;          // 'm' filme, 't' serie, 0 = nao veio
   long tmdbId;
+  char idioma[4];         // tmdb*: "/pt", "/ja"...; "" = ingles
   int serie, ano;
   char titulo[200];
 } ArfPedido;
@@ -736,8 +832,15 @@ static int lerPedido(const char *url, ArfPedido *p) {
     if (!strcmp(p->fonte, "fanart")) {
       if (*s == 'm' || *s == 's') { p->serie = *s == 's'; s++; if (*s == '/') s++; }
       if (*s >= '0' && *s <= '9') { p->tmdbId = atol(s); p->tipoTmdb = p->serie ? 't' : 'm'; }
-    } else if ((*s == 'm' || *s == 't') && s[1] >= '0' && s[1] <= '9') {
-      p->tipoTmdb = *s; p->tmdbId = atol(s + 1); p->serie = *s == 't';
+    } else {
+      if ((*s == 'm' || *s == 't') && s[1] >= '0' && s[1] <= '9') {
+        p->tipoTmdb = *s; p->tmdbId = atol(s + 1); p->serie = *s == 't';
+        b = strchr(s, '/'); s = b ? b + 1 : s + strlen(s);
+      }
+      // O IDIOMA DO PEDIDO E O DA URL, e nao o dos Ajustes agora: trocar no
+      // meio gravaria a arte do idioma novo sob a chave do antigo.
+      if (s[0] >= 'a' && s[0] <= 'z' && s[1] >= 'a' && s[1] <= 'z' && !s[2])
+        snprintf(p->idioma, sizeof p->idioma, "/%.2s", s);
     }
   } else if (!strcmp(p->fonte, "apple") || !strcmp(p->fonte, "anime")) {
     if (*s == 'm' || *s == 's') { p->serie = *s == 's'; s++; }
@@ -784,10 +887,9 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
   char *resp;
   char tipo = p->tipoTmdb;
   long id = p->tmdbId;
-  char base[3] = "";
-  if (!chave[0]) return -2;
   // So o idioma que nao e o ingles entra na lista (o ingles ja esta nela).
-  if (strncmp(desc_tmdb_idioma(), "en", 2)) snprintf(base, sizeof base, "%.2s", desc_tmdb_idioma());
+  const char *base = p->idioma[0] ? p->idioma + 1 : "";
+  if (!chave[0]) return -2;
   snprintf(chaveMem, sizeof chaveMem, "tmdbid/%s", p->id);
   if (id <= 0 && arfLer(chaveMem, tid, sizeof tid) > 0 && (tid[0] == 'm' || tid[0] == 't')) {
     tipo = tid[0]; id = atol(tid + 1);
@@ -812,7 +914,7 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
       arfGravar(chaveMem, tid);
       id = achado;
     }
-    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s", p->id);
+    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s%s", p->id, p->idioma);
     arfGravar(chaveMem, padrao[0] == '/' ? padrao : NULL);
     if (!alt) {
       if (padrao[0] != '/') return -1;
@@ -822,7 +924,7 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
     if (id <= 0) {
       // O TMDB nao conhece o titulo: a negativa vale para o outro tambem
       // (arte_fonte_resolver nao grava as celulas do tmdb por conta propria).
-      snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s", p->id);
+      snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s%s", p->id, p->idioma);
       arfGravar(chaveMem, NULL);
       return -1;
     }
@@ -858,10 +960,10 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
     } else padrao[0] = 0; }
   free(resp);
   if (padrao[0] == '/') {
-    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s", p->id);
+    snprintf(chaveMem, sizeof chaveMem, "tmdb/%s%s", p->id, p->idioma);
     arfGravar(chaveMem, padrao);
   }
-  snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s", p->id);
+  snprintf(chaveMem, sizeof chaveMem, "tmdbalt/%s%s", p->id, p->idioma);
   arfGravar(chaveMem, outro[0] == '/' ? outro : NULL);
   { const char *r = alt ? outro : padrao;
     if (r[0] != '/') return -1;
@@ -1031,19 +1133,83 @@ static int montarFinal(const ArfPedido *p, const char *valor, char *saida, size_
 static void chavePedido(const ArfPedido *p, char *chave, size_t n) {
   if (!strcmp(p->fonte, "apple"))
     snprintf(chave, n, "%s/%s/%c/%d", p->fonte, p->id, p->serie ? 's' : 'm', p->ano);
-  else snprintf(chave, n, "%s/%s", p->fonte, p->id);
+  else snprintf(chave, n, "%s/%s%s", p->fonte, p->id, p->idioma);
 }
 
-int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
+// STILL COM ENDERECO MAIOR QUE O CAMPO (ver arte_longa_apelido em artereserva.h).
+// Tabela aberta, potencia de 2 e nunca cheia: a sondagem sempre acha uma vaga.
+#define ARL_PREFIXO ARTE_VIRTUAL_PREFIXO "longa/"
+#define ARL_VAGAS 8192u
+#define ARL_MAX   6000u
+#define ARL_BYTES (4u * 1024u * 1024u)
+static struct { uint64_t h; char *url; } *arl;
+static unsigned arlN;
+static size_t arlBytes;
+static pthread_mutex_t arlTrava = PTHREAD_MUTEX_INITIALIZER;
+
+int arte_longa_apelido(const char *url, char *dst, size_t tam) {
+  size_t n;
+  uint64_t h = 1469598103934665603ULL;
+  unsigned i;
+  int ok = 0;
+  if (!dst || !tam) return 0;
+  dst[0] = 0;
+  n = url ? strlen(url) : 0;
+  if (!n || n >= NV_ARTE_URL_MAX || tam < sizeof ARL_PREFIXO + 16) return 0;
+  for (size_t k = 0; k < n; k++) { h ^= (unsigned char)url[k]; h *= 1099511628211ULL; }
+  pthread_mutex_lock(&arlTrava);
+  if (!arl) arl = calloc(ARL_VAGAS, sizeof *arl);
+  if (arl) {
+    for (i = (unsigned)h & (ARL_VAGAS - 1); arl[i].url && arl[i].h != h; i = (i + 1) & (ARL_VAGAS - 1)) ;
+    if (arl[i].url) ok = !strcmp(arl[i].url, url);   // mesmo hash e outro endereco: recusa
+    else if (arlN < ARL_MAX && arlBytes + n + 1 <= ARL_BYTES && (arl[i].url = malloc(n + 1))) {
+      memcpy(arl[i].url, url, n + 1);
+      arl[i].h = h; arlN++; arlBytes += n + 1;
+      ok = 1;
+    }
+  }
+  pthread_mutex_unlock(&arlTrava);
+  if (ok) snprintf(dst, tam, ARL_PREFIXO "%016llx", (unsigned long long)h);
+  return ok;
+}
+
+// 0 = `url` nao e apelido; 1 = `saida` tem a real; -1 = apelido de outra sessao.
+static int arlReal(const char *url, char *saida, size_t tam) {
+  unsigned long long h;
+  char fim;
+  int r = -1;
+  if (!url || strncmp(url, ARL_PREFIXO, sizeof ARL_PREFIXO - 1)) return 0;
+  if (!saida || !tam || sscanf(url + sizeof ARL_PREFIXO - 1, "%16llx%c", &h, &fim) != 1) return -1;
+  pthread_mutex_lock(&arlTrava);
+  if (arl)
+    for (unsigned i = (unsigned)h & (ARL_VAGAS - 1); arl[i].url; i = (i + 1) & (ARL_VAGAS - 1))
+      if (arl[i].h == h) {
+        if (strlen(arl[i].url) < tam) { snprintf(saida, tam, "%s", arl[i].url); r = 1; }
+        break;
+      }
+  pthread_mutex_unlock(&arlTrava);
+  return r;
+}
+
+// `transporte` (opcional) recebe 1 quando a resolucao TENTOU rede (a falha e
+// de transporte/HTTP e o erro curl do fio e dela) e 0 quando terminou sem
+// rede nenhuma — cache negativo de "este titulo nao tem arte" ou fonte sem
+// consulta — caso em que o erro curl do fio e de um pedido anterior e nao
+// pode ser atribuido a esta fonte (#1124).
+int arte_fonte_resolver_transporte(const char *url, char *saida, size_t tam, int *transporte) {
   ArfPedido p;
   char chave[ARF_CHAVE], valor[400];
-  int r = lerPedido(url, &p);
+  int r = arlReal(url, saida, tam);
+  if (transporte) *transporte = 0;
+  if (r) return r;
+  r = lerPedido(url, &p);
   if (r == 0) return 0;
   if (r < 0 || !saida || tam < 80) return -1;
   chavePedido(&p, chave, sizeof chave);
   r = arfLer(chave, valor, sizeof valor);
   if (r < 0) return -1;
   if (r == 0) {
+    if (transporte) *transporte = 1;
     r = arfConsultar(&p, valor, sizeof valor);
     if (r == -2) return -1;
     // A tmdb ja grava as duas celulas (padrao e outro) por conta propria.
@@ -1055,9 +1221,15 @@ int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
   return montarFinal(&p, valor, saida, tam) ? 1 : -1;
 }
 
+int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
+  return arte_fonte_resolver_transporte(url, saida, tam, NULL);
+}
+
 int arte_fonte_resolvida(const char *url, char *saida, size_t tam) {
   ArfPedido p;
   char chave[ARF_CHAVE], valor[400];
+  int r = arlReal(url, saida, tam);
+  if (r) return r > 0;
   if (lerPedido(url, &p) != 1 || !saida || tam < 80) return 0;
   chavePedido(&p, chave, sizeof chave);
   if (arfLer(chave, valor, sizeof valor) <= 0) return 0;
@@ -1082,14 +1254,80 @@ static unsigned long arbUso;
 static pthread_mutex_t arbTrava = PTHREAD_MUTEX_INITIALIZER;
 
 // So os primeiros 256 KiB entram no hash (o tamanho inteiro e comparado a
-// parte): um fundo de 1,7 MB custaria alguns ms de CPU da TV a cada download,
-// e dois JPEGs diferentes com o mesmo tamanho e os mesmos 256 KiB iniciais
-// nao aparecem na pratica.
+// parte): dois JPEGs diferentes com o mesmo tamanho e os mesmos 256 KiB
+// iniciais nao aparecem na pratica. XXH64, seed 0: FNV byte a byte custava
+// cerca de 0,23 ms nesses 256 KiB no host de desenvolvimento (ordens de grandeza mais
+// em CPU de TV); esta forma processa 32 bytes por rodada e mediu cerca de 0,01 ms
+// no mesmo host. A impressao e interna a sessao/relatorio — comparacao de igualdade,
+// nao identidade persistida — entao trocar o algoritmo nao invalida cache.
+#define ARB_P1 11400714785074694791ull
+#define ARB_P2 14029467366897019727ull
+#define ARB_P3 1609587929392839161ull
+#define ARB_P4 9650029242287828579ull
+#define ARB_P5 2870177450012600261ull
+static uint64_t arbRol(uint64_t x, int r) { return (x << r) | (x >> (64 - r)); }
+static uint64_t arbLer64(const unsigned char *p) {
+  uint64_t v;
+  memcpy(&v, p, sizeof v);
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  v = __builtin_bswap64(v);
+#endif
+  return v;
+}
+static uint32_t arbLer32(const unsigned char *p) {
+  uint32_t v;
+  memcpy(&v, p, sizeof v);
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  v = __builtin_bswap32(v);
+#endif
+  return v;
+}
+static uint64_t arbRodada(uint64_t acc, uint64_t entrada) {
+  acc += entrada * ARB_P2;
+  acc = arbRol(acc, 31);
+  return acc * ARB_P1;
+}
+static uint64_t arbMesclar(uint64_t h, uint64_t v) {
+  h ^= arbRodada(0, v);
+  return h * ARB_P1 + ARB_P4;
+}
 uint64_t arte_bytes_hash(const void *b, long n) {
-  const unsigned char *p = (const unsigned char *)b;
-  uint64_t h = 1469598103934665603ull;
-  long i, lim = n < 262144L ? n : 262144L;
-  for (i = 0; p && i < lim; i++) { h ^= p[i]; h *= 1099511628211ull; }
+  const unsigned char *p = (const unsigned char *)b, *fim;
+  uint64_t h;
+  if (!p || n <= 0) return 0;
+  if (n > 262144L) n = 262144L;
+  fim = p + n;
+  if (n >= 32) {
+    uint64_t v1 = ARB_P1 + ARB_P2, v2 = ARB_P2, v3 = 0, v4 = 0 - ARB_P1;
+    do {
+      v1 = arbRodada(v1, arbLer64(p));
+      v2 = arbRodada(v2, arbLer64(p + 8));
+      v3 = arbRodada(v3, arbLer64(p + 16));
+      v4 = arbRodada(v4, arbLer64(p + 24));
+      p += 32;
+    } while ((size_t)(fim - p) >= 32);
+    h = arbRol(v1, 1) + arbRol(v2, 7) + arbRol(v3, 12) + arbRol(v4, 18);
+    h = arbMesclar(h, v1); h = arbMesclar(h, v2);
+    h = arbMesclar(h, v3); h = arbMesclar(h, v4);
+  } else h = ARB_P5;
+  h += (uint64_t)n;
+  while ((size_t)(fim - p) >= 8) {
+    h ^= arbRodada(0, arbLer64(p));
+    h = arbRol(h, 27) * ARB_P1 + ARB_P4;
+    p += 8;
+  }
+  if ((size_t)(fim - p) >= 4) {
+    h ^= (uint64_t)arbLer32(p) * ARB_P1;
+    h = arbRol(h, 23) * ARB_P2 + ARB_P3;
+    p += 4;
+  }
+  while (p < fim) {
+    h ^= (uint64_t)*p++ * ARB_P5;
+    h = arbRol(h, 11) * ARB_P1;
+  }
+  h ^= h >> 33; h *= ARB_P2;
+  h ^= h >> 29; h *= ARB_P3;
+  h ^= h >> 32;
   return h;
 }
 

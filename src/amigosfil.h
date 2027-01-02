@@ -50,17 +50,26 @@ void amigosfil_atualizar(float dt, int focada, int *coluna);
 // Desenha a partir de (x0, y): x0 e a margem do conteudo, y o topo dos
 // cartoes, `alt` a altura da fileira. `corte` e o topo do recorte da home
 // (as fileiras rolam por baixo dele); o desenho volta a ele ao terminar.
-void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
-                        int coluna, Uint32 agora);
+void amigosfil_desenhar_tv(float x0, float y, float alt, float corte, int focada,
+                        int coluna, Uint32 agora, float somaBordas);
+static inline void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
+                        int coluna, Uint32 agora) {
+  amigosfil_desenhar_tv(x0, y, alt, corte, focada, coluna, agora, 0);
+}
 
 // Pedidos para app.c (cada um e entregue uma vez).
 int  amigosfil_pediu_titulo(char *imdb, size_t tam);
 int  amigosfil_pediu_perfil(char *id, size_t tam);
 // Sem o servico de recomendacoes no pacote: "+ Adicionar" leva a Ajustes.
 int  amigosfil_pediu_ajustes(void);
+// 1 uma vez quando a pessoa deu OK no card "+ Adicionar".
+int  amigosfil_pediu_adicionar(void);
 
 // Para os testes: em que cartao esta o foco (-1 = no rosto).
 int  amigosfil_dentro(void);
+// M5 (Lote 4): estado de carregamento inicial da fileira social (-1 = auto, 0 = pronto, 1 = esqueleto).
+void amigosfil_definir_carregando(int estado);
+void amigosfil_definir_codigo_proprio(const char *codigo);
 #ifdef NV_AMIGOSFIL_TESTE
 void amigosfil_teste_conferir(int w, int h);
 // Rect of card `i` in the last frame; 1 = title card, 0 = people card, -1 = none.

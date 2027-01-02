@@ -1,0 +1,35 @@
+lento 60000
+espera 8000
+tecla OK
+espera 13000
+semrede
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto algo curto sem terror
+espera 400
+tecla OK
+espera 900
+tecla VOLTAR
+espera 3000
+tecla VOLTAR
+espera 4000
+tocar /tmp/nv-video.mp4
+espera 6000
+tecla OK
+espera 6500
+foto p1
+tecla CIMA
+espera 700
+foto p2
+tecla CIMA
+espera 700
+foto p3
+tecla OK
+espera 2000
+foto p4
+tecla OK
+espera 2500
+foto p5
+sair

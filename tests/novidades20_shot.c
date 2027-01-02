@@ -1,5 +1,5 @@
 // Guia da 2.0 sem janela visivel (FBO, como tests/novidades180_shot.c).
-// Primeiro as regras por tecla (lista, modo essencial, estados da cena, AZUL,
+// Primeiro as regras por tecla (lista, modo essencial, AZUL,
 // Voltar e o dialogo, a marca de "visto", o aparelho); depois as capturas:
 //   NUVIO_SHOT_VIDRO=1 (padrao) vidro, =0 solido.
 // Saida: <saida>-<id>.png.
@@ -35,12 +35,26 @@ static void ajustesDeTeste(int idioma) {
   ajustes_dir(dados_dir());
 }
 
+static Uint32 shotAgora = 1000u;
+
+static void assentar(void) {
+  int i;
+  for (i = 0; i < 45; i++) {
+    shotAgora += 16u;
+    novidades20_atualizar(1.0f / 60.0f, shotAgora);
+  }
+}
+
 static void teclaSc(SDL_Keycode k, int sc) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
   e.type = SDL_KEYDOWN;
+  e.key.state = SDL_PRESSED;
   e.key.keysym.sym = k;
   e.key.keysym.scancode = (SDL_Scancode)sc;
+  novidades20_evento(&e);
+  e.type = SDL_KEYUP;
+  e.key.state = SDL_RELEASED;
   novidades20_evento(&e);
 }
 static void tecla(SDL_Keycode k) { teclaSc(k, 0); }
@@ -53,12 +67,13 @@ static int existe(const char *arq) {
 }
 
 static void regras(void) {
-  int i, n;
+  int i;
   // Primeira vez: abre, grava a marca do guia e a da 1.8.0; uma segunda
   // chamada (outro arranque) nao reabre.
   dados_apagar(N20_ARQ);
   dados_apagar(NF_ARQ_180);
   novidades20_primeira_vez();
+  assentar();
   assert(novidades20_aberto());
   assert(existe(N20_ARQ) && existe(NF_ARQ_180));
   // Guia completo: hero + 11 capitulos + resumo + fim.
@@ -69,58 +84,53 @@ static void regras(void) {
   tecla(SDLK_DOWN); assert(novidades20_foco() == 1);
   tecla(SDLK_UP); tecla(SDLK_UP); assert(novidades20_foco() == 2);
   tecla(SDLK_DOWN); assert(novidades20_foco() == 0);
-  // "Só o que muda pra mim": esconde Servidores e Plugins/P2P.
+  // "Só o que mudou": esconde Ajustes e O que vem depois.
   tecla(SDLK_DOWN); tecla(SDLK_RETURN);
   assert(novidades20_essencial() && novidades20_telas() == 12 && novidades20_tela() == 1);
   for (i = 0; i < novidades20_telas(); i++) {
     int t = novidades20_tela_tipo(i);
-    assert(t != 8 && t != 9);
+    assert(t != 8 && t != 10);
   }
-  // OK troca o estado da cena, em volta.
-  n = novidades20_estados(0);
-  assert(n == 3);
-  tecla(SDLK_RETURN); assert(novidades20_estado(0) == 1);
-  tecla(SDLK_RETURN); tecla(SDLK_RETURN); assert(novidades20_estado(0) == 0);
-  // Direita/esquerda: capitulos.
-  tecla(SDLK_RIGHT); assert(novidades20_tela_tipo(novidades20_tela()) == 1);
+  // Em V02, cima/baixo nao fazem nada; OK no foco 0 avanca capitulo; esquerda volta.
+  tecla(SDLK_UP); tecla(SDLK_DOWN); assert(novidades20_tela() == 1 && novidades20_foco() == 0);
+  tecla(SDLK_RETURN); assert(novidades20_tela_tipo(novidades20_tela()) == 1);
   tecla(SDLK_LEFT); tecla(SDLK_LEFT); assert(novidades20_tela() == 0);
   // AZUL pula para o resumo; no resumo, volta ao inicio.
-  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
   teclaSc(SDLK_UNKNOWN, NV_SCANCODE_BLUE);
   assert(novidades20_tela_tipo(novidades20_tela()) == N20_RESUMO);
   tecla(SDLK_s);
   assert(novidades20_tela() == 0);
   // Voltar abre "Sair do guia?"; Voltar de novo = Continuar.
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_ESCAPE); assert(novidades20_saindo() && novidades20_foco() == 0);
-  tecla(SDLK_ESCAPE); assert(!novidades20_saindo() && novidades20_aberto());
-  // Ver depois fecha (a marca continua) e nao pede nada.
-  tecla(SDLK_ESCAPE); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  tecla(SDLK_RETURN);
+  tecla(SDLK_ESCAPE); assentar(); assert(novidades20_saindo() && novidades20_foco() == 0);
+  tecla(SDLK_ESCAPE); assentar(); assert(!novidades20_saindo() && novidades20_aberto());
+  // Sair assim mesmo fecha (a marca continua) e nao pede nada.
+  tecla(SDLK_ESCAPE); assentar(); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assentar();
   assert(!novidades20_aberto() && novidades20_pedido() == N20_PEDIU_NADA);
   novidades20_primeira_vez();
   assert(!novidades20_aberto());
-  // Instalacao nova: a tela final oferece o Guia de uso primeiro.
-  novidades20_abrir(1);
+  // Instalacao nova: a tela final oferece "Abrir guia de uso" primeiro.
+  novidades20_abrir(1); assentar();
   teclaSc(SDLK_UNKNOWN, NV_SCANCODE_BLUE);
   tecla(SDLK_RIGHT);
   assert(novidades20_tela_tipo(novidades20_tela()) == N20_FIM && novidades20_foco() == 0);
-  tecla(SDLK_RETURN);
+  tecla(SDLK_RETURN); assentar();
   assert(!novidades20_aberto() && novidades20_pedido() == N20_PEDIU_GUIA);
-  // Atualizacao: Concluir e o primeiro.
-  novidades20_abrir(0);
-  teclaSc(SDLK_UNKNOWN, NV_SCANCODE_BLUE); tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
+  // Atualizacao: Pronto e o primeiro.
+  novidades20_abrir(0); assentar();
+  teclaSc(SDLK_UNKNOWN, NV_SCANCODE_BLUE); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assentar();
   assert(!novidades20_aberto() && novidades20_pedido() == N20_PEDIU_NADA);
-  // Aparelho: AutoSync pelo audio (cap 4, "Também" 0) so no Android; zoom do
-  // trailer (cap 3, "Também" 4) so no .tpk; Plugins/P2P fora do .wgt.
+  // Aparelho (coluna do Resumo): AutoSync pelo audio (4) so no Android; zoom do
+  // trailer (3) so no .tpk; Plugins e P2P (0 e 1) fora do .wgt.
   novidades20_aparelho(N20_DEV_ANDROID);
-  assert(novidades20_disponivel(4, 3) && !novidades20_disponivel(3, 7) && novidades20_disponivel(9, 0));
+  assert(novidades20_disponivel(4) && !novidades20_disponivel(3) && novidades20_disponivel(0));
   novidades20_aparelho(N20_DEV_TPK);
-  assert(!novidades20_disponivel(4, 3) && novidades20_disponivel(3, 7) && novidades20_disponivel(9, 1));
+  assert(!novidades20_disponivel(4) && novidades20_disponivel(3) && novidades20_disponivel(1));
   novidades20_aparelho(N20_DEV_WGT);
-  assert(!novidades20_disponivel(9, 0) && !novidades20_disponivel(9, 1) && novidades20_disponivel(9, 2));
+  assert(!novidades20_disponivel(0) && !novidades20_disponivel(1) && novidades20_disponivel(2));
   novidades20_aparelho(N20_DEV_LG);
-  assert(!novidades20_disponivel(5, 7) && novidades20_disponivel(9, 0));
+  assert(!novidades20_disponivel(5) && novidades20_disponivel(0));
   novidades20_aparelho(-1);
   puts("PASS: regras do guia da 2.0");
 }
@@ -166,17 +176,23 @@ static void captura(const char *saida, const char *id, int dev, int novo, const 
   int i;
   novidades20_aparelho(dev);
   novidades20_abrir(novo);
+  for (i = 0; i < 40; i++) quadro(1.0f / 30.0f);
   for (; teclas && *teclas; teclas++) {
     char c = *teclas;
     if (c == 'B') teclaSc(SDLK_UNKNOWN, NV_SCANCODE_BLUE);
     else tecla(c == 'L' ? SDLK_LEFT : c == 'R' ? SDLK_RIGHT : c == 'U' ? SDLK_UP : c == 'D' ? SDLK_DOWN :
                c == 'V' ? SDLK_ESCAPE : SDLK_RETURN);
+    if (c == 'V') for (i = 0; i < 25; i++) quadro(1.0f / 30.0f);
   }
   for (i = 0; i < 200; i++) { quadro(1.0f / 30.0f); SDL_Delay(3); }
   snprintf(nome, sizeof nome, "%s-%s.png", saida, id);
   gravar(nome);
-  tecla(SDLK_ESCAPE); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  for (i = 0; i < 20; i++) quadro(1.0f / 30.0f);
+  if (!novidades20_saindo()) {
+    tecla(SDLK_ESCAPE);
+    for (i = 0; i < 25; i++) quadro(1.0f / 30.0f);
+  }
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  for (i = 0; i < 40; i++) quadro(1.0f / 30.0f);
 }
 
 int main(int argc, char **argv) {
@@ -193,8 +209,14 @@ int main(int argc, char **argv) {
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef __APPLE__
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
   w = SDL_CreateWindow("novidades20-shot", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(w);
   gl = SDL_GL_CreateContext(w);
@@ -219,32 +241,22 @@ int main(int argc, char **argv) {
   { static const struct { const char *id; int dev, novo; const char *teclas; } Q[] = {
       { "hero", N20_DEV_LG, 0, "" },
       { "hero-novo", N20_DEV_ANDROID, 1, "D" },
-      { "cap01-visual", N20_DEV_LG, 0, "R" },
-      { "cap01-visual-solido", N20_DEV_LG, 0, "RO" },
-      { "cap02-descanso", N20_DEV_LG, 0, "RR" },
-      { "cap02-descanso-relogio", N20_DEV_LG, 0, "RRO" },
-      { "cap02-descanso-escurecer", N20_DEV_LG, 0, "RROO" },
-      { "cap03-home", N20_DEV_LG, 0, "RRR" },
-      { "cap03-home-padrao", N20_DEV_LG, 0, "RRRO" },
-      { "cap04-titulo-serie", N20_DEV_LG, 0, "RRRRO" },
-      { "cap05-player-lg", N20_DEV_LG, 0, "RRRRR" },
-      { "cap05-player-autosync", N20_DEV_ANDROID, 0, "RRRRRO" },
-      { "cap06-fontes", N20_DEV_LG, 0, "RRRRRR" },
-      { "cap06-memoria", N20_DEV_LG, 0, "RRRRRRO" },
-      { "cap07-social", N20_DEV_LG, 0, "RRRRRRR" },
-      { "cap07-social-enquete", N20_DEV_LG, 0, "RRRRRRRO" },
-      { "cap08-perfis", N20_DEV_LG, 0, "RRRRRRRR" },
-      { "cap08-perfis-pin", N20_DEV_LG, 0, "RRRRRRRROO" },
-      { "cap09-servidores", N20_DEV_LG, 0, "RRRRRRRRR" },
-      { "cap10-plugins-wgt", N20_DEV_WGT, 0, "RRRRRRRRRR" },
-      { "cap10-p2p-tpk", N20_DEV_TPK, 0, "RRRRRRRRRRO" },
-      { "cap11-ajustes", N20_DEV_LG, 0, "RRRRRRRRRRR" },
-      { "cap11-ajustes-avancado", N20_DEV_LG, 0, "RRRRRRRRRRRO" },
-      { "resumo-lg", N20_DEV_LG, 0, "RB" },
+      { "cap01-home", N20_DEV_LG, 0, "O" },
+      { "cap02-ilha", N20_DEV_LG, 0, "OO" },
+      { "cap03-sense", N20_DEV_LG, 0, "OOO" },
+      { "cap04-salvos", N20_DEV_LG, 0, "OOOO" },
+      { "cap05-biblioteca", N20_DEV_LG, 0, "OOOOO" },
+      { "cap06-tv", N20_DEV_LG, 0, "OOOOOO" },
+      { "cap07-perfil", N20_DEV_LG, 0, "OOOOOOO" },
+      { "cap08-juntos", N20_DEV_LG, 0, "OOOOOOOO" },
+      { "cap09-ajustes", N20_DEV_LG, 0, "OOOOOOOOO" },
+      { "cap10-material", N20_DEV_LG, 0, "OOOOOOOOOO" },
+      { "cap11-depois", N20_DEV_LG, 0, "OOOOOOOOOOO" },
+      { "resumo-lg", N20_DEV_LG, 0, "OB" },
       { "resumo-essencial-android", N20_DEV_ANDROID, 0, "DOB" },
-      { "fim-novo", N20_DEV_LG, 1, "RBR" },
-      { "fim", N20_DEV_LG, 0, "RBR" },
-      { "sair", N20_DEV_LG, 0, "RRRV" },
+      { "fim-novo", N20_DEV_LG, 1, "OBR" },
+      { "fim", N20_DEV_LG, 0, "OBR" },
+      { "sair", N20_DEV_LG, 0, "OOV" },
     };
     int i;
     for (i = 0; i < (int)(sizeof Q / sizeof *Q); i++) {
@@ -253,8 +265,8 @@ int main(int argc, char **argv) {
     } }
   if (getenv("N20_EN")) {
     ajustesDeTeste(IDIOMA_EN);
-    captura(saida, "en-cap", N20_DEV_LG, 0, "RRRRR");
-    captura(saida, "en-resumo", N20_DEV_LG, 0, "RB");
+    captura(saida, "en-cap", N20_DEV_LG, 0, "OOOOO");
+    captura(saida, "en-resumo", N20_DEV_LG, 0, "OB");
   }
   tex_encerrar();
   txt_encerrar();

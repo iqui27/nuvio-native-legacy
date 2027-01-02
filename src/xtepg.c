@@ -110,17 +110,21 @@ static void *fio(void *u) {
     snprintf(r.id, sizeof r.id, "%s", id);
     r.n = xtream_epg_curto(id, r.p, XE_PROG, &r.st);
     int transiente = r.n < 0 && (r.st == 0 || r.st == 408 || r.st >= 500);
-    if ((r.st == 429 && tentativas < 2) || (transiente && tentativas < 1)) {
+    int repetir = (r.st == 429 && tentativas < 2) || (transiente && tentativas < 1);
+    int espera = 0;   // pausa pedida pelo painel, em segundos (0 = so o intervalo)
+    // O 429 da ultima tentativa tambem e pedido de calma: o proximo canal
+    // respeita o mesmo prazo, mesmo que este ja vire falha.
+    if (repetir || r.st == 429) {
       // O PAINEL PEDIU CALMA: o canal volta para o fundo da fila (nao vira
       // falha), e o fio espera o que o painel disse ou o recuo exponencial.
-      int ra = xtream_ultimo_retry_after(), espera;
-      seguidos429++; bons = 0; if(r.st==429)log429++;
+      int ra = xtream_ultimo_retry_after();
+      seguidos429++; bons = 0; if(r.st==429&&repetir)log429++;
       espera = r.st!=429 ? 1 : ra > 0 ? (ra > 120 ? 120 : ra)
                       : (1 << (seguidos429 < 6 ? seguidos429 : 6));
       if (espera > XE_RECUO_MAX_S && ra <= 0) espera = XE_RECUO_MAX_S;
       gap = gap * 2 > XE_GAP_MAX_MS ? XE_GAP_MAX_MS : gap * 2;
       pthread_mutex_lock(&trava);
-      if (g == geracao && nv_perfil_sessao_atual(sessao) && nFila < XE_FILA) {
+      if (repetir && g == geracao && nv_perfil_sessao_atual(sessao) && nFila < XE_FILA) {
         memmove(fila[1], fila[0], sizeof fila[0] * (size_t)nFila);
         memmove(filaDesde+1,filaDesde,sizeof filaDesde[0]*(size_t)nFila);
         memmove(filaPedido+1, filaPedido, sizeof filaPedido[0] * (size_t)nFila);
@@ -133,17 +137,18 @@ static void *fio(void *u) {
       printf("[xtepg] HTTP %d do painel: pausa de %d s%s, intervalo %d ms\n", r.st, espera,
              ra > 0 ? " (Retry-After)" : "", gap);
       fflush(stdout);
-      pausar((unsigned)espera * 1000, g, sessao);
-      continue;
+      if (repetir) { pausar((unsigned)espera * 1000, g, sessao); continue; }
+    } else {
+      seguidos429 = 0;
+      if (++bons >= XE_CALMA && gap > XE_GAP_MS) { gap = gap / 2 < XE_GAP_MS ? XE_GAP_MS : gap / 2; bons = 0; }
     }
-    seguidos429 = 0;
-    if (++bons >= XE_CALMA && gap > XE_GAP_MS) { gap = gap / 2 < XE_GAP_MS ? XE_GAP_MS : gap / 2; bons = 0; }
+    // A falha e publicada ANTES da pausa: o guia nao fica em "Carregando".
     pthread_mutex_lock(&trava);
     while (g == geracao && nv_perfil_sessao_atual(sessao) && nProntos == (int)(sizeof prontos / sizeof prontos[0]))
       pthread_cond_wait(&sinal,&trava);
     if (g == geracao && nv_perfil_sessao_atual(sessao)) prontos[nProntos++] = r;
     pthread_mutex_unlock(&trava);
-    pausar((unsigned)gap, g, sessao);
+    pausar(espera ? (unsigned)espera * 1000 : (unsigned)gap, g, sessao);
   }
   return NULL;
 }

@@ -1,7 +1,7 @@
 // Tres micro-animacoes de card, sem estado global e sem alocacao: cada tela
 // guarda os proprios registros (um por lugar na grade) e pergunta a cada
 // quadro. Todas obedecem a anim_politica_reduzida (anim.h): com animacoes
-// reduzidas elas devolvem o estado final no mesmo quadro.
+// reduzidas elas devolvem o estado final no mesmo quadro (a arte funde em 120 ms).
 //
 //   revela_arte   a ARTE CHEGANDO. O card que esperou com o esqueleto na tela
 //                 recebe a textura e aparece por ~220 ms de esvanecimento, em
@@ -41,7 +41,7 @@
 #define NV_VARRE_INICIO     1.0f
 #define NV_ENTRA_MS         300.0f
 #define NV_ENTRA_PASSO_MS    38.0f   // atraso entre colunas visiveis
-#define NV_ENTRA_FIL_MS      70.0f   // atraso entre fileiras visiveis
+#define NV_ENTRA_FIL_MS      ((float)NV_MOTION_STAGGER_LG_MS)   // atraso entre fileiras visiveis
 #define NV_ENTRA_MAX_COL        7    // depois disso o atraso para de crescer
 #define NV_ENTRA_DY          22.0f   // quanto o card sobe ate assentar
 
@@ -64,9 +64,9 @@ typedef struct {
 static inline float revela_arte(RevelaArte *r, int temArte, Uint32 agora) {
   if (!temArte) { r->esperou = 1; r->chegou = 0; return 0.0f; }
   if (!r->esperou) return 1.0f;
-  if (anim_politica_reduzida) { r->esperou = 0; return 1.0f; }
   if (!r->chegou) r->chegou = agora ? agora : 1u;
-  float t = (float)(agora - r->chegou) / NV_REVELA_MS;
+  // Reduzido: a arte ainda funde, em 120 ms (regra 8 do MOVIMENTO.md).
+  float t = (float)(agora - r->chegou) / (anim_politica_reduzida ? 120.0f : NV_REVELA_MS);
   if (t >= 1.0f) { r->esperou = 0; r->chegou = 0; return 1.0f; }
   return revela_saida(t);
 }

@@ -3,9 +3,9 @@
 // ciclo inteiro: as tres funcoes so dependem de sessao_rpc, progresso.c e do
 // catalogo, e todas as tres sao dublaveis.
 //
-// Formato de linha, o MESMO do app web (watchProgressSyncService.js):
-//   content_id (titulo puro), content_type movie|series,
-//   video_id ("__nuvio_episode__:S:E" em serie, content_id em filme),
+// Formato da RPC com a conta: content_id (titulo puro), content_type
+// movie|series, video_id (id publicado do episodio quando disponivel; senao
+// content_id:S:E no IMDb ou content_id:E em addons; content_id em filme),
 //   season/episode (null em filme), position/duration em MS,
 //   last_watched em ms, progress_key "tt123_s4e9" | "tt123".
 // Era aqui que este app divergia (PLANO-PROGRESSO.md 1.1, 1.2, 1.7).

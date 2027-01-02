@@ -14,11 +14,28 @@ void retomamorna_cancelar(void) {
   if (ativo) { rede_job_cancelar(ativo); rede_job_soltar(ativo); ativo = NULL; }
   origem[0] = 0;
 }
+int retomamorna_mudou(const char *chave, uint64_t sessao) {
+  static char anterior[80];
+  static uint64_t perfil;
+  static unsigned rede;
+  if (!chave || !*chave || strlen(chave) >= sizeof anterior) {
+    anterior[0] = 0;
+    retomamorna_cancelar();
+    return 0;
+  }
+  unsigned atual = rede_cache_geracao();
+  if (sessao != perfil || atual != rede) retomamorna_cancelar();
+  else if (!strcmp(chave, anterior)) return 0;
+  perfil = sessao;
+  rede = atual;
+  snprintf(anterior, sizeof anterior, "%s", chave);
+  return 1;
+}
 static void *preparar(void *u) {
   PedidoMorno *p = u;
   const char *url = p->url; unsigned ms;
   // Reuse the existing parked connection pool; cancellation interrupts idle I/O.
-  rede_aquecer_job(&url, 1, &ms, p->job);
+  if (rede_job_estado(p->job) == REDE_OK) rede_aquecer_job(&url, 1, &ms, p->job);
   rede_job_soltar(p->job); free(p);
   return NULL;
 }

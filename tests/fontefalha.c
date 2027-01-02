@@ -248,6 +248,9 @@ static void manual_success(void) {
   assert(fontefalha_tentativas(s) == 1);
   attempt(s, c, 4, 1, 2, 102); assert(fontefalha_url_registrar(s, "https://video.invalid/pm"));
   attempt(s, c, 4, 1, 3, 101); assert(fontefalha_url_registrar(s, "https://video.invalid/ad"));
+  // Só depois de esgotar os seguintes ela volta ao primeiro serviço, mesmo
+  // sem nenhuma linha de qualidade menor na lista.
+  attempt(s, c, 4, 1, 0, 101); assert(fontefalha_url_registrar(s, "https://video.invalid/rd"));
   status(s, c, 4, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
 
   cfg = config(1, 1); cfg.limites[0] = cfg.addon[0].limite = 1;
@@ -279,6 +282,96 @@ static void snapshot_and_cancel(void) {
   puts("sessions: owned identities, immutable config and canceled worker clone isolation PASS");
 }
 
+// Outra obra no arquivo: nenhum serviço o repete, o clone lembra e a recusa cai.
+static void arquivo_recusado(void) {
+  FonteFalhaConfig cfg = config(1, 1);
+  FonteFalhaCandidata c[] = { candidate(0, 1, A, 0, "errado:0"), candidate(1, 1, B, 1, "errado:0"),
+                              candidate(2, 1, A, 0, "certo:0") };
+  c[2].nivel = FONTEFALHA_MENOR; c[2].qualidade = 1080;
+  FonteFalhaSessao *s = session(&cfg, 3, -1);
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  FonteFalhaRota r;
+  assert(fontefalha_proxima(s, c, 3, 1, &r) == FONTEFALHA_PROXIMA && r.indice != 2);
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_RECUSADO);
+  FonteFalhaSessao *copia = fontefalha_sessao_clonar(s); assert(copia);
+  status(copia, c, 2, 1, FONTEFALHA_FIM);
+  attempt(copia, c, 3, 1, 0, 2);
+  status(copia, c, 3, 1, FONTEFALHA_PROXIMA);   // o arquivo certo no segundo debrid
+  fontefalha_sessao_liberar(copia);
+  // Último recurso: a outra obra só volta depois de todas as rotas certas.
+  copia = fontefalha_sessao_clonar(s); assert(copia);
+  fontefalha_arquivo_recusado(copia, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  attempt(copia, c, 3, 1, 0, 2); attempt(copia, c, 3, 1, 1, 2);
+  attempt(copia, c, 3, 1, 0, 0); attempt(copia, c, 3, 1, 1, 0);
+  status(copia, c, 3, 1, FONTEFALHA_FIM);
+  fontefalha_sessao_liberar(copia);
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ACEITO);
+  attempt(s, c, 2, 1, 1, 0);
+  fontefalha_arquivo_recusado(NULL, "errado:0", 1); fontefalha_arquivo_recusado(s, "", 1);
+  fontefalha_sessao_liberar(s);
+  // O endereço depois do redirecionamento, aplicado à lista, é a mesma fonte.
+  FonteFalhaCandidata d = candidate(0, 0, A, 0, "https://addon.invalid/x\n");
+  s = session(&cfg, 0, -1);
+  assert(fontefalha_semear(s, &d, -1, "https://cdn.invalid/x"));
+  d.identidade = "https://cdn.invalid/x\n"; status(s, &d, 1, 1, FONTEFALHA_FIM);
+  d.identidade = "https://cdn.invalid/x2\n"; status(s, &d, 1, 1, FONTEFALHA_PROXIMA);
+  fontefalha_sessao_liberar(s);
+}
+// Sem outra rota para o arquivo adiado, ele volta uma vez pela mesma.
+static void arquivo_adiado_volta(void) {
+  FonteFalhaConfig cfg = config(1, 0);
+  cfg.limites[0] = 2;
+  FonteFalhaCandidata c[] = { candidate(0, 1, A, 0, "errado:0"), candidate(1, 1, A, 0, "certo:0"),
+                              candidate(2, 1, A, 0, "novo:0") };
+  FonteFalhaSessao *s = session(&cfg, 1, -1), *previa;
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  attempt(s, c, 2, 1, 0, 1);
+  assert(fontefalha_url_registrar(s, "https://a.invalid/y"));
+  // O filme certo ainda toca: a outra obra nao e uma alternativa.
+  previa = fontefalha_sessao_clonar(s); assert(previa);
+  fontefalha_sem_ultimo_recurso(previa, 1); status(previa, c, 2, 1, FONTEFALHA_FIM);
+  fontefalha_sem_ultimo_recurso(previa, 0); status(previa, c, 2, 1, FONTEFALHA_PROXIMA);
+  fontefalha_sessao_liberar(previa);
+  // Quota cheia (2 de 2): volta sem gastar outra, com o mesmo link.
+  status(s, c, 3, 1, FONTEFALHA_PROXIMA);
+  attempt(s, c, 3, 1, 0, 0);
+  assert(fontefalha_url_registrar(s, "https://a.invalid/x"));
+  status(s, c, 3, 1, FONTEFALHA_FIM);
+  // Marcado de novo nao volta: uma vez so.
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  status(s, c, 3, 1, FONTEFALHA_FIM);
+  fontefalha_sessao_liberar(s);
+  // Uma fonte que chega depois passa a frente do adiado ja proposto.
+  cfg.limites[0] = 3; s = session(&cfg, 1, -1);
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  attempt(s, c, 2, 1, 0, 1);
+  FonteFalhaRota r;
+  assert(fontefalha_proxima(s, c, 2, 1, &r) == FONTEFALHA_PROXIMA && r.indice == 0);
+  attempt(s, c, 3, 1, 0, 2); attempt(s, c, 3, 1, 0, 0);
+  status(s, c, 3, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
+  // Debrid que caiu no meio nao recebe o arquivo de volta.
+  s = session(&cfg, 1, -1);
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  fontefalha_provedor_recusado(s, 0); status(s, c, 2, 1, FONTEFALHA_FIM);
+  fontefalha_sessao_liberar(s);
+  // So fontes diretas: a lista guarda o endereco depois do redirecionamento.
+  cfg = config(0, 1); cfg.addon[0].limite = 2;
+  FonteFalhaCandidata d[] = { candidate(0, 0, A, 0, "https://addon.invalid/x\n"),
+                              candidate(1, 0, A, 0, "https://addon.invalid/y\n") };
+  s = session(&cfg, 0, -1);
+  assert(fontefalha_semear(s, &d[0], -1, "https://cdn.invalid/x"));
+  d[0].identidade = "https://cdn.invalid/x\n";
+  fontefalha_arquivo_recusado(s, d[0].identidade, FONTEFALHA_RECUSADO);
+  fontefalha_arquivo_recusado(s, d[0].identidade, FONTEFALHA_ULTIMO_RECURSO);
+  attempt(s, d, 2, 1, -1, 1);
+  assert(fontefalha_url_registrar(s, "https://cdn.invalid/y"));
+  attempt(s, d, 2, 1, -1, 0);
+  assert(fontefalha_url_registrar(s, "https://cdn.invalid/x"));
+  status(s, d, 2, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
+}
 static void persistence(const char *dir) {
   FonteFalhaConfig before, after; char path[1200], backup[1200];
   fontefalha_dir(dir); fontefalha_config(&before);
@@ -331,6 +424,106 @@ static void persistence(const char *dir) {
   puts("settings: OFF/3 defaults, stable addon instances, save/reload, validation and failed-save rollback PASS");
 }
 
+static void cache_filter(const char *dir) {
+  FonteFiltroConfig filtro = {0}, salvo;
+  FonteFiltroDados estado[3] = {0};
+  estado[1].cache = FONTEFILTRO_CACHE_SIM;
+  estado[2].cache = FONTEFILTRO_CACHE_NAO;
+
+  for (unsigned escolha = FONTEFILTRO_CACHE_TODAS; escolha < FONTEFILTRO_CACHE_N; escolha++) {
+    filtro.cache = escolha;
+    assert(fontefiltro_config_validar(&filtro));
+    for (unsigned atual = FONTEFILTRO_CACHE_TODAS; atual < FONTEFILTRO_CACHE_N; atual++)
+      assert(fontefiltro_permite(&filtro, &estado[atual]) ==
+             (escolha == FONTEFILTRO_CACHE_TODAS || escolha == atual));
+  }
+  filtro.cache = FONTEFILTRO_CACHE_N;
+  assert(!fontefiltro_config_validar(&filtro));
+
+  fontefalha_dir(dir);
+  memset(&filtro, 0, sizeof filtro); filtro.cache = FONTEFILTRO_CACHE_SIM;
+  assert(fontefalha_filtro_definir(&filtro) && fontefalha_filtro_ativo());
+  fontefalha_config_ler(); fontefalha_filtro(&salvo);
+  assert(salvo.cache == FONTEFILTRO_CACHE_SIM);
+  filtro.cache = FONTEFILTRO_CACHE_N;
+  assert(!fontefalha_filtro_definir(&filtro));
+  fontefalha_filtro(&salvo); assert(salvo.cache == FONTEFILTRO_CACHE_SIM);
+
+  FonteFalhaCandidata candidatas[] = {
+    candidate(101, 1, A, 0, "unknown/file-0"),
+    candidate(102, 1, A, 0, "cached/file-0"),
+    candidate(103, 1, A, 0, "uncached/file-0")};
+  candidatas[1].filtro.cache = FONTEFILTRO_CACHE_SIM;
+  candidatas[2].filtro.cache = FONTEFILTRO_CACHE_NAO;
+  for (unsigned escolha = FONTEFILTRO_CACHE_TODAS; escolha < FONTEFILTRO_CACHE_N; escolha++) {
+    FonteFalhaConfig cfg = config(1, 0);
+    cfg.filtro.cache = escolha; cfg.limites[0] = 1;
+    FonteFalhaSessao *s = session(&cfg, 1, -1);
+    int esperado = escolha == FONTEFILTRO_CACHE_TODAS ? 101
+                 : escolha == FONTEFILTRO_CACHE_SIM ? 102 : 103;
+    attempt(s, candidatas, 3, 1, 0, esperado);
+    status(s, candidatas, 3, 1, FONTEFALHA_FIM);
+    fontefalha_sessao_liberar(s);
+  }
+
+  memset(&filtro, 0, sizeof filtro);
+  assert(fontefalha_filtro_definir(&filtro) && !fontefalha_filtro_ativo());
+  fontefalha_config_ler(); fontefalha_filtro(&salvo);
+  assert(salvo.cache == FONTEFILTRO_CACHE_TODAS);
+  puts("cache filter: all/cached/uncached persistence and pre-limit routing PASS");
+}
+
+// Depois de um erro real: todas as que não perdem nada, em qualquer serviço,
+// antes da qualidade menor. Avançar de serviço num nível não descarta as
+// opções menores do serviço anterior.
+static void perda_por_nivel(void) {
+  FonteFalhaConfig cfg = config(1, 0);
+  FonteFalhaCandidata c[] = {
+    candidate(301, 1, A, 0, "outra-versao/0"), candidate(201, 1, A, 0, "menor/0"),
+    candidate(101, 1, B, 1, "igual/0")};
+  c[0].nivel = FONTEFALHA_OUTRA_VERSAO; c[1].nivel = FONTEFALHA_MENOR;
+  FonteFalhaSessao *s = session(&cfg, 3, -1);
+  attempt(s, c, 3, 1, 0, 101); attempt(s, c, 3, 1, 1, 101);
+  attempt(s, c, 3, 1, 0, 201); attempt(s, c, 3, 1, 1, 201);
+  attempt(s, c, 3, 1, 0, 301); attempt(s, c, 3, 1, 1, 301);
+  status(s, c, 3, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
+  // Com a coleta aberta a igual ainda pode chegar. Não descer antes.
+  s = session(&cfg, 3, -1);
+  status(s, c, 2, 0, FONTEFALHA_ESPERAR);
+  attempt(s, c, 3, 0, 0, 101); fontefalha_sessao_liberar(s);
+  // A sessão que sai de uma troca preventiva fracassada volta com a fila
+  // esgotada. No erro real as menores ainda são consultadas nos dois serviços.
+  s = session(&cfg, 3, -1);
+  FonteFalhaCandidata igual = c[2];
+  attempt(s, &igual, 1, 1, 0, 101); attempt(s, &igual, 1, 1, 1, 101);
+  status(s, &igual, 1, 1, FONTEFALHA_FIM);
+  attempt(s, c, 3, 1, 0, 201);
+  // A menor que abriu e falhou passa a ser a atual, sem perda para si mesma.
+  // O outro serviço dela continua disponível.
+  c[1].nivel = FONTEFALHA_SEM_PERDA;
+  attempt(s, c, 3, 1, 1, 201); fontefalha_sessao_liberar(s);
+  // Escolha manual no segundo serviço: antes de descer, a mesma qualidade
+  // ainda é procurada no primeiro.
+  c[1].nivel = FONTEFALHA_MENOR;
+  s = session(&cfg, 3, 101);
+  assert(fontefalha_semear(s, &c[2], 1, "https://video.invalid/seed"));
+  attempt(s, c, 3, 1, 0, 101);
+  attempt(s, c, 3, 1, 0, 201); fontefalha_sessao_liberar(s);
+  // Uma qualidade por vez, antes da ordem dos serviços e dos add-ons. O grupo
+  // das regras da pessoa continua acima de tudo.
+  cfg = config(1, 1);
+  FonteFalhaCandidata q[] = {
+    candidate(480, 1, A, 0, "q480/0"), candidate(1080, 1, B, 1, "q1080/0"),
+    candidate(2160, 1, A, 0, "bloqueada/0")};
+  for (int i = 0; i < 3; i++) { q[i].nivel = FONTEFALHA_MENOR; q[i].qualidade = q[i].indice; }
+  q[2].grupo = 1;
+  s = session(&cfg, 3, -1);
+  attempt(s, q, 3, 1, 0, 1080); attempt(s, q, 3, 1, 1, 1080);
+  attempt(s, q, 3, 1, 0, 480); attempt(s, q, 3, 1, 1, 480);
+  attempt(s, q, 3, 1, 0, 2160); fontefalha_sessao_liberar(s);
+  puts("loss levels: equal quality on every provider before a lower one PASS");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   fontefalha_addon_chave("https://aio.invalid/same-name/secret-config-a/manifest.json", A, sizeof A);
@@ -339,7 +532,7 @@ int main(int argc, char **argv) {
   char repeated[FONTEFALHA_CHAVE];
   fontefalha_addon_chave("https://aio.invalid/same-name/secret-config-a/manifest.json", repeated, sizeof repeated);
   assert(strlen(A) == 32 && !strcmp(A, repeated) && strcmp(A, B) && strcmp(A, C));
-  persistence(argv[1]); provider_first(); exhausted_and_partial(); first_counts_and_next_links();
-  duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
+  persistence(argv[1]); cache_filter(argv[1]); provider_first(); exhausted_and_partial(); first_counts_and_next_links();
+  arquivo_recusado(); arquivo_adiado_volta(); perda_por_nivel(); duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
   puts("fontefalha: all policy and persistence regressions PASS"); return 0;
 }

@@ -1,0 +1,3 @@
+env.sh: configuracao de servidor incompleta; use --require-core na release
+tools/ios.sh: line 51: cmake: command not found
+FAIL: build

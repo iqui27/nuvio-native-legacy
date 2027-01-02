@@ -1,6 +1,6 @@
 """Subtitle sync by audio, Android side (F06).
 
-1. Compile-check the REAL NvPlayer.kt + AudioSyncSink.kt (Media3 ForwardingAudioSink)
+1. Compile-check the REAL NvPlayer.kt + SaidaAudioSink.kt (Media3 ForwardingAudioSink)
    + AudioSyncTap.kt (and the files NvPlayer needs) against android-35 + the Media3
    1.8.0 jars in the Gradle cache. Same toolchain as tests/streamfit_passiva_android.py.
    No Gradle/APK build, no device.
@@ -27,24 +27,7 @@ exec(compile(prelude, "streamfit_passiva_android.py", "exec"))
 
 with tempfile.TemporaryDirectory(prefix="nuvio-audiosync-", dir=os.environ.get("TMPDIR")) as tmp:
     tmp = Path(tmp)
-    deps = [sdk, stdlib]
-    for name in ("media3-common", "media3-datasource", "media3-exoplayer", "media3-decoder",
-                 "media3-extractor", "media3-container", "media3-database"):
-        deps.append(aar_jar("androidx.media3", name, "1.8.0", tmp))
-    deps.append(aar_jar("androidx.core", "core", "1.13.1", tmp))
-    deps.append(jar("androidx.annotation", "annotation-jvm", "1.6.0"))
-    deps.append(aar_jar("androidx.annotation", "annotation-experimental", "1.4.0", tmp))
-    deps.append(jar("com.google.guava", "guava", "33.3.1-android"))
-    # A Activity so devolve o foco neste teste de player; SDL nao e necessario.
-    activity = tmp / "NuvioActivity.kt"
-    activity.write_text("package space.nuvio.nativelegacy\n"
-                        "class NuvioActivity : android.app.Activity() { fun devolverFoco() {} }\n")
-    sources = [activity, kt / "RecriaHdr.kt", kt / "NvPlayer.kt", kt / "ParaleloDataSource.kt", kt / "PassivoMedidor.kt",
-               kt / "AudioSyncTap.kt", kt / "AudioSyncSink.kt",
-               # F07: NvPlayer layers the seek cache and the gain processor
-               kt / "CacheSessao.kt", kt / "CacheMidia.kt", kt / "GanhoMath.kt", kt / "GanhoAudioProcessor.kt"]
-    kotlinc(sources, tmp / "app", os.pathsep.join(map(str, deps)))
-    print("compile-check: NvPlayer/AudioSyncSink/AudioSyncTap against android-35 + Media3 1.8.0: OK")
+    compile_player(tmp)
 
     replay = tmp / "Replay.kt"
     replay.write_text("""

@@ -11,6 +11,7 @@
 #
 # Deixe rodando enquanto usa a TV. Ctrl+C encerra e o arquivo fica.
 set -u
+set -o pipefail
 IP="${1:-}"
 MODO="${2:-nuvio}"
 SAIDA="nuvio-tv-$(date +%Y%m%d-%H%M%S).log"
@@ -20,23 +21,17 @@ if [ -z "$IP" ]; then
   echo "     o IP aparece em Rede > Estado da rede, na propria TV" >&2
   exit 1
 fi
-command -v sdb >/dev/null 2>&1 || {
-  echo "sdb nao encontrado. Ele vem com o Tizen Studio; costuma ficar em" >&2
-  echo "  ~/tizen-studio/tools/sdb" >&2
+SDB_HELPER="$(dirname "$0")/tizen-sdb.sh"
+if ! SERIAL="$("$SDB_HELPER" -s "$IP" check)"; then
   exit 1
-}
-
-sdb connect "$IP" >/dev/null 2>&1
-sdb devices | grep -q device || { echo "nao conectou em $IP" >&2; exit 1; }
+fi
 echo "conectado. Gravando em $SAIDA — use a TV normalmente, Ctrl+C para parar."
 
 # ConsoleMessage e a tag do Chromium da TV; os nossos prefixos entram por ela.
 # O modo "tudo" serve quando o app morre ANTES de imprimir qualquer coisa, que e
 # quando a pista esta no log do sistema e nao no nosso.
 if [ "$MODO" = "tudo" ]; then
-  sdb dlog 2>&1 | tee "$SAIDA"
+  "$SDB_HELPER" -s "$SERIAL" log 2>&1 | tee "$SAIDA"
 else
-  sdb dlog 2>&1 | grep --line-buffered -E \
-    "NV-DIAG|NV-ERRO|\[arranque\]|\[mem\]|\[fios\]|\[tex\]|\[video\]|\[dados\]|\[t\]|\[desc\]|FPS=|Aborted|RuntimeError|OOM" \
-    | tee "$SAIDA"
+  "$SDB_HELPER" -s "$SERIAL" diag 2>&1 | tee "$SAIDA"
 fi

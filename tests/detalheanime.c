@@ -26,6 +26,7 @@ int ajustes_busca_nuvio(void) { return 0; }   // #311: Primeiro (padrao)
 int ajustes_ocultar_nao_lancados(void) { return 0; }   // #369: descoberta.c le o ajuste
 int ajustes_ocultar_filmes_vistos(void) { return 0; }    // #366: descoberta.c le o ajuste
 #define NV_PERFIL_SESSAO_FORTE
+#define SIMKL_ESPERA_ADDONS_MS 600
 #include "../src/descoberta.c"
 #include "nvtmp.h"
 Uint32 SDL_GetTicks(void) { return 0; }
@@ -58,6 +59,27 @@ int addons_manifesto_recebido(const char *base, unsigned versao, uint64_t sessao
   fputs("unexpected addon manifest publication in metadata fixture\n", stderr);
   abort();
 }
+
+// This metadata fixture has no active hunts or rewatch sessions.
+int caca_por_chave(const char *chave) { (void)chave; return -1; }
+int caca_itens(int i, int faltam, void *dst, int max) { (void)i; (void)faltam; (void)dst; (void)max; return 0; }
+int rewatch_n_ativas(void) { return 0; }
+int rewatch_ativa_n(int i, char *imdb, size_t tam) { (void)i; if (tam) imdb[0]=0; return 0; }
+int rewatch_parcial_de(const char *imdb, int *t, int *e, int *pct) { (void)imdb; (void)t; (void)e; (void)pct; return 0; }
+int rewatch_alvo(const char *imdb, const CatEp *eps, int n, int *t, int *e, int *pct) {
+  (void)imdb; (void)eps; (void)n; (void)t; (void)e; (void)pct; return 0;
+}
+
+// Metadados isolados: sem Farol, credencial Trakt nem chave MDBList.
+int farol_ativo(void) { return 0; }
+unsigned farol_selo(void) { return 0; }
+int farol_fileira_usuario_ativa(const char *chave) { (void)chave; return 0; }
+void farol_home_fileiras(CatItem *lote, int *n, int cap,
+                         CatFileira *fils, int *nFils, int capFils) {
+  (void)lote; (void)n; (void)cap; (void)fils; (void)nFils; (void)capFils;
+}
+int extras_mdblist_chave(char *dst, unsigned n) { if (dst && n) dst[0] = 0; return 0; }
+unsigned long long trakt_credencial_geracao(void) { return 1; }
 
 // --- DUBLES: nenhum participa da regra, so fazem descoberta.c linkar ---------
 // (o conjunto e o de tests/colfileiras.c, menos os cat_* — que catalogo.c ja
@@ -105,6 +127,9 @@ int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
 }
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
+}
 
 void  SDL_Delay(Uint32 ms)                 { usleep(ms * 1000); }
 int   ajustes_cw_fonte(void)               { return 0; }
@@ -115,7 +140,8 @@ int   ajustes_meta_externo(void)           { return fakeMetaExterno; }
 static int fakeSoCinemeta;
 int   ajustes_meta_so_cinemeta(void)        { return fakeSoCinemeta; }
 int   ajustes_fundo_addon(void)            { return 0; }
-int   ajustes_logo_addon(void)             { return 0; }
+static int fakeLogoAddon;
+int   ajustes_logo_addon(void)             { return fakeLogoAddon; }
 int   ajustes_tmdb_basico(void)            { return fakeTmdbBasico; }
 static int fakeTmdbArte;
 int   ajustes_tmdb_arte(void)              { return fakeTmdbArte; }
@@ -181,7 +207,27 @@ int   trakt_e_a_seguir(const char *i)      { (void)i; return 0; }
 int   trakt_cw_concluiu(const char *i, long long ms) { (void)i; (void)ms; return 0; }
 int   trakt_continuar_falhou(void)        { return 0; }
 // Simkl (issue #110): sem vinculo nos testes de fileira, como o Trakt acima.
-int   simkl_ativo(void)                    { return 0; }
+static int simklLigado;
+int   simkl_ativo(void)                    { return simklLigado; }
+// What simklvisto.c would receive: whose list, and which one.
+static int smkListas, smkFonte, smkCedo, smkAntes;
+static int nPedidos;
+static char smkId[32], *smkCorpo;
+static char *(*smkRef)(const char *, SimklepsFonte);
+void simklvisto_referencia(char *(*f)(const char *, SimklepsFonte)) { smkRef = f; }
+void simklvisto_antecipar(const char *imdb, uint64_t sessao) {
+  (void)sessao;
+  smkCedo++;
+  smkAntes = smkRef && !strcmp(imdb, "tt13293588") && !nPedidos;
+}
+static int smkReabertas;
+void simklvisto_reaberta(void) { smkReabertas++; }
+void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, uint64_t sessao) {
+  (void)sessao;
+  smkListas++; smkFonte = fonte;
+  snprintf(smkId, sizeof smkId, "%s", imdb);
+  free(smkCorpo); smkCorpo = strdup(corpo);
+}
 
 // "A seguir" da conta (#199): so para linkar; sem vistos, nada semeia.
 int   trakt_ativo(void)                    { return 1; }
@@ -221,7 +267,8 @@ typedef struct { const char *nome, *base, *id, *pref; int nega; } FakeAddon;
 static FakeAddon fake[4];
 static int nFake;
 int   addons_n(void)                       { return nFake ? nFake : (addonMeta ? 1 : 0); }
-int   addons_sondado(int i)                { (void)i; return 1; }
+static int naoSondado;
+int   addons_sondado(int i)                { (void)i; return !__atomic_load_n(&naoSondado, __ATOMIC_ACQUIRE); }
 int   addons_fornece(int i, int oque)      { (void)i; return oque == ADD_META; }
 const char *addons_base(int i)             { return nFake ? fake[i].base : (addonMeta ? "https://addon.test/SEGREDO" : ""); }
 const char *addons_id_manifesto(int i)     { return nFake ? fake[i].id : ""; }
@@ -233,7 +280,8 @@ int   addons_aceita_id(int i, const char *t, const char *id) {
   if (!fake[i].pref[0]) return -1;
   return !strncmp(id, fake[i].pref, strlen(fake[i].pref)) ? 1 : 0;
 }
-unsigned addons_versao(void)             { return 1; }   // estatico no teste
+static unsigned fakeVersao = 1;
+unsigned addons_versao(void)             { return fakeVersao; }
 const char *addons_base_por_id(const char *id) { (void)id; return ""; }
 void  addons_manifesto_lido(int i, const char *corpo) { (void)i; (void)corpo; }
 
@@ -375,6 +423,18 @@ static void publicaB(void) {
   cat_atualizar_item(0, &it);
 }
 
+// Continue watching is rebuilt while the details are on their way: the card
+// they started from (S1E6, finished) is now the Next Up, S1E8.
+static void cardAndou(void) {
+  CatItem it;
+  assert(cat_copiar_item(0, &it));
+  it.temporada = 1; it.episodio = 8; it.progresso = 0; it.retomadoMs = 1000;
+  strcpy(it.nomeEpisodio, "Eight"); it.tvdbEp = 88; it.restanteMin = 7; it.restanteSeg = 420;
+  it.rewatch = 1; it.naLista = 1; it.naColecao = 1; it.fontes = 3; it.listaFontes = 5;
+  cat_atualizar_item(0, &it);
+}
+static void cardAndouMeta(const char *u) { if (strstr(u, "/meta/")) { pedidoMetaHook = NULL; cardAndou(); } }
+
 static void catalogoCom(const char *imdb, const char *tipo, const char *titulo) {
   CatItem it;
   memset(&it, 0, sizeof it);
@@ -404,6 +464,23 @@ static void abrir(void) {
   fioEpVivo = 1;
   buscarEps(NULL);
 }
+
+#define SMK_PREPARAR() do { limparCacheMeta(); metaprov_zerar_pausa(); nRotas = 0; nFake = 0; \
+  addonMeta = 0; addonResp = NULL; simklLigado = 1; smkListas = 0; smkCedo = 0; smkFonte = -1; \
+  catalogoCom("tt13293588", "series", "Show"); } while (0)
+
+// The account's add-on list is still to come.
+static int contaPendente;
+static int fakeEsperaConta(void) { return contaPendente; }
+// How long the card's lookup waits, in ms.
+static long simklEsperou(void) {
+  struct timespec x, y;
+  clock_gettime(CLOCK_MONOTONIC, &x);
+  assert(simklEsperarAddons());
+  clock_gettime(CLOCK_MONOTONIC, &y);
+  return (y.tv_sec - x.tv_sec) * 1000 + (y.tv_nsec - x.tv_nsec) / 1000000;
+}
+static void *sondarLogo(void *u) { (void)u; usleep(200 * 1000); __atomic_store_n(&naoSondado, 0, __ATOMIC_RELEASE); return NULL; }
 
 int main(void) {
   // #524: provider mappings and nested IDs must not replace catalog identity.
@@ -607,10 +684,11 @@ int main(void) {
     assert(!strcmp(cat_item(0)->titulo, "Jobless Reincarnation"));
     puts("ok  #176: sem a preferencia e em ingles o Cinemeta segue mandando");
 
-    // 9) COM "Prefere a ficha do addon" (ajustes_meta_externo, que ninguem lia):
-    //    titulo, sinopse, generos, nome e sinopse dos episodios vem do addon; o
-    //    still que o addon nao tem vem do Cinemeta. A URL do addon nao vai ao log
-    //    (o teste so ve o nome, "addon").
+    // 9) COM "Prefere a ficha do addon" (ajustes_meta_externo) e episodios de
+    //    verdade no addon: desde #794 a lista e o texto dos episodios sao so do
+    //    addon. Em particular, still/data vazios NAO caem num fallback de outra
+    //    numeracao — a regressao de anime da #747. A URL do addon nao vai ao
+    //    log (o teste so ve o nome, "addon").
     limparCacheMeta();
     fakeMetaExterno = 1;
     catalogoCom("tt13293588", "series", "Jobless Reincarnation");
@@ -618,27 +696,27 @@ int main(void) {
     assert(cat_n_episodios(0) == 3);
     e = cat_episodio(0, 0);
     assert(!strcmp(e->nome, "Перший епізод") && !strcmp(e->sinopse, "Опис 1"));
-    assert(!strcmp(e->thumb, "https://c/t1.jpg"));       /* preenchido do Cinemeta */
+    assert(!e->thumb[0] && !e->dataIso[0]);               /* sem fallback fora do addon */
     e = cat_episodio(0, 2);
     assert(e->temporada == 2 && !strcmp(e->nome, "Третій епізод"));
     assert(!strcmp(cat_item(0)->titulo, "Реінкарнація безробітного"));
     assert(strstr(cat_item(0)->sinopse, "Тридцятичотирирічний"));
     assert(strstr(cat_item(0)->genero, "Анімація"));
-    assert(cat_item(0)->nElenco == 1);                    /* elenco do Cinemeta fica */
+    assert(cat_item(0)->nElenco == 0);                    /* ficha exclusiva do addon (#794) */
     assert(cat_item(0)->nTemporadas == 2);
     puts("ok  #176: com a preferencia, titulo/sinopse/generos/episodios saem do addon");
 
-    // 10) Addon com MENOS episodios: a lista do Cinemeta fica (nao some episodio)
-    //     e leva nome/sinopse do addon nos que os dois tem; o 3o segue em ingles.
+    // 10) Addon com MENOS episodios tambem e exclusivo quando a preferencia
+    //     esta ligada: melhor mostrar so os dois episodios reais do addon que
+    //     completar o terceiro com um par de outra numeracao/provedor (#794/#747).
     limparCacheMeta();
     addonResp = UK2;
     catalogoCom("tt13293588", "series", "Jobless Reincarnation");
     abrir();
-    assert(cat_n_episodios(0) == 3);
+    assert(cat_n_episodios(0) == 2);
     assert(!strcmp(cat_episodio(0, 0)->nome, "Перший епізод"));
     assert(!strcmp(cat_episodio(0, 1)->sinopse, "Опис 2"));
-    assert(!strcmp(cat_episodio(0, 2)->nome, "The Brokenhearted Mage"));
-    puts("ok  #176: addon com menos episodios: lista do Cinemeta com o texto do addon");
+    puts("ok  #794: addon preferido com menos episodios nao recebe fallback de outra numeracao");
 
     // 11) Addon sem resposta valida ("meta":null) nao apaga o texto do Cinemeta.
     limparCacheMeta();
@@ -703,15 +781,15 @@ int main(void) {
     puts("ok  #176: filme com a preferencia: titulo/sinopse/generos do addon, resto do Cinemeta");
 
     // 15) O NOME GENERICO (funcao pura).
-    assert(desc_nome_episodio_generico("Episode 3", 3));
-    assert(desc_nome_episodio_generico("Episódio 12", 12));
-    assert(desc_nome_episodio_generico("Серія 3", 3));
-    assert(desc_nome_episodio_generico("#3", 3));
-    assert(desc_nome_episodio_generico("", 3));
-    assert(!desc_nome_episodio_generico("Episode 3", 4));
-    assert(!desc_nome_episodio_generico("The Brokenhearted Mage", 1));
-    assert(!desc_nome_episodio_generico("Season Finale 3", 3));
-    assert(!desc_nome_episodio_generico("Apollo 13 Pt 2", 2));
+    assert(cat_nome_episodio_generico("Episode 3", 3));
+    assert(cat_nome_episodio_generico("Episódio 12", 12));
+    assert(cat_nome_episodio_generico("Серія 3", 3));
+    assert(cat_nome_episodio_generico("#3", 3));
+    assert(cat_nome_episodio_generico("", 3));
+    assert(!cat_nome_episodio_generico("Episode 3", 4));
+    assert(!cat_nome_episodio_generico("The Brokenhearted Mage", 1));
+    assert(!cat_nome_episodio_generico("Season Finale 3", 3));
+    assert(!cat_nome_episodio_generico("Apollo 13 Pt 2", 2));
     puts("ok  #176: nome generico do TMDB reconhecido, titulo de verdade nao");
 
     // 16) Mescla pura: modo TEXTO troca; modo VAZIOS so preenche.
@@ -727,6 +805,26 @@ int main(void) {
       desc_mesclar_episodios(a, 2, o, 2, DESC_MESCLA_TEXTO);
       assert(!strcmp(a[0].nome, "O")); }
     puts("ok  #176: mescla de episodios: texto sobrepoe, vazios so preenche");
+
+    // #747: Tokyo Revengers-style — mescla TEXTO troca dataIso no par, nao data de S1 em S3.
+    { CatEp b[1], addon[1];
+      memset(b, 0, sizeof b); memset(addon, 0, sizeof addon);
+      b[0].temporada = 3; b[0].episodio = 5;
+      snprintf(b[0].dataIso, sizeof b[0].dataIso, "%s", "2023-03-01");
+      addon[0].temporada = 3; addon[0].episodio = 5;
+      snprintf(addon[0].dataIso, sizeof addon[0].dataIso, "%s", "2024-10-01T00:00:00.000Z");
+      desc_mesclar_episodios(b, 1, addon, 1, DESC_MESCLA_TEXTO);
+      assert(!strcmp(b[0].dataIso, "2024-10-01T00:00:00.000Z"));
+      assert(b[0].data[0]); }
+    { CatEp b[1], addon[1];
+      memset(b, 0, sizeof b); memset(addon, 0, sizeof addon);
+      b[0].temporada = 2; b[0].episodio = 1;
+      snprintf(b[0].dataIso, sizeof b[0].dataIso, "%s", "2022-01-01");
+      addon[0].temporada = 2; addon[0].episodio = 1;
+      snprintf(addon[0].dataIso, sizeof addon[0].dataIso, "%s", "2024-06-15");
+      desc_mesclar_episodios(b, 1, addon, 1, DESC_MESCLA_VAZIOS);
+      assert(!strcmp(b[0].dataIso, "2022-01-01")); }
+    puts("ok  #747: mescla TEXTO troca dataIso do episodio no par certo");
 
     // CW / SPOTLIGHT ----------------------------------------------------------
     // 17) Texto localizado de um item do Continuar (titulo em ingles do Trakt):
@@ -1354,6 +1452,35 @@ int main(void) {
     puts("ok  #372: cauda do fio velho nao repoe as abas que o fio novo trocou");
     nRotas = 0; limparCacheMeta(); }
 
+  // The card moved on during the fetch: before the first write of the details,
+  // or before the late one. Both bring the details and keep what was watched.
+  for (int tail = 0; tail < 2; tail++) {
+    static char body[16384];
+    CatItem it;
+    const CatItem *c;
+    corpoSerie(body, sizeof body, "tt0000373", (const int[]){10}, 1);
+    limparCacheMeta(); nRotas = 0; nFake = 0; metaprov_zerar_pausa();
+    rota("catalog.nuvio.tv", body);
+    rota("v3-cinemeta", NULL);
+    addonMeta = 0;
+    catalogoCom("tt0000373", "series", "Show");
+    assert(cat_copiar_item(0, &it));
+    it.temporada = 1; it.episodio = 6; it.progresso = 100; it.retomadoMs = 900;
+    cat_atualizar_item(0, &it);
+    if (tail) caudaB = cardAndou; else pedidoMetaHook = cardAndouMeta;
+    abrir();
+    assert(tail || !pedidoMetaHook);
+    caudaB = NULL;
+    c = cat_item(0);
+    assert(c->temporada == 1 && c->episodio == 8 && c->progresso == 0 && c->retomadoMs == 1000);
+    assert(!strcmp(c->nomeEpisodio, "Eight") && c->tvdbEp == 88);
+    assert(c->restanteMin == 7 && c->restanteSeg == 420 && c->rewatch == 1);
+    assert(c->naLista == 1 && c->naColecao == 1 && c->fontes == 3 && c->listaFontes == 5);
+    assert(cat_n_episodios(0) == 10 && c->nTemporadas == 1);
+    nRotas = 0; limparCacheMeta();
+  }
+  puts("ok  late details: the card keeps the episode it moved on to");
+
   // #205: filme com elenco so em memoria (nomes do catalogo, sem id de pessoa)
   // ainda pede o casamento /credits do TMDB ao abrir.
   { static const char *CREDITS =
@@ -1418,6 +1545,223 @@ int main(void) {
     fakeTmdbElenco = 0; tmdbFind = NULL; tmdbChave[0] = 0; nRotas = 0;
     limparCacheMeta();
     puts("ok  #205: cast IDs, refresh after addon metadata, and integration scheduling gates"); }
+
+  // SIMKL'S MARKS: one call per page, with the list that won and whose it is.
+  { static const char NUVIO[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"N\",\"videos\":["
+      "{\"season\":1,\"episode\":1,\"title\":\"A\",\"seasonPoster\":\"x\"},{\"season\":1,\"episode\":2,\"title\":\"B\",\"seasonPoster\":\"x\"}]}}";
+    static const char CINE[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"C\",\"videos\":["
+      "{\"season\":1,\"number\":1,\"episode\":1,\"name\":\"A\"},{\"season\":2,\"number\":1,\"episode\":1,\"name\":\"B\"}]}}";
+    char *c;
+    SMK_PREPARAR();
+    simklLigado = 0;
+    rota("catalog.nuvio.tv", NUVIO);
+    abrir();   // not linked: the list is handed over all the same, for when it is
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_NUVIO && !smkCedo);
+
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_NUVIO && !strcmp(smkId, "tt13293588") && !strcmp(smkCorpo, NUVIO));
+    // From the cache the provider is still known.
+    abrir();
+    assert(smkListas == 2 && smkFonte == SIMKLEPS_NUVIO && !pediu("catalog.nuvio.tv"));
+    // Opened again with the list in memory: no request, but Simkl may have news.
+    assert(cat_n_episodios(0) > 0 && !cat_item(0)->epsParciais);
+    fioEpVivo = 0; smkReabertas = 0;
+    { int antes = nPedidos;
+      desc_episodios_garantir(0);
+      desc_episodios(0, 1);
+      assert(smkReabertas == 2 && smkListas == 2 && nPedidos == antes && !fioEpVivo); }
+    // Its own list for a comparison: Nuvio's from that cache, Cinemeta's once.
+    rota("cinemeta", CINE);
+    nPedidos = 0;
+    c = smkRef("tt13293588", SIMKLEPS_NUVIO);    assert(c && !strcmp(c, NUVIO) && nPedidos == 0); free(c);
+    c = smkRef("tt13293588", SIMKLEPS_CINEMETA); assert(c && !strcmp(c, CINE) && nPedidos == 1); free(c);
+    c = smkRef("tt13293588", SIMKLEPS_CINEMETA); assert(c && nPedidos == 1); free(c);
+    c = smkRef("tmdb:77", SIMKLEPS_CINEMETA); assert(!c && nPedidos == 1);   // it knows IMDb only
+
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NULL); rota("cinemeta", CINE);
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_CINEMETA && !strcmp(smkCorpo, CINE));
+    // Nuvio does not answer: never Cinemeta's list under Nuvio's name.
+    c = smkRef("tt13293588", SIMKLEPS_NUVIO); assert(!c);
+
+    // An add-on with more episodes replaces the list, and is called an add-on.
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    addonMeta = 1; addonTipo = "/series/"; addonResp = META_SERIE_ADDON;
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_ADDON && !strcmp(smkCorpo, META_SERIE_ADDON));
+    // The same add-on without an answer: back to Nuvio's.
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    fakeMetaExterno = 0;
+    addonMeta = 1; addonResp = NULL;
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_NUVIO);
+    assert(!smkCedo);   // Nuvio's list came with the page: nothing to ask for ahead
+    // "Prioritize external metadata": only the add-on's list comes, so the one
+    // to compare it with is asked for before the add-on answers.
+    SMK_PREPARAR();
+    fakeMetaExterno = 1;
+    addonMeta = 1; addonTipo = "/series/"; addonResp = META_SERIE_ADDON;
+    abrir();
+    assert(smkCedo == 1 && smkAntes && smkListas == 1 && smkFonte == SIMKLEPS_ADDON);
+    // What the comparison downloaded serves the page too, if the add-on then
+    // has nothing.
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    nPedidos = 0;
+    c = smkRef("tt13293588", SIMKLEPS_NUVIO); assert(c && nPedidos == 1); free(c);
+    addonMeta = 1; addonResp = NULL;
+    abrir();
+    assert(smkFonte == SIMKLEPS_NUVIO && !pediu("catalog.nuvio.tv"));
+    SMK_PREPARAR();   // the same setting without an add-on for it
+    rota("catalog.nuvio.tv", NUVIO);
+    abrir();
+    assert(!smkCedo && smkListas == 1 && smkFonte == SIMKLEPS_NUVIO);
+    fakeMetaExterno = 0;
+    addonMeta = 0; simklLigado = 0; free(smkCorpo); smkCorpo = NULL; }
+  puts("ok  Simkl's marks: the final list and its source, once per page");
+
+  // THE NEXT EPISODE ON THE SIMKL CARD is numbered in the list the page will
+  // show: the same list and source, whatever the settings and whoever answers.
+  { static const char TRES[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"N\",\"videos\":["
+      "{\"season\":1,\"episode\":1,\"title\":\"A\",\"seasonPoster\":\"x\"},{\"season\":1,\"episode\":2,\"title\":\"B\",\"seasonPoster\":\"x\"},"
+      "{\"season\":1,\"episode\":3,\"title\":\"C\",\"seasonPoster\":\"x\"}]}}";
+    static const char DOIS[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"D\",\"videos\":["
+      "{\"season\":1,\"episode\":1,\"title\":\"A\"},{\"season\":2,\"episode\":1,\"title\":\"B\"}]}}";
+    static const char IGUAL[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"E\",\"videos\":["
+      "{\"season\":1,\"episode\":1,\"title\":\"A\"},{\"season\":2,\"episode\":1,\"title\":\"B\"},{\"season\":2,\"episode\":2,\"title\":\"C\"}]}}";
+    static const char CINE3[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"C\",\"videos\":["
+      "{\"season\":1,\"number\":1,\"episode\":1,\"name\":\"A\"},{\"season\":2,\"number\":1,\"episode\":1,\"name\":\"B\"},"
+      "{\"season\":2,\"number\":2,\"episode\":2,\"name\":\"C\"}]}}";
+    const char *const respostas[] = { NULL, DOIS, IGUAL, META_SERIE_ADDON };
+    int casos = 0, porFonte[3] = {0};
+    unsigned vistas[16];
+    int nVistas = 0;
+    for (int c = 0; c < 2 * 2 * 2 * 2 * 3 * 5; c++) {
+      int k = c, nuvio, cine, add;
+      fakeMetaExterno = k % 2; k /= 2;
+      fakeSoCinemeta = k % 2; k /= 2;
+      fakeIdioma = k % 2 ? "en-US" : "pt-BR"; k /= 2;
+      fakeTmdbBasico = k % 2; k /= 2;
+      nuvio = k % 3 != 1; cine = k % 3 != 2; k /= 3;   // both, only Cinemeta, only Nuvio
+      add = k;                                           // 4 = no add-on
+#define PREPARAR() do { SMK_PREPARAR(); \
+        snprintf(tmdbChave, sizeof tmdbChave, "k"); \
+        rota("catalog.nuvio.tv", nuvio ? TRES : NULL); rota("cinemeta", cine ? CINE3 : NULL); \
+        addonMeta = add < 4; addonTipo = "/series/"; addonResp = add < 4 ? respostas[add] : NULL; } while (0)
+      PREPARAR();
+      free(smkCorpo); smkCorpo = NULL;
+      abrir();
+      for (int frio = 0; frio < 2; frio++) {   // after the page, and before it
+        SimklepsFonte fonte = SIMKLEPS_ADDON;
+        int firme = -1;
+        if (frio) { PREPARAR(); simklLigado = 0; }
+        char *b = simklPagina("tt13293588", &fonte, &firme);
+        int bom = !b ? !smkCorpo : smkCorpo && !strcmp(b, smkCorpo) && (frio || (int)fonte == smkFonte);
+        if (!bom) fprintf(stderr, "externo=%d so_cinemeta=%d idioma=%s tmdb=%d nuvio=%d cine=%d addon=%d frio=%d: card %.60s / page %.60s\n",
+                         fakeMetaExterno, fakeSoCinemeta, fakeIdioma, fakeTmdbBasico, nuvio, cine, add, frio, b ? b + 40 : "-", smkCorpo ? smkCorpo + 40 : "-");
+        assert(bom);
+        // An add-on that did not answer, or Nuvio down: not settled for long.
+        if (b) assert(firme == (add == 0 || (fonte == SIMKLEPS_CINEMETA && !fakeSoCinemeta) ? 1 : 2) || fonte == SIMKLEPS_ADDON);
+        if (b) { porFonte[fonte]++; casos++; }
+        free(b);
+      }
+      unsigned a = simklPaginaAssinatura();
+      int nova = 1;
+      for (int i = 0; i < nVistas; i++) if (vistas[i] == a) nova = 0;
+      if (nova && nVistas < 16) vistas[nVistas++] = a;
+    }
+    assert(porFonte[SIMKLEPS_ADDON] && porFonte[SIMKLEPS_NUVIO] && porFonte[SIMKLEPS_CINEMETA]);
+    assert(nVistas == 16);   // settings, language and add-ons each change the signature
+    fakeMetaExterno = fakeSoCinemeta = fakeTmdbBasico = 0; fakeIdioma = "pt-BR"; tmdbChave[0] = 0;
+    addonMeta = 0; addonResp = NULL; simklLigado = 0; free(smkCorpo); smkCorpo = NULL; nRotas = 0;
+    limparCacheMeta();
+    printf("ok  Simkl's next episode: the page's list in %d of %d (add-on %d, Nuvio %d, Cinemeta %d)\n",
+           casos, casos, porFonte[0], porFonte[1], porFonte[2]); }
+
+  // A CARD ON HOME DOES NOT CHANGE THE PAGE: the add-on does not answer the
+  // card, and the page still asks it. What fails on the page, the card skips.
+  for (int externo = 0; externo < 2; externo++) {
+    SimklepsFonte fonte;
+    int firme;
+    char *b;
+    SMK_PREPARAR();
+    fakeMetaExterno = externo;
+    rota("catalog.nuvio.tv", META_SERIE_ADDON);
+    addonMeta = 1; addonTipo = "/series/"; addonResp = NULL;
+    b = simklPagina("tt13293588", &fonte, &firme);
+    assert(b && firme == 1); free(b);
+    nPedidos = 0;
+    b = simklPagina("tt13293588", &fonte, &firme);   // the card itself does not insist
+    assert(b && firme == 1 && !pediu("addon.test")); free(b);
+    nPedidos = 0;
+    abrir();
+    assert(pediu("addon.test"));
+    nPedidos = 0;
+    b = simklPagina("tt13293588", &fonte, &firme);
+    assert(b && firme == 1 && !pediu("addon.test")); free(b); }
+  fakeMetaExterno = 0; addonMeta = 0; simklLigado = 0; free(smkCorpo); smkCorpo = NULL; nRotas = 0;
+  limparCacheMeta();
+  puts("ok  Simkl's next episode: an add-on that fails the card is still asked by the page");
+
+  // AT LAUNCH the row is built before the add-ons are known: the list is only
+  // chosen when they are, and one that never comes does not hold it forever.
+  { SimklepsFonte fonte;
+    int firme;
+    char *b;
+    pthread_t t;
+    struct timespec x, y;
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", META_SERIE_ADDON);
+    fakeMetaExterno = 1; addonMeta = 1; addonTipo = "/series/"; addonResp = META_SERIE_ADDON;
+    naoSondado = 1; simklDesistiu = 0;
+    pthread_create(&t, NULL, sondarLogo, NULL);
+    // Not waited for: its number is not used.
+    b = simklPagina("tt13293588", &fonte, &firme);
+    assert(b && firme == 0); free(b);
+    assert(simklEsperarAddons());
+    b = simklPagina("tt13293588", &fonte, &firme);
+    pthread_join(t, NULL);
+    assert(b && fonte == SIMKLEPS_ADDON && firme == 2); free(b);
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", META_SERIE_ADDON);
+    addonMeta = 1; addonResp = META_SERIE_ADDON; naoSondado = 1;
+    nPedidos = 0;
+    clock_gettime(CLOCK_MONOTONIC, &x);
+    simklEsperarAddons();
+    clock_gettime(CLOCK_MONOTONIC, &y);
+    assert((y.tv_sec - x.tv_sec) * 1000 + (y.tv_nsec - x.tv_nsec) / 1000000 >= 590);
+    b = simklPagina("tt13293588", &fonte, &firme);
+    assert(b && firme == 1 && pediu("catalog.nuvio.tv") && !pediu("addon.test")); free(b);
+    naoSondado = 0; fakeMetaExterno = 0; addonMeta = 0; addonResp = NULL; simklLigado = 0; nRotas = 0;
+    free(smkCorpo); smkCorpo = NULL; limparCacheMeta(); }
+  puts("ok  Simkl's next episode: waits for the add-ons at launch");
+
+  // One that never comes is waited for once, not by every lookup.
+  { unsigned antes = simklDesistiu;
+    addonMeta = 1; naoSondado = 1;
+    for (unsigned v = 0; v < 3; v++) {   // from the first list on; each new one gets its wait
+      if (!v) simklDesistiu = 0;
+      fakeVersao = v;
+      assert(simklEsperou() >= 590);
+      assert(simklEsperou() < 40 && simklEsperou() < 40);
+    }
+    // Another profile: the add-ons known are still the last one's.
+    desc_espera_addons_definir(fakeEsperaConta);
+    contaPendente = 1;
+    assert(simklEsperou() >= 590);
+    contaPendente = 0;
+    assert(simklEsperou() < 40);
+    // It came back.
+    naoSondado = 0;
+    assert(simklEsperou() < 40);
+    desc_espera_addons_definir(NULL);
+    fakeVersao = 1; addonMeta = 0; simklDesistiu = antes; }
+  puts("ok  Simkl's next episode: an add-on that is down is waited for once");
 
   puts("detalheanime: tudo ok");
   return 0;

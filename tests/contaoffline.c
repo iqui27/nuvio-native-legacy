@@ -80,6 +80,7 @@ const char *dados_cliente_id(void) { return "tv-teste"; }
 
 int  perfis_ativo(void)          { return 1; }
 int  perfis_ativo_addons(void)   { return 1; }
+int  perfis_principal(void)      { return 1; }
 int  perfis_n(void)              { return 1; }
 int  perfis_precisa_escolher(void) { return 0; }
 const char *perfis_dono(void)    { return "dono-a"; }
@@ -195,6 +196,9 @@ int  col_resposta_valida(const char *j) { return j && *j; }
 unsigned col_revisao(void) { return 0; }
 void colfileiras_sincronizar(void) {}
 int  colfileiras_receber(const char *j) { return col_definir_json(j); }   // real one forwards the blob to colecoes.c
+int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_semente(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 void desc_repetir_silencioso(void) {}
 void desc_repetir(void) {}
@@ -219,6 +223,7 @@ void lembrete_esquecer_todos(void) {}
 int  ajustes_aplicar_blob(const char *j) { (void)j; return 0; }
 void ajustes_definir_ocultar_nao_lancados(int l) { (void)l; }
 int  ajustes_mesclar_blob(const char *b, char **s) { (void)b; *s = NULL; return 0; }
+int  ajustes_limpar_segredos(const char *b, char **s) { (void)b; *s = NULL; return 0; }
 void ajustes_tmdb_idioma_relatar(const char *b) { (void)b; }
 void ajustes_idiomas_da_conta(const char *b) { (void)b; }
 void buscasrec_esquecer(void) {}
@@ -241,6 +246,25 @@ void mapa_esquecer(void) {}
 void prog_esquecer_tudo(void) {}
 void perfilcont_esquecer(void) {}
 void psparede_esquecer(void) {}   // sync.c 2.0 chama no logout; faltava aqui e o teste nao ligava
+// sync.c 1.8+ link drift. So no binario do contaoffline.sh: contaoffline_limites.c e
+// homefil_logout.c incluem este arquivo e ja definem estes simbolos.
+#ifdef CONTAOFFLINE_DOUBLES_SYNC
+int  ajustes_migrar_escopo(void) { return 0; }
+int  ajustes_edicao_perfil(void) { return 0; }
+void ajustes_edicao_encerrar(void) {}
+void diario_dono(const char *s) { (void)s; }
+void diario_esquecer(void) {}
+void g5ui_forget(void) {}
+void perfil_infantil_esquecer(void) {}
+void rewatch_esquecer(void) {}
+void segfontes_animeskip_id_conta(const char *s) { (void)s; }
+void trava_definir_conta(const char *s) { (void)s; }
+void trava_esquecer(void) {}
+int  rewatch_sujo(void) { return 0; }
+void rewatch_sujar(void) {}
+char *rewatch_blob_costurar(const char *s) { return s ? strdup(s) : NULL; }
+int  rewatch_blob_ler(const char *s) { (void)s; return 0; }
+#endif
 void recomenda_esquecer(void) {}
 void salvos_esquecer(void) {}
 void stalker_esquecer(void) {}

@@ -68,6 +68,8 @@
 #include "idioma.h"
 #include "marco.h"
 #include "mkv.h"
+#include "nv_ticks.h"
+#include "capmkv.h"
 #include <SDL2/SDL.h>
 #include <emscripten.h>
 #if defined(__EMSCRIPTEN_PTHREADS__)
@@ -104,6 +106,9 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     G.__nvav = {
       v: null, wrap: null,     // <video> e o div embrulho que recorta
       hls: null,               // instancia do Hls.js, quando em uso
+      scriptHls: null, aguardaManifesto: false, pausaPedida: false,
+      quadro: 0, quadroMs: 0, pedidoQuadro: null, baseTempo: null,
+      cena: 0, aposSalto: false, estimarQuadro: false,
       aberto: 0, tocando: 0, pronto: 0, fim: 0,
       erro: 0, erroCodigo: 0, erroMsg: "",
       larg: 0, alt: 0,
@@ -169,12 +174,57 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       for (i = 0; i < b.length; i++) {
         if (t >= b.start(i) - 0.5 && t <= b.end(i) + 0.001) return b.end(i);
       }
-      if (b.length) return b.end(b.length - 1);
     } catch (e) {}
     return 0;
   }
 
+  // O mesmo elemento continua vivo na retomada. Cancelar nao basta, pois o
+  // Chromium pode ja ter enfileirado a entrega da cena anterior.
+  function invalidarQuadro(aposSalto) {
+    ++S.cena;
+    if (S.pedidoQuadro !== null && S.v && S.v.cancelVideoFrameCallback) {
+      try { S.v.cancelVideoFrameCallback(S.pedidoQuadro); } catch (e) {}
+    }
+    S.pedidoQuadro = null; S.quadro = 0; S.quadroMs = 0; S.baseTempo = null;
+    S.aposSalto = aposSalto; S.estimarQuadro = false;
+  }
+
+  function pedirQuadro() {
+    var video = S.v, cena = S.cena;
+    if (!video || S.quadro || S.pedidoQuadro !== null || S.erro || S.fim) return;
+    if (typeof video.requestVideoFrameCallback !== "function") {
+      S.estimarQuadro = true;
+      return;
+    }
+    try {
+      S.estimarQuadro = false;
+      S.pedidoQuadro = video.requestVideoFrameCallback(function (agora, info) {
+        if (S.cena !== cena || S.v !== video || S.erro || S.fim) return;
+        S.pedidoQuadro = null;
+        if (video.seeking) return;  // seeked arma o destino
+        // Mesmo um pedido novo pode receber uma imagem antiga ja na fila do
+        // compositor. Aceitar so o PTS perto do relogio que o seek assentou.
+        if (S.aposSalto && (!info || typeof info.mediaTime !== "number" || !isFinite(info.mediaTime))) {
+          // Callback incompleto do motor: sem PTS nao da para atribuir a cena.
+          S.estimarQuadro = true;
+          S.baseTempo = video.currentTime;
+          return;
+        }
+        if (S.aposSalto && Math.abs(info.mediaTime - video.currentTime) > 0.5) {
+          pedirQuadro();
+          return;
+        }
+        S.quadro = 2; S.quadroMs = Math.max(0, avAgora() - S.abertoEm);
+      });
+    } catch (semCallback) { S.estimarQuadro = true; }
+  }
+
   function fecharTudo() {
+    // A tag e compartilhada, o consumidor e so o da sessao atual. Trocar
+    // de canal durante o download nao deixa uma fila de closures com URLs.
+    if (S.scriptHls) { S.scriptHls.__nvConsumir = null; S.scriptHls = null; }
+    invalidarQuadro(false);
+    S.pausaPedida = false; S.aguardaManifesto = false;
     if (S.hls) { try { S.hls.destroy(); } catch (e) {} S.hls = null; }
     if (S.v) {
       try { S.v.pause(); } catch (e) {}
@@ -193,11 +243,13 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
 
   if (op === "abrir") {
     var geracao = ++S.geracao;
+    var abertoEm = avAgora();
     fecharTudo();
     S.aberto = 0; S.tocando = 0; S.pronto = 0; S.fim = 0;
     S.erro = 0; S.erroCodigo = 0; S.erroMsg = "";
     S.larg = 0; S.alt = 0; S.bufDesde = 0;
     S.legTxt = ""; S.legN = 0;
+    if (c > 0 && d > 0) S.rect = [a, b, c, d];
 
     var v;
     try { v = document.createElement("video"); } catch (e) { return 0; }
@@ -219,6 +271,11 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
 
     function ehDaSessao() { return S.geracao === geracao && S.v === v; }
 
+    // Um unico callback por cena. "loadedmetadata" libera faixas e
+    // duracao, mas so este evento confirma entrega ao compositor.
+    S.abertoEm = abertoEm;
+    pedirQuadro();
+
     v.addEventListener("loadedmetadata", function () {
       if (!ehDaSessao()) return;
       S.larg = v.videoWidth || 0; S.alt = v.videoHeight || 0;
@@ -226,7 +283,19 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       aplicarLayout();
     });
     v.addEventListener("canplay", function () { if (ehDaSessao()) S.pronto = 1; });
-    v.addEventListener("playing", function () { if (ehDaSessao()) { S.tocando = 1; S.bufDesde = 0; } });
+    v.addEventListener("playing", function () {
+      if (!ehDaSessao()) return;
+      S.tocando = 1; S.bufDesde = 0;
+      S.baseTempo = v.seeking ? null : v.currentTime;
+    });
+    v.addEventListener("seeking", function () {
+      if (ehDaSessao()) invalidarQuadro(true);
+    });
+    v.addEventListener("seeked", function () {
+      if (!ehDaSessao() || v.seeking) return;
+      S.baseTempo = v.currentTime;
+      pedirQuadro();
+    });
     v.addEventListener("pause",   function () { if (ehDaSessao()) S.tocando = 0; });
     // So marca o INICIO do buffering se nao houver um em curso: dois "waiting"
     // seguidos sem "playing" no meio nao devem esticar o relogio.
@@ -239,16 +308,18 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       // <video src>; o Chromium sem HLS nativo recusa com code 4. Antes de
       // falhar, tenta a mesma URL pelo hls.js uma vez.
       if (e && e.code === 4 && !S.pronto && !S.hls && !tentouHls && hlsPossivel()) {
+        tentouHls = 1;
         try { v.removeAttribute("src"); v.load(); } catch (e4) {}
         abrirHls();
         return;
       }
       S.erro = 1; S.erroCodigo = e ? e.code : 0;
-      S.erroMsg = "MediaError code=" + (e ? e.code : "?") + " " + (e && e.message ? e.message : "");
+      // O texto livre do motor pode conter a URL assinada.
+      S.erroMsg = "MediaError code=" + (e ? e.code : "?");
     });
 
     function tentarTocar() {
-      if (!ehDaSessao()) return;
+      if (!ehDaSessao() || S.pausaPedida || S.erro || S.fim) return;
       try {
         var pr = v.play();
         if (pr && pr.catch) pr.catch(function () {});
@@ -262,6 +333,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     var caminho = s.split("?")[0].split("#")[0];
     var ehM3u8 = /\\.m3u8$/i.test(caminho);
     var tentouHls = 0;
+    aplicarLayout();
 
     // HLS NATIVO: Safari/WebKit sabem tocar .m3u8 direto num <video src>. O
     // Chromium da TV (VIDAA) nao sabe — canPlayType devolve "" — mas a
@@ -275,14 +347,12 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     if (!ehM3u8) {
       v.src = s;
       tentarTocar();
-      aplicarLayout();
       return 1;   // progressivo, sem HLS
     }
 
     if (nativo) {
       v.src = s;
       tentarTocar();
-      aplicarLayout();
       return 2;   // HLS por suporte nativo do motor
     }
 
@@ -295,8 +365,9 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
 
     function abrirHls() {
       tentouHls = 1;
+      S.aguardaManifesto = true;
       function iniciarHls() {
-        if (!ehDaSessao()) return;
+        if (!ehDaSessao() || S.hls || S.erro) return;
         try {
           var hls = new window.Hls({ maxBufferLength: 30, maxMaxBufferLength: 60, enableWorker: true });
           S.hls = hls;
@@ -308,12 +379,19 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
             try { hls.destroy(); } catch (e2) {}
             if (S.hls === hls) S.hls = null;
           });
-          hls.on(window.Hls.Events.MANIFEST_PARSED, function () { tentarTocar(); });
+          hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+            if (!S.aguardaManifesto || S.hls !== hls) return;
+            S.aguardaManifesto = false;
+            tentarTocar();
+          });
           hls.loadSource(s);
-          hls.attachMedia(v);
-          aplicarLayout();
+          if (S.hls === hls) hls.attachMedia(v);
         } catch (e3) {
-          S.erro = 1; S.erroMsg = "hls.js init: " + e3;
+          S.erro = 1; S.erroMsg = "hls.js falhou ao iniciar";
+          if (hls && S.hls === hls) {
+            S.hls = null;
+            try { hls.destroy(); } catch (e2) {}
+          }
         }
       }
 
@@ -325,20 +403,29 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
         iniciarHls();
       } else {
         var sc = document.querySelector('script[data-nv-hls]');
+        var criar = !sc;
         if (!sc) {
           sc = document.createElement("script");
           sc.src = "hls.min.js";
           sc.setAttribute("data-nv-hls", "1");
-          sc.onload = function () { iniciarHls(); };
-          sc.onerror = function () {
-            if (sc.parentNode) sc.parentNode.removeChild(sc);
-            if (!ehDaSessao()) return;
-            S.erro = 1; S.erroMsg = "hls.min.js falhou ao carregar";
-          };
-          (document.head || document.documentElement).appendChild(sc);
-        } else {
-          sc.addEventListener("load", function () { iniciarHls(); });
         }
+        S.scriptHls = sc;
+        sc.__nvConsumir = function (ok) {
+          if (!ehDaSessao()) return;
+          S.scriptHls = null;
+          if (ok) iniciarHls();
+          else { S.erro = 1; S.erroMsg = "hls.min.js falhou ao carregar"; }
+        };
+        function concluirScript(ok) {
+          var consumir = sc.__nvConsumir;
+          sc.__nvConsumir = null;
+          sc.onload = sc.onerror = null;
+          if (!ok && sc.parentNode) sc.parentNode.removeChild(sc);
+          if (consumir) consumir(ok);
+        }
+        sc.onload = function () { concluirScript(typeof window.Hls === "function"); };
+        sc.onerror = function () { concluirScript(false); };
+        if (criar) (document.head || document.documentElement).appendChild(sc);
       }
       return 3;   // HLS por hls.js (carregamento pode ainda estar em curso)
     }
@@ -356,8 +443,11 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
   if (op === "pausar") {
     if (!S.v || !S.aberto) return 0;
     try {
+      S.pausaPedida = !!a;
       if (a) { S.v.pause(); }
-      else { var pr2 = S.v.play(); if (pr2 && pr2.catch) pr2.catch(function () {}); }
+      else if (!S.aguardaManifesto) {
+        var pr2 = S.v.play(); if (pr2 && pr2.catch) pr2.catch(function () {});
+      }
     } catch (e) { return 0; }
     return 1;
   }
@@ -365,8 +455,12 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
   if (op === "buscar") {
     if (!S.v || !S.aberto) return 0;
     S.legTxt = "";   // a fala de antes do salto nao vale no destino (igual ao Tizen, #122)
-    try { S.v.currentTime = a; } catch (e) { return 0; }
-    return 1;
+    invalidarQuadro(true);
+    var saltoAceito = 1;
+    try { S.v.currentTime = a; } catch (e) { saltoAceito = 0; }
+    // Sem seeked na recusa ou no salto imediato, rearmar a observacao da cena atual.
+    if (!S.v.seeking) pedirQuadro();
+    return saltoAceito;
   }
 
   if (op === "volume") {
@@ -394,7 +488,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
   }
 
   if (op === "estado") {
-    // Treze doubles, nesta ordem — tem de casar com o enum EST_* no C. dstTam
+    // Treze doubles e mais quatro opcionais, na ordem do enum EST_* no C. dstTam
     // em BYTES, mesmo contrato do Tizen.
     if (!dst || dstTam < 104) return 0;
     var o = dst >> 3;
@@ -417,6 +511,16 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     }
     var bufFim = S.v ? bufferFimAgora() : 0;
     var bufMs  = S.bufDesde ? Math.max(0, avAgora() - S.bufDesde) : 0;
+    // Motor antigo sem callback: a melhor evidencia e o tempo avancando
+    // com dimensoes e dados de video, fora do salto. Nunca contar o alvo.
+    if (S.v && !S.quadro && S.estimarQuadro && !S.erro && !S.fim &&
+        S.tocando && !S.bufDesde && !S.v.paused && !S.v.seeking &&
+        S.larg > 0 && S.alt > 0 && S.v.readyState >= 2) {
+      if (S.baseTempo !== null && pos > S.baseTempo) {
+        S.quadro = 1; S.quadroMs = Math.max(0, avAgora() - S.abertoEm);
+      }
+      S.baseTempo = pos;
+    }
     HEAPF64[o + 0]  = pos;
     HEAPF64[o + 1]  = dur;
     HEAPF64[o + 2]  = S.tocando ? 1 : 0;
@@ -430,6 +534,13 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     HEAPF64[o + 10] = bufMs;
     HEAPF64[o + 11] = S.erroCodigo || 0;
     HEAPF64[o + 12] = nFaixas;
+    // Extensao opcional para manter leitores com o vetor original de 104 bytes.
+    if (dstTam >= 136) {
+      HEAPF64[o + 13] = S.quadro;
+      HEAPF64[o + 14] = S.quadroMs;
+      HEAPF64[o + 15] = S.v && S.v.seeking ? 1 : 0;
+      HEAPF64[o + 16] = S.v && S.v.paused && S.pausaPedida ? 1 : 0;
+    }
     return 1;
   }
 
@@ -499,8 +610,10 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
           // change do AVPlay (#122) — o motor entrega o texto, nao o desenho.
           tts2[m].mode = "hidden";
           if (!tts2[m].__nvOuvida) {
+            var geracaoLegenda = S.geracao;
             tts2[m].__nvOuvida = 1;
             tts2[m].addEventListener("cuechange", function () {
+              if (S.geracao !== geracaoLegenda || this.mode !== "hidden") return;
               var cues = this.activeCues;
               var ativa = (cues && cues.length) ? cues[cues.length - 1] : null;
               S.legTxt = ativa ? ("" + (ativa.text || "")) : "";
@@ -540,7 +653,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
 // Indices do vetor de "estado". Tem de casar com a ordem escrita no JS acima.
 enum { EST_POS, EST_DUR, EST_TOCANDO, EST_PRONTO, EST_ABERTO,
        EST_LARG, EST_ALT, EST_ERRO, EST_FIM, EST_BUFFIM, EST_BUFMS,
-       EST_ERRCODE, EST_NFAIXAS, EST_N };
+       EST_ERRCODE, EST_NFAIXAS, EST_QUADRO, EST_QUADRO_MS,
+       EST_BUSCANDO, EST_PAUSADO, EST_N };
 
 #if defined(__EMSCRIPTEN_PTHREADS__)
 // Mesma travessia de fio que video_tizen.c usa para webapis.avplay: o pedido
@@ -594,7 +708,6 @@ static double avChamar(const char *cmd, const char *txt,
 }
 
 #define AV0(cmd)              avChamar((cmd), NULL, 0, 0, 0, 0, NULL, 0)
-#define AVS(cmd, s)           avChamar((cmd), (s), 0, 0, 0, 0, NULL, 0)
 #define AVN(cmd, n)           avChamar((cmd), NULL, (n), 0, 0, 0, NULL, 0)
 
 // ============================================================================
@@ -603,8 +716,12 @@ static double avChamar(const char *cmd, const char *txt,
 static int    ligado;        // video_iniciar deu certo
 static int    temVideo;      // document.createElement('video') funciona
 static int    ativo;         // ha sessao aberta — e o que abre o furo
-static int    tocando, pronto, fim;
+static int    tocando, pronto, fim, pausaConfirmada, quadroMedido, sinalQuadro;
 static double posSeg, durSeg, bufFimSeg;
+// A posicao que o <video> reportou no ultimo poll — a amostra nativa. O alvo
+// que video_buscar escreve em posSeg para a barra responder na hora nao entra.
+static double posAmostra;
+static Uint64 amostraEm;
 static unsigned bufMs;
 static int    vidW, vidH;
 static int    houveErro;
@@ -630,6 +747,7 @@ static int cropSX, cropSY, cropSW, cropSH, cropAtivo;
 #define SEEK_REPOUSO_MS 350
 static double seekAlvo;
 static Uint32 seekEm;
+static int primeiraBusca;
 
 // Sonda de MKV: so existe com -pthread de verdade (ver a nota grande no topo
 // do arquivo). Sem isto, video_creditos() fica em 0 ("arquivo nao diz") e
@@ -642,6 +760,7 @@ static int       fioMkvVivo, mkvPendente;
 // Definida bem abaixo (junto de aplicarIdiomasDoMkv); video_sondar_mkv_agora
 // a usa antes dela existir no arquivo.
 static void *lerMkv(void *arg);
+static unsigned mkvGer;   // capmkv playback the chapter read belongs to
 #endif
 
 static VideoLegendaEstilo estilo = { 120, 0, 0, 3, 1, 0, 0, 0 };
@@ -690,6 +809,17 @@ int video_iniciar(void) {
 }
 
 int video_iniciar_auto(void) { return video_iniciar(); }
+
+// Recarregar a MESMA fonte preservando posicao e pausa exige esperar o
+// loadedmetadata do novo <video> e reaplicar o seek; este alvo nao modela esse
+// estado (o elemento antigo e descartado em "abrir"). Nega, e quem chamou
+// (recarregarFonteVOD em app.c) mostra o aviso de falha em vez de deixar a
+// tela presa. Mesmo contrato do stub de src/video_tpk.c.
+//
+// Faltava: src/video.c inteiro esta sob #ifndef __EMSCRIPTEN__, entao no wasm
+// a unica definicao possivel era esta, e o alvo VIDAA nao linkava
+// ("undefined symbol: video_recarregar" em app.o).
+int video_recarregar(void) { return 0; }
 // Sem hub LS2 neste alvo: nada aqui pode negar registro por permissao.
 int video_registro_negado(void) { return 0; }
 
@@ -701,16 +831,23 @@ int video_tocar(const char *url) {
   if (!temVideo) return 0;
 
   creditosNomeado = creditosUltimo = 0.0;
+  capmkv_zerar();   // the bar, the chapter row and intro read chapters from capmkv
   snprintf(urlAtual, sizeof urlAtual, "%s", url);
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; faixasLidas = 0;
-  posSeg = durSeg = bufFimSeg = 0; bufMs = 0; vidW = vidH = 0; houveErro = 0; fim = 0;
-  seekEm = 0;
+  posSeg = posAmostra = durSeg = bufFimSeg = 0; bufMs = 0; vidW = vidH = 0; houveErro = 0; fim = 0;
+  tocando = pronto = pausaConfirmada = quadroMedido = sinalQuadro = 0;
+  amostraEm = 0;
+  seekEm = 0; primeiraBusca = 1;
   cropAtivo = 0;
 #if defined(__EMSCRIPTEN_PTHREADS__)
   mkvPendente = !fonteMp4;
 #endif
 
-  r = AVS("abrir", url);
+  // Layout ja na abertura. Em builds com threads cada comando adicional
+  // exige uma travessia sincrona para o fio principal do navegador.
+  // O retangulo corrente vai junto: quem pediu a janela antes de haver sessao
+  // (main.c faz isso) seria ignorado de outra forma.
+  r = avChamar("abrir", url, janX, janY, janW, janH, NULL, 0);
   if (r < 1) {
     marco("html5 video: abrir falhou");
     ativo = 0;
@@ -725,9 +862,6 @@ int video_tocar(const char *url) {
          r >= 3 ? "1 hls.js" : (r >= 2 ? "1 nativo" : "0"), host);
   fflush(stdout);
   marco("html5 video aberto");
-  // O retangulo corrente vai junto: quem pediu a janela antes de haver sessao
-  // (main.c faz isso) seria ignorado de outra forma.
-  avChamar("rect", NULL, janX, janY, janW, janH, NULL, 0);
   return 1;
 }
 
@@ -735,7 +869,7 @@ void video_bombear(void) {
   double est[EST_N];
   int estavaPronto = pronto;
 
-  if (seekEm && SDL_GetTicks() >= seekEm) {
+  if (seekEm && (Sint32)(SDL_GetTicks() - seekEm) >= 0) {
     seekEm = 0;
     AVN("buscar", seekAlvo);
     { char m[48]; snprintf(m, sizeof m, "seek para %ds", (int)seekAlvo); marco(m); }
@@ -745,7 +879,14 @@ void video_bombear(void) {
 
   memset(est, 0, sizeof est);
   if (avChamar("estado", NULL, 0, 0, 0, 0, (char *)est, (int)sizeof est) < 1) return;
-  posSeg    = est[EST_POS];
+  // currentTime ja aponta para o destino enquanto seeking ainda e true.
+  // Nao usar esse alvo como prova de avanco nem renovar o carimbo ao rele-lo.
+  if (!est[EST_BUSCANDO]) {
+    if (!amostraEm || posAmostra != est[EST_POS]) amostraEm = nv_ticks64();
+    posAmostra = est[EST_POS];
+    if (!seekEm) posSeg = posAmostra;
+  }
+  pausaConfirmada = est[EST_PAUSADO] != 0;
   durSeg    = est[EST_DUR];
   tocando   = est[EST_TOCANDO] != 0;
   pronto    = est[EST_PRONTO]  != 0;
@@ -754,6 +895,14 @@ void video_bombear(void) {
   bufMs     = est[EST_BUFMS] > 0 ? (unsigned)est[EST_BUFMS] : 0;
   if (est[EST_LARG] > 0) vidW = (int)est[EST_LARG];
   if (est[EST_ALT]  > 0) vidH = (int)est[EST_ALT];
+  // O JS ainda pode estar na cena antiga enquanto as setas se agrupam.
+  sinalQuadro = seekEm || est[EST_BUSCANDO] || est[EST_ERRO] || fim ? 0 : (int)est[EST_QUADRO];
+  if (!quadroMedido && sinalQuadro) {
+    quadroMedido = 1;
+    int real = sinalQuadro == 2;
+    printf("[video] html5 %s em %.0f ms\n", real ? "quadro no compositor" : "avanco estimado", est[EST_QUADRO_MS]);
+    marco(real ? "html5: quadro no compositor" : "html5: avanco estimado");
+  }
   if (est[EST_ERRO] != 0 && !houveErro) {
     houveErro = 1;
     { char msg[256]; msg[0] = 0;
@@ -767,24 +916,27 @@ void video_bombear(void) {
     printf("[video] metadados %dx%d dur=%.1f\n", vidW, vidH, durSeg);
     fflush(stdout);
     marco("html5 video pronto");
-    lerFaixas();
   }
+  // Se metadata chegou antes das faixas, nao cruzar a ponte para ler uma
+  // lista vazia. O contador de estado tambem percebe quando chegam depois.
   if (pronto && (int)est[EST_NFAIXAS] != faixasLidas) lerFaixas();
 
 #if defined(__EMSCRIPTEN_PTHREADS__)
-  if (mkvPendente && !fioMkvVivo && urlAtual[0] && posSeg >= 5.0)
+  if (mkvPendente && !fioMkvVivo && urlAtual[0] && !seekEm && !est[EST_BUSCANDO] && posAmostra >= 5.0)
     video_sondar_mkv_agora();
 #endif
 }
 
 void video_parar(void) {
   seekEm = 0;
+  capmkv_zerar();
 #if defined(__EMSCRIPTEN_PTHREADS__)
   mkvPendente = 0;
 #endif
   if (temVideo) AV0("parar");
-  ativo = tocando = pronto = fim = 0;
-  posSeg = durSeg = bufFimSeg = 0; bufMs = 0;
+  ativo = tocando = pronto = fim = pausaConfirmada = quadroMedido = sinalQuadro = 0;
+  amostraEm = 0;
+  posSeg = posAmostra = durSeg = bufFimSeg = 0; bufMs = 0;
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; faixasLidas = 0;
   cropAtivo = 0;
   urlAtual[0] = 0;
@@ -793,6 +945,7 @@ void video_parar(void) {
 void video_pausar(int pausado) {
   if (!temVideo || !ativo) return;
   AVN("pausar", pausado ? 1 : 0);
+  pausaConfirmada = 0;
   tocando = !pausado;
 }
 
@@ -804,9 +957,19 @@ void video_volume(int pct) {
 void video_buscar(double segundos) {
   if (!temVideo || !ativo) return;
   if (segundos < 0) segundos = 0;
+  sinalQuadro = 0;            // a cena anterior nao libera a retomada
   posSeg   = segundos;         // a barra responde na hora
   seekAlvo = segundos;
-  seekEm   = SDL_GetTicks() + SEEK_REPOUSO_MS;
+  // Ao abrir um VOD com ponto salvo nao tocar os primeiros 350 ms a toa.
+  // Apenas o primeiro salto distante, com duracao valida, pode ir direto.
+  // Se o navegador recusar o salto cedo, volta ao mesmo repouso das setas.
+  if (primeiraBusca) {
+    primeiraBusca = 0;
+    if (pronto && posAmostra < 2.5 && segundos > posAmostra + 2.0 && segundos < durSeg &&
+        AVN("buscar", segundos) > 0) return;
+  }
+  seekEm = SDL_GetTicks() + SEEK_REPOUSO_MS;
+  if (!seekEm) seekEm = 1;
 }
 
 // Aplica o retangulo de DESTINO. Grampeado a tela por consistencia de
@@ -822,13 +985,22 @@ static int aplicarRect(int x, int y, int w, int h) {
   return 1;
 }
 
-void video_janela(int x, int y, int w, int h) {
+static void janelaDestino(int x, int y, int w, int h) {
   if (w < 1 || h < 1) return;
   if (x < 0) { w += x; x = 0; }
   if (y < 0) { h += y; y = 0; }
   if (x + w > 1920) w = 1920 - x;
   if (y + h > 1080) h = 1080 - y;
   aplicarRect(x, y, w, h);
+}
+
+void video_janela(int x, int y, int w, int h) {
+  if (w < 1 || h < 1) return;
+  if (cropAtivo) {
+    cropAtivo = 0;
+    avChamar("recorte", NULL, 0, 0, 0, 0, NULL, 0);
+  }
+  janelaDestino(x, y, w, h);
 }
 
 // Recorte de FONTE de verdade, feito em CSS (ver a nota grande no topo do
@@ -841,13 +1013,13 @@ void video_janela_fonte(int sx, int sy, int sw, int sh,
   if (sw <= 0 || sh <= 0) {
     cropAtivo = 0;
     avChamar("recorte", NULL, 0, 0, 0, 0, NULL, 0);
-    video_janela(dx, dy, dw, dh);
+    janelaDestino(dx, dy, dw, dh);
     return;
   }
   cropAtivo = 1;
   cropSX = sx; cropSY = sy; cropSW = sw; cropSH = sh;
   avChamar("recorte", NULL, sx, sy, sw, sh, NULL, 0);
-  video_janela(dx, dy, dw, dh);
+  janelaDestino(dx, dy, dw, dh);
 }
 
 // Sempre 1: o recorte aqui e um <div overflow:hidden> comum, nao uma
@@ -864,11 +1036,16 @@ void video_recorte_reaplicar(void) {
 
 const char *video_url_atual(void) { return urlAtual; }
 double video_pos(void)        { return posSeg; }
+double video_pos_amostra(Uint64 *t) {
+  if (t) *t = amostraEm;
+  return posAmostra;
+}
 double video_duracao(void)    { return durSeg; }
 double video_buffer_fim(void) { return bufFimSeg; }
 unsigned video_bufferando_ms(void) { return bufMs; }
 int    video_tocando(void)    { return tocando; }
 int    video_pronto(void)     { return pronto; }
+int    video_html5_sinal_quadro(void) { return ativo && !houveErro ? sinalQuadro : 0; }
 int    video_ativo(void)      { return ativo; }
 int    video_falhou(void)     { return houveErro; }
 // O navegador nao distingue "audio da fonte sem codec suportado" de qualquer
@@ -883,7 +1060,18 @@ double video_creditos(void) {
   double dur;
   if (creditosNomeado > 1.0) return creditosNomeado;
   dur = video_duracao();
-  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75)
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
+    return creditosUltimo;
+  return 0.0;
+}
+
+double video_creditos_nomeado(void) {
+  return creditosNomeado > 1.0 ? creditosNomeado : 0.0;
+}
+double video_creditos_ultimo(double dur) {
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
     return creditosUltimo;
   return 0.0;
 }
@@ -909,6 +1097,7 @@ void video_sondar_mkv_agora(void) {
   if (!mkvPendente || fioMkvVivo || !urlAtual[0]) return;
   mkvPendente = 0;
   fioMkvVivo = 1;
+  mkvGer = capmkv_geracao();
   if (pthread_create(&fioMkv, NULL, lerMkv, NULL) != 0) fioMkvVivo = 0;
   else pthread_detach(fioMkv);
 #endif
@@ -925,7 +1114,7 @@ void video_escolher_audio(int i);
 // faixa que case, nao mexe — a escolha do navegador (ou do arquivo) e melhor
 // que uma trocada por chute.
 static void escolherAudioPreferido(void) {
-  const char *pref = ling_audio();
+  const char *pref = ling_audio_preferido();
   int i;
   if (!pref[0] || nAudio < 2) return;
   if (audioAtual >= 0 && audioAtual < nAudio &&
@@ -998,15 +1187,19 @@ static void *lerMkv(void *arg) {
   (void)arg;
   snprintf(url, sizeof url, "%s", urlAtual);
   n = mkv_faixas_e_caps(url, fx, MKV_MAX_FAIXAS, caps, MKV_MAX_CAPS, &nCaps);
-  if (nCaps > 0) {
+  // A fonte pode ter trocado enquanto o fio lia: os capitulos e os idiomas do
+  // arquivo anterior nao valem para o que esta tocando agora (mesma checagem
+  // por strcmp do video_tizen.c e da LG).
+  if (nCaps > 0 && !strcmp(url, urlAtual)) {
     creditosNomeado = mkv_creditos_nomeados(caps, nCaps);
     creditosUltimo  = nCaps > 1 ? caps[nCaps - 1].inicio : 0.0;
     printf("[mkv] %d capitulos; creditos nomeados em %.0fs, ultimo em %.0fs\n",
            nCaps, creditosNomeado, creditosUltimo);
     fflush(stdout);
+    capmkv_aplicar_ger(caps, nCaps, mkvGer);   // -> bar, chapter row and intro (as video.c)
   }
   if (n < 1) marco("mkv: nenhuma faixa lida (nao e MKV, ou Range falhou)");
-  else aplicarIdiomasDoMkv(fx, n);
+  else if (!strcmp(url, urlAtual)) aplicarIdiomasDoMkv(fx, n);
   fioMkvVivo = 0;
   return NULL;
 }
@@ -1075,6 +1268,7 @@ static void lerFaixas(void) {
 // hdrType/Atmos de forma confiavel entre motores. Selo ausente e honesto;
 // selo inventado mente para o dono no momento em que ele mais confia nele —
 // mesma decisao do Tizen, pela mesma razao.
+void video_informacoes(VideoInfo *s) { memset(s, 0, sizeof *s); }
 int  video_tem_atmos(void)        { return 0; }
 int  video_tem_dolby_vision(void) { return 0; }
 const char *video_hdr(void)       { return "desconhecido"; }
@@ -1179,7 +1373,7 @@ int  video_reconectando(void) { return 0; }
 int  video_conflito_recurso(void) { return 0; }
 int  video_decoder_anunciou(void) { return 1; }
 const char *video_erro_texto(void) { return ""; }
-int  video_pausa_confirmada(void) { return video_pronto() && !video_tocando(); }
+int  video_pausa_confirmada(void) { return ativo && pronto && pausaConfirmada; }
 
 // 2.0.5: estatisticas e velocidade. <video> nao expoe contadores do
 // decoder aqui e a velocidade fica em 1x neste backend.

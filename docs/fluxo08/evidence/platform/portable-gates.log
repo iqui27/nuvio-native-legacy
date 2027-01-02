@@ -1,0 +1,42 @@
+=== run-gates.py (portable) :: /private/tmp/nv-pr1294 ===
+[WARN] disk-space                 ( 0.00s)
+       5.0 GiB free (< 10.0 GiB); low disk headroom
+[PASS] tokens-check               ( 3.84s)
+[PASS] idiomas                    (11.23s)
+[PASS] varredura-i18n             (22.32s)  [0 new findings in touched files (166 pre-existing carried over from 86d59fe21; upstream baseline: s1=144, s2=8, s3=0)]
+[WARN] diff-hex-audit             ( 4.55s)
+       238 raw hex literal(s) in diff:
+       src/assrender.c: 0xFFFFFFu -> ass_borda_estilo(s, p, assTrack->PlayResY, p->size, (uint32_t)p->outlineRgb & 0xFFFFFFu);
+       src/assrender.c: 0x3FFFFFFFu -> marca = -(int)(asssinais_versao() & 0x3FFFFFFFu) - 2;
+       src/assrender.c: 0x80000000u -> return ((unsigned long long)l << 48) | ((unsigned long long)((unsigned)readOrder ^ 0x80000
+       src/companion.c: 0x9e3779b9u -> m->backoffSemente = semente ? semente : 0x9e3779b9u;
+       src/companion.c: 0x9e3779b9u -> x = m->backoffSemente ? m->backoffSemente : 0x9e3779b9u;
+       src/companion.c: 0x9e3779b9u -> m->backoffSemente = x ? x : 0x9e3779b9u;
+       src/companion.c: 0x6d2b79f5u -> comp_motor_iniciar(&G.motor, 0x6d2b79f5u);
+       src/companionui.c: 0xFFFFFFFFu -> tok_cor(card, CP_PAG_R / card.h, 0xFFFFFFFFu, 0.18f * a);
+       src/companionui.c: 0xFFFFFFFFu -> else tok_cor(card, CP_PAG_R / card.h, 0xFFFFFFFFu, 0.18f * a);
+       src/cristal.inc: 0x5FD0C8u -> 0x5FD0C8u, 
+       ... (+228 more)
+[PASS] test-comecar               ( 0.14s)
+[PASS] test-acentos               ( 0.32s)
+[PASS] test-idiomas-printf        ( 1.77s)
+[PASS] test-plataforma-ifdefs     ( 0.02s)
+[PASS] test-persistencia-abort    ( 0.63s)
+[PASS] test-dvr-corrompido        ( 1.12s)
+[PASS] test-ass-fonte-disco       ( 0.29s)
+[PASS] test-parsers-adversarial   ( 2.14s)
+[PASS] test-fuzzhostil218         ( 1.02s)
+[PASS] test-rede-ios-bin          ( 0.53s)
+[PASS] test-hist-semlogin         ( 1.44s)
+[PASS] test-epg-extra-oom         ( 0.39s)
+[PASS] test-tex-ticks-wrap        ( 0.44s)
+[PASS] test-lunaapp-vida          ( 0.10s)
+[PASS] test-colordem-bench        ( 4.45s)
+[PASS] test-varredura-includes    ( 6.43s)
+[PASS] test-login418              ( 0.31s)
+[PASS] test-xmltv-entidade        ( 0.25s)
+[PASS] test-epdist-overflow       ( 3.13s)
+[PASS] test-dados-traversal       ( 0.39s)
+[PASS] test-rede-esquemas         ( 1.58s)
+[PASS] test-musica-hostil         ( 0.49s)
+SUMMARY: PASS=25 WARN=2 SKIP=0 FAIL=0

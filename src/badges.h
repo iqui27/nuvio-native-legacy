@@ -1,5 +1,6 @@
 #ifndef NV_BADGES_H
 #define NV_BADGES_H
+#include <stddef.h>
 #include <stdint.h>
 #include "text.h"
 #include "gfx.h"
@@ -38,6 +39,15 @@ float marca_formato(FormatoMarca f, float x, float y, float altura,
                     float r, float g, float b, float a);
 float marca_formato_largura(FormatoMarca f, float altura);
 const char *marca_formato_nome(FormatoMarca f);
+// MARCA DE LINHA (25/12/2026): o mesmo formato numa linha so, em vetor exportado em alta
+// (assets/marcas-formato), todas com a mesma altura de letra e linha de base. `yc` e o
+// meio das letras maiusculas; `cap`, a altura delas. Usada nas informacoes do player.
+float marca_linha_largura(FormatoMarca f, float cap);
+float marca_linha(FormatoMarca f, float x, float yc, float cap, float a);
+// Sem sombra e na tinta pedida (0..1): dentro de folha e sobre o foco claro.
+float marca_linha_tinta(FormatoMarca f, float x, float yc, float cap, float tinta, float a);
+// O nome que audioinfo_codec devolve ("E-AC-3", "TrueHD"...) -> a marca, ou -1.
+int marca_som(const char *codec);
 // Nome de RESOLUCAO como os addons e o player escrevem -> a marca, ou -1:
 // "4K"/"UHD"/"2160p" -> 4K, "1080p"/"FHD" -> 1080p, "720p"/"HD" -> 720p (o
 // "HD" dos pacotes de IPTV, ao lado de FHD, e 720p) e "SD" -> SD. Sem caixa.
@@ -87,8 +97,8 @@ typedef enum {
   BADGE_NEUTRO = 0, BADGE_APAGADO, BADGE_REALCE, BADGE_REALCE_CHEIO,
   BADGE_SOBRE_REALCE
 } BadgeEstilo;
-#define BADGE_H      28.0f
-#define BADGE_PADX   12.0f
+#define BADGE_H      30.0f
+#define BADGE_PADX   14.0f
 #define BADGE_GAP    10.0f    // entre selos lado a lado
 #define BADGE_IMDB_W 50.0f    // a marca amarela; a nota vem depois
 #define BADGE_IMDB_R 5.0f
@@ -102,4 +112,8 @@ float badge_desenhar(float x, float y, const char *texto, BadgeEstilo estilo, fl
 // nota em tinta escura (sobre superficie clara). 0 de largura com nota <= 0.
 float badge_imdb(float x, float y, int nota, int escuro, float a);
 float badge_imdb_largura(int nota);
+// As duas metades do par, para quem desenha a nota em outro tamanho (a home em
+// pe do telefone): a marca amarela (a <= 0 so mede) e a nota no formato do idioma.
+float badge_imdb_marca(float x, float y, float a);
+void  badge_nota_texto(char *dst, size_t n, int nota);
 #endif

@@ -58,10 +58,11 @@
 // Paginacao de `sync_pull_library`, como o web faz: paginas de CONTALIB_PAGINA
 // ate uma vir incompleta. So assim da para saber quais sao os mais recentes
 // quando a conta tem mais que o teto — o servidor nao promete ordem. Ate
-// CONTALIB_PAGINAS paginas (2000 linhas, ~2 MB de corpo transitorio no fio do
-// sync); o que passar disso nao e baixado, e o log diz.
+// CONTALIB_PAGINAS paginas (10000 linhas, ~10 MB de corpo transitorio no fio do
+// sync). Passou disso, o conjunto incompleto e DESCARTADO e o log diz; por isso
+// o teto e folgado: com 4 paginas, 2000 salvos ja ficavam sem biblioteca.
 #define CONTALIB_PAGINA     500
-#define CONTALIB_PAGINAS    4
+#define CONTALIB_PAGINAS    20
 // Vistos custam 48 bytes cada; o teto aqui pode ser folgado.
 #define CONTALIB_VISTO_MAX  2700
 // Paginacao de `sync_pull_watched_items`, como o web (pullRemoteWatchedItems,
@@ -88,10 +89,19 @@ typedef struct {
 
 typedef struct {
   char id[24];
-  char tipo[8];
+  char tipo[8];               // "movie" | "series" pelo content_type; "" = sem tipo (legado)
   int  temporada, episodio;   // 0 quando a linha e do TITULO inteiro
   long long vistoMs;
 } ContaVisto;
+
+// Bits de cat_tipos_do_id (catalogo.c): as copias do id no catalogo.
+#define CONTALIB_TIPO_FILME 1   // alguma copia "movie"
+#define CONTALIB_TIPO_OUTRO 2   // alguma copia serie ou de tipo incerto ("anime", vazio)
+int cat_tipos_do_id(const char *id);
+// O tipo efetivo de uma linha de visto: episodio = "series"; titulo = o
+// content_type; titulo sem ele = "movie" so sem copia serie/incerta do id no
+// catalogo, senao NULL (ambigua: nao marca nem filme nem serie).
+const char *contalib_tipo_linha(const ContaVisto *v);
 
 // Le a resposta de `sync_pull_library`. Devolve quantos itens entraram.
 //
@@ -106,6 +116,25 @@ int contalib_ler_biblioteca(const char *json);
 // Idem para `sync_pull_watched_items`, com a mesma recusa de lista vazia.
 int contalib_ler_vistos(const char *json);
 
+// AS MESMAS LEITURAS EM DOIS TEMPOS. `preparar` so interpreta o corpo e roda em
+// qualquer fio (o do sync, que acabou de baixa-lo); `adotar` roda no fio
+// principal, decide com o estado daquele instante e consome o preparado. Ler
+// e preparar + adotar. preparar devolve NULL so sem memoria; adotar(NULL) e -1,
+// a mesma recusa de antes. `json` e o corpo que gerou o preparado.
+typedef struct ContaBibPronta ContaBibPronta;
+typedef struct ContaVistosPronta ContaVistosPronta;
+ContaBibPronta *contalib_preparar_biblioteca(const char *json);
+int contalib_adotar_biblioteca(ContaBibPronta *b, const char *json);
+void contalib_soltar_biblioteca(ContaBibPronta *b);
+ContaVistosPronta *contalib_preparar_vistos(const char *json);
+int contalib_adotar_vistos(ContaVistosPronta *v);
+void contalib_soltar_vistos(ContaVistosPronta *v);
+
+// Quantos itens guardados continuam presentes no snapshot cru da biblioteca.
+// So contagem para o registro de sync; nao altera estado nem aceita/responde
+// nada sobre a lista.
+int contalib_mantidos_contar(const char *json);
+int contalib_mantidos_prontos(const ContaBibPronta *b, const char *json);
 int contalib_n(void);
 const ContaLibItem *contalib_item(int i);   // NULL fora da faixa
 int contalib_n_vistos(void);
@@ -152,8 +181,10 @@ int contalib_vistos_do_titulo(const char *id, int *desmarcados);
 // Filtros do jornal da conta (contapend.h), ligados por app.c: 1 = a linha
 // remota fica de fora porque a pessoa tirou/desmarcou o item nesta TV depois
 // dela. NULL desliga (os testes deste modulo nao ligam).
+// O filtro de visto recebe o TIPO da linha (contalib_tipo_linha): o titulo do
+// filme e o da serie de mesmo id sao julgados cada um pela entrada da sua obra.
 void contalib_filtros(int (*lista)(const char *id, long long ms),
-                      int (*visto)(const char *id, int t, int e, long long ms));
+                      int (*visto)(const char *id, const char *tipo, int t, int e, long long ms));
 
 void contalib_esquecer(void);
 

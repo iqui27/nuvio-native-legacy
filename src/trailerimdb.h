@@ -31,5 +31,8 @@ void        trailerimdb_pedir(const char *imdb);
 const char *trailerimdb_url(const char *imdb, const char **nome);
 // 1 quando a resposta ja veio (com ou sem trailer): quem espera para de esperar.
 int         trailerimdb_respondeu(const char *imdb);
+#ifdef NV_SHOT_HOOKS
+void        trailerimdb_shot_definir(const char *imdb, const char *nome, const char *url, int alt);   // capturas
+#endif
 
 #endif

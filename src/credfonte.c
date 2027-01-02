@@ -3,14 +3,29 @@
 #include <stdio.h>
 #include <string.h>
 
+// The reported duration is backed by something other than the player: a
+// credits marker that fits inside the file (not a preview), or the catalogue
+// runtime (credfonte.h).
+static int duracaoConfirmada(const CredEntrada *e) {
+  return (!e->soPrevia && ((e->introdb > 1.0 && e->introdb < e->dur) || (e->aniskip > 1.0 && e->aniskip < e->dur))) ||
+         (e->catDur > 1.0 && e->dur >= e->catDur * CRED_CAT_CONFIRMA);
+}
+
+int cred_capitulo_alem_do_fim(const CredEntrada *e) {
+  return e && e->dur > 1.0 && e->capitulo > 1.0 && e->capitulo >= e->dur && duracaoConfirmada(e);
+}
+
 double cred_escolher(const CredEntrada *e, int *fonte) {
   double s;
   int f = CRED_FONTE_NENHUMA;
   if (fonte) *fonte = f;
   if (!e || e->dur <= 1.0) return 0.0;
-  if (e->capitulo > 1.0) { s = e->capitulo; f = CRED_FONTE_CAPITULO; goto fim; }
+  if (e->capitulo > 1.0 && !cred_capitulo_alem_do_fim(e)) { s = e->capitulo; f = CRED_FONTE_CAPITULO; goto fim; }
   if (e->introdb > 1.0)  { s = e->introdb;  f = CRED_FONTE_INTRODB;  goto fim; }
   if (e->aniskip > 1.0)  { s = e->aniskip;  f = CRED_FONTE_ANISKIP;  goto fim; }
+  // "Ultimo capitulo" (2.0.3) e um palpite sobre capitulos SEM nome: abaixo do
+  // que as fontes e o casamento com capitulos dizem (log da C9, 04/11).
+  if (e->capituloUltimo > 1.0) { s = e->capituloUltimo; f = CRED_FONTE_ULTIMO; goto fim; }
   if (e->vizInicio > 1.0) {
     // Com a duracao do vizinho a conta e por "quanto falta"; sem ela, assume a
     // mesma duracao e o inicio vale como veio.
@@ -31,6 +46,7 @@ const char *cred_fonte_nome(int f) {
   switch (f) {
     case CRED_FONTE_CAPITULO: return "mkv-chapter";
     case CRED_FONTE_INTRODB:  return "introdb";
+    case CRED_FONTE_ULTIMO:   return "mkv-last-chapter";
     case CRED_FONTE_ANISKIP:  return "aniskip";
     case CRED_FONTE_VIZINHO:  return "neighbour-episode";
     case CRED_FONTE_APRENDIDO: return "learned-offset";

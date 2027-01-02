@@ -1,11 +1,24 @@
 // Sinais da ilha do relogio — ver ilhasinais.h.
 #include "ilhasinais.h"
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern int ajustes_farol_avisos(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+extern int ajustes_farol_avisos(void) __attribute__((weak));
+#else
+int ajustes_farol_avisos(void);
+#endif
+#include "dormiu.h"
+#include "diarionuvem.h"
 #include "ilha.h"
 #include "ilhasalvar.h"
+#include "listasescrita.h"
 #include "extplayer.h"
 #include "ilhacart.h"
 #include "avisodisp.h"
 #include "enquete.h"
+#include "juntos.h"
+#include "juntosui.h"
+#include "travarede.h"
 #include "ilhaacao.h"
 #include "addons.h"
 #include "avisos.h"
@@ -17,7 +30,22 @@
 #include "rede.h"
 #include "sync.h"
 #include "traktauth.h"
+#include "trakt.h"
+#include "layout.h"
+#include "ajustes.h"
+#include "idiomacod.h"
+#include "dados.h"
+#include "farol.h"
+#include "farolanel.h"
+#include "farolilha.h"
+#include "farolregra.h"
+#include "farolsonda.h"
+#include "faroltexto.h"
+#include "player.h"
+#include "plrilha.h"
+#include "resolver.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define SONDA_MS 2000u
@@ -25,6 +53,7 @@
 // leva menos que isso e piscaria a pilula a cada abertura.
 #define SYNC_ATIVIDADE_MS 3000u
 
+static int pedidoSeguro;   // na TV a saida segura do pedido e o primeiro botao
 static int pediuTrakt;
 static int pedOpPend;
 static char pedPubPend[16];
@@ -40,9 +69,46 @@ static int syncFalhaDita;
 static unsigned addonForaVisto;
 static void responderPedido(void);
 
-void ilhasinais_iniciar(void) { rede_avisar_saude(rede_saude_nota_desde); rede_avisar_host(rede_hosts_nota); }
+// --- o Farol na ilha (issue 20) ---------------------------------------------------
+// A politica (quando falar) e farolilha.c, pura; aqui so a juncao: os fatos do
+// Farol (farol_fatos_ler), a pilula e o disco das dispensas de 24 h.
+#define FAROL_CHAVE      "farol"
+#define FAROL_CONS_CHAVE "farol-conserto"
+#define FAROL_ILHA_ARQ   "farol-ilha.txt"
+// Um FE_FAROL_ACAO da mesma acao ate 2 min antes do conserto = foi a pessoa
+// (um botao do Farol), e o conserto nao e "calado".
+#define FAROL_ACAO_PESSOA_MS 120000u
+static int farolPediu = -1;        // sintoma RES_S_* pedido pela AZUL; -1 = nada
+static int farolSintomaVez = RES_S_NAO_COMECA;
+static uint64_t farolConsSeq;      // eventos do anel com seq >= este sao novos
+static int farolConsVisto;         // 0 = o anel ainda nao foi olhado
+static char farolConsFrase[200];   // a pilula do conserto dentro do player
+static Uint32 farolConsAte;
+static void farolGravar(void) {
+  char buf[FAROLILHA_DISPENSAS * 32 + 1];
+  farolilha_exportar(buf, sizeof buf);
+  dados_gravar(FAROL_ILHA_ARQ, buf);
+}
+static unsigned farolMs(void) { return SDL_GetTicks(); }
 
+void ilhasinais_iniciar(void) {
+  char *s;
+  rede_avisar_saude(rede_saude_nota_desde); rede_avisar_host(rede_hosts_nota);
+  farolilha_relogio(NULL, farolMs);
+  if (ajustes_farol_avisos) farolilha_definir_ativo(ajustes_farol_avisos());
+  s = dados_ler(FAROL_ILHA_ARQ);
+  farolilha_importar(s);
+  free(s);
+}
+
+int ilhasinais_pediu_farol(void) { int p = farolPediu; farolPediu = -1; return p; }
+
+static int pediuUsb;
+int ilhasinais_pediu_pendrive(void) { int p = pediuUsb; pediuUsb = 0; return p; }
 int ilhasinais_pediu_trakt(void) { int p = pediuTrakt; pediuTrakt = 0; return p; }
+
+static int digitarPediu;
+int ilhasinais_pediu_digitar(void) { int p = digitarPediu; digitarPediu = 0; return p; }
 
 // --- os botoes dos modais --------------------------------------------------------
 static void acoes(void) {
@@ -50,15 +116,25 @@ static void acoes(void) {
   int b = ilha_aviso_pediu(chave, sizeof chave);
   if (!b) return;
   if (!strncmp(chave, "av:", 3)) { avisos_ilha_acao(chave, b); return; }
+  if (!strcmp(chave, "digitar-celular")) { digitarPediu = b; return; }   // digitarcel.h
   if (!strcmp(chave, ILHA_ACAO_CHAVE)) { ilhaacao_botao(b); return; }
   if (!strncmp(chave, "salvar:", 7)) { ilhasalvar_acao(chave, b); return; }
 #ifdef NV_ANDROID
   if (!strncmp(chave, "extplayer:", 10)) { extplayer_acao(chave, b); return; }
 #endif
   if (!strncmp(chave, "enquete:", 8)) { enquete_acao(chave, b); return; }
+  if (!strncmp(chave, "juntos:", 7)) { juntos_acao(chave, b); return; }
+  if (!strncmp(chave, "trava-conv:", 11) || !strncmp(chave, "trava-lic:", 10)) {
+    travarede_ilha_acao(chave, b);
+    return;
+  }
+  if (!strncmp(chave, "dormiu:", 7)) { dormiu_acao(chave, b); return; }
+  if (!strcmp(chave, "diario-cofre")) { diarionuvem_acao(b); return; }
+  if (!strcmp(chave, "diario-cofre-desligar")) { diarionuvem_acao_desligar(b); return; }
   if (!strncmp(chave, "pedido:", 7)) {
     // O fio social pode estar ocupado (uma releitura em voo): a resposta fica
     // guardada e sai na proxima volta, em vez de se perder em silencio.
+    if (pedidoSeguro) b = b == 2 ? 1 : 0;   // na TV: 1 = Agora nao, 2 = Aceitar
     if (b == 1 || b == 2) {
       pedOpPend = b;
       pedSessao = perfis_sessao_geracao();
@@ -67,8 +143,10 @@ static void acoes(void) {
     }
     return;
   }
+  if (!strcmp(chave, "pendrive")) { pediuUsb = b == 1; return; }
   if (!strcmp(chave, "pedidos")) { pediuAmigos = 1; return; }
   if (!strncmp(chave, "vendo:", 6)) { ilhacart_vendo_acao(chave); return; }
+  if (!strcmp(chave, FAROL_CHAVE)) { farolPediu = farolSintomaVez; return; }
   if (!strcmp(chave, "trakt") && b == 1) pediuTrakt = 1;
 }
 
@@ -92,7 +170,7 @@ static void responderPedido(void) {
   ok = pedOpPend == 1 ? recomenda_aceitar(pedPubPend) : recomenda_recusar(pedPubPend);
   if (!ok) return;               // ocupado: tenta de novo na proxima volta
   printf("[amigos] pedido %s pela ilha\n", pedOpPend == 1 ? "aceito" : "recusado");
-  if (pedOpPend == 2) ilha_avisar("pedido-resp", ILHA_INFO, "aj_x", i18n("Pedido recusado"), 3000u, 0);
+  if (pedOpPend == 2) ilha_avisar("pedido-resp", ILHA_OK, "aj_user-x", i18n("Pedido recusado"), 3000u, 0);
   pedOpPend = 0;
 }
 
@@ -192,11 +270,34 @@ static void pedidosDeAmizade(void) {
     snprintf(m.rosto, sizeof m.rosto, "%s", primeiro.avatar);
     snprintf(m.rostoNome, sizeof m.rostoNome, "%s", nome);
     snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Recusar não avisa a pessoa. O pedido também fica em Amigos."));
-    m.nBotoes = 2;
+    m.nBotoes = 3;
+    m.focoInicial = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Aceitar"));
-    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Recusar"));
-    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+    snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Agora não"));
+    if (layout_tv_ativo()) {   // I06 (FNpd5): a saida segura primeiro; recusar fica em Amigos
+      char gostos[128] = "", gs[3][32] = {{0}};
+      for (g = 0; g < k; g++) {   // no meio da frase, minuscula (menos em alemao)
+        char *r = gs[g];
+        snprintf(r, sizeof gs[g], "%s", m.chips[g]);
+        if (ajustes_idioma() != IDIOMA_DE && r[0] >= 'A' && r[0] <= 'Z' && !(r[1] >= 'A' && r[1] <= 'Z'))
+          r[0] = (char)(r[0] - 'A' + 'a');
+      }
+      if (k == 1) snprintf(gostos, sizeof gostos, "%s", gs[0]);
+      else if (k == 2) snprintf(gostos, sizeof gostos, i18n("%s e %s"), gs[0], gs[1]);
+      else if (k == 3) snprintf(gostos, sizeof gostos, i18n("%s, %s e %s"), gs[0], gs[1], gs[2]);
+      snprintf(m.titulo, sizeof m.titulo, i18n("%s quer ser seu amigo"), nome);
+      if (gostos[0]) snprintf(m.linha, sizeof m.linha, i18n("Gosta de %s"), gostos);
+      if (gostos[0]) m.texto[0] = 0;   // sem os gostos, fica a bio
+      snprintf(m.cabIcone, sizeof m.cabIcone, "aj_user-plus");
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_clock");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_check");
+      m.nBotoes = 2;
+      m.focoInicial = 0;
+      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
+      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Aceitar"));
+      pedidoSeguro = 1;
+    } else pedidoSeguro = 0;
     e.chave = chave; e.tipo = ILHA_ACENTO; e.texto = txt; e.ms = PEDIDO_ILHA_MS;
     e.rosto = primeiro.avatar; e.rostoNome = nome;
     e.modal = &m;
@@ -273,14 +374,34 @@ static void trakt(void) {
     snprintf(m.texto, sizeof m.texto, "%s",
              i18n("Enquanto isso, o que você assistir não vai para o Trakt. Leva um minuto: um código na TV, o celular confirma."));
     snprintf(m.icone, sizeof m.icone, "aj_link-2-off");
+    m.cabecalho = 1;
     m.tipo = ILHA_ERRO; m.nBotoes = 2;
+    m.focoInicial = 1;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Reconectar"));
-    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_rotate-cw");
-    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Depois"));
+    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
+    if (layout_tv_ativo()) {   // nada se perde ao reconectar: a acao que resolve vem primeiro
+      snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Trakt desconectado"));
+      snprintf(m.cabIcone, sizeof m.cabIcone, "aj_link-2-off");
+      snprintf(m.icone, sizeof m.icone, "aj_smartphone");
+      snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Reconectar o Trakt"));
+      snprintf(m.linha, sizeof m.linha, "%s", i18n("O que você assiste não está indo para lá"));
+      snprintf(m.estado, sizeof m.estado, "%s", i18n("Leva um minuto, com o celular"));
+      m.texto[0] = 0;
+      m.focoInicial = 0;
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_refresh-cw");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_clock");
+    }
     e.chave = "trakt"; e.tipo = ILHA_ERRO; e.icone = "aj_link-2-off";
     e.texto = i18n("O Trakt desconectou"); e.ms = 9000u; e.modal = &m;
     ilha_avisar_ex(&e);
-  } else if (st == TRA_LIGADO) traktAvisado = 0;
+  } else if (st == TRA_LIGADO && traktAvisado &&
+             (!layout_tv_ativo() || (trakt_ativo() && !trakt_sessao_e_morta() && !trakt_recusada()))) {
+    traktAvisado = 0;
+    if (layout_tv_ativo()) {
+      ilha_retirar("trakt");
+      ilha_avisar("trakt-reconectado", ILHA_OK, "aj_link-2", i18n("Trakt reconectado"), 4000u, 0);
+    }
+  }
 }
 
 static void debridSemPlano(void) {
@@ -348,6 +469,9 @@ void ilhasinais_perfil_trocado(void) {
   amizadesDesde = ultSonda = syncRodandoDesde = 0;
   syncAntes = SYNC_PARADO; syncFalhaDita = traktAvisado = debridDitos = 0;
   addonForaVisto = 0;
+  farolilha_sessao_nova();        // o teto por titulo e da sessao do perfil
+  farolPediu = -1; farolConsAte = 0; farolConsFrase[0] = 0;
+  ilha_retirar(FAROL_CHAVE);
   const ContaPerfil *p = perfis_item_ativo();
   char txt[160], f[96];
   IlhaAvisoEx e;
@@ -360,7 +484,14 @@ void ilhasinais_perfil_trocado(void) {
 }
 
 // --- rede e addons -----------------------------------------------------------------
+extern int roteiro_sem_rede(void) __attribute__((weak));
 static void rede(void) {
+#ifdef NV_SHOT_HOOKS
+  if (getenv("NUVIO_UI_PREVIEW")) return;
+#endif
+  /* Roteiro "semrede" (prova numa copia de dados): a queda e de proposito;
+     o aviso cobriria a ilha que se quer fotografar. */
+  if (roteiro_sem_rede && roteiro_sem_rede()) return;
   static unsigned visto;
   unsigned s = rede_saude_seq();
   if (s == visto) return;
@@ -386,14 +517,121 @@ static void addonFora(void) {
   ilha_avisar(chave, ILHA_ERRO, "aj_puzzle", txt, 6000u, 0);
 }
 
+// AVISO PROATIVO: ja fora do player, com 2 falhas seguidas ou 2 paradas em 5
+// min, uma vez por titulo por sessao (farolilha.h). P1, 8 s, a tecla AZUL/CH+
+// abre o Farol ja no veredito; Voltar dispensa o codigo por 24 h.
+static void farolProativo(void) {
+  static CatItem ult;
+  FarolFatos ff;
+  FarolVeredito v;
+  FarolIlhaFatos f;
+  IlhaAvisoEx a;
+  int t = 0, e = 0;
+  if (!farolilha_ativo() || player_aberto() || resolver_aberto() || ilha_tem(FAROL_CHAVE)) return;
+  farol_fatos_ler(&ff);
+  if (ff.falhasSeguidas < FAROLILHA_FALHAS_MIN && ff.paradas5min < FAROLILHA_PARADAS_MIN) return;
+  memset(&f, 0, sizeof f);
+  f.falhasSeguidas = ff.falhasSeguidas;
+  f.paradas5min = ff.paradas5min;
+  f.playerAberto = player_aberto();
+  // video andando = retido (saida no meio) OU o mini-player (PiP) tocando —
+  // como farolsonda, musicaui e o pre-carregar de fonte ja fazem em app.c.
+  f.videoAndando = player_retido() || player_mini_ativo();
+  f.titulo = player_ultimo_titulo(&ult, &t, &e) ? ult.imdb : "";
+  ff.sintoma = farolilha_sintoma(&f);
+  farolregra_julgar(ff.sintoma, &ff, &v);
+  f.codigo = v.regra ? (int)v.regra->codigo : FAROL_C_NADA_ACHADO;
+  if (!farolilha_proativo(&f)) return;
+  farolSintomaVez = ff.sintoma;
+  memset(&a, 0, sizeof a);
+  a.chave = FAROL_CHAVE; a.tipo = ILHA_ERRO; a.prior = ILHA_P1;
+  a.icone = "aj_sparkles"; a.texto = i18n(FT_PILULA_FALHA); a.dica = i18n(FT_ABRE_O_FAROL);
+  a.ms = FAROLILHA_AVISO_MS; a.tecla = 1; a.acao = 1;
+  a.ponto = 1; a.dispensavel = 1;
+  ilha_avisar_ex(&a);
+  printf("[farol] ilha: aviso proativo (%s, falhas %d, paradas %d)\n",
+         farolregra_codigo_nome(f.codigo), f.falhasSeguidas, f.paradas5min);
+}
+
+// CONSERTO CALADO: o app aplicou a troca sozinho (FE_FAROL_CONSERTOU sem um
+// FE_FAROL_ACAO da pessoa logo antes). Pilula de 4 s, sem tecla: fora do player
+// na ilha, dentro dele na pilula do player (plrilha), pedida a cada quadro.
+static void farolConserto(Uint32 agora) {
+  uint64_t seq = farolanel_seq();
+  // O que ja estava no anel nao vira pilula; o anel zerado recomeca a conta.
+  if (!farolConsVisto || seq < farolConsSeq) { farolConsVisto = 1; farolConsSeq = seq; }
+  if (seq > farolConsSeq) {
+    static FarolEvento ev[FAROL_ANEL_N];
+    uint64_t seqFim = 0, seqIni;
+    int n = farolanel_ler_seq(ev, FAROL_ANEL_N, 0, &seqFim), i, j;
+    seqIni = seqFim - (uint64_t)n;
+    for (i = 0; i < n; i++) {
+      const char *frase;
+      int sozinho = !resolver_aberto();
+      if (seqIni + (uint64_t)i < farolConsSeq || ev[i].ev != FE_FAROL_CONSERTOU) continue;
+      for (j = i - 1; j >= 0 && sozinho; j--)
+        if (ev[j].ev == FE_FAROL_ACAO && ev[j].a == ev[i].a &&
+            ev[i].t_ms - ev[j].t_ms <= FAROL_ACAO_PESSOA_MS) sozinho = 0;
+      frase = farolilha_conserto(ev[i].a, sozinho);
+      if (!frase) continue;
+      if (player_aberto()) {
+        snprintf(farolConsFrase, sizeof farolConsFrase, "%s", i18n(frase));
+        // 0 e "desligado": no wrap de 32 bits (agora + 4 s = 0, ~49,7 dias de
+        // uptime) a pilula do conserto apagaria na hora. Sobe para 1.
+        farolConsAte = (agora ? agora : 1) + FAROLILHA_CONSERTO_MS;
+        if (!farolConsAte) farolConsAte = 1;
+      } else {
+        ilha_avisar(FAROL_CONS_CHAVE, ILHA_OK, "aj_sparkles", i18n(frase), FAROLILHA_CONSERTO_MS, 0);
+      }
+    }
+    farolConsSeq = seqFim;
+  }
+  if (!farolilha_ativo()) { farolConsAte = 0; farolConsFrase[0] = 0; }
+  if (farolConsAte && (!player_aberto() || (Sint32)(agora - farolConsAte) >= 0)) farolConsAte = 0;
+  if (farolConsAte) {
+    PlrIlhaPedido p;
+    memset(&p, 0, sizeof p);
+    p.icone = "aj_sparkles"; p.corIcone = PLR_TOM_FEITO; p.texto = farolConsFrase;
+    p.semFim = 1; p.aberta = 1; p.video = 1;
+    plrilha_pedir(&p);
+  }
+}
+
+// "Testando…" so depois de 300 ms (farolilha_atividade). Com o Farol aberto a
+// propria tela mostra o teste; a ilha fala quando a pessoa sai dele no meio.
+static void farolAtividade(void) {
+  int ocupado = !farolsonda_estado(NULL);
+  if (farolilha_atividade(ocupado) && !player_aberto() && !resolver_aberto())
+    ilha_atividade_ex(i18n(FT_SONDANDO), -1.0f, "");
+}
+
+static void farolDispensa(void) {
+  char chave[96];
+  if (!ilha_aviso_dispensado(chave, sizeof chave) || strcmp(chave, FAROL_CHAVE)) return;
+  farolilha_dispensar(farolilha_codigo_vez());
+  farolGravar();
+  printf("[farol] ilha: aviso dispensado (%s) por 24 h\n", farolregra_codigo_nome(farolilha_codigo_vez()));
+}
+
 void ilhasinais_passo(Uint32 agora) {
+  if (ajustes_farol_avisos) farolilha_definir_ativo(ajustes_farol_avisos());
+  if (!farolilha_ativo()) {
+    if (ilha_tem(FAROL_CHAVE)) ilha_retirar(FAROL_CHAVE);
+    if (ilha_tem(FAROL_CONS_CHAVE)) ilha_retirar(FAROL_CONS_CHAVE);
+  }
   acoes();
+  farolDispensa();
+  farolConserto(agora);
+  farolAtividade();
   responderPedido();
   ilhasalvar_passo(agora);
+  lstesc_passo();
 #ifdef NV_ANDROID
   extplayer_passo(agora);
 #endif
   enquete_passo(agora);
+  juntos_passo(agora);
+  juntosui_atualizar(agora);
   rede();
   addonFora();
   sincronia(agora);   // a atividade e renovada por quadro
@@ -402,4 +640,5 @@ void ilhasinais_passo(Uint32 agora) {
   if (recomenda_ativo()) { pedidosDeAmizade(); amizadesNovas(agora); }
   trakt();
   debridSemPlano();
+  farolProativo();
 }

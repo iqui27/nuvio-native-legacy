@@ -3,21 +3,27 @@
 // token nem client_id de verdade. Pendente, 429, 5xx, corpo vazio e HTML NAO
 // encerram; so negado/expirado ou o prazo do expires_in.
 #include "simklauth.h"
+// O relógio sintético precisa esperar a publicação atômica do fio anterior.
+#include "../src/simklauth.c"
+#include "prov_auth_stub.h"
 #include "sync.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-char *dados_ler(const char *n) { (void)n; return NULL; }
-int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return 1; }
-int dados_apagar(const char *n) { (void)n; return 0; }
+static const char *noDisco;
+char *dados_ler(const char *n) { return noDisco && !strcmp(n, "simkl-p1.txt") ? strdup(noDisco) : NULL; }
+static int semDisco, apagouConta;
+int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return !semDisco; }
+int dados_apagar(const char *n) { apagouConta += !strcmp(n, "simkl-p1.txt"); return 0; }
 const char *nuvem_simkl_cliente(void) { return "cliente-teste"; }
 const char *nuvem_simkl_app(void)     { return "nuvio"; }
 void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s", v); }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_sessao_travar(uint64_t g) { return g == 1; }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
 void perfis_sessao_destravar(void) {}
 const char *sessao_usuario(void) { return ""; }
 int sessao_identidade_local_copiar(char *u, size_t nu, char *jwt, size_t nj) {
@@ -54,8 +60,21 @@ char *rede_baixar_st(const char *url, int seg, const char *const *cab, int *st) 
 #include <unistd.h>
 // avanca o relogio em 1 s por volta ate `ate_ms`, deixando o fio terminar
 static void anda(unsigned ate_ms) {
-  while (teste_agora < ate_ms) { teste_agora += 1000; simklauth_passo(teste_agora); usleep(1500); }
+  for (;;) {
+    // Dormir um tempo fixo deixava o relógio avançar enquanto o poll ainda
+    // lia teste_agora. Uma máquina ocupada simulava intervalos menores.
+    for (int i = 0; fioVivo && !fioPronto; i++) {
+      assert(i < 5000);
+      usleep(1000);
+    }
+    if (teste_agora >= ate_ms) break;
+    teste_agora += 1000;
+    simklauth_passo(teste_agora);
+  }
 }
+
+// Optional in simklauth.c, but macOS does not link a weak symbol nobody defines.
+void simklprox_esquecer(void) {}
 
 int main(void) {
   char t[64];
@@ -102,6 +121,28 @@ int main(void) {
   simklauth_cancelar(); simklauth_comecar();
   anda(teste_agora + 30000);
   assert(simklauth_estado() == SMK_ERRO);
+
+  // --- trocar de conta: cancelar mantem a antiga; a nova so entra autorizada
+  nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-A\"}";
+  simklauth_cancelar(); simklauth_comecar();
+  anda(teste_agora + 30000);
+  assert(simklauth_estado() == SMK_LIGADO && !strcmp(simklauth_token(), "CONTA-A") && !simklauth_conta_trocada());
+  simklauth_comecar(); anda(teste_agora + 12000);
+  assert(simklauth_estado() == SMK_AGUARDANDO);
+  simklauth_cancelar();
+  assert(simklauth_estado() == SMK_LIGADO && !strcmp(simklauth_token(), "CONTA-A") && !simklauth_conta_trocada());
+  nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-B\"}";
+  simklauth_comecar(); anda(teste_agora + 30000);
+  assert(!strcmp(simklauth_token(), "CONTA-B") && simklauth_conta_trocada() && !simklauth_conta_trocada());
+  assert(!apagouConta);
+  // disco cheio: a conta antiga nao pode voltar no proximo arranque
+  semDisco = 1; noDisco = "CONTA-B\tx\n"; nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-C\"}";
+  simklauth_comecar(); anda(teste_agora + 30000);
+  assert(!strcmp(simklauth_token(), "CONTA-C") && apagouConta == 1);
+  // a falha veio depois da troca do arquivo: a conta nova, ja gravada, fica
+  noDisco = "CONTA-D\tx\n"; nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-D\"}";
+  simklauth_comecar(); anda(teste_agora + 30000);
+  assert(!strcmp(simklauth_token(), "CONTA-D") && apagouConta == 1);
   printf("simklauth_poll: tudo ok\n");
   return 0;
 }

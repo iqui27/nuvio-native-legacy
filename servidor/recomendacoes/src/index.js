@@ -9,22 +9,41 @@
 // O QUE ELE NAO GUARDA, de proposito: token (so o SHA-256, e por 10 min),
 // e-mail, IP. A identidade e um identificador estavel e um nome de exibicao.
 
+import { rotaPessoaApagar } from "./apagar.js";
 import { rotaXtream } from "./xtream.js";
+import { rotaPerfisContatos } from "./perfis-contatos.js";
+import { routeAioPair } from "./aiopair.js";
+export { AioPair } from "./aiopair.js";
 import { codigoRegistro } from "./codigo.js";
 import { rotaTrailerImdb, rotaTrailerYoutube } from "./trailer.js";
 import { rotaNoticia, rotaNoticiaImg } from "./noticia.js";
 import { rotaLiveTvCategorias } from "./livetvcat.js";
-import { rotaMusica, rotaPaginaMusica } from "./musica.js";
+import { rotaLoglinkPost, rotaLoglinkGet } from "./loglink.js";
+import { igualTempoConstante } from "./admin-auth.js";
+import { rotaMusica, rotaMusicaAuth, rotaPaginaMusica } from "./musica.js";
+export { MusicaPair } from "./musica.js";
 import { rotaAmigos, limpezaAmigos, despublicar, garantirPerfil, avatarPublico, limitar, seloDe, mesmaConta } from "./amigos.js";
 import { rotaEuNome, rotaAlcance, rotaEvento, rotaFeed, rotaAmigo, limpezaSocial,
          limparNome, avatarPerfilOk, resolverNome, rotaRecResposta } from "./social.js";
 import { rotaEnquete } from "./enquete.js";
-import { rotaSala, limpezaSala } from "./sala.js";
-import { rotaDiario, DIARIO_CORPO_MAX, DIARIO_CORPO_MAX_LB } from "./diario.js";
 import { rotaCaca } from "./conquista.js";
+import { rotaResenha } from "./resenha.js";
+import { rotaSala, limpezaSala } from "./sala.js";
+import { rotaGrupo, rotaGrupoPublica, limpezaGrupo } from "./grupo.js";
+import { rotaDiario, DIARIO_CORPO_MAX, DIARIO_CORPO_MAX_LB } from "./diario.js";
 import { rotaTrava, travaRev } from "./trava.js";
+import { rotaParear, limpezaParear } from "./parear.js";
 import { resolverCanonica, canonizarEntrada, identidadesDe, rotaIdentidades, idSimkl,
          perfilExiste, RECURSO } from "./identidade.js";
+import { rotaFarolRegistro, rotaFarolConhecido, rotaFarolPagina, limparFarol, FAROL_CORPO_MAX } from "./farol.js";
+import { rotaFarolBusca, FAROL_BUSCA_CORPO_MAX } from "./farol-busca.js";
+import { rotaFarolAssistente, FAROL_ASSISTENTE_CORPO_MAX } from "./farol-assistente.js";
+import { rotaIaFontes, rotaIaLegenda, rotaIaTraduzir, IA_FONTES_CORPO_MAX, IA_LEGENDA_CORPO_MAX, IA_TRADUZIR_CORPO_MAX } from "./ia-operacoes.js";
+import { rotaFarolCompor, rotaFarolEscolha, FAROL_COMPOR_CORPO_MAX, FAROL_ESCOLHA_CORPO_MAX } from "./farolgosto.js";
+import { rotaVaiTocar, limparVaiTocar, VAITOCAR_CORPO_MAX } from "./vtreg.js";
+import { rotaCompanionConta, rotaCompanionPublica, rotaCompanionTv, limpezaCompanion } from "./companion.js";
+import { rotaAdminApi } from "./admin-api.js";
+import { limparTelemetriaAntiga } from "./ia-telemetria.js";
 
 const DIA = 86400;
 const RETENCAO = 90 * DIA;
@@ -78,6 +97,32 @@ function limparTexto(s) {
     .slice(0, TEXTO_MAX);
 }
 const limpar = (s, n) => String(s == null ? "" : s).slice(0, n);
+
+// Le ate `max` bytes CRUS do corpo sem materializar o resto: o Content-Length
+// honesto recusa sem ler; o fluxo limitado cobre chunked e header mentiroso.
+// Devolve o texto ("" sem corpo) ou null quando passa do teto.
+async function corpoLimitado(req, max) {
+  const cl = Number(req.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > max) return null;
+  if (!req.body) return "";
+  const leitor = req.body.getReader();
+  const partes = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      try { await leitor.cancel(); } catch {}
+      return null;
+    }
+    partes.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let o = 0;
+  for (const p of partes) { buf.set(p, o); o += p.length; }
+  return new TextDecoder().decode(buf);
+}
 
 // --- Identidade --------------------------------------------------------------
 //
@@ -287,12 +332,18 @@ async function contaNuvio(token, claims, env, t) {
   return { id: `nuvio:${claims.sub}`, nome: limpar(claims.user_metadata?.name || claims.user_metadata?.full_name || conta?.nome || "", 64), avatar: "" };
 }
 
-async function quemE(req, env) {
+async function quemE(req, env, exigeContaNuvio = false) {
   const aut = req.headers.get("authorization") || "";
   const token = aut.startsWith("Bearer ") ? aut.slice(7).trim() : "";
   const via = (req.headers.get("x-nuvio-auth") || "").toLowerCase();
   if (!token || (via !== "trakt" && via !== "nuvio")) return null;
 
+  // Uma sessao anonima so inicia o QR. A leitura aqui so pode recusar:
+  // aceitar continua exigindo a verificacao normal do token abaixo.
+  if (exigeContaNuvio) {
+    if (via !== "nuvio") return null;
+    try { if (jwtJson(token.split(".")[1]).is_anonymous === true) return null; } catch {}
+  }
   const hash = await sha256(`${via}:${token}`);
   const t = agora();
   const cache = await env.DB.prepare("SELECT id, nome FROM sessao WHERE hash = ? AND expira > ?")
@@ -458,7 +509,7 @@ async function rotaContatosLer(env, quem) {
       ...(seloDe(env, x.id) ? { selo: seloDe(env, x.id) } : {}),
       avatar: x.avatar || "",
       origem: x.id.startsWith("trakt:") ? "trakt" : "nuvio",
-      // desde quando e contato e por onde (codigo|trakt|sugestao|pedido|"")
+      // desde quando e contato e por onde (codigo|trakt|sugestao|pedido|perfil|"")
       desde: x.desde || 0, via: x.via || "",
       ids: x.ids ? String(x.ids).split(" ").filter(Boolean) : [],
     })),
@@ -808,10 +859,13 @@ const REGISTRO_MAX = 256 * 1024;
 const REGISTRO_CORPO_MAX = 2 * 1024 * 1024;   // corpo cru acima disto: 413
 const REGISTRO_DEDUP_JANELA = 24 * 3600;
 // codigoRegistro (o codigo de seis caracteres do recibo): ver src/codigo.js.
-// RETENCAO (#203): o D1 chegou a 6 GB de 10 GB com logs de 150 KB. Logs comuns
-// ficam 4 dias; so o registro de arranque (pessoa 'arranque:%', o vigia do APK
-// sem conta, poucos e pequenos) fica 30.
-const REGISTRO_RETENCAO = 4 * 24 * 3600;
+// RETENCAO (#203): o D1 chegou a 6 GB de 10 GB com logs de 150 KB. O envio
+// AUTOMATICO ("(auto)"/"(anterior)", que e o que enche) fica 4 dias; o manual
+// — a pessoa apertou "Enviar", poucos por dia — fica 30, que e o prazo que a
+// TV promete na tela de enviados (RES_GUARDA_S), alinhado pelo Farol. O
+// registro de arranque ('arranque:%', vigia do APK sem conta) tambem fica 30.
+const REGISTRO_RETENCAO = 4 * 24 * 3600;          // envio automatico
+const REGISTRO_RETENCAO_MANUAL = 30 * 24 * 3600;  // "Enviar registro" na TV
 const REGISTRO_RETENCAO_ARRANQUE = 30 * 24 * 3600;
 const REGISTRO_LOTE = 200;
 const REGISTRO_LOTES_MAX = 40;
@@ -844,8 +898,14 @@ async function rotaRegistro(env, quem, corpo) {
   let res = null;
   // IGUAL AO QUE JA ESTA NO D1 = NADA A GRAVAR (#203): devolve o recibo da linha
   // existente. Comparacao exata do texto (mais forte que um hash e sem coluna nova).
+  // O dedupe vale so DENTRO da mesma classe de origem — a mesma divisao que a
+  // limpeza usa para o prazo. Sem isto um "(manual)" identico a um "(auto)"
+  // devolvia o recibo do auto e herdava os 4 dias no lugar dos 30 prometidos.
   const igual = await env.DB.prepare(
-    "SELECT id FROM registro WHERE criado > ? AND pessoa = ? AND length(texto) = ? AND texto = ? LIMIT 1"
+    "SELECT id FROM registro WHERE criado > ? AND pessoa = ? AND length(texto) = ? AND texto = ? " +
+    (automatico ? "AND (quando LIKE '%(auto)' OR quando LIKE '%(anterior)') "
+                : "AND quando NOT LIKE '%(auto)' AND quando NOT LIKE '%(anterior)' ") +
+    "LIMIT 1"
   ).bind(t - REGISTRO_DEDUP_JANELA, quem.id, texto.length, texto).first();
   if (igual?.id) res = { meta: { last_row_id: igual.id } };
   if (!res && /\(auto\)$/.test(quando)) {
@@ -908,8 +968,12 @@ async function rotaApagar(env, quem, corpo) {
 
 export async function limparRegistro(env, t) {
   const passos = [
-    ["DELETE FROM registro WHERE id IN (SELECT id FROM registro WHERE criado < ? AND pessoa NOT LIKE 'arranque:%' LIMIT ?)",
+    ["DELETE FROM registro WHERE id IN (SELECT id FROM registro WHERE criado < ? AND pessoa NOT LIKE 'arranque:%' " +
+     "AND (quando LIKE '%(auto)' OR quando LIKE '%(anterior)') LIMIT ?)",
       t - REGISTRO_RETENCAO],
+    ["DELETE FROM registro WHERE id IN (SELECT id FROM registro WHERE criado < ? AND pessoa NOT LIKE 'arranque:%' " +
+     "AND quando NOT LIKE '%(auto)' AND quando NOT LIKE '%(anterior)' LIMIT ?)",
+      t - REGISTRO_RETENCAO_MANUAL],
     ["DELETE FROM registro WHERE id IN (SELECT id FROM registro WHERE criado < ? AND pessoa LIKE 'arranque:%' LIMIT ?)",
       t - REGISTRO_RETENCAO_ARRANQUE],
   ];
@@ -924,11 +988,18 @@ export async function limparRegistro(env, t) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const rota = url.pathname;
 
+    // Painel administrativo de IA: auth propria fail-closed, headers de seguranca
+    // estritos e sem CORS aberto (nunca passa por quemE() nem recebe CORS *).
+    if (rota === "/admin/api" || rota.startsWith("/admin/api/")) {
+      return rotaAdminApi(req, env, url, { agora });
+    }
+
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (rota === "/aio/" || rota.startsWith("/v1/aiopair/")) return routeAioPair(req, env);
     if (rota === "/v1/saude") return json({ ok: 1, t: agora() });
 
     // TV VIDAA: o site (/tv/*) e o proxy dela (/v1/proxy) moram em OUTRO
@@ -959,7 +1030,7 @@ export default {
         (req.headers.get("x-nuvio-auth") || "").toLowerCase() === "diagnostico") {
       const aut = req.headers.get("authorization") || "";
       const token = aut.startsWith("Bearer ") ? aut.slice(7).trim() : "";
-      if (!env.DIAG_TOKEN || !token || token !== env.DIAG_TOKEN) return erro("nao autenticado", 401);
+      if (!env.DIAG_TOKEN || !token || !(await igualTempoConstante(token, env.DIAG_TOKEN))) return erro("nao autenticado", 401);
       let corpo = {};
       const bruto = (await req.text()).trim();
       if (bruto.length > REGISTRO_CORPO_MAX) return erro("corpo grande", 413);
@@ -967,6 +1038,16 @@ export default {
       const tv = String(corpo?.tv || "?").replace(/[^\w.:-]/g, "").slice(0, 64);
       return rotaRegistro(env, { id: "diag:" + tv }, corpo);
     }
+
+    // LOGLINK (Matis94 adaptado): envio do gzip do registro ja mascarado,
+    // vira link de 72 h no KV LOGS. Credencial PROPRIA (LOGLINK_TOKEN, so de
+    // envio), nunca o DIAG_TOKEN acima; tetos e regras em src/loglink.js. So
+    // o OK/seta da pessoa na TV dispara. Sem binding/segredo: 503.
+    if (rota === "/v1/loglink" && req.method === "POST" &&
+        (req.headers.get("x-nuvio-auth") || "").toLowerCase() === "loglink")
+      return rotaLoglinkPost(req, env, erro, json, limitar);
+    if (rota.startsWith("/v1/loglink/") && (req.method === "GET" || req.method === "HEAD"))
+      return rotaLoglinkGet(req, env, erro, rota.slice("/v1/loglink/".length));
 
     // PROXY DO XTREAM PARA A SAMSUNG (#112): sem sessao, como /v1/noticias,
     // porque quem autentica e o painel do Xtream com a credencial que passa
@@ -977,6 +1058,11 @@ export default {
     if (rota === "/v1/xtream" && (req.method === "POST" || req.method === "GET"))
       return rotaXtream(req, url);
 
+    // VAI TOCAR NESTA TV (4.2): registro anonimo de compatibilidade. Sem sessao
+    // de proposito (nao pode ser ligado a conta); so contagem. Regras em vtreg.js.
+    if (rota === "/v1/vaitocar" && req.method === "POST")
+      return rotaVaiTocar(req, env, await corpoLimitado(req, VAITOCAR_CORPO_MAX));
+
     // SUGESTAO DE CATEGORIA DE CANAL AO VIVO (Jev): so nomes de canal, sem
     // sessao, como /v1/xtream. Cache em KV e limite por IP; o Jev usa
     // HTTP com o segredo TYPESAFE_KEY em livetvcat.js.
@@ -985,9 +1071,43 @@ export default {
 
     // MUSICAS DO TITULO: trilha oficial (MusicBrainz + iTunes), cache em KV, e a
     // pagina do celular aberta pelo QR. Sem sessao. Regras em musica.js.
+    if (rota.startsWith("/musica/v1/auth")) {
+      const auth = await rotaMusicaAuth(url, req, env, fetch, limitar, req.headers.get("cf-connecting-ip") || "0.0.0.0");
+      if (auth) return auth;
+    }
     if (rota.startsWith("/musica/v1/") && req.method === "GET")
       return rotaMusica(url, env, fetch, limitar, req.headers.get("cf-connecting-ip") || "0.0.0.0");
     if (rota === "/m/" && req.method === "GET") return rotaPaginaMusica();
+    if (rota.startsWith("/v1/farol/r/"))
+      return rotaFarolPagina(req, env, rota.slice("/v1/farol/r/".length), agora);
+
+    // CODIGO DE 6 DIGITOS DO LOGIN DA TV (2.1): sem sessao, porque a TV ainda
+    // nao tem conta. Regras, freios e a pagina /c em parear.js.
+    if (rota === "/c" || rota === "/c/" || rota.startsWith("/v1/parear")) {
+      const r = await rotaParear(rota, req, env, url, { json, erro, agora, corpoLimitado }, limitar);
+      if (r) return r;
+    }
+
+    // Nuvio Companion (Onda 3 + Onda 5): rotas publicas/do celular antes do Bearer da TV.
+    if (rota.startsWith("/v1/companion/")) {
+      if (rota === "/v1/companion/celular/letterboxd/importar" && req.method === "POST") {
+        const cl = Number(req.headers.get("content-length"));
+        if (Number.isFinite(cl) && cl > DIARIO_CORPO_MAX_LB) return erro("corpo grande", 413);
+      }
+      const r = await rotaCompanionPublica(
+        rota,
+        req,
+        env,
+        { json, erro, agora, corpoLimitado, maxLb: DIARIO_CORPO_MAX_LB },
+        limitar
+      );
+      if (r) return r;
+    }
+
+    // Escolher em Grupo (Onda 5): rota publica para celular / QR antes do Bearer da TV.
+    if (rota === "/v1/grupo/celular/entrar") {
+      return rotaGrupoPublica(rota, req, env, { json, erro, agora, corpoLimitado }, limitar);
+    }
 
     // TRAILER NA SAMSUNG (#136): a pergunta ao IMDb (que exige Referer) e a
     // pagina que embute o YouTube com origem valida. Regras em trailer.js.
@@ -1042,6 +1162,12 @@ export default {
         "content-type": "application/rss+xml; charset=utf-8", "cache-control": "public, max-age=3600", ...CORS } });
     }
 
+    // Antes de resolverCanonica/registrar: a conta nao e uma pessoa do
+    // social. Um Trakt vinculado tambem nao pode atuar como login Nuvio.
+    if (rota.startsWith("/v1/companion/conta/")) {
+      const conta = await quemE(req, env, true);
+      return rotaCompanionConta(rota, req, env, conta, { json, erro, agora, corpoLimitado }, limitar);
+    }
     const quemToken = await quemE(req, env);
     if (!quemToken) return erro("nao autenticado", 401);
     // IDENTIDADE CANONICA (migracao 008): um Trakt ligado a um perfil Nuvio fala
@@ -1052,14 +1178,40 @@ export default {
     // e o cliente em C nao vai montar um "{}" so para agradar o parser.
     let corpo = {};
     if (req.method === "POST") {
-      const cru = (await req.text()).trim();
-      if (rota === "/v1/registro" && cru.length > REGISTRO_CORPO_MAX) return erro("corpo grande", 413);
-      // Diario: corpo limitado (64 KB; 128 KB so na importacao do Letterboxd).
-      if (rota.startsWith("/v1/diario") &&
-          cru.length > (rota === "/v1/diario/letterboxd" ? DIARIO_CORPO_MAX_LB : DIARIO_CORPO_MAX))
-        return erro("corpo grande", 413);
-      if (cru) {
-        try { corpo = JSON.parse(cru); } catch { return erro("json invalido", 400); }
+      if (rota === "/v1/farol/registro" || rota === "/v1/farol/busca" ||
+          rota === "/v1/farol/assistente" || rota === "/v1/farol/compor" ||
+          rota === "/v1/ia/fontes" || rota === "/v1/ia/legenda" ||
+          rota === "/v1/ia/traduzir" ||
+          rota === "/v1/farol/escolha") {
+        // Farol: o teto de bytes CRUS vale ANTES de materializar o corpo —
+        // Content-Length honesto recusa na hora e a leitura limitada cobre
+        // chunked e header mentiroso (secao 2.7 / 5.4).
+        const max = rota === "/v1/farol/busca" ? FAROL_BUSCA_CORPO_MAX
+          : rota === "/v1/ia/fontes" ? IA_FONTES_CORPO_MAX
+          : rota === "/v1/ia/legenda" ? IA_LEGENDA_CORPO_MAX
+          : rota === "/v1/ia/traduzir" ? IA_TRADUZIR_CORPO_MAX
+          : rota === "/v1/farol/assistente" ? FAROL_ASSISTENTE_CORPO_MAX
+          : rota === "/v1/farol/compor" ? FAROL_COMPOR_CORPO_MAX
+          : rota === "/v1/farol/escolha" ? FAROL_ESCOLHA_CORPO_MAX
+          : FAROL_CORPO_MAX;
+        const cru = await corpoLimitado(req, max);
+        if (cru == null) return erro("corpo grande", 413);
+        if (cru) {
+          try { corpo = JSON.parse(cru); } catch { return erro("json invalido", 400); }
+        }
+      } else {
+        const cru = (await req.text()).trim();
+        if (rota === "/v1/registro" && cru.length > REGISTRO_CORPO_MAX) return erro("corpo grande", 413);
+        // Diario: corpo limitado (64 KB; 128 KB so na importacao do Letterboxd).
+        if (rota.startsWith("/v1/diario") &&
+            cru.length > (rota === "/v1/diario/letterboxd" ? DIARIO_CORPO_MAX_LB : DIARIO_CORPO_MAX))
+          return erro("corpo grande", 413);
+        if (rota.startsWith("/v1/companion/") && cru.length > 8192) return erro("corpo grande", 413);
+        if (rota.startsWith("/v1/grupo") && cru.length > 65536) return erro("corpo grande", 413);
+        if (rota === "/v1/resenha" && cru.length > 8192) return erro("corpo grande", 413);
+        if (cru) {
+          try { corpo = JSON.parse(cru); } catch { return erro("json invalido", 400); }
+        }
       }
     }
 
@@ -1077,8 +1229,45 @@ export default {
                     identidades: await identidadesDe(env, eu.id) });
     }
 
+    const h = { json, erro, agora, limparTexto, limpar, ctx };
+    // FAROL NAO CADASTRA PESSOA (DECISOES.md item 4): a conta ja foi verificada
+    // por quemE/resolverCanonica e basta. Antes da correcao esta rota passava
+    // por `registrar` e um pacote recusado (422) JA tinha gravado id cru e nome
+    // de conta em `pessoa`. A cota tambem e por conta, sem sufixo de perfil.
+    if (rota === "/v1/farol/registro")
+      return req.method === "POST" ? rotaFarolRegistro(env, quemBruto, corpo, h, limitar, codigoRegistro)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/farol/conhecido")
+      return req.method === "GET" ? rotaFarolConhecido(env, url, h)
+                                  : erro("metodo nao suportado", 405);
+    if (rota === "/v1/farol/busca")
+      return req.method === "POST" ? rotaFarolBusca(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/farol/assistente")
+      return req.method === "POST" ? rotaFarolAssistente(env, quemBruto, corpo, { ...h, pecas: url.searchParams.get("pecas") === "1" }, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/farol/compor")
+      return req.method === "POST" ? rotaFarolCompor(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/farol/escolha")
+      return req.method === "POST" ? rotaFarolEscolha(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/ia/fontes")
+      return req.method === "POST" ? rotaIaFontes(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/ia/legenda")
+      return req.method === "POST" ? rotaIaLegenda(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/ia/traduzir")
+      return req.method === "POST" ? rotaIaTraduzir(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+
+    // Antes de `registrar`, que recriaria a pessoa que esta saindo.
+    if (rota === "/v1/pessoa/apagar")
+      return req.method === "POST" ? rotaPessoaApagar(env, quemToken, h)
+                                   : erro("metodo nao suportado", 405);
+
     const quem = { ...(await registrar(env, quemBruto)), bruto: quemBruto.bruto || quemBruto.id };
-    const h = { json, erro, agora, limparTexto, limpar };
     // Ids antigos (de antes de uma fusao) que TVs guardaram viram o id vivo.
     await canonizarEntrada(env, corpo, url);
 
@@ -1095,6 +1284,8 @@ export default {
     if (rota === "/v1/feed" && req.method === "GET") return rotaFeed(env, quem, url, req, h, garantirPerfil);
     if (rota === "/v1/amigo" && req.method === "GET") return rotaAmigo(env, quem, url, h, garantirPerfil);
 
+    const perfisContatos = await rotaPerfisContatos(req, env, quem, quemToken, corpo, h, registrar, bloqueadoPar);
+    if (perfisContatos) return perfisContatos;
     if (rota === "/v1/contatos" && req.method === "GET")  return rotaContatosLer(env, quem);
     if (rota === "/v1/contatos" && req.method === "POST") return rotaContatosVincular(env, quem, corpo);
     if (rota === "/v1/contatos/trakt" && req.method === "POST") return rotaContatosTrakt(env, quem, corpo);
@@ -1118,6 +1309,9 @@ export default {
     // Watch Together: salas, convites e bilhetes (sala.js; exige migracao-010).
     const sala = await rotaSala(rota, req.method, env, quem, corpo, url, h, limitar);
     if (sala) return sala;
+    // Escolher em Grupo: rodadas e bilhetes (grupo.js; exige migracao-026).
+    const grupo = await rotaGrupo(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (grupo) return grupo;
     // Diario por perfil, cofre e Letterboxd (diario.js; exige migracao-011).
     const dia = await rotaDiario(rota, req.method, env, quem, corpo, url, h);
     if (dia) return dia;
@@ -1125,9 +1319,16 @@ export default {
     // segredo TMDB_KEY para /v1/filmografia).
     const caca = await rotaCaca(rota, req.method, env, quem, corpo, url, h);
     if (caca) return caca;
+    // Resenhas de amigos (resenha.js; exige migracao-025).
+    const resenha = await rotaResenha(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (resenha) return resenha;
     // Trava de serie (trava.js; exige migracao-012).
     const trv = await rotaTrava(rota, req.method, env, quem, corpo, h, req, { limitar, mesmaConta });
     if (trv) return trv;
+
+    // Nuvio Companion (Onda 3; exige migracao-024).
+    const comp = await rotaCompanionTv(rota, req.method, env, quem, corpo, url, h, limitar);
+    if (comp) return comp;
 
     // Perfil publico, busca, pedidos, bloqueio e atividade (amigos.js).
     const amigos = await rotaAmigos(rota, req.method, env, quem, corpo, h);
@@ -1145,12 +1346,32 @@ export default {
       ...limpezaSocial(env, t),
     ]);
     // `registro` em pedacos (#203): um DELETE unico de milhares de linhas de
-    // 150 KB segura o unico escritor do D1. 4 dias para o comum, 30 para
-    // 'arranque:%'; cada passo apaga ate 200 por id, com teto de passos.
+    // 150 KB segura o unico escritor do D1. 4 dias para o automatico, 30 para
+    // o manual e para 'arranque:%'; cada passo apaga ate 200 por id, com teto
+    // de passos.
     await limparRegistro(env, t);
+    // Farol: 30 dias (o prazo da tela de enviados). Separado de proposito: sem
+    // a migracao 018 aplicada a tabela nao existe e nada mais pode falhar junto.
+    // A excecao vai para o log: calar uma falha REAL de limpeza faria a
+    // garantia de 30 dias se perder sem rastro.
+    try { await limparFarol(env, t); }
+    catch (e) { console.log("limparFarol falhou: " + (e && e.message ? e.message : e)); }
+    // Vai tocar: 180 dias. Separado: sem a migracao 022 a tabela nao existe.
+    try { await limparVaiTocar(env, t); }
+    catch (e) { console.log("limparVaiTocar falhou: " + (e && e.message ? e.message : e)); }
     // Separado de proposito: sem a migracao 010 aplicada, a tabela `sala` nao
     // existe e o lote inteiro (90 dias de retencao) falharia junto.
     try { await env.DB.batch(limpezaSala(env, t)); } catch {}
+    try { await env.DB.batch(limpezaGrupo(env, t)); } catch {}
+    try { await env.DB.batch(limpezaParear(env, t)); } catch {}
+    try { await env.DB.batch(limpezaCompanion(env, t)); } catch {}
     try { await env.DB.prepare("DELETE FROM ident_hora WHERE hora < ?").bind(t - 30 * 86400).run(); } catch {}
+    // Traducoes de legenda: expiradas somem de verdade — o texto nao pode
+    // ficar retido alem do prazo que o cache promete. Separado de proposito:
+    // sem a migracao 027 a tabela nao existe e nada mais pode falhar junto.
+    try { await env.DB.prepare("DELETE FROM ia_traducao_cache WHERE expira < ?").bind(t).run(); } catch {}
+    // Telemetria administrativa de IA: retencao de 90 dias. Separado de proposito
+    // para nunca derrubar as demais limpezas caso a migracao 028 nao esteja aplicada.
+    try { await limparTelemetriaAntiga(env, t); } catch {}
   },
 };

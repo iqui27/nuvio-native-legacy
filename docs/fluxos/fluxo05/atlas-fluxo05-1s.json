@@ -1,0 +1,26 @@
+{
+  "atlas": {
+    "id": "fluxo05-1s",
+    "name": "Fluxo 05 · 1S Guia recovery/state transitions",
+    "file": "fluxo05.pen",
+    "screenLanguage": "pt-BR"
+  },
+  "parentAtlas": "JVCsq",
+  "contractId": "q6pa3s",
+  "specs": [
+    {"code":"J-24","state":"channel-actions-source-picker","pencilRef":"fluxo05.pen#J-24"},
+    {"code":"J-25","state":"channel-actions-favorite","pencilRef":"fluxo05.pen#J-25"},
+    {"code":"J-26","state":"channel-actions-protection","pencilRef":"fluxo05.pen#J-26"},
+    {"code":"J-27","state":"channel-actions-pin","pencilRef":"fluxo05.pen#J-27"},
+    {"code":"J-28","state":"source-file-choice","pencilRef":"fluxo05.pen#J-28"},
+    {"code":"J-29","state":"source-import-stopped","pencilRef":"fluxo05.pen#J-29"},
+    {"code":"J-30","state":"source-invalid-format","pencilRef":"fluxo05.pen#J-30"},
+    {"code":"J-31","state":"source-replace-or-remove","pencilRef":"fluxo05.pen#J-31"},
+    {"code":"J-32","state":"guide-saved-grid-recovery","pencilRef":"fluxo05.pen#J-32"},
+    {"code":"J-33","state":"guide-no-program","pencilRef":"fluxo05.pen#J-33"},
+    {"code":"J-34","state":"guide-channel-walkthrough-open","pencilRef":"fluxo05.pen#J-34"},
+    {"code":"J-35","state":"guide-channel-walkthrough-source","pencilRef":"fluxo05.pen#J-35"},
+    {"code":"J-36","state":"guide-channel-walkthrough-return","pencilRef":"fluxo05.pen#J-36"},
+    {"code":"J-37","state":"guide-settings-return","pencilRef":"fluxo05.pen#J-37"}
+  ]
+}

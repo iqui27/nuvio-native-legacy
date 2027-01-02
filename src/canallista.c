@@ -1,0 +1,1024 @@
+// Canais sobre o video. Ver canallista.h.
+#include "canallista.h"
+#include "ajustes.h"
+#include "anim.h"
+#include "avgesto.h"
+#include "dados.h"
+#include "esportes.h"
+#include "liveturbo.h"
+#include "mediaurl.h"
+#include "video.h"
+#include "xtream.h"
+#include "gfx.h"
+#include "guia.h"
+#include "guiav5ui.h"
+#include "horafmt.h"
+#include "idioma.h"
+#include "layout.h"
+#include "menu.h"
+#include "nv_tokens.h"
+#include "player.h"
+#include "plrilha.h"
+#include "plrui.h"
+#include "perfis.h"
+#include "ponteiro.h"
+#include "relogiocap.h"
+#include "tex_cache.h"
+#include "text.h"
+#define NV_ESCALA_TELA
+#include "escala.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { M_NADA, M_LISTA, M_RECENTES, M_OPCOES, M_ATALHOS, M_PIN, M_JOGO, M_JUNTOS };
+enum { PZ_NADA, PZ_ESPIAR, PZ_SAIR };
+#define CL_FECHA_MS   1800u   // CH+/-: a lista sai sozinha
+#define CL_VISTO_MS   10000u  // no ar por isto, entra nos recentes
+#define CL_ATRASO_S   10      // atras do ao vivo por isto, a imagem nao acompanha
+#define CL_REC_MAX    5
+// Quanto a tela virtual (escala.h) passa da real: o que encosta na direita e
+// embaixo anda isto. Zero em 100%.
+#define CL_DX         (NV_VTELA_W - NV_LAYOUT_REAL_W)
+#define CL_DY         (NV_VTELA_H - NV_LAYOUT_REAL_H)
+#define CL_NLIN       (10 + (int)floorf(CL_DY / CL_LIN))      // linhas inteiras na folha
+#define CL_LIN        78.0f
+#define CL_CRESCE     54.0f
+#define CL_Y0         123.0f
+#define CL_FUNDO      (1032.0f + CL_DY)
+
+static int modo, categorias, curta;        // `curta` = aberta pelo CH+/-
+static float vis;                          // 0..1, a superficie entrando ou saindo
+static int saiModo;                        // o que ainda se desenha enquanto apaga
+static int *lista, nLista, capLista;
+static int *cats, nCats, capCats, cat = -1; // indice em cats; -1 = Todos, -2 = Favoritos
+static unsigned revisao;
+static int foco, focoAnt; static float focoT;
+static float rolo, roloCat, catT;
+static int rep; static Uint32 ultTecla;
+static int prazo; static Uint32 prazoEm;
+static Uint32 imagens[3]; static int nImagens;
+static int pausaPedida, falhou = -1;       // provedor pediu pausa; canal que nao abriu
+static char espiado[80], espiadoBase[NV_ADDON_URL_MAX];                   // id que a lista pos no ar
+static CanalListaPedido pedido;
+static char basePedida[NV_ADDON_URL_MAX];
+static char origemId[80], origemNome[140], origemBase[NV_ADDON_URL_MAX];
+static AoVivoGesto okGesto;
+static int rec[CL_REC_MAX], nRec, focoRec, focoOpc, recUltimo;
+static char vistoId[80]; static Uint32 vistoDesde; static int vistoFeito;
+static int atalhosLido, atalhosVisto, atalhosPedido;
+static int setasLido, setasTrocam;
+#define CL_FAIXA_MS 2500u
+static Uint32 faixaDesde, faixaPronta; static float faixaA; static int faixaOn;
+// PIN do perfil (O-25). A conferencia pode ir a rede: corre num fio, e a
+// resposta de um pedido antigo e descartada pelo numero.
+#define PIN_CONFIRMAR 13
+static char pin[5]; static int pinFoco, pinHoras = 1, pinErro; static float pinA;
+static SDL_atomic_t pinResposta;   // pedido * 4 + (0 errado, 1 certo, 2 sem conexao)
+static int pinPedido, pinEspera;
+typedef struct { int pedido, perfil; char pin[5]; } PinTarefa;
+static const char *aviso, *avisoForte, *avisoIcone; static char avisoTxt[260]; static float avisoA;
+
+int canallista_aberta(void) { return modo != M_NADA; }
+
+static const char *idNoAr(void) { return guia_canal_grupo_id(player_id_canal()); }
+static void prazoEmMs(int p, Uint32 ms) { prazo = p; prazoEm = SDL_GetTicks() + ms; }
+static void avisar(const char *icone, const char *forte) { aviso = avisoTxt; avisoIcone = icone; avisoForte = forte; }
+static void modoIr(int m) {
+  if (m == M_NADA && modo) saiModo = modo;
+  if (m && !modo) { vis = 0.0f; saiModo = 0; }
+  modo = m;
+  memset(&okGesto, 0, sizeof okGesto);
+}
+void canallista_fechar(void) { prazo = PZ_NADA; aviso = NULL; rep = 0; modoIr(M_NADA); }
+
+// --- dados --------------------------------------------------------------------------
+static int cabem(int **v, int *cap, int n) {
+  int *p;
+  if (*cap >= n) return 1;
+  p = realloc(*v, (size_t)n * sizeof **v);
+  if (!p) return 0;
+  *v = p; *cap = n;
+  return 1;
+}
+static int catId(int i) { return i == 0 ? GUIA_LISTA_TODOS : i == 1 ? GUIA_LISTA_FAVORITOS : cats[i - 2]; }
+static int nCatsTela(void) { return nCats + 2; }
+static const char *catNome(int i) {
+  return i == 0 ? i18n("Todos") : i == 1 ? i18n("Favoritos") : guia_lista_categoria_nome(cats[i - 2]);
+}
+static const char *baseNoAr(void) { return guia_canal_origem_no_ar(player_id_canal()); }
+static int mesmoCanal(const char *id, const char *base, const char *alvo, const char *origem) {
+  return !strcmp(id, alvo) && (!origem || !*origem || (base && !strcmp(base, origem)));
+}
+static int saiuDaOrigem(void) {
+  return !mesmoCanal(espiado, espiadoBase, guia_canal_grupo_id(origemId), origemBase);
+}
+static int acharNaLista(const char *id, const char *base) {
+  GuiaListaCanal c;
+  int i;
+  for (i = 0; i < nLista; i++) if (guia_lista_canal(lista[i], &c) && mesmoCanal(c.id, c.base, id, base)) return i;
+  return -1;
+}
+static void montar(void) {
+  int t = guia_lista_total();
+  nLista = cabem(&lista, &capLista, t) ? guia_lista_canais(catId(cat), lista, t) : 0;
+  focoAnt = -1;
+}
+// A lista do guia foi republicada: os indices mudaram, o canal em foco nao.
+static int revisar(void) {
+  unsigned r = guia_lista_revisao();
+  static char focado[80], focadoBase[NV_ADDON_URL_MAX];
+  GuiaListaCanal c;
+  int i;
+  if (!r) return 0;
+  if (r != revisao) {
+    revisao = r;
+    if (!cabem(&cats, &capCats, 4096)) return 0;
+    nCats = guia_lista_categorias(cats, capCats);
+    if (cat < 0 || cat >= nCatsTela()) cat = 0;
+    montar();
+    i = focado[0] ? acharNaLista(focado, focadoBase) : -1;
+    if (i >= 0) foco = i;
+    falhou = -1;
+    if (modo == M_RECENTES || modo == M_OPCOES) canallista_fechar();
+  }
+  if (foco >= nLista) foco = nLista ? nLista - 1 : 0;
+  focado[0] = 0;
+  if (nLista && guia_lista_canal(lista[foco], &c)) {
+    snprintf(focado, sizeof focado, "%s", c.id);
+    snprintf(focadoBase, sizeof focadoBase, "%s", c.base);
+  }
+  return 1;
+}
+
+static void guardarOrigem(void) {
+  snprintf(origemId, sizeof origemId, "%s", player_id_canal());
+  snprintf(origemNome, sizeof origemNome, "%s", player_titulo_canal());
+  snprintf(origemBase, sizeof origemBase, "%s", baseNoAr());
+}
+static void pedir(int tipo, int comOk) {
+  pedido.tipo = tipo; pedido.comOk = comOk;
+  snprintf(basePedida, sizeof basePedida, "%s", guia_canal_origem());
+  snprintf(pedido.origemId, sizeof pedido.origemId, "%s", origemId);
+  snprintf(pedido.origemNome, sizeof pedido.origemNome, "%s", origemNome);
+  snprintf(pedido.origemBase, sizeof pedido.origemBase, "%s", origemBase);
+}
+int canallista_pediu(CanalListaPedido *p) {
+  if (!pedido.tipo) return 0;
+  *p = pedido; pedido.tipo = CL_P_NADA;
+  // O app pode esperar o fim da consulta anterior para consumir este pedido.
+  // Se outra linha mudou a origem, reconfirme o canal exato antes da troca.
+  if (strcmp(basePedida, guia_canal_origem())) {
+    if (!guia_item_do_canal(pedido.item.imdb, pedido.item.titulo, basePedida, &p->item) ||
+        strcmp(pedido.item.imdb, p->item.imdb) || strcmp(basePedida, guia_canal_origem())) return 0;
+  }
+  return 1;
+}
+
+// --- abrir ----------------------------------------------------------------------------
+static int preparar(void) {
+  int i;
+  if (!player_id_canal()[0] || !revisar()) return 0;
+  cat = cat < 0 ? 0 : cat;
+  montar();
+  i = acharNaLista(idNoAr(), baseNoAr());
+  if (i < 0 && cat) { cat = 0; montar(); i = acharNaLista(idNoAr(), baseNoAr()); }
+  if (!nLista) return 0;
+  foco = i < 0 ? 0 : i; focoAnt = -1; focoT = 1.0f;
+  rolo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
+  if (rolo < 0.0f) rolo = 0.0f;
+  categorias = 0; catT = 0.0f; rep = 0; prazo = PZ_NADA; aviso = NULL; avisoA = 0.0f;
+  falhou = -1; pausaPedida = 0; ultTecla = 0;
+  guardarOrigem();
+  snprintf(espiado, sizeof espiado, "%s", idNoAr());
+  snprintf(espiadoBase, sizeof espiadoBase, "%s", origemBase);
+  return i >= 0 ? 2 : 1;
+}
+int canallista_abrir(void) {
+  if (!preparar()) return 0;
+  curta = 0;
+  modoIr(M_LISTA);
+  return 1;
+}
+int canallista_abrir_em(const char *id) {
+  int i;
+  if (!canallista_abrir()) return 0;
+  i = acharNaLista(guia_canal_grupo_id(id), guia_canal_origem_no_ar(id));
+  if (i >= 0 && i != foco) {
+    foco = i;
+    rolo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
+    prazoEmMs(PZ_ESPIAR, 600u);
+  }
+  return 1;
+}
+int canallista_recentes(void) {
+  int t[CL_REC_MAX + 6], n, i, k;
+  GuiaListaCanal c;
+  if (!player_id_canal()[0] || !revisar()) return 0;
+  guardarOrigem();
+  n = guia_canais_recentes(t, CL_REC_MAX + 6);
+  nRec = 0; recUltimo = -1; focoRec = 0;
+  // Fixos primeiro; o canal no ar so aparece se estiver fixo.
+  for (k = 0; k < 2; k++)
+    for (i = 0; i < n && nRec < CL_REC_MAX; i++) {
+      int fixo, noAr;
+      if (!guia_lista_canal(t[i], &c)) continue;
+      fixo = guia_recente_fixo(c.id); noAr = mesmoCanal(c.id, c.base, idNoAr(), baseNoAr());
+      if (fixo != (k == 0) || (noAr && !fixo)) continue;
+      rec[nRec++] = t[i];
+    }
+  // O ultimo canal: o mais novo do historico que nao e o do ar.
+  for (i = 0; i < n && recUltimo < 0; i++)
+    if (guia_lista_canal(t[i], &c) && !mesmoCanal(c.id, c.base, idNoAr(), baseNoAr()))
+      for (k = 0; k < nRec; k++) if (rec[k] == t[i]) { recUltimo = k; break; }
+  if (recUltimo > 0) focoRec = recUltimo;
+  modoIr(M_RECENTES);
+  return 1;
+}
+
+// --- escolher ------------------------------------------------------------------------
+static void desistir(void) {
+  if (saiuDaOrigem() && guia_item_do_canal(origemId, origemNome, origemBase, &pedido.item))
+    pedir(CL_P_VOLTAR, 0);
+  canallista_fechar();
+}
+static void pinAbrir(void);
+static void ficar(int comOk) {
+  GuiaListaCanal c;
+  if (!nLista || !guia_lista_canal(lista[foco], &c)) return;
+  if (c.bloqueado) { if (comOk) pinAbrir(); else desistir(); return; }
+  if (guia_lista_item(lista[foco], &pedido.item)) pedir(CL_P_FICAR, comOk);
+  canallista_fechar();
+}
+static int imagensRecentes(Uint32 agora) {
+  int i, n = 0;
+  for (i = 0; i < nImagens; i++) if (agora - imagens[i] < 10000u) n++;
+  return n;
+}
+static void espiar(Uint32 agora) {
+  GuiaListaCanal c;
+  rep = 0;
+  if (modo != M_LISTA || !nLista || !guia_lista_canal(lista[foco], &c) || c.bloqueado) return;
+  if (player_canal_atraso_s() >= CL_ATRASO_S && !curta) {
+    char d[24];
+    int s = player_canal_atraso_s();
+    if (s >= 60) snprintf(d, sizeof d, "%d min %d s", s / 60, s % 60); else snprintf(d, sizeof d, "%d s", s);
+    snprintf(avisoTxt, sizeof avisoTxt, i18n("Você está %s atrás. OK troca e encerra o atraso"), d);
+    avisar("aj_history", NULL);
+    return;
+  }
+  if (pausaPedida) {
+    if (curta) { prazoEmMs(PZ_SAIR, CL_FECHA_MS); return; }
+    snprintf(avisoTxt, sizeof avisoTxt, "%s", i18n("O provedor pediu uma pausa."));
+    avisar("aj_pause", i18n("OK abre o canal"));
+    return;
+  }
+  if (!mesmoCanal(c.id, c.base, espiado, espiadoBase) && guia_lista_item(lista[foco], &pedido.item)) {
+    snprintf(espiado, sizeof espiado, "%s", c.id);
+    snprintf(espiadoBase, sizeof espiadoBase, "%s", c.base);
+    memmove(&imagens[1], &imagens[0], sizeof imagens - sizeof imagens[0]);
+    imagens[0] = agora; if (nImagens < 3) nImagens++;
+    falhou = -1;
+    pedir(CL_P_ESPIAR, 0);
+  }
+  if (curta) { prazoEmMs(PZ_SAIR, CL_FECHA_MS); return; }
+  if (!mesmoCanal(c.id, c.base, guia_canal_grupo_id(origemId), origemBase)) {
+    snprintf(avisoTxt, sizeof avisoTxt, "%s", i18n("Voltar devolve"));
+    avisar("aj_rotate-ccw", origemNome);
+  } else aviso = NULL;
+}
+static void andar(int dir) {
+  Uint32 agora = SDL_GetTicks();
+  GuiaListaCanal c;
+  int ant = foco, isolado = curta && (!ultTecla || agora - ultTecla >= AV_ZAP_SOZINHO_MS), i;
+  if (!nLista) return;
+  rep = ultTecla && agora - ultTecla < 170u ? rep + 1 : 0;
+  ultTecla = agora | 1u;
+  foco = canallista_andar(nLista, foco, dir, rep);
+  if (curta)   // CH+/- pula o canal bloqueado
+    for (i = 0; i < nLista && guia_lista_canal(lista[foco], &c) && c.bloqueado; i++)
+      foco = canallista_andar(nLista, foco, dir, 0);
+  if (foco != ant) { focoAnt = ant; focoT = 0.0f; }
+  aviso = NULL;
+  prazoEmMs(PZ_ESPIAR, canallista_espera(isolado, imagensRecentes(agora)));
+}
+int canallista_zap(int dir) {
+  if (modo != M_LISTA) {
+    if (modo) canallista_fechar();
+    // Na ponta, o zap antigo: e ele que sabe da Minha noite.
+    if (guia_zap_da_volta(player_id_canal(), dir) || preparar() != 2) return 0;
+    curta = 1;
+    modoIr(M_LISTA);
+  } else if (categorias) return 1;
+  andar(dir);
+  return 1;
+}
+static void favoritar(void) {
+  GuiaListaCanal c;
+  if (!nLista || !guia_lista_canal(lista[foco], &c)) return;
+  guia_alternar_favorito(c.id);
+  if (cat == 1) {
+    montar();
+    if (foco >= nLista) foco = nLista ? nLista - 1 : 0;
+    if (!nLista) { categorias = 1; aviso = NULL; }
+  }
+}
+
+// --- PIN --------------------------------------------------------------------------------
+static int pinFio(void *u) {
+  PinTarefa *t = u;
+  int r = perfis_verificar_pin(t->perfil, t->pin);
+  SDL_AtomicSet(&pinResposta, t->pedido * 4 + (r == 1 ? 1 : r < 0 ? 2 : 0));
+  memset(t, 0, sizeof *t);
+  free(t);
+  return 0;
+}
+static void pinLimpar(void) { memset(pin, 0, sizeof pin); pinEspera = 0; }
+static void pinAbrir(void) {
+  pinLimpar(); pinErro = 0; pinFoco = 4; pinA = 0.0f;
+  prazo = PZ_NADA; curta = 0; aviso = NULL;
+  modo = M_PIN;
+}
+static void pinConferir(void) {
+  PinTarefa *t;
+  SDL_Thread *f;
+  if (strlen(pin) != 4 || pinEspera || !(t = calloc(1, sizeof *t))) return;
+  pinPedido = (pinPedido + 1) & 0xffff;
+  t->pedido = pinPedido; t->perfil = perfis_ativo();
+  memcpy(t->pin, pin, sizeof t->pin);
+  if (!(f = SDL_CreateThread(pinFio, "pin-canal", t))) { free(t); pinErro = 2; return; }
+  SDL_DetachThread(f);
+  pinEspera = 1; pinErro = 0;
+}
+static void pinDigito(int d) {
+  size_t n = strlen(pin);
+  if (pinEspera) return;
+  if (d < 0) { if (n) pin[n - 1] = 0; }
+  else if (n < 4) { pin[n] = (char)('0' + d); pinErro = 0; if (n == 3) pinConferir(); }
+}
+// Focos: 0..11 o teclado (1-9, Limpar, 0, Apagar), 12 a duracao, 13 e 14 as acoes.
+static void pinAtivar(int i) {
+  if (i < 9) pinDigito(i + 1);
+  else if (i == 9) { if (!pinEspera) pinLimpar(); }
+  else if (i == 10) pinDigito(0);
+  else if (i == 11) pinDigito(-1);
+  else if (i == 12) pinHoras = pinHoras == 1 ? 2 : pinHoras == 2 ? 4 : 1;
+  else if (i == PIN_CONFIRMAR) pinConferir();
+  else { pinLimpar(); modo = M_LISTA; }
+}
+static void pinMover(SDL_Keycode k) {
+  int f = pinFoco;
+  if (k == SDLK_LEFT) { if (f < 12 ? f % 3 : f == 14) f--; }
+  else if (k == SDLK_RIGHT) { if (f < 12 ? f % 3 < 2 : f == 13) f++; }
+  else if (k == SDLK_UP) f = f < 3 ? f : f < 12 ? f - 3 : f == 12 ? 10 : 12;
+  else f = f < 9 ? f + 3 : f < 12 ? 12 : f == 12 ? 13 : f;
+  pinFoco = f;
+}
+static void pinPasso(void) {
+  int r = SDL_AtomicGet(&pinResposta);
+  GuiaListaCanal c;
+  if (!pinEspera || r / 4 != pinPedido) return;
+  r %= 4;
+  pinLimpar();
+  if (r != 1) { pinErro = r == 2 ? 2 : 1; return; }
+  if (nLista && guia_lista_canal(lista[foco], &c)) {
+    g5ui_liberar_canal(c.id, c.base, pinHoras * 3600);
+    modo = M_LISTA;
+    ficar(1);
+  }
+}
+
+// --- teclas -----------------------------------------------------------------------------
+static int ehOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE; }
+static int ehVoltar(SDL_Keycode k) { return k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE; }
+
+static void catTrocar(int nova) {
+  int i;
+  if (nova < 0 || nova >= nCatsTela() || nova == cat) return;
+  cat = nova; montar();
+  i = acharNaLista(espiado, espiadoBase);
+  foco = i < 0 ? 0 : i; focoT = 1.0f;
+  rolo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
+}
+static void catEntrar(void) {
+  if (!nLista) return;
+  categorias = 0; focoAnt = -1; focoT = 0.0f;
+  prazoEmMs(PZ_ESPIAR, 600u);
+}
+static void listaTecla(SDL_Keycode k) {
+  if (categorias) {
+    if (k == SDLK_UP) catTrocar(cat - 1);
+    else if (k == SDLK_DOWN) catTrocar(cat + 1);
+    else if (k == SDLK_RIGHT || ehOk(k)) catEntrar();
+    else if (ehVoltar(k)) { if (nLista) categorias = 0; else desistir(); }
+    return;
+  }
+  if (k == SDLK_UP) andar(-1);
+  else if (k == SDLK_DOWN) andar(1);
+  else if (k == SDLK_LEFT) { prazo = PZ_NADA; curta = 0; categorias = 1; aviso = NULL; rep = 0; }
+  else if (k == SDLK_RIGHT || ehVoltar(k)) desistir();
+}
+static void recEscolher(void) {
+  if (!nRec) { canallista_abrir(); return; }
+  if (guia_lista_item(rec[focoRec], &pedido.item)) pedir(CL_P_FICAR, 1);
+  canallista_fechar();
+}
+static void opcEscolher(void) {
+  GuiaListaCanal c;
+  if (!guia_lista_canal(rec[focoRec], &c)) { canallista_fechar(); return; }
+  if (focoOpc) guia_recente_tirar(c.id);
+  else if (!guia_recente_fixar(c.id, !guia_recente_fixo(c.id))) return;
+  { char id[80]; int i;
+    snprintf(id, sizeof id, "%s", c.id);
+    canallista_recentes();
+    for (i = 0; i < nRec; i++) if (guia_lista_canal(rec[i], &c) && !strcmp(c.id, id)) focoRec = i; }
+}
+static void jgOk(void), jtOk(void);
+static void okToque(void) {
+  if (modo == M_LISTA) { if (categorias) catEntrar(); else ficar(1); }
+  else if (modo == M_RECENTES) recEscolher();
+  else if (modo == M_OPCOES) opcEscolher();
+  else if (modo == M_PIN) pinAtivar(pinFoco);
+  else if (modo == M_JOGO) jgOk();
+  else if (modo == M_JUNTOS) jtOk();
+}
+static void okSegurado(void) {
+  if (modo == M_LISTA && !categorias) favoritar();
+  else if (modo == M_RECENTES && nRec) { focoOpc = 0; modo = M_OPCOES; }
+}
+#define COR(t) GFX_TOK_RGB(t), GFX_TOK_A(t)
+static float tinta(void);
+static float tx(TxtEstilo e, const char *s, unsigned tok, float x, float y, float max, float a);
+static float txFoco(TxtEstilo e, const char *s, float f, float forca, float x, float y, float max, float a);
+static void folha(GfxRect r, float a);
+static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a);
+static void cabecalhoDir(const char *titulo, float a);
+#include "canaljogo.inc"
+int canallista_evento(const SDL_Event *e) {
+  SDL_Keycode k;
+  int sc;
+  if (!modo && e->type == SDL_KEYDOWN && !e->key.repeat && ehOk(e->key.keysym.sym) && player_canal_limpo() && jgGolOk()) return 1;
+  if (!modo || (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP)) return 0;
+  k = e->key.keysym.sym; sc = (int)e->key.keysym.scancode;
+  if (modo == M_ATALHOS) {
+    // Qualquer tecla fecha e ja age; Voltar so fecha.
+    if (e->type == SDL_KEYUP || e->key.repeat) return 1;
+    canallista_fechar();
+    return ehVoltar(k) || atalhosPedido;
+  }
+  if (e->type == SDL_KEYUP) {
+    if (ehOk(k) && aovivo_gesto_soltar(&okGesto, AV_T_OK) == AV_G_TOQUE) okToque();
+    return 1;
+  }
+  if (sc == NV_SCANCODE_CH_UP || k == SDLK_PAGEUP) { canallista_zap(1); return 1; }
+  if (sc == NV_SCANCODE_CH_DOWN || k == SDLK_PAGEDOWN) { canallista_zap(-1); return 1; }
+  if (ehOk(k)) {
+    // A repeticao de um OK apertado antes da lista nao escolhe nada.
+    if (!e->key.repeat || okGesto.tecla) aovivo_gesto_baixar(&okGesto, AV_T_OK, SDL_GetTicks());
+    return 1;
+  }
+  if (modo == M_PIN) {
+    int d = k >= SDLK_0 && k <= SDLK_9 ? (int)(k - SDLK_0) : k == SDLK_KP_0 ? 0 : k >= SDLK_KP_1 && k <= SDLK_KP_9 ? (int)(k - SDLK_KP_1) + 1 : -1;
+    if (d >= 0) pinDigito(d);
+    else if (k == SDLK_BACKSPACE && pin[0]) pinDigito(-1);
+    else if (ehVoltar(k)) pinAtivar(14);
+    else if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) pinMover(k);
+    return 1;
+  }
+  if (modo == M_JOGO || modo == M_JUNTOS) { if (jgTecla(k, e->key.repeat)) return 1; }
+  else if (modo == M_LISTA) {
+    if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT || ehVoltar(k)) { listaTecla(k); return 1; }
+  } else if (modo == M_RECENTES) {
+    if (k == SDLK_UP) { if (focoRec > 0) focoRec--; return 1; }
+    if (k == SDLK_DOWN) { if (focoRec + 1 < nRec) focoRec++; return 1; }
+    if (k == SDLK_LEFT || k == SDLK_RIGHT || ehVoltar(k)) { if (!e->key.repeat) canallista_fechar(); return 1; }
+  } else {
+    if (k == SDLK_UP) { focoOpc = 0; return 1; }
+    if (k == SDLK_DOWN) { focoOpc = 1; return 1; }
+    if (ehVoltar(k) || k == SDLK_LEFT) { modo = M_RECENTES; return 1; }
+    if (k == SDLK_RIGHT) return 1;
+  }
+  // Numero, Guia, cores: valem no canal que esta na tela, com a lista fora.
+  if (modo == M_LISTA && saiuDaOrigem()) {
+    int i = acharNaLista(espiado, espiadoBase);
+    if (i >= 0) { foco = i; ficar(0); return 0; }
+  }
+  canallista_fechar();
+  return 0;
+}
+
+// --- por quadro ------------------------------------------------------------------------
+static void atalhosTalvez(void) {
+  if (!atalhosLido) {
+    char *t = dados_ler("canal-atalhos.txt");
+    atalhosLido = 1; atalhosVisto = t && t[0] == '1'; free(t);
+  }
+  if (atalhosVisto || modo || !player_canal_limpo()) return;
+  atalhosVisto = 1;
+  dados_gravar("canal-atalhos.txt", "1");
+  atalhosPedido = 0;
+  modoIr(M_ATALHOS);
+}
+void canallista_atalhos_ver(void) { atalhosPedido = 1; modoIr(M_ATALHOS); }
+int canallista_atalhos_aberto(void) { return modo == M_ATALHOS || (!modo && saiModo == M_ATALHOS && vis > 0.0f); }
+int canallista_setas_canal(void) {
+  if (!setasLido) {
+    char *t = dados_ler("canal-setas.txt");
+    setasLido = 1; setasTrocam = t && t[0] == '1'; free(t);
+  }
+  return setasTrocam;
+}
+void canallista_setas_definir(int trocam) {
+  setasLido = 1; setasTrocam = !!trocam;
+  dados_gravar("canal-setas.txt", trocam ? "1" : "0");
+}
+void canallista_faixa(void) { faixaOn = 1; faixaDesde = SDL_GetTicks(); faixaPronta = 0; player_canal_abriu(); }
+int canallista_faixa_no_ar(void) { return faixaOn && !modo; }
+// Fica ate a imagem chegar, e no minimo CL_FAIXA_MS. Qualquer tela por cima a leva.
+static void faixaPasso(float dt, Uint32 agora) {
+  if (faixaOn) {
+    int abrindo = player_carregando();
+    if (!abrindo && !faixaPronta) faixaPronta = agora | 1u;
+    if (abrindo) faixaPronta = 0;
+    if (player_canal_recusa() || (faixaPronta && agora - faixaDesde >= CL_FAIXA_MS && agora - faixaPronta >= 1200u) ||
+        (faixaPronta && !player_canal_limpo())) faixaOn = 0;
+  }
+  faixaA = ajustes_animacoes_reduzidas() ? (canallista_faixa_no_ar() ? 1.0f : 0.0f)
+         : anim_rampa(faixaA, canallista_faixa_no_ar() ? 1.0f : 0.0f, dt, faixaOn ? 180.0f : 260.0f);
+}
+// RECENTES: entra quem ficou 10 s no ar. Quem so passou no CH+/- nao suja a lista.
+static void vistoPasso(Uint32 agora) {
+  const char *id = idNoAr();
+  if (modo == M_LISTA || modo == M_PIN) return;
+  if (strcmp(id, vistoId)) {
+    if (vistoFeito && vistoId[0]) {   // a hora que vale e a de quando saiu
+      char velho[80];
+      snprintf(velho, sizeof velho, "%s", vistoId);
+      if (!strcmp(guia_canal_grupo_id(velho), velho)) guia_registrar_visto(velho);
+    }
+    snprintf(vistoId, sizeof vistoId, "%s", id);
+    vistoDesde = agora; vistoFeito = 0;
+    return;
+  }
+  if (!vistoFeito && id[0] && !player_mini_no_guia_ativo() && !player_carregando() && agora - vistoDesde >= CL_VISTO_MS) {
+    vistoFeito = 1;
+    guia_registrar_visto(id);
+    if (!modo) atalhosTalvez();
+  }
+}
+void canallista_passo(float dt, Uint32 agora) {
+  int red = ajustes_animacoes_reduzidas();
+  if (modo == M_ATALHOS || saiModo == M_ATALHOS) {   // vale tambem sobre o Guia
+    vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : 200.0f);
+    if (!modo && vis <= 0.0f) saiModo = 0;
+    return;
+  }
+  if (!player_aberto() || !player_id_canal()[0] || player_mini_ativo()) {
+    faixaOn = 0; faixaA = 0.0f;
+    if (modo) canallista_fechar();
+    vis = 0.0f; saiModo = 0; vistoId[0] = 0; vistoFeito = 0;
+    return;
+  }
+  vistoPasso(agora);
+  jgPasso(agora); jgGolPasso(dt, agora);
+  faixaPasso(dt, agora);
+  // Entra em 280 ms e sai em 200 (T22).
+  vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : 200.0f);
+  if (!modo) { if (vis <= 0.0f) saiModo = 0; return; }
+  if (!revisar()) { canallista_fechar(); return; }
+  if (okGesto.tecla && !okGesto.feito && aovivo_gesto_passo(&okGesto, agora) == AV_G_SEGURO) okSegurado();
+  if (modo == M_PIN) {
+    pinA = red ? 1.0f : anim_rampa(pinA, 1.0f, dt, 280.0f);
+    pinPasso();
+    return;
+  }
+  if (modo == M_JOGO || modo == M_JUNTOS) { jgPassoAberta(agora); return; }
+  if (modo != M_LISTA) return;
+  focoT = red ? 1.0f : anim_rampa(focoT, 1.0f, dt, 240.0f);
+  catT = red ? (float)categorias : anim_mola(catT, (float)categorias, dt, NV_MOLA_FOCO);
+  { float alvo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
+    float ac = fmaxf(0.0f, fminf((float)cat - 6.0f, (float)(nCatsTela() - 13 - (int)floorf(CL_DY / 66.0f)))) * 66.0f;
+    rolo = red || fabsf(alvo - rolo) > 8.0f * CL_LIN ? alvo : anim_mola(rolo, alvo, dt, 16.0f);
+    roloCat = red ? ac : anim_mola(roloCat, ac, dt, 16.0f); }
+  avisoA = red ? (aviso ? 1.0f : 0.0f) : anim_rampa(avisoA, aviso ? 1.0f : 0.0f, dt, 180.0f);
+  // O canal espiado nao abriu.
+  if (nLista && saiuDaOrigem() && mesmoCanal(espiado, espiadoBase, idNoAr(), baseNoAr())) {
+    int r = player_canal_recusa();
+    if (r == 2 && !pausaPedida) {
+      pausaPedida = 1;
+      printf("[livetv] provedor pediu pausa: a lista para de espiar\n"); fflush(stdout);
+      if (!curta) { snprintf(avisoTxt, sizeof avisoTxt, "%s", i18n("O provedor pediu uma pausa.")); avisar("aj_pause", i18n("OK abre o canal")); }
+    }
+    if (r) falhou = acharNaLista(espiado, espiadoBase);
+  }
+  if (prazo && (Sint32)(agora - prazoEm) >= 0) {
+    int p = prazo;
+    prazo = PZ_NADA;
+    if (p == PZ_ESPIAR) espiar(agora); else ficar(0);
+  }
+}
+
+// --- desenho ----------------------------------------------------------------------------
+// O foco e o papel claro com tinta escura das pranchas, ou o acento da pessoa
+// (a regra da fileira do OSD, focoBotaoAv).
+static float tinta(void) { return ajustes_foco_acento() ? (float)plrui_tinta() / 255.0f : 0.045f; }
+static float tx(TxtEstilo e, const char *s, unsigned tok, float x, float y, float max, float a) {
+  TxtLinha l = txt_linha_corta_bruta(e, s, GFX_TOK_BYTES(tok), 255, max);
+  txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(tok));
+  return (float)l.w;
+}
+// Texto numa linha que passa do repouso ao foco sem rasterizar uma cor por quadro.
+static float txFoco(TxtEstilo e, const char *s, float f, float forca, float x, float y, float max, float a) {
+  TxtLinha l = txt_linha_corta_bruta(e, s, 255, 255, 255, 255, max);
+  float t = f > 0.5f ? tinta() : 0.95f;
+  txt_desenhar_tom(l, x, y, t, t, t, a * (f > 0.5f && forca < 1.0f ? fmaxf(forca, 0.82f) : forca));
+  return (float)l.w;
+}
+static void folha(GfxRect r, float a) {
+  const float p[2] = { 0.0f, 1.0f };
+  const unsigned k = (unsigned)((ajustes_vidro() ? 0.97f : 1.0f) * a * 255.0f + 0.5f);
+  const unsigned c[2] = { (NV_C_HOME21_C_1B2029 & ~255u) | k, (NV_C_GLASS_TINTA & ~255u) | k };
+  gfx_rect((GfxRect){ r.x - 30.0f, r.y - 10.0f, r.w + 60.0f, r.h + 60.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.4f * a);
+  gfx_degrade(r, 36.0f, 0, 2, p, c);
+}
+static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a) {
+  if (repouso > 0.0f && f < 0.995f) gfx_cor(r, raio / r.h, 1, 1, 1, repouso * a * (1.0f - f));
+  if (f <= 0.005f) return;
+  if (ajustes_foco_acento()) { plrui_linha_foco(r, raio, a * f); return; }
+  gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 36.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.4f * a * f);
+  gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), a * f);
+}
+static void placa(const GuiaListaCanal *c, float x, float y, float f, float a) {
+  GfxRect r = { x, y, 52.0f, 52.0f };
+  if (c->logo[0] && tex_obter_larg(c->logo, 52.0f)) { guia_logo_placa(c->logo, c->nome, r, 15.0f, 0.0f, f, a); return; }
+  gfx_cor(r, 15.0f / 52.0f, COR(NV_C_HOME21_C_131417) * a);
+  // Sem marca: as tres primeiras letras do nome.
+  { char s[16];
+    size_t n = 0;
+    int k = 0;
+    TxtLinha l;
+    while (c->nome[n] && c->nome[n] != ' ' && n + 5 < sizeof s) {
+      if (((unsigned char)c->nome[n] & 0xC0) != 0x80 && k++ == 3) break;
+      s[n] = c->nome[n]; n++;
+    }
+    s[n] = 0;
+    l = txt_linha(txt_papel_vod(17, 600), s, 255, 255, 255, 255);
+    txt_desenhar_alpha(l, x + (52.0f - (float)l.w) * 0.5f, y + (52.0f - (float)l.h) * 0.5f, a * 0.88f); }
+}
+static void hhmm(char *b, size_t n, time_t t) {
+  struct tm lt;
+  localtime_r(&t, &lt);
+  hora_tela(b, n, &lt);
+}
+static void numeroPontos(char *b, size_t n, int v) {
+  if (v >= 1000) snprintf(b, n, "%d.%03d", v / 1000, v % 1000); else snprintf(b, n, "%d", v);
+}
+static void focarLinha(int i, int b) { (void)b; if (modo == M_LISTA && i < nLista && i != foco) { focoAnt = foco; foco = i; focoT = 0.0f; categorias = 0; prazoEmMs(PZ_ESPIAR, 600u); } }
+static void ativarLinha(int i, int b) { (void)b; if (modo == M_LISTA && i < nLista) { foco = i; ficar(1); } }
+static void focarCat(int i, int b) { (void)b; if (categorias) catTrocar(i); }
+static void ativarCat(int i, int b) { (void)b; catTrocar(i); catEntrar(); }
+static void focarRec(int i, int b) { (void)b; if (modo == M_RECENTES && i < nRec) focoRec = i; }
+static void ativarRec(int i, int b) { focarRec(i, b); recEscolher(); }
+
+static void linhaCanal(int i, float x, float y, float w, float h, float f, time_t t, float a) {
+  GuiaListaCanal c;
+  EpgProg p;
+  char s[200], n[16];
+  float xt = x + 86.0f, wt = w - 86.0f - 18.0f, wn, wNum = 0.0f;
+  int tem;
+  if (!guia_lista_canal(lista[i], &c)) return;
+  fundoLinha((GfxRect){ x, y, w, h }, 18.0f, 0.0f, f, a);
+  placa(&c, x + 16.0f, y + 10.0f, f, a);
+  if (c.numero > 0) {
+    snprintf(n, sizeof n, "%d", c.numero);
+    wNum = (float)txt_largura(txt_papel_vod(19, 600), n);
+    txFoco(txt_papel_vod(19, 600), n, f, 0.66f, x + w - 18.0f - wNum, y + 12.0f, 200.0f, a);
+    wNum += 14.0f;
+  }
+  { int noAr = mesmoCanal(c.id, c.base, guia_canal_grupo_id(origemId), origemBase);
+    const char *sel = i18n("Assistindo");
+    float ws = noAr ? (float)txt_largura(txt_papel_vod(16, 600), sel) + 18.0f + 12.0f : 0.0f;
+    if (c.favorito) ws += 28.0f;
+    wn = txFoco(txt_papel_vod(22, f > 0.5f ? 700 : 600), c.nome, f, 0.98f, xt, y + 10.0f, wt - wNum - ws, a);
+    if (c.favorito) {
+      float k = f > 0.5f ? tinta() : 0.95f;
+      gfx_icone((GfxRect){ xt + wn + 8.0f, y + 14.0f, 18.0f, 18.0f }, "pl_star-f", k, k, k, a * 0.88f);
+      wn += 28.0f;
+    }
+    if (noAr) {
+      GfxRect r = { xt + wn + 12.0f, y + 11.0f, ws - 12.0f - (c.favorito ? 28.0f : 0.0f), 25.0f };
+      float k = f > 0.5f ? 0.0f : 1.0f;
+      gfx_cor(r, 7.0f / 25.0f, k, k, k, 0.14f * a);
+      txFoco(txt_papel_vod(16, 600), sel, f, 0.98f, r.x + 9.0f, r.y + 3.0f, 200.0f, a);
+    } }
+  tem = !c.bloqueado && guia_programa_agora(c.id, t, &p) && p.titulo;
+  snprintf(s, sizeof s, "%s", c.bloqueado ? i18n("Bloqueado. OK pede o PIN") : i == falhou ? i18n("Não abriu agora")
+                              : tem ? p.titulo : i18n("Sem programação"));
+  txFoco(txt_papel_vod(19, 500), s, f, tem ? 0.88f : 0.6f, xt, y + 37.0f, wt, a);
+  if (h > 100.0f) {
+    float b = a * anim_clamp((h - 100.0f) / 26.0f, 0.0f, 1.0f), k = tinta();
+    EpgProg q;
+    if (tem && p.fim > p.ini) {
+      float fr = anim_clamp((float)(t - p.ini) / (float)(p.fim - p.ini), 0.0f, 1.0f);
+      gfx_cor((GfxRect){ xt, y + 72.0f, wt, 4.0f }, 0.5f, k, k, k, 0.14f * b);
+      gfx_cor((GfxRect){ xt, y + 72.0f, wt * fr, 4.0f }, 0.5f, k, k, k, b);
+      snprintf(s, sizeof s, i18n("faltam %d min"), (int)((p.fim - t + 59) / 60));
+      wn = (float)txt_largura(txt_papel_vod(18, 500), s);
+      txFoco(txt_papel_vod(18, 500), s, f, 0.82f, xt + wt - wn, y + 85.0f, wt, b);
+      if (guia_programa_proximo(c.id, t, 0, &q) && q.titulo) {
+        char hh[16];
+        hhmm(hh, sizeof hh, q.ini);
+        snprintf(s, sizeof s, "%s \xc2\xb7 %s", hh, q.titulo);
+        txFoco(txt_papel_vod(18, 500), s, f, 0.82f, xt, y + 85.0f, wt - wn - 24.0f, b);
+      }
+    }
+  }
+}
+// So cresce a linha em foco que tem andamento para mostrar.
+static float cresce(int i, time_t t) {
+  GuiaListaCanal c;
+  EpgProg p;
+  return i >= 0 && i < nLista && guia_lista_canal(lista[i], &c) && !c.bloqueado && guia_programa_agora(c.id, t, &p) &&
+         p.fim > p.ini ? CL_CRESCE : 0.0f;
+}
+static void listaDesenhar(float a) {
+  float e = anim_saida(a), dx = -32.0f * (1.0f - e), w = anim_mistura(660.0f, 940.0f, catT);
+  float x = 48.0f + dx, xl = x + anim_mistura(20.0f, 296.0f, catT), wl = anim_mistura(620.0f, 624.0f, catT);
+  time_t t = time(NULL);
+  int i, pri = (int)(rolo / CL_LIN) - 1;
+  float ff = 1.0f - catT, fa = 1.0f - focoT, cr = cresce(foco, t), ca = focoAnt >= 0 ? cresce(focoAnt, t) : 0.0f, xh;
+  char s[96], n[24];
+  folha((GfxRect){ x, 31.0f, w, CL_FUNDO - 31.0f }, e);
+  gfx_recorte(x, 31.0f, w, CL_FUNDO - 31.0f);
+  xh = x + 28.0f;
+  xh += tx(txt_papel_vod(28, 700), i18n("Canais"), NV_C_TEXT_PRIMARY, xh, 56.0f, 300.0f, e) + 14.0f;
+  numeroPontos(n, sizeof n, nLista);
+  if (cat == 0) snprintf(s, sizeof s, "%s, %s", i18n("Todos"), n); else snprintf(s, sizeof s, "%s", catNome(cat));
+  tx(txt_papel_vod(20, 500), s, NV_C_GLASS_FG_88, xh, 62.0f, 300.0f, e);
+  if (ff > 0.01f) {
+    const char *c = i18n("Categorias");
+    float wc = (float)txt_largura(txt_papel_vod(19, 500), c), xc = x + 632.0f - wc;
+    tx(txt_papel_vod(19, 500), c, NV_C_GLASS_FG_88, xc, 62.0f, 300.0f, e * ff);
+    gfx_icone((GfxRect){ xc - 28.0f, 63.0f, 20.0f, 20.0f }, "aj_chevron-left", COR(NV_C_GLASS_FG_88) * e * ff);
+  }
+  gfx_sem_recorte();
+  gfx_recorte(x, CL_Y0 - 10.0f, w, CL_FUNDO - CL_Y0 + 10.0f);
+  if (catT > 0.01f)
+    for (i = 0; i < nCatsTela(); i++) {
+      float y = CL_Y0 + 66.0f * (float)i - roloCat, b = e * catT * anim_clamp((CL_FUNDO - 20.0f - y) / 70.0f, 0.0f, 1.0f);
+      GfxRect r = { x + 20.0f, y, 256.0f, 60.0f };
+      if (y < CL_Y0 - 70.0f || y > CL_FUNDO) continue;
+      b *= anim_clamp((y - CL_Y0 + 60.0f) / 50.0f, 0.0f, 1.0f);
+      fundoLinha(r, 16.0f, 0.0f, i == cat ? 1.0f : 0.0f, b);
+      const char *nm = catNome(i);
+      int corpo = txt_largura(txt_papel_vod(22, 700), nm) > 228 ? 19 : 22;   // nome comprido: um corpo abaixo antes de cortar
+      txFoco(txt_papel_vod(corpo, i == cat ? 700 : 600), nm, i == cat ? 1.0f : 0.0f, i == cat ? 1.0f : 0.88f, r.x + 18.0f, y + (corpo == 22 ? 16.0f : 18.0f), 234.0f, b);
+      ponteiro_alvo(r.x, r.y, r.w, r.h, focarCat, ativarCat, i, 0);
+    }
+  if (pri < 0) pri = 0;
+  for (i = pri; i < nLista; i++) {
+    float y = CL_Y0 + CL_LIN * (float)i - rolo, h = 72.0f, f = 0.0f, b = e;
+    if (i > foco) y += cr * focoT * ff;
+    if (focoAnt >= 0 && i > focoAnt) y += ca * fa * ff;
+    if (y > CL_FUNDO) break;
+    if (i == foco) { h += cr * focoT * ff; f = ff > 0.5f ? 1.0f : 0.0f; }
+    else if (i == focoAnt) h += ca * fa * ff;
+    b *= anim_clamp((CL_FUNDO - y) / 90.0f, 0.0f, 1.0f) * anim_clamp((y - CL_Y0 + 78.0f) / 60.0f, 0.0f, 1.0f);
+    linhaCanal(i, xl, y, wl, h, f, t, b);
+    ponteiro_alvo(xl, y, wl, h, focarLinha, ativarLinha, i, 0);
+  }
+  if (!nLista) {
+    gfx_icone((GfxRect){ xl + 16.0f, 147.0f, 36.0f, 36.0f }, "aj_star", COR(NV_C_GLASS_FG_66) * e);
+    tx(txt_papel_vod(28, 700), i18n("Nenhum favorito ainda"), NV_C_TEXT_PRIMARY, xl + 16.0f, 195.0f, 592.0f, e);
+    txt_bloco(txt_papel_vod(21, 500), i18n("Segure OK num canal para marcar. Ele aparece aqui e na faixa do Guia."),
+              GFX_TOK_BYTES(NV_C_GLASS_FG_88), xl + 16.0f, 241.0f, 592.0f, 29.0f, e * 0.88f, 3);
+  }
+  gfx_sem_recorte();
+  if (avisoA > 0.01f && avisoIcone) {
+    float b = e * avisoA, xa = x + w + 48.0f, wt = (float)txt_largura(txt_papel_vod(21, 500), avisoTxt);
+    float wf = avisoForte ? (float)txt_largura(txt_papel_vod(21, 700), avisoForte) + 12.0f : 0.0f;
+    GfxRect r = { xa, 960.0f + CL_DY, 26.0f + 34.0f + wt + wf + 26.0f, 60.0f };
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_TINTA), 0.9f * b);
+    gfx_icone((GfxRect){ xa + 26.0f, 979.0f + CL_DY, 22.0f, 22.0f }, avisoIcone, COR(NV_C_GLASS_FG) * b);
+    tx(txt_papel_vod(21, 500), avisoTxt, NV_C_GLASS_FG, xa + 60.0f, 978.0f + CL_DY, 1000.0f, b);
+    if (avisoForte) tx(txt_papel_vod(21, 700), avisoForte, NV_C_GLASS_FG, xa + 72.0f + wt, 978.0f + CL_DY, 600.0f, b);
+  }
+  if (rep > 5 && nLista) {
+    GuiaListaCanal c;
+    if (guia_lista_canal(lista[foco], &c)) {
+      snprintf(n, sizeof n, "%d", c.numero > 0 ? c.numero : foco + 1);
+      tx(TXT_VOD_200B, n, NV_C_TEXT_PRIMARY, x + w + 48.0f, 400.0f, 1000.0f, e);
+    }
+  }
+}
+
+static void quando(char *b, size_t n, time_t t) {
+  long d = (long)(time(NULL) - t);
+  if (d < 60) snprintf(b, n, "%s", i18n("agora"));
+  else if (d < 3600) snprintf(b, n, i18n("há %d min"), (int)(d / 60));
+  else if (d < 86400) snprintf(b, n, i18n("há %d h"), (int)(d / 3600));
+  else if (d < 172800) snprintf(b, n, "%s", i18n("ontem"));
+  else snprintf(b, n, i18n("há %d dias"), (int)(d / 86400));
+}
+static void cabecalhoDir(const char *titulo, float a) {
+  char h[16];
+  float x, dx = CL_DX;
+  plrilha_hora_atual(h, sizeof h);
+  x = rel_desenhar(1872.0f + dx - REL_PAD, REL_YC, h, a);
+  tx(txt_papel_vod(28, 700), titulo, NV_C_TEXT_PRIMARY, 1260.0f + dx, 46.0f, x - 1280.0f - dx, a);
+  gfx_cor((GfxRect){ 1232.0f + dx, 95.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
+}
+static void linhaDir(int k, float f, const GuiaListaCanal *c, const char *icone, const char *t1, const char *t2, int pino, float a) {
+  float y = 115.0f + 92.0f * (float)k, k1 = f > 0.5f ? tinta() : 0.95f;
+  GfxRect r = { 1260.0f + CL_DX, y, 584.0f, 84.0f };
+  fundoLinha(r, 18.0f, 0.06f, f, a);
+  if (c) placa(c, 1274.0f + CL_DX, y + 16.0f, f, a);
+  else {
+    gfx_cor((GfxRect){ 1274.0f + CL_DX, y + 16.0f, 52.0f, 52.0f }, 14.0f / 52.0f, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, (f > 0.5f ? 1.0f : 0.08f) * a);
+    { float ic = f > 0.5f ? 1.0f - k1 : 1.0f; gfx_icone((GfxRect){ 1288.0f + CL_DX, y + 30.0f, 24.0f, 24.0f }, icone, ic, ic, ic, a); }
+  }
+  txFoco(txt_papel_vod(24, f > 0.5f ? 700 : 600), t1, f, 0.98f, 1346.0f + CL_DX, y + 15.0f, pino ? 430.0f : 480.0f, a);
+  txFoco(txt_papel_vod(18, 500), t2, f, 0.88f, 1346.0f + CL_DX, y + 47.0f, pino ? 430.0f : 480.0f, a);
+  if (pino) gfx_icone((GfxRect){ 1796.0f + CL_DX, y + 30.0f, 24.0f, 24.0f }, "aj_pin", k1, k1, k1, a);
+}
+// Recentes e as opcoes de um deles: a folha que cresce da capsula do relogio.
+static void direitaDesenhar(int m, float a) {
+  float e = anim_saida(a), h, hc;
+  GuiaListaCanal c;
+  int i;
+  h = m == M_OPCOES ? 288.0f : nRec ? 92.0f * (float)nRec + 138.0f : 279.0f;
+  hc = anim_mistura(REL_H, h, e);
+  { float w = anim_mistura(REL_W, 640.0f, e);
+    GfxRect r = { 1872.0f + CL_DX - w, 31.0f, w, hc };
+    gfx_veu_css((GfxRect){ 960.0f + CL_DX, 0, 960.0f, NV_VTELA_H }, 3, 0.0f, 1.0f, 0.66f * e);
+    folha(r, 1.0f - (1.0f - e) * (1.0f - e));
+    gfx_recorte(r.x, r.y, r.w, r.h); }
+  if (m == M_OPCOES) {
+    if (guia_lista_canal(rec[focoRec], &c)) {
+      int fixo = guia_recente_fixo(c.id);
+      cabecalhoDir(c.nome, e);
+      linhaDir(0, focoOpc == 0, NULL, fixo ? "aj_pin-off" : "aj_pin", fixo ? i18n("Tirar do topo") : i18n("Fixar no topo"),
+               fixo ? i18n("Volta para a ordem dos recentes") : i18n("Fica sempre no começo dos recentes. Até três canais"), 0, e);
+      linhaDir(1, focoOpc == 1, NULL, "aj_minus", i18n("Tirar da lista"), i18n("Volta quando você assistir de novo"), 0, e);
+    }
+    gfx_sem_recorte();
+    return;
+  }
+  cabecalhoDir(i18n("Recentes"), e);
+  for (i = 0; i < nRec; i++) {
+    EpgProg p;
+    char q[48], s[200];
+    int tem;
+    if (!guia_lista_canal(rec[i], &c)) continue;
+    tem = guia_programa_agora(c.id, time(NULL), &p) && p.titulo;
+    if (i == recUltimo) snprintf(q, sizeof q, "%s", i18n("último canal"));
+    else if (mesmoCanal(c.id, c.base, idNoAr(), baseNoAr())) snprintf(q, sizeof q, "%s", i18n("Assistindo"));
+    else quando(q, sizeof q, guia_recente_quando(c.id));
+    if (tem) snprintf(s, sizeof s, "%s \xc2\xb7 %s", c.nome, q); else snprintf(s, sizeof s, "%s", q);
+    linhaDir(i, i == focoRec, &c, NULL, tem ? p.titulo : c.nome, s, guia_recente_fixo(c.id), e);
+    ponteiro_alvo(1260.0f + CL_DX, 115.0f + 92.0f * (float)i, 584.0f, 84.0f, focarRec, ativarRec, i, 0);
+  }
+  if (nRec) tx(txt_papel_vod(18, 500), i18n("Segure OK para fixar ou tirar um canal"), NV_C_GLASS_FG_88, 1260.0f + CL_DX, 123.0f + 92.0f * (float)nRec, 584.0f, e);
+  else {
+    tx(txt_papel_vod(28, 700), i18n("Nenhum canal recente"), NV_C_TEXT_PRIMARY, 1264.0f + CL_DX, 123.0f, 576.0f, e);
+    tx(txt_papel_vod(21, 500), i18n("O que você assistir por mais de 10 s fica aqui."), NV_C_GLASS_FG_88, 1264.0f + CL_DX, 170.0f, 576.0f, e);
+    plrui_botao(1264.0f + CL_DX, 218.0f, i18n("Ver canais"), "aj_list", 1.0f, e);
+    ponteiro_alvo(1264.0f + CL_DX, 218.0f, 200.0f, 56.0f, NULL, ativarRec, 0, 0);
+  }
+  gfx_sem_recorte();
+}
+static void pinTecla(int i, GfxRect r, const char *icone, const char *s, int corpo, float a) {
+  float f = pinFoco == i ? 1.0f : 0.0f, t = f > 0.5f ? tinta() : 0.95f, raio = i < 12 ? 12.0f : 28.0f;
+  TxtLinha l = txt_linha(txt_papel_vod(corpo, f > 0.5f ? 700 : 500), s, 255, 255, 255, 255);
+  float x = r.x + (r.w - (float)l.w - (icone ? 27.0f : 0.0f)) * 0.5f;
+  fundoLinha(r, raio, 0.07f, f, a);
+  if (icone) { gfx_icone((GfxRect){ x, r.y + (r.h - 19.0f) * 0.5f, 19.0f, 19.0f }, icone, t, t, t, a); x += 27.0f; }
+  txt_desenhar_tom(l, x, r.y + (r.h - (float)l.h) * 0.5f, t, t, t, a);
+}
+static void pinFocar(int i, int b) { (void)b; if (modo == M_PIN) pinFoco = i; }
+static void pinClicar(int i, int b) { pinFocar(i, b); if (modo == M_PIN) pinAtivar(i); }
+static void pinAlvo(int i, GfxRect r) { ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, pinClicar, i, 0); }
+// O-25: a folha nasce da capsula do relogio, com a lista atras.
+static void pinDesenhar(float a) {
+  float e = anim_saida(a);
+  GuiaListaCanal c;
+  char s[180];
+  int i, n = (int)strlen(pin);
+  GfxRect r;
+  if (!nLista || !guia_lista_canal(lista[foco], &c)) return;
+  { float w = anim_mistura(REL_W, 640.0f, e);
+    r = (GfxRect){ 1872.0f + CL_DX - w, 31.0f, w, anim_mistura(REL_H, 716.0f, e) }; }
+  folha(r, 1.0f - (1.0f - e) * (1.0f - e));
+  gfx_recorte(r.x, r.y, r.w, r.h);
+  cabecalhoDir(i18n("PIN do perfil"), e);
+  snprintf(s, sizeof s, i18n("Liberar %s"), c.nome);
+  tx(txt_papel_vod(28, 700), s, NV_C_TEXT_PRIMARY, 1260.0f + CL_DX, 120.0f, 584.0f, e);
+  tx(txt_papel_vod(21, 400), pinErro == 1 ? i18n("PIN incorreto") : pinErro ? i18n("Não foi possível verificar o PIN")
+     : pinEspera ? i18n("Verificando…") : i18n("Use o mesmo PIN do perfil."),
+     pinErro ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_88, 1260.0f, 161.0f, 584.0f, e);
+  for (i = 0; i < 4; i++) {
+    GfxRect q = { 1368.0f + CL_DX + 96.0f * (float)i, 205.0f, 80.0f, 72.0f };
+    gfx_cor(q, 16.0f / 72.0f, 1, 1, 1, 0.07f * e);
+    if (i == n) gfx_anel(q, 16.0f / 72.0f, 2.0f, 1, 1, 1, e);
+    if (i < n) gfx_cor((GfxRect){ q.x + 33.0f, q.y + 29.0f, 14.0f, 14.0f }, 0.5f, 1, 1, 1, e);
+  }
+  for (i = 0; i < 12; i++) {
+    GfxRect q = { 1260.0f + CL_DX + 198.0f * (float)(i % 3), 297.0f + 68.0f * (float)(i / 3), 188.0f, 58.0f };
+    if (i < 9) snprintf(s, sizeof s, "%d", i + 1);
+    else snprintf(s, sizeof s, "%s", i == 9 ? i18n("Limpar") : i == 10 ? "0" : i18n("Apagar"));
+    pinTecla(i, q, NULL, s, i < 9 || i == 10 ? 26 : 20, e);
+    pinAlvo(i, q);
+  }
+  { GfxRect q = { 1260.0f + CL_DX, 579.0f, 584.0f, 64.0f };
+    float f = pinFoco == 12 ? 1.0f : 0.0f, t = f > 0.5f ? tinta() : 0.95f;
+    fundoLinha(q, 16.0f, 0.0f, f, e);
+    gfx_cor((GfxRect){ 1272.0f + CL_DX, 589.0f, 44.0f, 44.0f }, 13.0f / 44.0f, t, t, t, 0.1f * e);
+    gfx_icone((GfxRect){ 1283.0f + CL_DX, 600.0f, 23.0f, 23.0f }, "aj_clock-3", t, t, t, e);
+    txFoco(txt_papel_vod(22, f > 0.5f ? 700 : 500), i18n("Manter liberado"), f, 0.98f, 1332.0f + CL_DX, 597.0f, 340.0f, e);
+    if (pinHoras == 1) snprintf(s, sizeof s, "%s", i18n("1 hora")); else snprintf(s, sizeof s, i18n("%d horas"), pinHoras);
+    txFoco(txt_papel_vod(18, 500), s, f, 0.88f, 1788.0f + CL_DX - (float)txt_largura(txt_papel_vod(18, 500), s), 600.0f, 200.0f, e);
+    gfx_icone((GfxRect){ 1804.0f + CL_DX, 601.0f, 20.0f, 20.0f }, "aj_chevron-right", t, t, t, 0.66f * e);
+    pinAlvo(12, q); }
+  { const char *ok = i18n("Confirmar"), *nao = i18n("Cancelar");
+    float w1 = (float)txt_largura(txt_papel_vod(22, 700), ok) + 59.0f, w2 = (float)txt_largura(txt_papel_vod(22, 700), nao) + 59.0f;
+    GfxRect q1 = { 1260.0f + CL_DX, 663.0f, w1, 56.0f }, q2 = { 1272.0f + CL_DX + w1, 663.0f, w2, 56.0f };
+    pinTecla(PIN_CONFIRMAR, q1, "aj_check", ok, 22, e); pinAlvo(PIN_CONFIRMAR, q1);
+    pinTecla(14, q2, "aj_x", nao, 22, e); pinAlvo(14, q2); }
+  gfx_sem_recorte();
+}
+// O-19: numero, nome e programa no canto de baixo.
+static void faixaDesenhar(float a) {
+  GuiaListaCanal c;
+  EpgProg p;
+  char s[240];
+  float e = anim_saida(a), x = 224.0f, y = 12.0f * (1.0f - e) + CL_DY;
+  time_t t = time(NULL);
+  int i;
+  static int idx = -1; static char idxId[80], idxBase[NV_ADDON_URL_MAX]; static unsigned rev;
+  if (strcmp(idxId, idNoAr()) || strcmp(idxBase, baseNoAr()) || rev != guia_lista_revisao()) {
+    rev = guia_lista_revisao(); idx = -1;
+    snprintf(idxId, sizeof idxId, "%s", idNoAr());
+    snprintf(idxBase, sizeof idxBase, "%s", baseNoAr());
+    for (i = 0; i < guia_lista_total(); i++) if (guia_lista_canal(i, &c) && mesmoCanal(c.id, c.base, idxId, idxBase)) { idx = i; break; }
+  }
+  if (idx < 0 || !guia_lista_canal(idx, &c)) return;
+  gfx_veu_css((GfxRect){ 0, 700.0f + CL_DY, NV_VTELA_W, 380.0f }, 0, 0.0f, 1.0f, 0.7f * e);
+  guia_logo_placa(c.logo, c.nome, (GfxRect){ 96.0f, 892.0f + y, 104.0f, 104.0f }, 28.0f, 0.0f, 0.0f, e);
+  if (c.numero > 0) {
+    snprintf(s, sizeof s, "%d", c.numero);
+    x += tx(TXT_PAPEL_T44, s, NV_C_GLASS_FG_88, x, 900.0f + y, 300.0f, e) + 14.0f;
+  }
+  tx(TXT_VOD_44B, c.nome, NV_C_TEXT_PRIMARY, x, 900.0f + y, 1728.0f + CL_DX - x, e);
+  if (player_carregando() && SDL_GetTicks() - faixaDesde > 3000u) snprintf(s, sizeof s, "%s", i18n("Sintonizando…"));
+  else if (guia_programa_agora(c.id, t, &p) && p.titulo) {
+    int k = snprintf(s, sizeof s, "%s \xc2\xb7 ", p.titulo);
+    if (k > 0 && k < (int)sizeof s) snprintf(s + k, sizeof s - (size_t)k, i18n("faltam %d min"), (int)((p.fim - t + 59) / 60));
+  } else snprintf(s, sizeof s, "%s", i18n("Sem programação"));
+  tx(TXT_VOD_24M, s, NV_C_GLASS_FG_88, 224.0f, 958.0f + y, 1500.0f + CL_DX, e);
+}
+static void meio(const char *s, TxtEstilo e, unsigned tok, float x, float y, int alinha, float a) {
+  TxtLinha l = txt_linha(e, s, GFX_TOK_BYTES(tok), 255);
+  txt_desenhar_alpha(l, x - (alinha == 0 ? (float)l.w * 0.5f : alinha < 0 ? (float)l.w : 0.0f), y, a * GFX_TOK_A(tok));
+}
+// O-17: uma vez por aparelho, no primeiro canal que ficou no ar.
+static void atalhosDesenhar(float a) {
+  static const struct { const char *n, *d, *ic; float x, y, ix, iy; int al; } P[4] = {
+    { "Controles", "pausar, áudio, legendas", "aj_chevron-up", 960, 258, 940, 392, 0 },
+    { "Guia", "o que passa agora e depois", "aj_chevron-down", 960, 702, 940, 608, 0 },
+    { "Canais", "a imagem acompanha a lista", "aj_chevron-left", 760, 482, 832, 500, -1 },
+    { "Recentes", "os canais que você viu", "aj_chevron-right", 1160, 482, 1048, 500, 1 } };
+  float e = anim_saida(a), mx = CL_DX * 0.5f, my = CL_DY * 0.5f;
+  int i, troca = canallista_setas_canal();
+  gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, 0, 0, 0, 0.78f * e);
+  gfx_cor((GfxRect){ 810.0f + mx, 370.0f + my, 300.0f, 300.0f }, 0.5f, COR(NV_C_HOME21_C_292E38) * e);
+  gfx_cor((GfxRect){ 902.0f + mx, 462.0f + my, 116.0f, 116.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_TINTA), e);
+  meio("OK", txt_papel_vod(28, 700), NV_C_TEXT_PRIMARY, 960.0f + mx, 503.0f + my, 0, e);
+  for (i = 0; i < 4; i++) {
+    gfx_icone((GfxRect){ P[i].ix + mx, P[i].iy + my, 40.0f, 40.0f }, P[i].ic, 1, 1, 1, e);
+    const char *nm = !troca || i > 1 ? P[i].n : i ? "Próximo canal" : "Canal anterior";
+    const char *ds = !troca || i > 1 ? P[i].d : "na ordem da lista";
+    meio(i18n(nm), txt_papel_vod(36, 700), NV_C_TEXT_PRIMARY, P[i].x + mx, P[i].y + my, P[i].al, e);
+    meio(i18n(ds), txt_papel_vod(22, 500), NV_C_GLASS_FG_88, P[i].x + mx, P[i].y + 48.0f + my, P[i].al, e);
+  }
+  meio(i18n(troca ? "Segure OK para voltar ao último canal. Voltar abre o Guia."
+                  : "Segure OK para voltar ao último canal. Segure para cima ou para baixo para mudar de canal."),
+       txt_papel_vod(22, 500), NV_C_GLASS_FG, 960.0f + mx, 850.0f + my, 0, e);
+}
+void canallista_desenhar(Uint32 agora) {
+  int m = modo ? modo : saiModo;
+  (void)agora;
+  if (faixaA > 0.004f && guia_lista_revisao()) { ESCALA_INI(); faixaDesenhar(faixaA); ESCALA_FIM(); }
+  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); jgGolDesenhar(); ESCALA_FIM(); }
+  if (!m || vis <= 0.004f || (m != M_ATALHOS && !guia_lista_revisao())) return;
+  ESCALA_INI();
+  if (modo) ponteiro_camada();
+  if (m == M_LISTA || m == M_PIN) listaDesenhar(vis);
+  if (m == M_PIN) { ponteiro_camada(); plrilha_suprimir_quadro(); pinDesenhar(fminf(pinA, vis)); }
+  if (m == M_LISTA || m == M_PIN) { ESCALA_FIM(); return; }
+  if (m == M_ATALHOS) { plrilha_suprimir_quadro(); atalhosDesenhar(vis); }
+  else if (m == M_JOGO) { plrilha_suprimir_quadro(); jogoDesenhar(vis); }
+  else if (m == M_JUNTOS) { plrilha_suprimir_quadro(); juntosDesenhar(vis); }
+  else { plrilha_suprimir_quadro(); direitaDesenhar(m, vis); }
+  ESCALA_FIM();
+}

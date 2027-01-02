@@ -9,12 +9,36 @@
 // <video> sem Referer. Sem esse servico na build, o IMDb nao existe la.
 // YouTube: so ha player embutido onde ha pagina (Samsung); na LG o botao abre
 // o navegador do webOS (extras_trailer_abrir), que nao e trailer "no app".
+#include "nvbackend.h"
 #ifndef NV_REC_URL
 #define NV_REC_URL ""
+#endif
+// On the Samsung-family builds (NV_TRAILER_SAMSUNG in trailerapple.c) the
+// Apple trailer is a VIDEO-ONLY media playlist (varianteMidia): promoting a
+// localized-but-silent Apple over IMDb-with-audio would regress the TPK
+// IMDb-first-for-sound rule (#717 class). Gate the promotion there.
+#if defined(__EMSCRIPTEN__) || defined(NV_TPK)
+#define NV_TF_APPLE_SOMENTE_VIDEO 1
 #endif
 static int imdbTizen = -1;   // -1: o que a build diz (NV_REC_URL)
 void trailerfonte_definir_imdb_tizen(int sim) { imdbTizen = sim ? 1 : 0; }
 int  trailerfonte_imdb_tizen(void) { return imdbTizen >= 0 ? imdbTizen : NV_REC_URL[0] != 0; }
+
+static int ytLocal = 0;
+void trailerfonte_definir_yt_local(int sim) {
+#if defined(_MSC_VER)
+  ytLocal = sim ? 1 : 0;
+#else
+  __atomic_store_n(&ytLocal, sim ? 1 : 0, __ATOMIC_RELEASE);
+#endif
+}
+int  trailerfonte_yt_local(void) {
+#if defined(_MSC_VER)
+  return ytLocal;
+#else
+  return __atomic_load_n(&ytLocal, __ATOMIC_ACQUIRE);
+#endif
+}
 
 static int existe(int fonte, int tizen) {
   switch (fonte) {
@@ -29,7 +53,7 @@ static int existe(int fonte, int tizen) {
 #if defined(NV_VIDAA) && !defined(NV_UM_FIO)
       return 0;  // mt build: YouTube iframe falha com COEP isolado
 #else
-      return tizen;  // Tizen e VIDAA st: YouTube habilitado
+      return tizen || trailerfonte_yt_local();  // Tizen/VIDAA st ou resolver local nativo
 #endif
     default:          return 0;
   }
@@ -110,11 +134,29 @@ static TrailerDecisao escolherNaOrdem(const int *ordem, int n, const TrailerCand
   if (n > 1 && c->youtubeIdiomaPreferido)
     for (i = 0; i < n; i++) if (ordem[i] == TRF_YOUTUBE) {
       if (c->youtubeIdiomaPreferido < 0) return TRF_ESPERA;
-      if (!c->youtube || !c->youtube[0]) break;
+      if (!c->youtube || !c->youtube[0]) {
+        if (!c->youtubeRespondeu) return TRF_ESPERA;
+        break;
+      }
       if (url) *url = c->youtube;
       if (qual) *qual = TRF_YOUTUBE;
       return TRF_ABRE;
     }
+  // Native TPK normally prefers IMDb for sound. A verified localized Apple
+  // trailer must win over that English default; fixed providers stay fixed.
+  // NAO na Samsung/TPK: la a variante da Apple e so video (ver acima).
+#ifndef NV_TF_APPLE_SOMENTE_VIDEO
+  if (n > 1 && c->appleIdiomaPreferido && !c->appleFalhou)
+    for (i = 0; i < n; i++) if (ordem[i] == TRF_APPLE) {
+      if (c->appleIdiomaPreferido < 0 && !c->appleRespondeu) return TRF_ESPERA;
+      if (c->appleIdiomaPreferido > 0 && c->apple && c->apple[0]) {
+        if (url) *url = c->apple;
+        if (qual) *qual = TRF_APPLE;
+        return TRF_ABRE;
+      }
+      break;
+    }
+#endif
   for (i = 0; i < n; i++) {
     const char *u = NULL;
     int respondeu = 1;

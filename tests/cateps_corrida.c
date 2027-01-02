@@ -21,6 +21,7 @@
 //   SANITIZE=thread bash tests/cateps_corrida.sh  (TSAN: falha sem a trava)
 //   SANITIZE=0 bash tests/cateps_corrida.sh       (so os asserts; nao pega)
 #include "../src/catalogo.h"
+int ajustes_cw_concluido(void) { return 80; }
 #include "../src/progresso.h"
 #include <assert.h>
 #include <pthread.h>
@@ -45,6 +46,9 @@ int         perfis_ativo(void) { return 1; }
 const char *desc_genero_pt(const char *g) { return g; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+}
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
 }
 // Um registro de progresso, para a aplicacao do disco ter o que fazer em cada
 // troca (e o caminho de aplicarUm que o TSAN tambem pegou).

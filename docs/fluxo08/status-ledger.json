@@ -1,0 +1,1348 @@
+{
+ "source": "docs/fluxo08/spec-nodes.json",
+ "statuses": [
+  "pending",
+  "implemented",
+  "captured",
+  "measured",
+  "approved"
+ ],
+ "states": [
+  {
+   "specId": "I-01",
+   "nodeId": "wic4L",
+   "title": "L1 · Fontes e addons · nível 1",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-02",
+   "nodeId": "mwJ3u",
+   "title": "L1 · TV ao vivo · nível 1",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-03",
+   "nodeId": "p41IS",
+   "title": "L2 · Fontes e addons › Addons",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-04",
+   "nodeId": "p9lnIk",
+   "title": "L2 · Gerenciar add-ons · cheio",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-05",
+   "nodeId": "glMwP",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · volta do Hub (Back) · foco em «Abrir Hub AIOStreams»",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-06",
+   "nodeId": "S2ioWt",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · link chegou, importando",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-07",
+   "nodeId": "GDPeH",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · QR expirou (5 min)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-08",
+   "nodeId": "uIgfd",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · Companion não abriu em 20 s → QR sozinho",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-09",
+   "nodeId": "E7it2",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · QR aberto (sem Companion ou «Usar QR»)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-10",
+   "nodeId": "VZEIj",
+   "title": "L2 · Gerenciar add-ons › Link do AIOManager · enviado ao celular (Companion)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-11",
+   "nodeId": "ddz5c",
+   "title": "L2 · Gerenciar add-ons › Conectar ou importar · foco em «AIOManager» (D38)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-12",
+   "nodeId": "OVaUD",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · QR expirou (5 min)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-13",
+   "nodeId": "ugPps",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · Companion não abriu em 20 s → QR sozinho",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-14",
+   "nodeId": "uFUwz",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · QR aberto (sem Companion ou «Usar QR»)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-15",
+   "nodeId": "gNs3e",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · Configurar via QR · enviado ao celular (Companion)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-16",
+   "nodeId": "b98Yzg",
+   "title": "L2 · Gerenciar add-ons › AIOStreams · ações do add-on · foco em «Abrir Hub AIOStreams» (D38)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-17",
+   "nodeId": "YMF5X",
+   "title": "L2 · Gerenciar add-ons · vazio",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-18",
+   "nodeId": "d9Btg",
+   "title": "L2 · Fontes e addons › Debrid · Real-Debrid por QR",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-19",
+   "nodeId": "v1joJ",
+   "title": "L2 · Fontes e addons › Debrid · Real-Debrid · enviado ao celular (Companion)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-20",
+   "nodeId": "AIIsj",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid configurado · Testar agora",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-21",
+   "nodeId": "mqj37",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid · reteste «Testando…»",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-22",
+   "nodeId": "sD6J2",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid · reteste falhou «sem resposta do servidor»",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-23",
+   "nodeId": "Q64Xaw",
+   "title": "L2 · Debrid · ação curta sem chave → «Conecte seu serviço pelo celular» (addonguia AG_CONECTAR) · QR (sem Companion ou «Usar QR»)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-24",
+   "nodeId": "ytkO4",
+   "title": "L2 · Debrid · ação curta sem chave → «Conecte seu serviço pelo celular» (addonguia AG_CONECTAR) · Companion",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-25",
+   "nodeId": "MFHQx",
+   "title": "L2 · Fontes e add-ons › Debrid · Real-Debrid configurado · Remover chave local · segundo OK",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-26",
+   "nodeId": "AxfEW",
+   "title": "L2 · TV ao vivo › Contas de TV ao vivo · com contas",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-27",
+   "nodeId": "z1S35",
+   "title": "L2 · Conta e serviços › Trakt e Simkl",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-28",
+   "nodeId": "k0gXbA",
+   "title": "L2 · Conta e serviços › Trakt e Simkl · texto longo (ru, idioma_ru.h)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-29",
+   "nodeId": "dVXIN",
+   "title": "L2 · Conta e serviços › Trakt e Simkl · Magic Remote (ponteiro sobre o foco)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-30",
+   "nodeId": "Ev7ke",
+   "title": "L4 · Vincular Trakt",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-31",
+   "nodeId": "K1ZXQ",
+   "title": "L4 · Vincular Trakt · Magic Remote (ponteiro sobre o foco)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-32",
+   "nodeId": "KtYk2",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-33",
+   "nodeId": "fHAE3",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · texto longo (hu, idioma_hu.h)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-34",
+   "nodeId": "EmvLV",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · Samsung .wgt (sem servidor de celular: sem «Digitar pelo celular»)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-35",
+   "nodeId": "W8ErYR",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · Magic Remote (ponteiro sobre o foco)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-36",
+   "nodeId": "OfbHI",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · enviado ao celular (Companion)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-37",
+   "nodeId": "g84YO",
+   "title": "L4 · Teclado · campo de URL · texto chegou do celular",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-38",
+   "nodeId": "O6Klh9",
+   "title": "L4 · Teclado · campo de URL (Servidor Xtream) · QR aberto (sem Companion ou «Usar QR»)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-39",
+   "nodeId": "CNv48",
+   "title": "L4 · Teclado · campo de URL · QR expirou (5 min)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-40",
+   "nodeId": "hpI1z",
+   "title": "L4 · Teclado · campo de URL · Companion não abriu em 20 s → QR sozinho",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-41",
+   "nodeId": "KonD6",
+   "title": "L4 · Teclado · campo de senha mascarado",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-42",
+   "nodeId": "C46nI",
+   "title": "L4 · Vincular Simkl",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-43",
+   "nodeId": "VnLN3",
+   "title": "L4 · Debrid · chave do Real-Debrid pelo teclado",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-44",
+   "nodeId": "XRIFc",
+   "title": "L4 · Debrid · chave do Real-Debrid pelo teclado · enviado ao celular (Companion)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-45",
+   "nodeId": "A39QpB",
+   "title": "L4 · Debrid · chave do Real-Debrid pelo teclado · QR aberto (sem Companion ou «Usar QR»)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-46",
+   "nodeId": "Wx18L",
+   "title": "L5 · Jellyfin · Entrar com usuário e senha",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-47",
+   "nodeId": "ga3XB",
+   "title": "L5 · Jellyfin · Entrar com usuário e senha · texto longo (ru, idioma_ru.h)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-48",
+   "nodeId": "Snyyo",
+   "title": "L5 · Jellyfin · Entrar com usuário e senha · Magic Remote (ponteiro sobre o foco)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-49",
+   "nodeId": "jFn04",
+   "title": "L5 · Jellyfin · Quick Connect",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-50",
+   "nodeId": "sVnAi",
+   "title": "L5 · Jellyfin · Quick Connect · código expirado (D33: foco em Novo código)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-51",
+   "nodeId": "pFXYj",
+   "title": "L5 · Emby · Conectar",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-52",
+   "nodeId": "P0Zjbo",
+   "title": "L5 · Plex · Bibliotecas",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-53",
+   "nodeId": "qnN1s",
+   "title": "L5 · Plex · Pronto",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-54",
+   "nodeId": "OiARM",
+   "title": "L5 · Jellyfin · erro de conexão",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-55",
+   "nodeId": "QZYQt",
+   "title": "L5 · M3U · erro na lista",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-56",
+   "nodeId": "L7ZoV",
+   "title": "L5 · Stalker · MAC recusado",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-57",
+   "nodeId": "j0vqK",
+   "title": "L5 · Emby · Entrar com usuário e senha",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-58",
+   "nodeId": "jihbS",
+   "title": "L5 · Emby · Emby Connect",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-59",
+   "nodeId": "ke6DZ",
+   "title": "L7 · Erro de rede · Conta e serviços › Trakt e Simkl",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-60",
+   "nodeId": "CpQUQ",
+   "title": "P4a · Aviso legal ao salvar a conta",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-61",
+   "nodeId": "k6No2",
+   "title": "P4a · Aviso legal ao salvar a conta · texto longo (ru, idioma_ru.h)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-62",
+   "nodeId": "e5yjVU",
+   "title": "P4a · Aviso legal ao salvar a conta · Magic Remote (ponteiro sobre o foco)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-63",
+   "nodeId": "Jjs0O",
+   "title": "P5a · Assistente · escolher serviço",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-64",
+   "nodeId": "p7vPc5",
+   "title": "P5b0 · Assistente · Plex · Conectar",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-65",
+   "nodeId": "l438xT",
+   "title": "P5b · Assistente · Plex · Entrar",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-66",
+   "nodeId": "M5KzGj",
+   "title": "P5b2 · Assistente · Plex · código expirado",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-67",
+   "nodeId": "Jl84J",
+   "title": "P5c · Mesmo molde · Fontes da TV ao vivo",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-68",
+   "nodeId": "VWbHA",
+   "title": "P5c1 · Xtream · Dados da conta",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-69",
+   "nodeId": "H1Awls",
+   "title": "P5c1 · Xtream · Dados da conta · Samsung .wgt (sem servidor de celular: sem «Digitar pelo celular»)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-70",
+   "nodeId": "sVQTV",
+   "title": "P5c2 · Xtream · Conexões",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-71",
+   "nodeId": "g5mzaQ",
+   "title": "P5c3 · M3U · Dados da conta",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-72",
+   "nodeId": "lTpe6",
+   "title": "P5c4 · Stalker · Dados da conta",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-73",
+   "nodeId": "GKT0M",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · foco inicial na escolha do provedor (R6-04)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-74",
+   "nodeId": "gxY2h",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · conta recebida do celular (R6-04)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-75",
+   "nodeId": "sTArg",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · troca de provedor (foco em TorBox) (R6-04)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-76",
+   "nodeId": "xyD7S",
+   "title": "L2 · Debrid · ação curta · Conecte seu serviço pelo celular · pedido expirado (R6-04)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-77",
+   "nodeId": "WbpRm",
+   "title": "L4 · Teclado · campo de URL · primeiro par do celular (QR só no 1º par, P-25) (R6-05)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-78",
+   "nodeId": "T4uuxG",
+   "title": "L4 · Teclado · troca de origem com pedido ativo (Usuário depois de Servidor) (R6-05)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-79",
+   "nodeId": "VSOol",
+   "title": "L4 · Vincular Trakt · código expirado (TRA_ERRO/SMK_ERRO: «o código expirou»; foco em Novo código)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-80",
+   "nodeId": "YDy9x",
+   "title": "L4 · Vincular Simkl · código expirado (TRA_ERRO/SMK_ERRO: «o código expirou»; foco em Novo código)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-81",
+   "nodeId": "q4Nlj",
+   "title": "L4 · Fontes e addons › Falha na reprodução · Filtros das fontes (Folha 760, foco na 1ª categoria)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-82",
+   "nodeId": "RYobD",
+   "title": "L4 · Fontes e addons › Falha na reprodução · Ordem e limites dos provedores (Folha 760, foco no Real-Debrid)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-83",
+   "nodeId": "q5RHbk",
+   "title": "L2 · TV ao vivo › Fontes e programação · Grade de programação (país do EPG) e Memória da programação",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "I-84",
+   "nodeId": "ZmtQ6",
+   "title": "L2 · TV ao vivo › Gravação e DVR · Testar conexão SMB · resultado · Android TV (SMB só no Android TV)",
+   "batch": 3,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-01",
+   "nodeId": "dD2S0",
+   "title": "L1 · Idiomas e legendas · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-02",
+   "nodeId": "Xminn",
+   "title": "L1 · Tela inicial · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-03",
+   "nodeId": "c8tkkc",
+   "title": "L1 · Aparência · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-04",
+   "nodeId": "W4IOx",
+   "title": "L1 · Aparência · nível 1 · texto longo (ru, idioma_ru.h)",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-05",
+   "nodeId": "Z28EQ",
+   "title": "L1 · Aparência · nível 1 · Magic Remote (ponteiro sobre o foco)",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-06",
+   "nodeId": "SOIOW",
+   "title": "L1 · Página do título · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-07",
+   "nodeId": "A6MVJK",
+   "title": "L1 · Cartazes e trailers · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-08",
+   "nodeId": "wQbDW",
+   "title": "L1 · Conta e serviços · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-09",
+   "nodeId": "V5yQ0",
+   "title": "L1 · Esta TV · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-10",
+   "nodeId": "f8lK6",
+   "title": "L1 · Esta TV · nível 1 · tela 4K (painel4k: Ampliar interface e algoritmo)",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-11",
+   "nodeId": "K0o9V2",
+   "title": "L1 · Controle parental · nível 1",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-12",
+   "nodeId": "Lv4UN",
+   "title": "L3 · Buscar ajuste · vazia",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-13",
+   "nodeId": "BdNDB",
+   "title": "L3 · Buscar ajuste · «legenda»",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-14",
+   "nodeId": "njX0C",
+   "title": "L3 · Avançado ligado",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-15",
+   "nodeId": "SFXpL",
+   "title": "L3 · Predefinições",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-16",
+   "nodeId": "FA15K",
+   "title": "L3 · Predefinições · revisão em lote «Filme em casa»",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-17",
+   "nodeId": "kRhfo",
+   "title": "L3 · Diferentes do padrão (com origem Sense)",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-18",
+   "nodeId": "g44h7u",
+   "title": "L3 · Diferentes do padrão · depois de Restaurar tudo",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-19",
+   "nodeId": "CP9QR",
+   "title": "L3 · Diferentes do padrão · depois de Restaurar tudo · Magic Remote (ponteiro sobre o foco)",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-20",
+   "nodeId": "WQQ2v",
+   "title": "L7 · Rótulo longo (Deutsch) · Untertitel",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-21",
+   "nodeId": "vOKZI",
+   "title": "L7 · Carregando · Contas de TV ao vivo",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-22",
+   "nodeId": "L4TDnS",
+   "title": "L7 · Variante Lista · Reprodução › Painel e informações",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-23",
+   "nodeId": "ufBpe",
+   "title": "P1 · Raiz",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "N-24",
+   "nodeId": "yQpQK",
+   "title": "P1b · Raiz · foco no atalho «Imagem e som»",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-01",
+   "nodeId": "u7APOO",
+   "title": "L2 · Idiomas e legendas › Legenda principal",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-02",
+   "nodeId": "KjJqm",
+   "title": "L2 · Idiomas e legendas › Legenda principal · Samsung .tpk (sem «Legenda ASS com estilo»; «Motor de legendas ASS»)",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-03",
+   "nodeId": "UXuvW",
+   "title": "L2 · Idiomas e legendas › Idiomas · editor Idioma do app",
+   "batch": 1,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-04",
+   "nodeId": "It8GB",
+   "title": "L2 · Tela inicial › Fileiras",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-05",
+   "nodeId": "WsCed",
+   "title": "L2 · Reprodução › Abertura e fim · Pegou no sono (#942)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-06",
+   "nodeId": "eRogS",
+   "title": "L2 · Página do título › Notas",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-07",
+   "nodeId": "x5Vnv",
+   "title": "L2 · Cartazes e trailers › Cartaz em foco (#877, sem borda)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-08",
+   "nodeId": "J88x5",
+   "title": "L2 · Tela inicial › Coleções · Remover kit de Home (#877)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-09",
+   "nodeId": "u82ni",
+   "title": "L2 · Conta e serviços › Perfil",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-10",
+   "nodeId": "IbMHr",
+   "title": "L2 · Esta TV › Diagnóstico e otimização",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-11",
+   "nodeId": "IpV4e",
+   "title": "L2 · Controle parental › Perfil infantil e PIN",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-12",
+   "nodeId": "f5mqg",
+   "title": "L2 · Controle parental › Limites",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-13",
+   "nodeId": "zl2zv",
+   "title": "L4 · Ordenar e ativar fileiras",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-14",
+   "nodeId": "f9sM0",
+   "title": "L4 · Ordenar e ativar fileiras · modo mover (Spotlight pegada, ↓ uma vez)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-15",
+   "nodeId": "HW362",
+   "title": "L4 · Ordenar e ativar fileiras · modo mover (Spotlight pegada, ↓ uma vez) · Magic Remote (ponteiro sobre o foco)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-16",
+   "nodeId": "I5eOe7",
+   "title": "L4 · Ordenar e ativar fileiras · depois de soltar (OK)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-17",
+   "nodeId": "iWnDD",
+   "title": "L4 · PIN do perfil · Mostrar ligado, 4 dígitos",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-18",
+   "nodeId": "pakOn",
+   "title": "L4 · PIN do perfil · 4 dígitos, foco em Concluir",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-19",
+   "nodeId": "sGVST",
+   "title": "L4 · PIN do perfil › Perfil infantil e PIN · retorno depois de Concluir",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-20",
+   "nodeId": "sfj6W",
+   "title": "P2a · Reprodução · nível 1 (blocos)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-21",
+   "nodeId": "vp7j1",
+   "title": "P2 · Reprodução › Painel e informações",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-22",
+   "nodeId": "kYCoi",
+   "title": "P3 · Cores e vidro",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-23",
+   "nodeId": "lRxKt",
+   "title": "P3b · Cores e vidro · Sólido escolhido, contorno indisponível",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-24",
+   "nodeId": "GeMH4",
+   "title": "P3b · Cores e vidro · comparação forçada de material (geometria)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-25",
+   "nodeId": "kTwdQ",
+   "title": "P4b · PIN do perfil",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-26",
+   "nodeId": "Nv0dV",
+   "title": "P4b · PIN do perfil · texto longo (hu, idioma_hu.h)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "P-27",
+   "nodeId": "va1Zc",
+   "title": "P4b · PIN do perfil · Magic Remote (ponteiro sobre o foco)",
+   "batch": 2,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-01",
+   "nodeId": "L6aDu",
+   "title": "L1 · Sobre e ajuda · nível 1",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-02",
+   "nodeId": "E2Dt7h",
+   "title": "L2 · Sobre e ajuda › Sense (#875, visual Fluxo 04)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-03",
+   "nodeId": "it53P",
+   "title": "L2 · Sobre e ajuda › Sense (#875, visual Fluxo 04) · Samsung .wgt (sem servidor de celular: sem «Digitar pelo celular»)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-04",
+   "nodeId": "MhaOW",
+   "title": "L2 · Sobre e ajuda › Sense · chave enviada ao celular (Companion)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-05",
+   "nodeId": "n2Y1Ao",
+   "title": "L2 · Sobre e ajuda › Sense · chave da API · QR aberto (sem Companion ou «Usar QR»)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-06",
+   "nodeId": "VRrk6",
+   "title": "L3 · O que o Nuvio faz? (Tela)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-07",
+   "nodeId": "Wj9dw",
+   "title": "L4 · Guia de uso · capítulo 1 de 12 (Tela)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-08",
+   "nodeId": "tgY0R",
+   "title": "L4 · Guia de uso · capítulo 1 de 12 (Tela) · texto longo (hu, idioma_hu.h)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-09",
+   "nodeId": "zyIch",
+   "title": "L4 · Guia de uso · volta do Spotlight (foco em «Buscar no guia»)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-10",
+   "nodeId": "x4ilNq",
+   "title": "L4 · Guia de uso · entrada por Ajustes (foco em «Começar», guiaAbrir(0))",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-11",
+   "nodeId": "MQQAI",
+   "title": "L4 · Guia de uso › Buscar no guia → Spotlight em modo guia «legenda» (D29)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-12",
+   "nodeId": "RoG7Q",
+   "title": "L4 · Apoiar o projeto",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-13",
+   "nodeId": "P1zym",
+   "title": "L6 · Sense · sem conta de TV ao vivo (D12)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-14",
+   "nodeId": "AkHZr",
+   "title": "L6 · Sense · sem conta de TV ao vivo (D12) · texto longo (hu, idioma_hu.h)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-15",
+   "nodeId": "Sn5jb",
+   "title": "L6 · Sense · sem conta de TV ao vivo (D12) · Magic Remote (ponteiro sobre o foco)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-16",
+   "nodeId": "JeojL",
+   "title": "L6 · Sense · Teste de velocidade em andamento",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-17",
+   "nodeId": "TCipR",
+   "title": "L6 · Sense · Teste de velocidade · resultado",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-18",
+   "nodeId": "ExU0k",
+   "title": "L6 · Sense · Enviar relatório · concluído",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-19",
+   "nodeId": "D0oiIl",
+   "title": "LA · Reprodução › Imagem e som · valor mudado pelo Sense",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-20",
+   "nodeId": "cfhWG",
+   "title": "LA · Reprodução › Imagem e som · valor mudado pelo Sense · Android TV (linhas só do Android)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-21",
+   "nodeId": "d4lGIw",
+   "title": "LA · Escolha da fonte · editado depois do pacote do Sense",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-22",
+   "nodeId": "TyUoo",
+   "title": "LA · Escolha da fonte · editado depois do pacote do Sense · Android TV (Pré-carregar vídeo)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-23",
+   "nodeId": "W6JoRh",
+   "title": "LA · Gerenciar add-ons · Torrentio em quarentena (D8.4)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-24",
+   "nodeId": "HIzfW",
+   "title": "LA · Esta TV › Diagnóstico · intervenção do Sense com Desfazer (D8.7)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-25",
+   "nodeId": "TrkDr",
+   "title": "LA · Esta TV › Diagnóstico · depois de Desfazer (quarentena desfeita)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-26",
+   "nodeId": "TOWCD",
+   "title": "P6a · Painel de pausa · foco em Nuvio Sense",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-27",
+   "nodeId": "D5g54z",
+   "title": "P6b · Sense aberto do painel de pausa",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-28",
+   "nodeId": "kUzPP",
+   "title": "P6c · Sense · editor Objetivo",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-29",
+   "nodeId": "FzKZE",
+   "title": "L4 · Guia de uso › Buscar no guia → Spotlight «legenda» (D29) · ↓ até o último resultado",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-30",
+   "nodeId": "MWM2j",
+   "title": "L2 · Sobre e ajuda › Registro (R6-05)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-31",
+   "nodeId": "Q5AtRX",
+   "title": "L2 · Sobre e ajuda › Registro · Registro na rede local ligado (R6-05)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  },
+  {
+   "specId": "S-32",
+   "nodeId": "L3YwFi",
+   "title": "L2 · Sobre e ajuda › Registro · Android (Baixar registro) (R6-05)",
+   "batch": 4,
+   "status": "pending",
+   "evidence": null
+  }
+ ]
+}

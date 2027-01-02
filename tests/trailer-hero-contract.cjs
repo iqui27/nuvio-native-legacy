@@ -251,7 +251,7 @@ fechar();
 check('hero reseta fade ao trocar ou desligar', /heroTrailerFade = 0\.0f/.test(home) && /!ajustes_trailer_hero\(\)/.test(home));
 check('hero atualiza fade mesmo aguardando fonte', home.includes('goto trailer_hero_fim;') && home.includes('trailer_hero_fim:'));
 check('preparo respeita orçamento total', /heroTrailerPrazoPreparacao/.test(home) && /heroTrailerMaxEspera\(\)/.test(home));
-check('hero pede retry idempotente no mesmo titulo', /if \(!heroTrailerTentado\)[\s\S]*extras_hero_trailer_pedir/.test(home));
+check('hero pede retry idempotente no mesmo titulo', /if \(!heroTrailerTentado && \(trailerfonte_tizen\(\) \|\| trailerfonte_yt_local\(\)\)\)[\s\S]*extras_hero_trailer_pedir/.test(home));
 check('worker nao usa metadata ampla', /\/videos\?api_key=/.test(extras) && !/lacoHeroTrailer[\s\S]*extras_pedir\(/.test(extras));
 check('retry vazio tem cooldown e nao bloqueio permanente', extras.includes('HERO_TRAILER_RETRY_S') && !/heroTrailerTentativas >= 2/.test(extras));
 
@@ -259,14 +259,14 @@ check('retry vazio tem cooldown e nao bloqueio permanente', extras.includes('HER
 // o master da Apple (o motor HLS da TV trava no ABR dele — trailerapple.c,
 // varianteMidia), so a playlist de midia. NV_TRAILER_SAMSUNG cobre os dois.
 check('Samsung entrega a variante de midia, nao o master',
-  /#ifdef NV_TRAILER_SAMSUNG\s*r = e->toca\[0\] \? e->toca : NULL;/.test(apple) && /#if defined\(__EMSCRIPTEN__\) \|\| defined\(NV_TPK\)\s*#define NV_TRAILER_SAMSUNG 1/.test(apple) && /varianteMidia\(m, /.test(apple));
+  /#ifdef NV_TRAILER_SAMSUNG\s*r = e->toca\[0\] \? e->toca : NULL;/.test(apple) && /#if defined\(__EMSCRIPTEN__\) \|\| defined\(NV_TPK\)\s*#define NV_TRAILER_SAMSUNG 1/.test(apple) && /varianteMidia\(master, /.test(apple));
 // Pagina de titulo: prazo e degrau seguinte, com log.
 const prep = number('NV_TRAILER_PREPARA_MS');
 check('detalhe tem prazo finito de preparo (~8 s)', prep >= 5000 && prep <= 10000);
 check('detalhe: sem playing no prazo ou erro sobe para a proxima fonte do ajuste e loga',
   /trailerPrazo = agora \+ NV_TRAILER_PREPARA_MS/.test(detail) &&
   /\[trailer\] detalhe: %s %d ms/.test(detail) &&
-  /trailerfonte_depois\(trailerfonte_ajuste\(\), trailerfonte_tizen\(\), trailerEtapa\)/.test(detail) &&
+  /depois\(trailerfonte_ajuste\(\), trailerfonte_tizen\(\), trailerEtapa\)/.test(detail) &&
   /trailerEtapa = prox;/.test(detail) && /trailerEtapa = -1;/.test(detail) &&
   /while \(prox && !\(seg = trailerUrlDaFonte\(prox\)\)\)/.test(detail));
 check('hero loga a desistencia de cada fonte', /\[trailer\] hero: sem playing em %d ms/.test(home));
@@ -275,7 +275,7 @@ check('hero loga a desistencia de cada fonte', /\[trailer\] hero: sem playing em
 // regra e so segura enquanto a janela da Apple nao venceu.
 check('hero nao abre a proxima fonte antes de a Apple responder',
   /c\.appleRespondeu = trailerapple_respondeu\(ci->imdb\) \|\| venceu;/.test(home) &&
-  /if \(d == TRF_ESPERA && !venceu\) goto trailer_hero_fim;/.test(home) &&
+  /if \(d == TRF_ESPERA\) goto trailer_hero_fim;/.test(home) &&
   /venceu = decorrido >= heroTrailerMaxEspera\(\)/.test(home));
 check('hero e detalhe escolhem pela regra do ajuste "Fonte do trailer"',
   // O destaque usa a variante _destaque (no .tpk o IMDb vem antes, para o
@@ -291,7 +291,8 @@ check('hero e detalhe escolhem pela regra do ajuste "Fonte do trailer"',
 check('detalhe nao tem mais "com som -> YouTube primeiro"',
   !/if \(som && k < extras_n_trailers\(\)/.test(detail) && !/trailerFonte\(foco\.coluna, 1\)/.test(detail));
 check('tela cheia segue o ajuste unico de som (#509)',
-  /trailer_abrir\(u, tela, ajustes_trailer_som\(\), 1\);/.test(detail));
+  /static int tocarTrailerCheio\(int k\) \{\s*return tocarTrailerCheioSom\(k, ajustes_trailer_som\(\)\);/.test(detail) &&
+  /static int tocarTrailerCheioSom\(int k, int som\) \{(?:(?!\n\})[\s\S])*trailer_abrir\(u, tela, som, 1\);/.test(detail));
 {
   const i = trailer.indexOf('void trailer_abrir(const char *fonte');
   const trava = trailer.indexOf('if (!trailerfonte_com_som(trailerfonte_tizen())) som = 0;', i);
@@ -350,8 +351,13 @@ timers.find((t) => t.ms === 10000).fn();
 check('com onReady o prazo nao mata o player', estado() === -1);
 fechar();
 check('C passa NV_REC_URL ao elemento', /trailer_js_abrir\(fonte, r\.x, r\.y, r\.w, r\.h, som, ajustes_trailer_zoom\(\), NV_REC_URL\)/.test(trailer));
+check('heroTrailerYoutube serve o nativo, nao so o Emscripten (#1033)',
+  /heroTrailerYoutube\(const char \*imdb\) \{\s*size_t j, tam;/.test(home));
+check('hero e detalhe nativos preparam o tipo do stream do resolver (#1033)',
+  /video_definir_mp4\(qual == TRF_IMDB \|\|[\s\S]{0,140}ytTipo == TRYT_TIPO_MP4\)/.test(home) &&
+  /video_definir_mp4\(qual == TRF_IMDB \|\|[\s\S]{0,140}ytTipo == TRYT_TIPO_MP4\)/.test(detail));
 check('hero da Samsung so abre YouTube no idioma do "Audio do trailer" (iframe = long task de ~1 s)',
-  /#ifdef __EMSCRIPTEN__[\s\S]{0,1200}c\.youtube = c\.youtubeIdiomaPreferido > 0 \? heroTrailerYoutube\(ci->imdb\) : NULL;\s*c\.youtubeRespondeu = 1;/.test(home));
+  /#ifdef __EMSCRIPTEN__[\s\S]{0,1200}c\.youtube = c\.youtubeIdiomaPreferido > 0 \? heroTrailerYoutube\(ci->imdb\) : NULL;[\s\S]{0,180}c\.youtubeRespondeu = 1;/.test(home));
 check('hero e detalhe pedem o IMDb na Samsung quando ha servico',
   /if \(!trailerfonte_tizen\(\) \|\| trailerfonte_imdb_tizen\(\)\) trailerimdb_pedir\(ci->imdb\);/.test(home) &&
   /if \(!trailerfonte_tizen\(\) \|\| trailerfonte_imdb_tizen\(\)\) trailerimdb_pedir\(ci->imdb\);/.test(detail));
@@ -369,7 +375,7 @@ check('detalhe: OK no cartao sem fonte toca o YouTube do cartao dentro do app na
   // perfilsel_concluido stayed 0 and the hero gate sat on top-overlay forever.
   const app = fs.readFileSync('src/app.c', 'utf8');
   check('arranque sem escolha de perfil conclui a escolha (#228)',
-    /if \(perfis_precisa_escolher\(\)\) \{\s*tela = TELA_ESCOLHA_PERFIL;[\s\S]{0,120}perfilsel_iniciar\(\);\s*\} else \{[\s\S]{0,900}perfilsel_continuar_ativo\(\);/.test(app));
+    /if \(perfis_precisa_escolher\(\) \|\| \(layout_tv_ativo\(\) && perfis_arranque_automatico_pronto\(\)\)\) \{\s*tela = TELA_ESCOLHA_PERFIL;[\s\S]{0,140}perfilsel_iniciar_arranque\(\);\s*\} else \{[\s\S]{0,900}perfilsel_continuar_ativo\(\);/.test(app));
   check('gate do hero diz qual camada bloqueia (#228)',
     /return "profile-choice";/.test(app) &&
     /home_trailer_passo\(porque == NULL, dt, agora\)/.test(app) &&

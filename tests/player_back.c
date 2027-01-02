@@ -14,6 +14,7 @@ static void reset(void) {
   release.type = SDL_KEYUP; release.key.keysym.sym = SDLK_ESCAPE;
   app_evento(&release);
   aberto = visivel = 1; anim = 1.0f;
+  recolhidosPorVoltar = 0;
   saindo = pediuSair = esperandoFonte = erroFonte = comVideo = 0;
   canalSessao = skipFoco = barraFoco = scrubbing = 0;
   buffering = 0;
@@ -116,6 +117,19 @@ int main(int argc, char **argv) {
 
     reset(); visivel = 0; anim = .4f;
     app_evento(&e);
+    assert(!visivel && !saindo && !pediuSair);
+    e.key.repeat = 1; player_evento(&e);
+    assert(!visivel && !saindo && !pediuSair);
+    e.key.repeat = 0;
+    e.type = SDL_KEYUP; app_evento(&e);
+    e.type = SDL_KEYDOWN; app_evento(&e);
+    assert(saindo && pediuSair);
+
+    // A new interaction brought the controls back during the exit animation.
+    reset(); app_evento(&e);
+    e.type = SDL_KEYUP; app_evento(&e);
+    acordar();
+    e.type = SDL_KEYDOWN; app_evento(&e);
     assert(!visivel && !saindo && !pediuSair);
 
     reset(); visivel = 0; anim = 0;

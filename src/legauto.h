@@ -3,9 +3,11 @@
 // legenda_automatica (faixas.c) ligava a PRIMEIRA legenda de addon que casava
 // com o idioma, na ordem em que os addons responderam. Agora:
 //   1. idioma: o idioma pedido primeiro; no portugues, pt-BR antes de pt (ling_afinidade);
-//   2. release: a legenda cujo nome divide mais palavras com o arquivo que
-//      esta tocando (WEB-DL, 1080p, grupo...) vem na frente;
-//   3. a que ja deu certo neste titulo+idioma (legauto_lembrar) vence tudo;
+//   2. release: a fonte, o grupo, o servico e o corte do arquivo que
+//      esta tocando pesam mais que resolucao e codec;
+//   3. a que ja deu certo neste titulo+idioma (legauto_lembrar) vence entre
+//      as elegiveis: uma generica e reserva se o mesmo addon respondeu
+//      com dados do arquivo no mesmo idioma;
 //   4. as ja tentadas e recusadas pelo AutoSync (`excl`) ficam fora.
 // Quem chama aplica a escolhida na hora e o AutoSync refina/troca depois.
 #ifndef NV_LEGAUTO_H

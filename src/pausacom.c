@@ -343,6 +343,20 @@ int pausacom_obter(int i, PcComentario *out) {
   return ok;
 }
 
+#ifdef NV_SHOT_HOOKS
+void pausacom_shot(const char *imdb, int temporada, int episodio, const PcComentario *c, int n) {
+  pthread_mutex_lock(&trava);
+  memset(&pedido, 0, sizeof pedido);
+  snprintf(pedido.imdb, sizeof pedido.imdb, "%s", imdb);
+  pedido.temp = temporada; pedido.ep = episodio;
+  snprintf(pedido.chave, sizeof pedido.chave, "%s:%d:%d", imdb, temporada, episodio);
+  nItens = n < PC_MAX ? n : PC_MAX;
+  memcpy(itens, c, (size_t)nItens * sizeof *itens);
+  aguarda = 0;
+  pthread_mutex_unlock(&trava);
+}
+#endif
+
 void pausacom_definir_idioma(const char *iso) {
   pthread_mutex_lock(&trava);
   isoPref[0] = 0;
@@ -365,5 +379,20 @@ void pausacom_limpar(void) {
 void pausacom_relogio_teste(long long (*ms)(void)) {
   pthread_mutex_lock(&trava);
   relogioTeste = ms;
+  pthread_mutex_unlock(&trava);
+}
+
+void pausacom_definir_teste(const PcComentario *lista, int n) {
+  pthread_mutex_lock(&trava);
+  if (!lista || n <= 0) {
+    nItens = 0;
+  } else {
+    if (n > PC_MAX) n = PC_MAX;
+    memcpy(itens, lista, sizeof(PcComentario) * (size_t)n);
+    nItens = n;
+  }
+  mudou = 0;
+  aguarda = 0;   // senao a nova tentativa de 30 s apaga a lista do teste
+  geracao++;
   pthread_mutex_unlock(&trava);
 }

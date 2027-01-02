@@ -7,6 +7,7 @@
 #define ajustes_livetv_proxy teste_proxy_ativo
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 #include <assert.h>
 
 uint64_t perfis_sessao_geracao(void){return 0;}
@@ -16,6 +17,11 @@ void perfis_sessao_destravar(void){}
 int stalker_resolver_sessao(const char *id,char *u,unsigned n,uint64_t s){(void)id;(void)u;(void)n;(void)s;assert(!"M3U must not use the Stalker resolver");return 0;}
 static char videoCabs[512], proxyCabs[512];
 static int proxyAtivo;
+void player_modo_canal_tentativa(int modo) { (void)modo; }
+int stream_atual(void) { return 0; }
+int guia_modo_do_canal(const char *id, int padrao) { (void)id; return padrao; }
+int ajustes_livetv_modo(void) { return 0; }
+int nv_webos_major(void) { return 0; }
 static Stream publicada;
 void stream_definir_lista(const Stream *s,int n){assert(n==1);publicada=*s;}
 void teste_video_cabecalhos(const char *c) { snprintf(videoCabs, sizeof videoCabs, "%s", c ? c : ""); }
@@ -24,6 +30,7 @@ int teste_proxy_disponivel(void) { return 1; }
 int teste_proxy_ativo(void) { return proxyAtivo; }
 int guia_proxy_do_canal(const char *id, int padrao) { (void)id; return padrao; }
 const char *teste_id_canal(void) { return "m3u:canaisabertos:0"; }
+int guia_e_m3u(const char *id) { (void)id; return 0; }
 int xtream_e_id(const char *id) { (void)id; return 0; }
 int stalker_e_id(const char *id) { (void)id; return 0; }
 int xtream_url_limitada(const char *u) { (void)u; return 0; }

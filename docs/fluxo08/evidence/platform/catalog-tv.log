@@ -1,0 +1,2 @@
+FAIL: removed ajustes_borda_foco is still read by: src/guiav5_vod21.inc
+tests/ajustes_catalogo21.sh: line 63: flags[@]: unbound variable

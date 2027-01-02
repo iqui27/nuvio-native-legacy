@@ -5,6 +5,8 @@
 #   tools/android.sh --debug-only -> debug only, never read release signing keys
 #   tools/android.sh            -> APK debug em build/android/Nuvio-<v>-android-debug.apk
 #   NUVIO_RUST_MKVCORE=0 tools/android.sh -> nucleo mkv em C (padrao: Rust, ligado em 14/10/2026)
+#   NUVIO_LIBASS=1 tools/android.sh -> libass hybrid, o motor ASS do .tpk (padrao: desligado;
+#                               ASS embutida em MKV ja vai ao overlay pelo mkvass)
 #   NUVIO_P2P_MOTOR=<raiz> tools/android.sh -> motor P2P (padrao: pasta achada por tools/p2p-motor/pasta.sh; =none desliga)
 #   NUVIO_KEYSTORE=... NUVIO_KEYSTORE_PASS=... NUVIO_KEY_ALIAS=... NUVIO_KEY_PASS=... tools/android.sh
 #                               -> tambem o release assinado, Nuvio-<v>-android.apk
@@ -12,7 +14,7 @@
 # Sem keystore o release fica de fora (e o debug NAO leva o nome final, para
 # ninguem publicar um APK de debug por engano).
 #
-# (O estagio da arte e relativo: o tizen-art.sh nao aguenta espaco no caminho.)
+# O estágio de arte é relativo à raiz e conserva os atlas WebP do Studio.
 # Preparo: fontes do SDL em ~/.cache/nuvio-android/src (mesmas URLs/versoes do
 # tools/tpk.sh), arte reduzida (tools/tizen-art.sh), fontes, o arquivo de chaves
 # do tools/env.sh (build/android/nuvio-env.cmake, FORA DO GIT) e as libs nativas
@@ -55,7 +57,8 @@ done
 
 echo "[2/5] arte e fontes -> $EST/assets"
 rm -rf "$EST/assets"; mkdir -p "$EST/assets"
-NUVIO_ARTE_ESTAGIO="build/android/assets/art" bash tools/tizen-art.sh >/dev/null
+NUVIO_AVATAR_WEBP=1 NUVIO_ARTE_ESTAGIO="build/android/assets/art" bash tools/tizen-art.sh >/dev/null
+python3 tools/android-art-check.py "$EST/assets/art"
 mkdir -p "$EST/assets/fonts"
 cp deploy/app/fonts/* "$EST/assets/fonts/"
 mkdir -p "$EST/assets/licencas"
@@ -88,6 +91,9 @@ for abi in arm64-v8a armeabi-v7a; do
       echo "ERRO: $abi/libcurl.so ausente em $CACHE/prefix (NUVIO_SEM_CURL=1 para seguir sem)" >&2; exit 1
     else echo "  aviso: $abi/$so ausente em $CACHE/prefix (o APK segue sem ela)"; fi
   done
+  # Tailscale (tools/tailnet/build.sh android). Sem ele, "Fora de casa" some dos Ajustes.
+  f="${NUVIO_TAILNET:-$HOME/.cache/nuvio-tailnet}/$abi/libnuviotail.so"
+  if [ -f "$f" ]; then mkdir -p "$EST/jnilibs/$abi"; cp "$f" "$EST/jnilibs/$abi/"; else echo "  aviso: $abi sem Tailscale"; fi
 done
 
 echo "[4/5] gradle"
@@ -113,6 +119,18 @@ if [ "${NUVIO_RUST_MKVCORE:-1}" = 1 ]; then
   tools/rust-mkvcore.sh --android "$NV_RUST_MKV_DIR" >&2
   GR+=(-Pnuvio.rustMkvcore="$NV_RUST_MKV_DIR")
 fi
+# libass hybrid (o mesmo motor de legendas ASS do .tpk), opcional: sem
+# NUVIO_LIBASS=1 ficam os cues de texto do Media3 de sempre.
+if [ "${NUVIO_LIBASS:-0}" = 1 ]; then
+  bash tools/android/libass.sh arm64-v8a armeabi-v7a >&2
+  GR+=(-Pnuvio.libass="$CACHE/prefix")
+fi
+# Atraso do audio no player, ligado por padrao (decisao do dono);
+# NV_ANDROID_AUDIO_DELAY_EXPERIMENT=0 compila sem ele.
+GR+=(-Pnuvio.audioDelayExperiment="${NV_ANDROID_AUDIO_DELAY_EXPERIMENT:-1}")
+# Prototipo da qualidade adaptavel (src/qualadapt.h), desligado: 1 = so depois
+# de falha real, 2 = tambem antes da travada.
+[ -z "${NV_QUALIDADE_ADAPTAVEL:-}" ] || GR+=(-Pnuvio.qualidadeAdaptavel="$NV_QUALIDADE_ADAPTAVEL")
 TAREFAS=()
 [ "$RELEASE_ONLY" = 1 ] || TAREFAS=(assembleDebug)
 # Chave de release FIXA (o Android so atualiza por cima com a mesma
@@ -172,6 +190,7 @@ for a in "${APKS[@]}"; do
       printf '%s\n' "$L" | grep -x "lib/$abi/$so" >/dev/null || { echo "android.sh: $a missing lib/$abi/$so" >&2; exit 1; }
     done
   done
+  python3 tools/android-art-check.py "$a"
   printf '%s\n' "$L" | grep '^assets/art/' >/dev/null || { echo "android.sh: $a sem assets/art" >&2; exit 1; }
   printf '%s\n' "$L" | grep '^assets/fonts/' >/dev/null || { echo "android.sh: $a sem assets/fonts" >&2; exit 1; }
   printf '%s\n' "$L" | grep '^assets/licencas/p2p-avisos.txt$' >/dev/null || { echo "android.sh: $a sem assets/licencas" >&2; exit 1; }

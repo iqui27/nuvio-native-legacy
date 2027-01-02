@@ -30,6 +30,16 @@ int main(void) {
   OK(base("DIGI SPORT 1 HD", "DIGI SPORT 1 FHD HEVC"), "codec sai do nome-base");
   OK(!base("DIGI SPORT 1 HD", "DIGI SPORT 2 HD"), "canal diferente nao casa");
   OK(!base("RO| CINEMAX FHD", "RO| CINEMAX 2 FHD"), "Cinemax 2 nao e Cinemax");
+  // The number after the quality names a channel: hiding one is worse than an extra row.
+  OK(!base("Premiere FHD 2", "Premiere FHD 3") && !base("ESPN HD 2", "ESPN HD"), "numero depois da qualidade separa");
+  OK(base("ESPN HD 2", "ESPN 2 FHD"), "numero antes ou depois da qualidade e o mesmo canal");
+  OK(base("HBO HD BACKUP 3", "HBO") && base("HBO 4K H264 ALT 2", "HBO SD"), "alt e backup numerados sao copia");
+  OK(base("HBO FHD\xc2\xb9", "HBO HD\xc2\xb2"), "expoente e copia");
+  OK(!base("Canal+", "Canal") && !base("HBO HD+1", "HBO HD") && !base("HBO +1", "HBO"), "+ do nome separa");
+  OK(base("Canal+ HD", "CANAL + FHD") && base("HBO+1 HD", "HBO HD +1"), "+ com e sem espaco");
+  OK(base("HBO HD+", "HBO FHD+") && base("HBO 4K+", "HBO"), "+ da qualidade sai");
+  nv_nome_limpo("Canal+ Sport 2 FHD", b, sizeof b);
+  OK(!strcmp(b, "Canal+ Sport 2"), "nome mostrado guarda + e numero");
   OK(nv_res_opcao_altura(2) == 1080 && nv_res_altura_opcao(720) == 3, "opcao <-> altura");
   { LtdCanal c[4]; LtdRecomendacao r;
     memset(c, 0, sizeof c);

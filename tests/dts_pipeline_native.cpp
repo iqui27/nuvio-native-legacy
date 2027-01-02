@@ -43,9 +43,19 @@ bool StarfishMediaAPIs::Load(const char *j,void (*cb)(int,long long,const char *
  assert(js_bruto(contents,nullptr,"esInfo",es,sizeof es) && js_num(es,nullptr,"ptsToDecode",-1)==2500000000);
  assert(js_bruto(contents,nullptr,"codec",codec,sizeof codec));
  assert(js_texto_raiz(codec,"video",text,sizeof text) && !strcmp(text,"H265"));
- assert(js_texto_raiz(codec,"audio",text,sizeof text) && !strcmp(text,"AAC"));
- assert(strstr(j,"\"format\":\"raw\"")); assert(strstr(j,"\"frequency\":48"));
- assert(strstr(j,"\"channels\":2"));
+ assert(js_texto_raiz(codec,"audio",text,sizeof text));
+ if(getenv("DTS_EXPECT_PCM")) {
+  assert(!strcmp(text,"PCM") && !js_tem(contents,nullptr,"aacInfo"));
+  assert(js_bruto(contents,nullptr,"pcmInfo",source,sizeof source));
+  assert(js_texto_raiz(source,"format",text,sizeof text) && !strcmp(text,"S16LE"));
+  assert(js_texto_raiz(source,"channelMode",text,sizeof text) && !strcmp(text,"stereo"));
+  assert(js_texto_raiz(source,"layout",text,sizeof text) && !strcmp(text,"interleaved"));
+  assert(js_num(source,nullptr,"sampleRate",0)==48 && js_num(source,nullptr,"bitsPerSample",0)==16);
+ } else {
+  assert(!strcmp(text,"AAC"));
+  assert(strstr(j,"\"format\":\"raw\"")); assert(strstr(j,"\"frequency\":48"));
+  assert(strstr(j,"\"channels\":2"));
+ }
  if(strstr(j,"DolbyHdrInfo")) {
   assert(strstr(j,"\"profileId\":8"));assert(strstr(j,"\"trackType\":\"single\""));
  }
@@ -78,7 +88,10 @@ std::string StarfishMediaAPIs::Feed(const char *j) {
 }
 bool StarfishMediaAPIs::Play() { assert(complete);play_calls++;playing=true; callback(0x1a,0,"",context); return true; }
 bool StarfishMediaAPIs::Pause() { pause_calls++;playing=false;callback(0x1b,0,"",context); return true; }
-bool StarfishMediaAPIs::flush(const char *j) { assert(strstr(j,"\"ptsToDecode\":5000000000")); playing=false;return true; }
+bool StarfishMediaAPIs::flush(const char *j) {
+ assert(!getenv("DTS_FORBID_NATIVE_FLUSH")); // Affected firmware must never be called.
+ assert(strstr(j,"\"ptsToDecode\":5000000000")); playing=false;return true;
+}
 bool StarfishMediaAPIs::pushEOS() { assert(playing);callback(0x1c,0,"",context); return true; }
 bool StarfishMediaAPIs::Unload() { if(retained) assert(retained[0]==3); return true; }
 const char *StarfishMediaAPIs::getMediaID() {

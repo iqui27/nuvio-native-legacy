@@ -51,13 +51,16 @@ void ling_conta_legenda2(const char *v) { (void)v; }
 void ling_conta_audio(const char *v) { (void)v; }
 int  perfis_ativo(void) { return 1; }
 
+static float aspectoTeste;
+static const char *logoPronto = "";
+GLuint tex_obter_logo_larg_qualquer(const char *u, float l) { (void)l; return !strcmp(u, logoPronto); }
 int main(void) {
   static CatItem it[4];
   static CatFileira fs[1];
   const char *a, *b;
   char esperadoA[512];
   int i;
-  ajustes_aplicar_blob("{\"continueWatchingEnabled\":true}");
+  assert(ajustes_shot_valor("continueWatchingEnabled", 0));
   // Dois episodios (Continuar assistindo) e dois filmes sem backdrop, que caem
   // no fundo do metahub montado pelo id — os dois caminhos do buffer unico.
   for (i = 0; i < 4; i++) {
@@ -96,9 +99,29 @@ int main(void) {
     return 1;
   }
   puts("ok  fundo pelo id: a arte do atual sobrevive ao pedido do anterior");
+  // Mesma URL nos dois campos: a geometria da imagem decide o recorte.
+  CatItem compartilhada = { .poster = "capa.jpg", .backdrop = "capa.jpg" };
+  assert(heroUsaPoster(&compartilhada, "capa.jpg"));
+  aspectoTeste = 2.0f / 3.0f;
+  assert(heroUsaPoster(&compartilhada, "capa.jpg"));
+  aspectoTeste = 16.0f / 9.0f;
+  assert(!heroUsaPoster(&compartilhada, "capa.jpg"));
+  assert(!heroUsaPoster(&compartilhada, "outra.jpg"));
+  compartilhada.backdrop[0] = 0;
+  assert(heroUsaPoster(&compartilhada, "capa.jpg"));
+  // O logo traduzido so entra quando a textura dele esta pronta.
+  { CatItem c = { .imdb = "tt0001010", .tipo = "movie", .logo = "https://a.test/en.png" };
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));
+    snprintf(c.logo, sizeof c.logo, "https://a.test/pt.png");
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));   // ninguem avisou
+    artehero_logo_sessao_localizado(c.imdb, c.tipo, c.logo);
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));   // ainda baixando
+    logoPronto = "https://a.test/pt.png";
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/pt.png")); }
+  puts("ok  logo traduzido troca o antigo so depois de pronto");
   puts("heroidentidade: tudo ok");
   return 0;
 }
 
 // Sem textura nesta fixture de identidade.
-float tex_aspecto(const char *url) { (void)url; return 0.0f; }
+float tex_aspecto(const char *url) { (void)url; return aspectoTeste; }

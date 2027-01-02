@@ -15,11 +15,22 @@
 // A sequencia abaixo, ao contrario, saiu de captura ls-monitor do navegador da
 // TV tocando o mesmo arquivo: e o que comprovadamente funciona.
 #ifndef NV_VIDEO_H
+#include <stddef.h>
 #define NV_VIDEO_H
+#include "legopacidade.h"
+#include <SDL2/SDL_stdinc.h>
 
 // Registra no barramento e sobe o laco de eventos. 1 se deu certo.
 // Falhar aqui nao e fatal: o app segue sem video.
 int  video_iniciar(void);
+#ifdef NV_DESKTOP_MPV
+// Current SDL GL 2.1 compatibility context, RGBA drawable, render thread only.
+// After gpun_quadro_fim(), before captures/swap: fills transparent UI areas.
+int video_desktop_render(int drawableW, int drawableH);
+// Immediately after SDL_GL_SwapWindow(). Destroy video BEFORE deleting GL context.
+void video_desktop_swap(void);
+void video_desktop_opaca(void);   // alfa 1 na janela inteira, depois do video
+#endif
 // O MESMO, para quem se oferece sozinho (o trailer do detalhe): segue o recuo
 // de lsregistro.h e desiste depois de poucas recusas, em vez de chamar
 // LSRegister a cada 15 s pela sessao inteira (registros 1720-1774). Onde nao
@@ -44,6 +55,32 @@ int  video_tocar_posicao(const char *url, double segundos);
 // sobre a duracao do container ANTES do primeiro quadro; mesmo ack/estado.
 int  video_tocar_retomada(const char *url, double segundos, double pct);
 int  video_retomada_inicial_estado(void);
+#endif
+#ifdef NV_TPK
+// .tpk (owner 18/11): the point goes with the open; the host seeks in Ready,
+// before Start. Same estado (0 waiting, 1 applied, -1 the seek after ready).
+int  video_tocar_retomada(const char *url, double segundos, double pct);
+int  video_retomada_inicial_estado(void);
+// O alvo da abertura ainda pode estar em Ready. Start não confirma imagem.
+int  video_tpk_retomada_aguarda_start(void);
+#endif
+#if defined(NV_WEBOS) || defined(NV_DESKTOP_MPV)
+// mpv uses a per-file start time and shares this position check.
+// webOS: exact seconds are sent in the load as transmission.playTime.start
+// (milliseconds). Percent-only account resume cannot become an absolute time
+// before the duration is known and keeps the settled-pipeline seek fallback.
+int  video_tocar_retomada(const char *url, double segundos, double pct);
+#endif
+#ifdef NV_ANDROID
+// Estado da rota padrão, publicado pelo observador Android. Não consulta
+// preferências e não entra na JVM. Zero também durante a troca de rede.
+int  video_android_preparo_permitido(void);
+// Destino que a verificacao das fontes seguiu, para a proxima abertura da mesma
+// URL (destinoconferido.h). Assinatura de stream_cdn_lembrar.
+void video_android_destino_lembrar(const char *orig, const char *fim, const char *cabecalhos, uint64_t sessao);
+// A fonte aberta falhou ou foi largada: a proxima abertura dela pede o caminho
+// de novo ao addon, em vez de repetir o mesmo no do CDN.
+void video_android_destino_esquecer(void);
 // Fonte preparada na pagina do titulo: player pausado, sem imagem, audio ou
 // eventos da sessao de reproducao. Token identifica o dono; zero cancela todos.
 int  video_precarregar(const char *url, const char *cabecalhos, double segundos,
@@ -65,6 +102,11 @@ void video_pausar(int pausado);
 // Volume do pipeline, 0..100 (uMS setVolume). Existe para o trailer mudo no
 // fundo da pagina de titulo (trailer.h); a reproducao normal nao mexe nisto.
 void video_volume(int pct);
+#ifdef NV_ANDROID
+// Mudo do APARELHO (nao o video_volume acima): 1 mudo, 0 com som, -1 nao se
+// sabe. So o Android responde hoje; alimenta a legenda temporaria (legtemp.h).
+int video_mudo(void);
+#endif
 void video_buscar(double segundos);
 
 // Retangulo do plano de video, em coordenadas de tela 1920x1080. Fica preso a
@@ -78,6 +120,13 @@ void video_janela(int x, int y, int w, int h);
 // que tira da vista a barra preta embutida no quadro.
 void video_janela_fonte(int sx, int sy, int sw, int sh,
                         int dx, int dy, int dw, int dh);
+
+#ifdef NV_ANDROID
+// O mesmo recorte pedido ANTES do videoInfo, para um quadro esperado de
+// qw x qh: a superficie nasce no tamanho final (video_android.c).
+void video_janela_prevista(int qw, int qh, int sx, int sy, int sw, int sh,
+                           int dx, int dy, int dw, int dh);
+#endif
 
 // 1 quando o alvo CONSEGUE recortar a fonte; 0 quando so sabe encaixar e
 // esticar. Quem oferece os modos de aspecto pergunta antes, para nao anunciar
@@ -109,6 +158,23 @@ void video_escala_definir(int sw, int sh);
 // esta tocando — e a unica coisa que identifica o arquivo, nos dois alvos.
 const char *video_url_atual(void);
 double video_pos(void);      // segundos decorridos
+// Raw backend sample; timestamp uses nv_ticks64(), never wall time.
+// Repeated reads keep the timestamp until a new native sample arrives.
+double video_pos_amostra(Uint64 *ticksDaAmostra);
+// Sinal da carga atual. Relógio em avanço é estimativa, separado do envio
+// de um quadro ao compositor. Nenhum deles comprova a saída no painel.
+#ifdef NV_TPK
+int video_tpk_avancou(void);
+#endif
+#ifdef NV_WEBOS
+int video_webos_avancou(void);
+#endif
+#ifdef NV_DESKTOP_MPV
+int video_mpv_quadro_pronto(void);
+#endif
+#ifdef NV_VIDAA
+int video_html5_sinal_quadro(void); // 0 ausente, 1 estimado, 2 compositor.
+#endif
 double video_duracao(void);  // 0 enquanto desconhecida
 
 // Segundo em que comecam os CREDITOS, ou 0 quando o arquivo nao diz. Sai do
@@ -116,7 +182,18 @@ double video_duracao(void);  // 0 enquanto desconhecida
 // baixado para descobrir o idioma das faixas — ver mkv.h. Vale so para MKV com
 // capitulos; quem chama precisa de um plano B.
 double video_creditos(void);
+// As duas metades de video_creditos, para quem ordena fontes (player/posplay):
+// o capitulo que SE CHAMA creditos (conclusivo, acima dos provedores) e o
+// "ultimo capitulo depois de 75% com folga" (palpite, abaixo deles). Cada
+// backend responde pelo proprio estado — .wgt/HTML5 pelos valores locais,
+// .tpk/Android pelo capmkv — para um titulo nao herdar marcador do anterior.
+// A implementacao fraca em capmkv.c cobre alvos sem versao propria.
+double video_creditos_nomeado(void);
+double video_creditos_ultimo(double dur);
 double video_buffer_fim(void); // ate onde o buffer cobre (s); 0 se desconhecido
+// "Dados do buffer" row (Ajustes): measured fill/capacity, byte range, time
+// ahead and session HTTP limit, already translated; unknown parts say so.
+void video_buffer_test_text(char *out, size_t n);
 // Ha quanto tempo (ms) o pipeline esta parado esperando dados, do par de
 // eventos bufferingStart/bufferingEnd do uMS; 0 quando NAO esta bufferizando.
 //
@@ -133,6 +210,8 @@ int video_live_progresso(double *pos, double *fim);
 int video_recuperando_live(void);
 // HLS target duration for this live session; zero for VOD/unknown.
 unsigned video_live_segmento_ms(void);
+// Elapsed since the current Android live HTTP request; zero during decoder release.
+unsigned video_live_pedido_ms(void);
 #endif
 // Afirmacao de Dolby Vision da FONTE escolhida (o addon descreve o arquivo).
 // Chamar ANTES de video_tocar/definir_fonte: e o que decide o hdrType que o
@@ -162,6 +241,10 @@ const char *video_cabecalhos(void);
 // transmitindo, e num MP4 ela e trabalho garantidamente perdido — o proprio
 // log dizia "nenhuma faixa lida" toda vez.
 void video_definir_mp4(int ehMp4);
+// A Trailerio source (trailerio.c): no headers, no DV, MP4 or HLS by `hls`.
+// webOS (video.c), Android (video_android.c) and the native .tpk
+// (video_tpk.c, MP4 only: 0 for HLS, so the caller tries the next source).
+int video_tocar_trailerio(const char *url, int hls);
 // RECONEXAO quando a rede cai no meio da reproducao (video_reconexao.h). Chamar
 // ANTES de video_tocar, como video_definir_dv; vale so para a proxima fonte
 // (video_tocar consome). Quem nao pede — trailer, canal ao vivo, que tem o
@@ -181,13 +264,44 @@ int  video_modo_live_consumir(void);
 // Numero da tentativa (1..3) enquanto uma queda esta em curso, esperando ou
 // recarregando; 0 fora disso. Enquanto nao e 0, video_falhou fica em 0.
 int    video_reconectando(void);
+#ifdef NV_WEBOS_HLS_TEST
+// Changes when the same open starts again in another way (webOS HLS: the
+// other segment format): the app's opening deadlines count again from it.
+unsigned video_abertura_geracao(void);
+#endif
 #ifdef NV_TPK
 // Seek sent and not yet confirmed by the TV (video_tpk.c), and a counter of
 // seeks the TV refused (EV_BUSCA_FALHOU). Used by player.c to hold the bar on
 // the target instead of the stale position.
 int      video_busca_em_voo(void);
+int      video_tpk_busca_tv(void);   // the TV's own seek still pending (no converter wait)
 unsigned video_busca_falhas(void);
+// 1 from a seek until the first real reading of where the TV landed (the TV
+// seeks to a keyframe, seconds before the target). Subtitles hide meanwhile.
+// The player is being reopened on the same source (the local fix for hidden
+// subtitle tracks, a CDN link renewal, a reconnection) and its track list is
+// not back yet. faixas.c waits for it before deciding an early subtitle pick.
+int      video_tpk_reabrindo(void);
+int      video_pos_incerta(void);
+// Frame rate and HDR of the playing file (MKV header); 0 = unknown.
+int      video_tpk_quadro(double *fps, int *hdr);
+// Colour of the playing MKV's video (Colour element): MatrixCoefficients and
+// Range as in the file (0 = not stated), and HDR. 0 = no MKV video track.
+int      video_tpk_cor(int *matriz, int *faixa, int *hdr);
 #endif
+// Measurements for the libass log (assrender.c, "[ass] 10s tv"): position
+// readings since the last call. n = arrived, fora = dropped (query older than
+// the last seek), somaMs / maxMs = time the query took. Resets the counters.
+// Every platform that builds the new engine (ASS_NOVO) has one: video_tpk.c
+// (the host's 40 ms clock), video.c on webOS (its own 40 ms clock thread).
+void     video_ass_leituras(int *n, int *fora, long *somaMs, int *maxMs);
+// SUBTITLE CLOCK (owner 25/10). The host reads the TV's position with a query
+// that takes 50-600 ms and stamps the MIDDLE of it (CLOCK_MONOTONIC, s); half
+// the duration is the uncertainty. 1 = there is a reading; *seq changes with
+// every new one. Same transform as video_pos (converted stream offset).
+// webOS (video.c): the arrival of each currentTime event, uncertainty 0; 0
+// while a seek is in flight. player.c feeds it to relogio_amostra there.
+int      video_relogio_amostra(double *pos, double *carimbo, double *incerteza, unsigned *seq);
 int    video_tocando(void);
 // Pausa comprovada pelo backend da sessao atual, nao a intencao local de
 // video_pausar. Alvos sem confirmacao confiavel devolvem 0.
@@ -198,6 +312,8 @@ int    video_janela_pronta(void);   // latest native window request completed la
 int    video_superficie_estavel(void);   // 1 depois da ultima recriacao da Surface (HDR/DV)
 int    video_quadro_visto(void);   // 1 depois do primeiro quadro desenhado (antes do "pronto")
 int    video_rede_lenta(void);   // !=0: download below the declared bitrate or repeated rebuffers (redefit.h)
+// Subtitle clock (video_relogio_amostra, declared above for every platform):
+// each Media3 position stamped when it reaches C; 40 ms apart while libass draws.
 #endif
 int    video_ativo(void);    // 1 assim que ha mediaId — e o que abre o furo
 int    video_falhou(void);   // 1 depois de um errorText real na fonte atual
@@ -206,9 +322,17 @@ int    video_falhou(void);   // 1 depois de um errorText real na fonte atual
 // o cartao de erro do canal dizer o que o servidor respondeu em vez do
 // generico (#158). Vale ate o proximo video_tocar/video_parar.
 const char *video_erro_texto(void);
+// MODELO DA TV onde o sistema o diz: na webOS sai do getConfigs
+// "tv.model.modelname" (mesmo pedido do EDID, video.c). "?" ate a resposta
+// chegar, ou onde a plataforma nao informa. O Farol usa no perfil do aparelho;
+// o texto ja vem filtrado ([A-Za-z0-9._ -], <= 32).
+const char *video_tv_modelo(void);
 #ifdef NV_ANDROID
 // Codigo do erro atual apenas se o renderer e de VIDEO; 0 para audio/desconhecido.
 int video_erro_decoder_codigo(void);
+// 1 quando a falha atual foi identificada por geracao da abertura (nativeErro
+// ou erro interno sincrono da sessao); 0 para evento legado sem geracao.
+int video_erro_identificado(void);
 #endif
 // 1 depois que o decoder se anunciou (videoInfo do uMS) na fonte atual. Existe
 // para o watchdog de canal separar "abre devagar" de "chega dado e o decoder
@@ -236,7 +360,8 @@ enum {
   VIDEO_DV_NAO_FALHOU,    // o caminho nao abriu
   VIDEO_DV_NAO_PESSOA,    // a pessoa escolheu HDR10
   VIDEO_DV_NAO_CONTENTOR, // o arquivo nao e Matroska (MP4/TS sem extensao na URL)
-  VIDEO_DV_NAO_NATIVE     // selected profile stays on the native player
+  VIDEO_DV_NAO_NATIVE,    // selected profile stays on the native player
+  VIDEO_DV_NAO_RPU        // P8.1 whose DV frames the probe did not reach: the TV player plays it its own way
 };
 typedef struct {
   int sessao;          // muda a cada video_tocar (fonte nova)
@@ -275,7 +400,11 @@ void video_dv_segurar(int segurar);
 int  video_iniciando(void);
 // 1 once the current source has played on webOS (kept across reloads of it).
 int video_fonte_tocou(void);
+#ifdef NV_DV_TRUEHD_TEST
+int video_truehd_convertido(void); // Selected TrueHD audio has a prepared AAC/AC3 output.
+#endif
 const char *video_dts_saida(void);  // actual local conversion output, empty for native playback
+int video_tv_dts(void);             // the TV declares DTS (webOS tv.model.edidType); 0 elsewhere/unknown
 int    video_audio_nao_suportado(void);  // uMS errorCode 200: video segue sem som
 int    video_seek_desistiu(void);  // webOS: seek recusado 3x; segue tocando de onde esta
 int    video_terminou(void); // 1 depois do fim de fluxo (endOfStream) da fonte atual
@@ -284,6 +413,11 @@ int    video_terminou(void); // 1 depois do fim de fluxo (endOfStream) da fonte 
 int    video_conflito_recurso(void);
 #ifdef NV_TPK
 void   video_tpk_log_host(const char *linha);   // tpk.c repassa cada linha do host
+// A reconexao em curso e do arquivo sendo preparado pelo mkvfix (seek durante
+// a sonda, reabertura pelo servidor local), nao queda de rede: outro aviso.
+int    video_tpk_reconexao_preparo(void);
+// Ha quanto tempo (ms) um seek espera a sonda do mkvfix; 0 = nenhum segurado.
+unsigned video_tpk_seek_segurado_ms(void);
 int    video_tpk_codec_recusado(const char *codecId);  // #313: DTS/TrueHD/MLP, que a Samsung nao toca
 // Zoom/recorte do plano de video (ROI), experimental (#241): liga/desliga em
 // execucao; o padrao e NV_TPK_ZOOM_ROI (0). Loga "[trailer] tpk zoom ROI: ...".
@@ -296,6 +430,8 @@ int    video_tpk_cartao_cover(void);       // 1 = o cartao recebe cover (recorte
 void   video_tpk_cartao_destino(float x, float y, float w, float h, float *ox, float *oy, float *ow, float *oh);
 void   video_tpk_cartao_furo(float x, float y, float w, float h, float *ox, float *oy, float *ow, float *oh);
 void   video_tpk_tizen_definir(const char *versao);   // gpunivel.c: platform.version
+int    video_tpk_tizen_maior(void);                   // versao maior da Tizen em execucao (0 = desconhecida)
+int    video_tpk_tizen_menor(void);                   // versao menor ("6.5" -> 5; atoi puro perderia)
 int    video_recorte_fonte_trailer(void);   // so o trailer: o ajuste em execucao
 #else
 static inline int video_recorte_fonte_trailer(void) { return video_recorte_fonte(); }
@@ -317,17 +453,26 @@ typedef struct {
   double bufferSeg;         // segundos de video baixados a frente; < 0 = nao sabe
   double bufferAlvoSeg;     // o que o player tenta manter; 0 = nao diz
   int bufferPct;            // 0..100; -1 = nao informa
-  int conexoes;             // abertas agora para o video; -1 = nao sabe
+  int conexoes;             // downloads ativos agora; -1 = nao sabe
+  int poolConexoes;         // pool desta abertura: paralelo ou unica; -1 = nao sabe
   int primeiroByteMs;       // do pedido ao 1o byte do ultimo trecho; -1
   long long quadrosPerdidos, quadros;   // -1 = o decodificador nao conta
   char host[96];            // host publico (sem caminho) do link FINAL; "" = nao sabe
 } VideoStats;
 static inline void video_stats_vazio(VideoStats *s) {
   s->bytes = -1; s->bufferSeg = -1.0; s->bufferAlvoSeg = 0.0; s->bufferPct = -1;
-  s->conexoes = -1; s->primeiroByteMs = -1; s->quadrosPerdidos = s->quadros = -1;
+  s->conexoes = s->poolConexoes = -1; s->primeiroByteMs = -1; s->quadrosPerdidos = s->quadros = -1;
   s->host[0] = 0;
 }
 void video_estatisticas(VideoStats *s);
+// Current output format, only fields confirmed by the native pipeline.
+// Zero/empty means unavailable. kbps is video bitrate, never socket throughput.
+typedef struct {
+  char codec[48], container[24];
+  double fps;
+  int kbps;
+} VideoInfo;
+void video_informacoes(VideoInfo *s);
 #if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
 void video_simular_estatisticas(const VideoStats *s);   // capturas; NULL zera
 #endif
@@ -341,13 +486,15 @@ void video_simular_estatisticas(const VideoStats *s);   // capturas; NULL zera
 // total do arquivo nunca casa pelo ordinal (mkv_casar_legendas exige contagem
 // igual) — nenhuma faixa ASS ia ao overlay do app, todas ficavam com a TV. O
 // lado do arquivo (MKV_MAX_FAIXAS) ja era 64.
-#define NV_FAIXA_MAX 64
+// 192 (17/11): remux com 145 faixas, 137 legendas (ver mkv.h).
+#define NV_FAIXA_MAX 192
 
 typedef struct {
-  char rotulo[48];   // "Ingles · Atmos 5.1" ou "Legenda 3"
+  char rotulo[112];  // "Ingles · Atmos 5.1" ou "Legenda 3"; 112: full file track title (menu cuts by width)
   char idioma[8];    // "en"; vazio quando o arquivo nao etiqueta
   int  numero;       // indice que o selectTrack espera
   int  ordinalMkv;   // ordinal da legenda (AVPlay; no .tpk, o do arquivo, faixasmkv.c); -1 se nao informado
+  int  ordinalMkvConfirmado; // em audio, ordinalMkv veio da ordem do arquivo, nao da posicao na lista da TV
   // CodecID do Matroska ("S_TEXT/ASS", "S_TEXT/UTF8", "S_HDMV/PGS"), lido do
   // cabecalho do MKV; vazio fora de MKV. A folha de faixas marca a legenda
   // ASS com isto (#92): e a faixa que o pipeline da TV desenha mal.
@@ -372,6 +519,9 @@ static inline int video_audio_numero_memoria(const VideoFaixa *f) {
   // MKV TrackNumber occupies a separate namespace from native player indices.
   if (f->numero < 0 && f->stream_id > 0) return 0x40000000 | f->stream_id;
 #endif
+  // webOS recovered rows use the ordinal in the file's audio list.
+  if (f->numero < 0 && f->stream_index < 0 && f->ordinalMkv >= 0)
+    return 0x20000000 | f->ordinalMkv;
   return f->numero;
 }
 
@@ -442,11 +592,38 @@ typedef struct {
   int posicao;    // 0..7  -> position -3..4 no uMS
   int borda;      // 0 nenhuma, 1 contorno, 2 sombra
   int atrasoMs;   // negativo adianta
-  int opacidade;  // 0..3 = texto 100/75/50/25%
+  int opacidade;  // text opacity %, 10..100 in steps of 10 (owner 14/11/2026; was 0..3 = 100/75/50/25)
   int familia;    // TxtFamilia; aplicada ao overlay externo (OpenSubtitles)
   int negrito;    // 1 = peso negrito no overlay (so o que o app desenha)
   int corBorda;   // -1 unset (legacy outline); 0 Black, 1 White, 2 Yellow, 3 Green, 4 Blue, 5 Red
+  // DISTANCIA ENTRE LINHAS da legenda que o app desenha, em pixels de 1080p.
+  // 5 era o valor fixo de antes (as caixas de fundo se sobrepunham por causa
+  // dele); agora a pessoa ajusta na folha de estilo (0..40, passo 1).
+  int espacamento;
+  // OPACIDADE DO FUNDO, 0..100%, separada da opacidade do TEXTO (opacidade).
+  // 75 e o padrao pedido pelo dono: fundo preto a 75%, texto a 100%.
+  int fundoOpacidade;
 } VideoLegendaEstilo;
+
+#define VIDEO_LEG_ESPACO_MIN     0
+#define VIDEO_LEG_ESPACO_MAX     40
+#define VIDEO_LEG_ESPACO_PADRAO  5
+#define VIDEO_LEG_FUNDO_OPAC_PADRAO 75
+
+// Valor efetivo do espacamento: arquivos antigos (sem a chave) e estilos
+// montados por outros alvos ficam no padrao de sempre.
+static inline int video_leg_espaco(const VideoLegendaEstilo *e) {
+  int v = e ? e->espacamento : VIDEO_LEG_ESPACO_PADRAO;
+  if (v < VIDEO_LEG_ESPACO_MIN) v = VIDEO_LEG_ESPACO_MIN;
+  if (v > VIDEO_LEG_ESPACO_MAX) v = VIDEO_LEG_ESPACO_MAX;
+  return v;
+}
+static inline int video_leg_fundo_opacidade(const VideoLegendaEstilo *e) {
+  int v = e ? e->fundoOpacidade : VIDEO_LEG_FUNDO_OPAC_PADRAO;
+  if (v < 0) v = 0;
+  if (v > 100) v = 100;
+  return v;
+}
 
 #define VIDEO_LEG_NCORES 6
 // A borda tem preto puro como padrao; as demais amostras usam a paleta do texto.
@@ -454,7 +631,35 @@ static inline unsigned video_legenda_borda_rgb(int indice) {
   static const unsigned cores[VIDEO_LEG_NCORES] = {
     0x000000u, 0xffffffu, 0xffde30u, 0x40e070u, 0x4e9cffu, 0xff5050u
   };
+  if (indice >= 0x1000000) return (unsigned)indice & 0xFFFFFFu;   // VIDEO_LEG_COR_LIVRE
   return cores[indice >= 0 && indice < VIDEO_LEG_NCORES ? indice : 0];
+}
+// COR LIVRE (grade de 72 tons, 25/12/2026): `cor` e `corBorda` guardam o indice de
+// sempre (0..5) ou VIDEO_LEG_COR_LIVRE | 0xRRGGBB. Quem ja tinha cor continua com ela.
+#define VIDEO_LEG_COR_LIVRE (1 << 24)
+static inline int video_leg_cor_ok(int c) {
+  return (c >= 0 && c < VIDEO_LEG_NCORES) || (c >= VIDEO_LEG_COR_LIVRE && c <= (VIDEO_LEG_COR_LIVRE | 0xFFFFFF));
+}
+static inline unsigned video_leg_cor_rgb(int c) {
+  static const unsigned char cores[VIDEO_LEG_NCORES][3] = {
+    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
+  if (c >= VIDEO_LEG_COR_LIVRE) return (unsigned)c & 0xFFFFFFu;
+  if (c < 0 || c >= VIDEO_LEG_NCORES) c = 0;
+  return (unsigned)cores[c][0] << 16 | (unsigned)cores[c][1] << 8 | cores[c][2];
+}
+static inline int video_leg_cor_dist(unsigned a, unsigned b) {
+  int r = (int)((a >> 16) & 255) - (int)((b >> 16) & 255), g = (int)((a >> 8) & 255) - (int)((b >> 8) & 255), z = (int)(a & 255) - (int)(b & 255);
+  return 2 * r * r + 4 * g * g + 3 * z * z;
+}
+// O indice pronto mais proximo: o player nativo e a lista dos Ajustes so conhecem as 6.
+static inline int video_leg_cor_indice(int c, int borda) {
+  int i, m = 0, d = 1 << 30;
+  if (c < VIDEO_LEG_COR_LIVRE) return c >= 0 && c < VIDEO_LEG_NCORES ? c : 0;
+  for (i = 0; i < VIDEO_LEG_NCORES; i++) {
+    int k = video_leg_cor_dist(borda ? video_legenda_borda_rgb(i) : video_leg_cor_rgb(i), (unsigned)c & 0xFFFFFFu);
+    if (k < d) { d = k; m = i; }
+  }
+  return m;
 }
 // Nomes que o uMS aceita em charColor. Expostos porque a folha desenha os
 // rotulos e precisa da mesma ordem.
@@ -471,10 +676,17 @@ int  video_tem_atmos(void);
 // (video_definir_dv) nao entra aqui de proposito: ver o comentario em video.c.
 int  video_tem_dolby_vision(void);
 const char *video_hdr(void);   // hdrType cru: "none", "HDR10", "DolbyVision"...
+// Formato que o uMS reportou para o fluxo atual, nao um teste do painel. NULL se desconhecido.
+const char *video_webos_hdr_observado(void);
 // Dimensoes do QUADRO decodificado, do videoInfo. Sao elas que dao a proporcao
 // usada pelos modos de zoom do player.
 int  video_largura(void);
 int  video_altura(void);
+#ifdef NV_WEBOS
+// Decoder+largura+altura de um unico videoInfo. Os eventos da webOS chegam
+// fora do fio de desenho; o player usa este instantaneo no calculo de recorte.
+int  video_decoder_dimensoes(int *w, int *h);
+#endif
 
 // --- TELA PRETA COM AUDIO TOCANDO -------------------------------------------
 //
@@ -518,6 +730,10 @@ void video_forcar_sdr(void);
 int  video_velocidade_suportada(void);
 void video_velocidade(int centesimos);
 int  video_velocidade_atual(void);
+// Room correction in thousandths (950..1050); 1000 clears it. Personal speed
+// remains separate. Effective rate is in hundredths for existing native APIs.
+void video_taxa_sync(int milesimos);
+int  video_taxa_efetiva(void);
 // O PLAYER mediu que o pipeline nao acelerou (velocidade.h, VelMedidor) apesar
 // do "ok" da plataforma: o backend passa a se comportar como depois de uma
 // recusa (suportada = 0, atual = 100) e devolve o pipeline a 1x.
@@ -527,17 +743,28 @@ void video_velocidade_recusada(void);
 // fluxo EAC3/AC3 que ele nao decodifica). A linha fica esmaecida com o motivo.
 int  video_velocidade_bloqueada(void);
 
+// Atraso do audio principal (F11-12, +-5000 ms, passo 50 ms).
+// Alvos sem suporte no pipeline devolvem 0 em suportado e ignoram definir.
+// O valor e do titulo aberto: sobrevive a reconexao e a reabertura, e quem o
+// zera e o titulo novo (faixas_reiniciar), as vezes antes de haver sessao.
+#define VIDEO_AUDIO_ATRASO_MAX_MS   5000
+#define VIDEO_AUDIO_ATRASO_PASSO_MS 50
+int  video_audio_atraso_suportado(void);
+int  video_audio_atraso_obter(void);
+void video_audio_atraso_definir(int ms);
+
 void video_encerrar(void);
 
 // SO NO MAC (capturas tests/*_shot.c): o coto do pipeline passa a responder o
 // que estiver aqui — faixas, tamanho, HDR, Atmos, buffer — para as telas do
 // player serem desenhadas com dados de um video "de verdade". Zerado (o padrao)
 // e o mesmo coto mudo de sempre. Nos alvos de TV a funcao nao existe.
-#if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
+#if defined(__APPLE__) || defined(_WIN32) || defined(NV_LINUX_DESKTOP)
 typedef struct {
   int nAudio, nLeg, audioAtual, legAtual;
   VideoFaixa audio[8], leg[8];
   int largura, altura, atmos, dv;
+  VideoInfo info;
   char hdr[16];
   int pronto, reconectando;
   unsigned bufferandoMs;
@@ -547,6 +774,9 @@ typedef struct {
   int tocando, iniciando;   // video_tocando / video_iniciando
   int dvCandidato;          // video_dv_candidato
   VideoDvFase dvFase;       // video_dv_fase
+  int buscaMove;            // 1: video_buscar move `pos` (0 = o coto mudo de sempre)
+  int ativaAoTocar;         // simula aquisição/liberação do plano por tocar/parar
+  int falhou;               // video_falhou
 } VideoSimulacao;
 // Capturas/testes: o que video_dv_tela e video_dv_recusar receberam (contagem
 // de chamadas e ultimo valor), para provar o mudo e a escolha do HDR10.
@@ -558,5 +788,26 @@ void video_simular(const VideoSimulacao *s);
 // One-reply webOS LS2 request; callback runs on the GLib thread.
 #if !defined(NV_TPK) && !defined(NV_ANDROID)
 int video_luna(const char *uri, const char *payload, void (*callback)(const char *, void *), void *context);
+// Mesma chamada pelo handle do APP (libhelpers, pub=1): o de video_luna e o do
+// player (com.webos.media.client.*), que so fala com o uMS. 0 = nao saiu.
+int video_luna_app(const char *uri, const char *payload, void (*callback)(const char *, void *), void *context);
+#endif
+
+// MULTIVIEW — decodificadores EXTRA (alem da sessao principal). Slots sem
+// audio, janela exata em pixels de layout 1920x1080, so URLs diretas (HLS/TS).
+// video_mv_max(): quantos decodificadores extras o aparelho sustenta (0 em
+// plataformas de um pipeline so). Estado por slot: 0 parado, 1 preparando,
+// 2 tocando, -1 erro. Sem URL, usuario ou senha em nenhum log.
+int  video_mv_max(void);
+// cab: "Nome: valor\n" (User-Agent/Referer do canal M3U), "" sem cabecalho.
+int  video_mv_abrir(int slot, const char *url, const char *cab);   // 0 pedido aceito, -1 indisponivel
+void video_mv_janela(int slot, int x, int y, int w, int h);
+void video_mv_parar(int slot);
+void video_mv_parar_todos(void);
+int  video_mv_estado(int slot);
+#ifdef NV_DESKTOP_MPV
+// O ultimo quadro do canal enquanto o seguinte abre (O-19).
+int  video_quadro_guardado(void);
+void video_quadro_congelar(void);
 #endif
 #endif

@@ -16,6 +16,7 @@ static int fioCriado, encerrar;
 static uint64_t sessao = 1;
 static unsigned selecao;
 static Leg2Estado estado;
+static int traducao, falhaPublicacao;
 static char ident[128];
 static LegendaDocumento *doc;
 static int offManual, offAuto;
@@ -24,6 +25,8 @@ static unsigned atrasoVinculo;
 
 typedef struct {
   int pendente;
+  LegendaCue *cues; // A posse passa ao worker quando o pedido e consumido.
+  int nCues;
   char url[1400], ident[128], idioma[24], origem[96];
   uint64_t sessao;
   unsigned selecao;
@@ -94,35 +97,48 @@ static void *trabalhar(void *u) {
     pthread_mutex_lock(&trava);
     while (!encerrar && !pedido.pendente) pthread_cond_wait(&sinal, &trava);
     if (encerrar) { pthread_mutex_unlock(&trava); return NULL; }
-    p = pedido; pedido.pendente = 0;
+    p = pedido; pedido.cues = NULL; pedido.pendente = 0;
     b = baixador;
     pthread_mutex_unlock(&trava);
     d.sessao = p.sessao; d.selecao = p.selecao;
     t0 = agoraMs();
-    rc = b(p.url, LEG2_MAX_BYTES, LEG2_PRAZO_MS, pararDownload, &d, &bruto, &n);
+    if (p.cues) rc = 0;
+    else rc = b(p.url, LEG2_MAX_BYTES, LEG2_PRAZO_MS, pararDownload, &d, &bruto, &n);
     if (!rc && bruto && n > LEG2_MAX_BYTES) rc = -1;   // a downloader that ignored the cap
     if (!rc && bruto && !pararDownload(&d)) {
       texto = legenda_utf8_idioma(bruto, n, p.idioma, p.url, NULL);
       if (texto && legenda_eh_ass(texto)) fim = LEG2_NAO_SUPORTADA;
-      else if (texto) {
+    }
+    if ((p.cues || texto) && fim != LEG2_NAO_SUPORTADA && !pararDownload(&d)) {
         LegendaDocumentoInfo info;
         memset(&info, 0, sizeof info);
         snprintf(info.idioma, sizeof info.idioma, "%s", p.idioma);
         snprintf(info.origem, sizeof info.origem, "%s", p.origem);
         snprintf(info.identidade, sizeof info.identidade, "%s", p.ident);
         info.sessao = p.sessao;
-        info.flags = LEGENDA_DOC_COMPLETO;
-        novo = legenda_documento_criar(texto, &info);
+        info.flags = p.cues ? 0 : LEGENDA_DOC_COMPLETO;
+        // Falas traduzidas ja sao texto puro, com o tempo e estilo originais.
+        // Nunca interpretar a resposta como arquivo, marcacao ou novos tempos.
+#ifdef NV_TESTE_PUBLICACAO_LEGENDA
+        extern int falharAdocaoTraduzida(void);
+        if (p.cues && falharAdocaoTraduzida()) free(p.cues);
+        else
+#endif
+        novo = p.cues ? legenda_documento_adotar(p.cues, p.nCues, &info)
+                      : legenda_documento_criar(texto, &info);
+        p.cues = NULL;
         if (novo) legenda_documento_dados(novo, &nCues);
         if (novo && nCues > 0) fim = LEG2_ATIVA;
         else { legenda_documento_liberar(novo); novo = NULL; }
-      }
     }
-    free(bruto); free(texto);
+    free(p.cues); free(bruto); free(texto);
     pthread_mutex_lock(&trava);
     if (donoAtual(&d)) {
-      if (novo) { velho = doc; doc = novo; novo = NULL; }
-      estado = fim;
+      falhaPublicacao = traducao && fim != LEG2_ATIVA;
+      if (!falhaPublicacao || !doc) {
+        velho = doc; doc = novo; novo = NULL;
+        estado = fim;
+      }
       // English, no URL, no title, no file name.
       printf("[legenda2] second subtitle %s: bytes=%ld cues=%d ms=%u\n",
              nomeEstado(fim), n, nCues, agoraMs() - t0);
@@ -148,8 +164,10 @@ static LegendaDocumento *limpar(void) {
   LegendaDocumento *d = doc;
   doc = NULL;
   selecao++;
+  free(pedido.cues); pedido.cues = NULL;
   pedido.pendente = 0;
   estado = LEG2_NENHUMA;
+  traducao = falhaPublicacao = 0;
   ident[0] = 0;
   offAuto = 0;
   return d;
@@ -162,6 +180,7 @@ void legenda2_reiniciar(void) {
   sessao++;
   if (!salvarAtraso) offManual = 0;   // the unbound loader keeps its original session contract
   pthread_mutex_unlock(&trava);
+  legenda_notificar_troca();
   legenda_documento_liberar(d);
 }
 
@@ -171,30 +190,92 @@ uint64_t legenda2_sessao(void) {
   return s;
 }
 
-unsigned legenda2_escolher(const char *identidade, const char *url,
-                           const char *idioma, const char *origem) {
+static unsigned escolher(const char *identidade, const char *url, const char *idioma,
+                          const char *origem, LegendaCue *cues, int n, unsigned dona) {
   LegendaDocumento *d;
   unsigned s;
   pthread_mutex_lock(&trava);
-  d = limpar();
-  if (url && *url && identidade && *identidade) {
+  // Uma resposta tardia tambem perde para uma acao de DESLIGAR a faixa.
+  if (cues && (dona != selecao || (!traducao && estado != LEG2_NENHUMA))) {
+    pthread_mutex_unlock(&trava);
+    free(cues);
+    return 0;
+  }
+  if (cues && traducao && estado == LEG2_ATIVA) {
+    // Atualizacao da mesma faixa: preservar o quadro ate a troca atomica.
+    selecao++;
+    free(pedido.cues); pedido.cues = NULL; pedido.pendente = 0;
+    d = NULL;
+  } else d = limpar();
+  if ((cues || (url && *url)) && identidade && *identidade) {
     snprintf(ident, sizeof ident, "%s", identidade);
-    estado = LEG2_CARREGANDO;
-    snprintf(pedido.url, sizeof pedido.url, "%s", url);
+    traducao = cues != NULL;
+    falhaPublicacao = 0;
+    if (!doc) estado = LEG2_CARREGANDO;
+    snprintf(pedido.url, sizeof pedido.url, "%s", url ? url : "");
     snprintf(pedido.ident, sizeof pedido.ident, "%s", identidade);
     snprintf(pedido.idioma, sizeof pedido.idioma, "%s", idioma ? idioma : "");
     snprintf(pedido.origem, sizeof pedido.origem, "%s", origem ? origem : "");
     pedido.sessao = sessao;
     pedido.selecao = selecao;
-    pedido.pendente = 1;
     garantirFio();
-    if (!fioCriado) estado = LEG2_FALHOU;
-    pthread_cond_signal(&sinal);
+    if (fioCriado) {
+      pedido.cues = cues;
+      pedido.nCues = n;
+      cues = NULL;
+      pedido.pendente = 1;
+      pthread_cond_signal(&sinal);
+    } else {
+      falhaPublicacao = traducao;
+      if (!doc) estado = LEG2_FALHOU;
+    }
   }
   s = selecao;
   pthread_mutex_unlock(&trava);
+  free(cues);
   legenda_documento_liberar(d);
   return s;
+}
+
+unsigned legenda2_escolher(const char *identidade, const char *url,
+                           const char *idioma, const char *origem) {
+  unsigned s = escolher(identidade, url, idioma, origem, NULL, 0, 0);
+  legenda_notificar_troca();
+  return s;
+}
+
+unsigned legenda2_selecao(void) {
+  unsigned s;
+  pthread_mutex_lock(&trava); s = selecao; pthread_mutex_unlock(&trava);
+  return s;
+}
+
+unsigned legenda2_publicar_traducao(unsigned dona, const char *identidade, LegendaCue *cues, int n) {
+  if (!cues || n <= 0 || !identidade || !*identidade) { free(cues); return 0; }
+  return escolher(identidade, NULL, "por", "ia-traducao", cues, n, dona);
+}
+
+int legenda2_traduzida(void) {
+  int r;
+  pthread_mutex_lock(&trava); r = traducao && estado == LEG2_ATIVA; pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int legenda2_falas_traduzidas(int *erro) {
+  int n = 0;
+  pthread_mutex_lock(&trava);
+  if (erro) *erro = falhaPublicacao;
+  if (traducao && estado == LEG2_ATIVA) legenda_documento_dados(doc, &n);
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
+void legenda2_remover_traducao(void) {
+  LegendaDocumento *d = NULL;
+  pthread_mutex_lock(&trava);
+  if (traducao) d = limpar();
+  pthread_mutex_unlock(&trava);
+  legenda_documento_liberar(d);
 }
 
 void legenda2_desligar(void) {
@@ -202,6 +283,7 @@ void legenda2_desligar(void) {
   pthread_mutex_lock(&trava);
   d = limpar();
   pthread_mutex_unlock(&trava);
+  legenda_notificar_troca();
   legenda_documento_liberar(d);
 }
 
@@ -211,9 +293,15 @@ Leg2Estado legenda2_estado(void) {
   return e;
 }
 
-// Read on the UI thread only; written on the UI thread only. The worker never
-// touches `ident`, so no copy is needed for the caller.
-const char *legenda2_identidade(void) { return ident; }
+// Leitura exclusiva da UI. Uma revogacao de perfil pode apagar a selecao
+// em segundo plano. Entregar a UI uma copia estavel ate a proxima leitura.
+const char *legenda2_identidade(void) {
+  static char copia[sizeof ident];
+  pthread_mutex_lock(&trava);
+  memcpy(copia, ident, sizeof copia);
+  pthread_mutex_unlock(&trava);
+  return copia;
+}
 
 static int limitarManual(int ms) {
   return ms > LEG_ATRASO_MANUAL_MAX ? LEG_ATRASO_MANUAL_MAX : ms < -LEG_ATRASO_MANUAL_MAX ? -LEG_ATRASO_MANUAL_MAX : ms;
@@ -251,33 +339,50 @@ void legenda2_definir_offset_auto(int ms) {
 }
 int legenda2_offset_total(void) {
   int v;
-  pthread_mutex_lock(&trava); v = limitarManual(offManual + offAuto); pthread_mutex_unlock(&trava);
+  pthread_mutex_lock(&trava);
+  v = traducao ? 0 : limitarManual(offManual + offAuto);
+  pthread_mutex_unlock(&trava);
   return v;
 }
 
-LegendaDocumento *legenda2_documento(void) {
+static LegendaDocumento *obterDocumento(int soManual) {
   LegendaDocumento *d = NULL;
   pthread_mutex_lock(&trava);
-  if (doc && estado == LEG2_ATIVA) d = legenda_documento_reter(doc);
+  if (doc && estado == LEG2_ATIVA && !(soManual && traducao))
+    d = legenda_documento_reter(doc);
   pthread_mutex_unlock(&trava);
   return d;
 }
 
-static double (*volatile tempoMapa)(double);
-void legenda2_definir_tempo(double (*tempo)(double)) { tempoMapa = tempo; }
-int legenda2_cues(double posSeg, LegendaCue *dst, int max) {
-  LegendaDocumento *d = NULL;
-  int off = 0, n;
-  double (*f)(double) = tempoMapa;
-  if (f) posSeg = f(posSeg);   // fora da trava: legsync tem a sua
+LegendaDocumento *legenda2_documento(void) { return obterDocumento(0); }
+LegendaDocumento *legenda2_documento_manual(void) { return obterDocumento(1); }
+
+static double (*tempoMapa)(double);
+void legenda2_definir_tempo(double (*tempo)(double)) {
+  pthread_mutex_lock(&trava); tempoMapa = tempo; pthread_mutex_unlock(&trava);
+}
+static Leg2Relogio relogioSobTrava(void) {
+  if (traducao) return (Leg2Relogio){0};
+  // Atraso manual positivo exibe mais tarde. AutoSync já usa o sinal de busca.
+  return (Leg2Relogio){tempoMapa, limitarManual(offAuto - offManual)};
+}
+
+Leg2Relogio legenda2_relogio(void) {
   pthread_mutex_lock(&trava);
-  if (doc && estado == LEG2_ATIVA) { d = legenda_documento_reter(doc); off = limitarManual(offAuto - offManual); }
+  Leg2Relogio relogio = relogioSobTrava();
+  pthread_mutex_unlock(&trava);
+  return relogio;
+}
+
+int legenda2_cues(double posSeg, LegendaCue *dst, int max) {
+  pthread_mutex_lock(&trava);
+  LegendaDocumento *d = doc && estado == LEG2_ATIVA ? legenda_documento_reter(doc) : NULL;
+  Leg2Relogio relogio = relogioSobTrava();
   pthread_mutex_unlock(&trava);
   if (!d) return 0;
-  // The offset is applied HERE and only here (legenda_documento_cues adds it
-  // to the lookup time: positive = earlier). offManual is the user's delay
-  // (positive = later), so it enters subtracted; offAuto is already lookup.
-  n = legenda_documento_cues(d, posSeg, off, dst, max);
+  // Fora da trava: legsync tem a sua.
+  if (relogio.mapa) posSeg = relogio.mapa(posSeg);
+  int n = legenda_documento_cues(d, posSeg, relogio.offsetMs, dst, max);
   legenda_documento_liberar(d);
   return n;
 }
@@ -291,6 +396,7 @@ void legenda2_encerrar(void) {
   juntar = fioCriado; fioCriado = 0;
   pthread_cond_broadcast(&sinal);
   pthread_mutex_unlock(&trava);
+  legenda_notificar_troca();
   if (juntar) pthread_join(fio, NULL);
   legenda_documento_liberar(d);
   pthread_mutex_lock(&trava);

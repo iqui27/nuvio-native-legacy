@@ -1,8 +1,41 @@
+#if defined(NV_WEBOS) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE   // pthread_tryjoin_np (exit wait)
+#endif
+#ifdef NV_WEBOS
+#include <unistd.h>   // usleep: declaracao explicita para o GCC 14.2 do SDK webOS
+#endif
 void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's token
 #include "sync.h"
+#include "idioma.h"
+#include "diario.h"
+#include "farolsinal.h"
+#include "farolcompor.h"
+#include "farol.h"
+#include "faroldica.h"
+#include "homekitapp.h"
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) void farolcompor_esquecer(void) {}
+__attribute__((weak)) void farol_esquecer(void) {}
+__attribute__((weak)) void faroldica_esquecer_disco(void) {}
+__attribute__((weak)) void homekit_esquecer_disco(void) {}
+__attribute__((weak)) void farol_fileiras_usuario_esquecer(void) {}
+#endif
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void senseregras_esquecer(void) __attribute__((weak_import));
+extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak senseregras_esquecer
+#pragma weak sensebyok_esquecer_tudo
+extern void senseregras_esquecer(void);
+extern void sensebyok_esquecer_tudo(void);
+#endif
+#include "trava.h"
 #include <time.h>
 #include "sessao.h"
 #include "nuvem.h"
+#ifdef NV_WEBOS
+#include "rede.h"
+#endif
 #include "perfis.h"
 #include "perfisessao.h"
 #include "perfilinfantil.h"
@@ -33,6 +66,7 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "traktauth.h"
 #include "catalogo.h"
 #include "vistoep.h"
+#include "rewatch.h"
 #include "progresso.h"
 #include "perfilcont.h"
 #include "psparede.h"
@@ -40,14 +74,19 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "contapend.h"
 #include "ajustes.h"
 #include "idioma.h"
+#include "segfontes.h"
+#include "introcontrib.h"
 #include "catordem.h"
 #include "catordemcache.h"
 #include "contacache.h"
 #include "descoberta.h"
 #include "simkl.h"
 #include "homeestado.h"
+#include "homefil.h"
 #include "cachearte.h"
 #include "extras.h"
+#include "mdblist_sync.h"
+#include "mdbponte.h"
 #include "arteescolha.h"
 #include "guia.h"
 #include "js.h"
@@ -68,6 +107,13 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 
 static pthread_t fio;
 static int fioVivo, fioPronto;
+#ifdef NV_WEBOS
+// Worker handles are owned by the main thread, including their final join.
+// syncParando stops the account worker; pontoParando the progress upload,
+// which may still send the player's last position during app teardown.
+static int syncParando, pontoParando, fioPontoVivo;
+static pthread_t fioPonto;
+#endif
 // A ENTREGA DO FIO DE SYNC PARA O PRINCIPAL (#203). `fioPronto` e
 // `addonsCedo` sao porteiras: o fio enche buffers (catHomeBlob, colBlob,
 // addonsRem...) e SO DEPOIS liga a porteira; o principal ve a porteira e
@@ -112,7 +158,7 @@ static void resumoFixo(const char *frase) {
   resumoPublicar(&r);
 }
 static unsigned ultimoOk;
-static int sujoProgresso, sujoAjustes;
+static int sujoProgresso, sujoAjustes, rewatchPendente;
 static int addonsPerfilCiclo;
 #define SY_ADD_PREFIXO "conta-addons-pend-"
 
@@ -143,6 +189,10 @@ static int  temTraktRem;
 // porque a RPC e a mesma e a linha aparece assim que o app web a escrever.
 static char tmdbKey[120], mdbKey[120];
 static int  temTmdb, temMdb;
+// Client ID do Anime-Skip da conta (credential_json.client_id, como o Nuvio TV:
+// ProviderCredentialIds.ANIMESKIP). O ajuste digitado nesta TV vence (segfontes).
+static char animeskipId[96], introdbKey[128];
+static int  temAnimeskip, temIntrodb;
 static DebridConta debridDoCiclo;
 static int temDebridRem;
 
@@ -179,6 +229,7 @@ static int ajustesRestaurando = 1;
 // Detect file-backed edits without building the full account JSON on the UI.
 static unsigned long long ajustesUltimoLocal;
 static int ajustesTemLocal;
+static unsigned ajustesLocalGer;   // sobe em sync_reaplicar_ajustes
 static void ajustesDetectarMudancas(void) {
   if (__atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
   unsigned long long hash = ajustes_sync_hash();
@@ -219,18 +270,75 @@ static int catordemCachePerfil = -1;
 // De qual perfil e o ciclo no ar, e o que ele deixou pendente. Ver
 // sync_iniciar (pedido com o fio vivo) e sync_passo (repeticao ao terminar).
 static int perfilDoCiclo, cicloInterrompido, pedidoComFioVivo;
+// «Tentar novamente» da escolha de perfil durante o carregamento: o pedido
+// chega com o primeiro fio ainda no ar e a lista continua vazia. O motivo
+// guarda a sessao que pediu e sobrevive a esse fio (ver sync_passo).
+static int pedidoSemListaComFioVivo;
+static NvPerfilSessao pedidoSemListaSessao;
 // De qual perfil e o ultimo ciclo COMPLETO aplicado em sync_passo (0 = nenhum
 // desde a ultima troca). Ver sync_perfil_pronto.
 static int perfilAplicado;
 static char *colBlob;       // sync_pull_collections, lido por colecoes.c no fio principal
+static int colBlobFresco;
+static int colBlobSemente;
+static int colVazioNoInicio;
 static int   temColBlob;
 // sync_pull_library e sync_pull_watched_items, crus, lidos por contalib.c no
 // fio principal. Guardar o corpo em vez de contar e o conserto deste issue: as
 // duas respostas eram liberadas depois de contadas.
 static char *bibBlob;
-static int   temBibBlob;
+static int   temBibBlob, bibPullFresco;
 static char *vistosBlob;
 static int   temVistosBlob;
+// OS TRES CORPOS JA LIDOS NO FIO DO CICLO. Interpreta-los em sync_passo parava um
+// quadro da TCL por ~80 ms (biblioteca e vistos) e outro por ~45 ms (colecoes) na
+// entrada da Home. O corpo cru continua ao lado: sem memoria para preparar, o
+// principal o le como antes. Aceitar ou recusar segue sendo decidido na adocao.
+static ColFilPronta *colPronta;
+static ContaBibPronta *bibPronta;
+static ContaVistosPronta *vistosPronta;
+#if defined(__GNUC__) || defined(__clang__)
+// So para os testes que nao linkam os leitores: sem preparado, vale o corpo cru.
+__attribute__((weak)) ColFilPronta *colfileiras_preparar(const char *j) { (void)j; return NULL; }
+__attribute__((weak)) int colfileiras_adotar(ColFilPronta *p, int f, int s) { (void)p; (void)f; (void)s; return 0; }
+__attribute__((weak)) void colfileiras_soltar(ColFilPronta *p) { (void)p; }
+__attribute__((weak)) ContaBibPronta *contalib_preparar_biblioteca(const char *j) { (void)j; return NULL; }
+__attribute__((weak)) int contalib_adotar_biblioteca(ContaBibPronta *b, const char *j) { (void)b; (void)j; return -1; }
+__attribute__((weak)) void contalib_soltar_biblioteca(ContaBibPronta *b) { (void)b; }
+__attribute__((weak)) int contalib_mantidos_prontos(const ContaBibPronta *b, const char *j) { (void)b; (void)j; return 0; }
+__attribute__((weak)) ContaVistosPronta *contalib_preparar_vistos(const char *j) { (void)j; return NULL; }
+__attribute__((weak)) int contalib_adotar_vistos(ContaVistosPronta *v) { (void)v; return -1; }
+__attribute__((weak)) void contalib_soltar_vistos(ContaVistosPronta *v) { (void)v; }
+#endif
+// O logout solta as caixas com o fio ainda no ar. O fio le os corpos dele em
+// ponteiros proprios e so os troca pelas caixas aqui dentro.
+static pthread_mutex_t corposTrava = PTHREAD_MUTEX_INITIALIZER;
+static void colEntregar(char *corpo) {
+  ColFilPronta *p = corpo ? colfileiras_preparar(corpo) : NULL;
+  pthread_mutex_lock(&corposTrava);
+  free(colBlob); colfileiras_soltar(colPronta);
+  colBlob = corpo; colPronta = p;
+  pthread_mutex_unlock(&corposTrava);
+}
+static void bibEntregar(char *corpo) {
+  ContaBibPronta *p = corpo ? contalib_preparar_biblioteca(corpo) : NULL;
+  pthread_mutex_lock(&corposTrava);
+  free(bibBlob); contalib_soltar_biblioteca(bibPronta);
+  bibBlob = corpo; bibPronta = p;
+  pthread_mutex_unlock(&corposTrava);
+}
+static void vistosEntregar(char *corpo) {
+  ContaVistosPronta *p = corpo ? contalib_preparar_vistos(corpo) : NULL;
+  pthread_mutex_lock(&corposTrava);
+  free(vistosBlob); contalib_soltar_vistos(vistosPronta);
+  vistosBlob = corpo; vistosPronta = p;
+  pthread_mutex_unlock(&corposTrava);
+}
+static void corposSoltar(void) {
+  colEntregar(NULL);    temColBlob = 0; colBlobSemente = 0;
+  bibEntregar(NULL);    temBibBlob = 0;
+  vistosEntregar(NULL); temVistosBlob = 0;
+}
 
 // SERVIDOR DA CONTA FORA DO AR (#215, 02/10/2026: api.nuvio.tv em 504/502).
 // O fio escreve as variaveis "Ciclo"; sync_passo publica nas outras quando o
@@ -263,6 +371,9 @@ static int contaDoCicloAtual(void) {
          copiaGeracaoDoCiclo == contacache_geracao();
 }
 static int perfilDoCicloAtual(void) {
+#ifdef NV_WEBOS
+  if (PRONTO_LER(syncParando)) return 0;
+#endif
   return contaDoCicloAtual() && perfilDoCiclo == perfis_ativo() &&
          nv_perfil_sessao_atual(sessaoDoCiclo);
 }
@@ -573,7 +684,7 @@ static void addonsRestaurar(void) {
   int perfil = perfis_ativo_addons();
   char *c;
   if (addonsRestauradosPerfil == perfil && !strcmp(addonsRestauradosUsuario, sessao_usuario())) return;
-  c = contacache_ler(CC_ADDONS_APLICADOS, perfil, sessao_usuario(), NULL);
+  c = contacache_ler(CC_ADDONS_APLICADOS, perfil, sessao_usuario()[0]?sessao_usuario():"@local", NULL);
   if (c) {
     static AddonRemoto local[SY_ADD_MAX], guardados[SY_ADD_MAX];
     static char url[SY_URL_LEITURA]; // drawing-thread cache restoration
@@ -748,6 +859,13 @@ static void puxarCredenciais(void) {
   if (!ok2xx(r, st) || !perfilDoCicloAtual()) { free(r); return; }
   debrid_conta_iniciar(&debridDoCiclo);
   temDebridRem = 1;
+  // A resposta do perfil tambem pode remover a chave previamente aplicada.
+  mdbKey[0] = 0;
+  temMdb = 1;
+  introdbKey[0] = 0;
+  temIntrodb = 1;
+  tmdbKey[0] = 0;
+  temTmdb = 1;
 
   // Trakt, debrid e mdblist compartilham as MESMAS RPC, separados so pelo campo
   // `provider`. Uma leitura serve para os tres.
@@ -756,6 +874,7 @@ static void puxarCredenciais(void) {
     char prov[48], cred[900];
     if (!js_texto(p, f, "provider", prov, sizeof prov)) continue;
     if (!js_bruto(p, f, "credential_json", cred, sizeof cred)) continue;
+    if (cred[0] == '"' && !js_texto(p, f, "credential_json", cred, sizeof cred)) continue;
     if (!strcmp(prov, "trakt")) {
       // O credential_json pode vir como OBJETO ou como string JSON — o web
       // trata os dois. Aqui basta procurar a chave dentro do texto cru.
@@ -766,12 +885,17 @@ static void puxarCredenciais(void) {
       }
     }
     else if (!strcmp(prov, "tmdb")) {
-      if (js_texto(cred, cred + strlen(cred), "api_key", tmdbKey, sizeof tmdbKey))
-        temTmdb = 1;
+      js_texto(cred, cred + strlen(cred), "api_key", tmdbKey, sizeof tmdbKey);
     }
     else if (!strcmp(prov, "mdblist")) {
-      if (js_texto(cred, cred + strlen(cred), "api_key", mdbKey, sizeof mdbKey))
-        temMdb = 1;
+      js_texto(cred, cred + strlen(cred), "api_key", mdbKey, sizeof mdbKey);
+    }
+    else if (!strcmp(prov, "animeskip")) {
+      if (js_texto(cred, cred + strlen(cred), "client_id", animeskipId, sizeof animeskipId))
+        temAnimeskip = 1;
+    }
+    else if (!strcmp(prov, "introdb")) {
+      js_texto(cred, cred + strlen(cred), "api_key", introdbKey, sizeof introdbKey);
     }
     else if (!strncmp(prov, "debrid:", 7)) {
       // A chave solta serve para resolver torrent sem url (debrid.c). Quem tem
@@ -1058,6 +1182,8 @@ static int puxarAjustesPerfil(const char *corpo) {
               ajustesBlobPerfil = perfilDoCiclo;
               temAjustesBlob = aplicarAjustes;
               ok = 1;
+              rewatch_blob_ler(novo);
+              rewatch_sujar();
               nv_perfil_sessao_destravar();
               printf("[sync] blob de ajustes: %d bytes\n", (int)n);
             } else free(novo);
@@ -1116,28 +1242,74 @@ static int puxarAjustesPerfil(const char *corpo) {
 // A base guardada e trocada pelo que foi ACEITO: sem isso, o ciclo seguinte
 // costuraria sobre um blob que o servidor ja nao tem mais e mandaria a mesma
 // diferenca de novo.
+//
+// A COSTURA RODA FORA DA TRAVA DA SESSAO. Ela le o blob inteiro (centenas de
+// KB) por opcao e uns 40 arquivos; com a trava tomada, o desenho que pedisse a
+// sessao nesse meio (a fileira Sense da Home, uma vez por minuto) esperava
+// tudo: quadro de 240 ms na TCL logo depois de sair do player. A trava so
+// copia a base e, no fim, confere que ela ainda e a mesma; perfil trocado,
+// conta fechada ou base solta no meio (sync_reaplicar_ajustes) descartam a
+// costura sem mexer nas pendencias, que ja sao de quem entrou.
 static void empurrarAjustes(void) {
-  char *mesclado = NULL, *r;
+  char *mesclado = NULL, *copia, *r;
+  unsigned geracao;
+  int semAjustes = 0, semRewatch = 0, semSegredo = 0;
   Jsw w;
   int st = 0;
-  if (!sujoAjustes || !temAjustesPerfil || temAjustesBlob ||
+  // Credential copies left by older versions leave the account even when
+  // nothing changed on this TV. Each pulled blob is checked once.
+  static unsigned blobConferido;
+  int conferir = blobConferido != ajustesBlobGeracao;
+  if (rewatch_sujo()) rewatchPendente = 1;
+  if ((!sujoAjustes && !rewatchPendente && !conferir) || !temAjustesPerfil || temAjustesBlob ||
       __atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
   if (ajustes_edicao_perfil()) return;
   if (jaAusente("sync_push_profile_settings_blob")) return;
   if (!nv_perfil_sessao_travar(sessaoDoCiclo)) return;
   if (!ajustesBlob) {
     nv_perfil_sessao_destravar();
-    printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
+    if (sujoAjustes || rewatchPendente)
+      printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
     return;
   }
-  if (ajustes_mesclar_blob(ajustesBlob, &mesclado) <= 0 || !mesclado) {
-    // Nothing differs from the freshly pulled account blob: skip the upload.
-    free(mesclado);
-    sujoAjustes = 0;
-    nv_perfil_sessao_destravar();
-    return;
-  }
+  copia = strdup(ajustesBlob);
+  geracao = ajustesBlobGeracao;
   nv_perfil_sessao_destravar();
+  if (!copia) return;   // sem memoria: a pendencia fica para o proximo ciclo
+  if (sujoAjustes && (ajustes_mesclar_blob(copia, &mesclado) <= 0 || !mesclado)) {
+    // Nada diferente do que a conta ja tem: pendencia resolvida sem viagem.
+    free(mesclado);
+    mesclado = NULL;
+    semAjustes = 1;
+  }
+  if (rewatchPendente) {
+    // As sessoes de reassistir entram como UMA chave nova do blob (rewatch.h),
+    // sobre a base ja costurada. Igual ao que a conta tem: sem viagem.
+    const char *base = mesclado ? mesclado : copia;
+    char *com = rewatch_blob_costurar(base);
+    if (com && strcmp(com, base)) { free(mesclado); mesclado = com; }
+    else { free(com); semRewatch = 1; }
+  }
+  {
+    char *limpo = NULL;
+    int n = ajustes_limpar_segredos(mesclado ? mesclado : copia, &limpo);
+    if (n > 0) {
+      free(mesclado); mesclado = limpo;
+      printf("[sync] backup da conta: %d copia(s) de credencial a remover\n", n);
+    } else semSegredo = 1;
+  }
+  free(copia);
+  if (!nv_perfil_sessao_travar(sessaoDoCiclo)) { free(mesclado); return; }
+  if (!ajustesBlob || ajustesBlobGeracao != geracao) {
+    nv_perfil_sessao_destravar();
+    free(mesclado);
+    return;
+  }
+  if (semSegredo) blobConferido = geracao;
+  if (semAjustes) sujoAjustes = 0;
+  if (semRewatch) rewatchPendente = 0;
+  nv_perfil_sessao_destravar();
+  if (!mesclado) return;
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
   jsw_ci(&w, "p_profile_id", perfilDoCiclo);
@@ -1150,6 +1322,7 @@ static void empurrarAjustes(void) {
   if (!nv_perfil_sessao_travar(sessaoDoCiclo)) { free(r); free(mesclado); return; }
   if (ok2xx(r, st)) {
     sujoAjustes = 0;
+    rewatchPendente = 0;
     free(ajustesBlob);
     ajustesBlob = mesclado;
     ajustesBlobGeracao++;
@@ -1212,15 +1385,117 @@ static int puxarCatHome(const char *corpo) {
   return 1;
 }
 
-static void puxarSoLeitura(void) {
+// Resposta RPC sem nenhuma linha (`[]`), nao uma linha com collections_json
+// vazio. So a primeira autoriza herdar do principal; a segunda e uma escolha
+// explicita do proprio perfil.
+static int jsonArrayVazio(const char *s) {
+  if (!s) return 0;
+  while (*s && (unsigned char)*s <= ' ') s++;
+  if (*s++ != '[') return 0;
+  while (*s && (unsigned char)*s <= ' ') s++;
+  if (*s++ != ']') return 0;
+  while (*s && (unsigned char)*s <= ' ') s++;
+  return *s == 0;
+}
+
+// Copia herdada ja confirmada/semeada antes. Em falha de rede ela pode ser
+// lida, mas uma copia nova do principal nao pode ser criada: sem resposta do
+// perfil nao se sabe se ele realmente nao tem linha na conta.
+static char *sementeColecoesGuardada(int perfil, int principal, const char *usuario) {
+  char *seed;
+  if (perfil == principal) return NULL;
+  seed = contacache_ler(CC_COLECOES_SEMEADA, perfil, usuario, NULL);
+  if (seed && col_resposta_valida(seed)) return seed;
+  free(seed);
+  return NULL;
+}
+
+// Semente feita da ultima resposta do principal nesta TV. A superficie
+// separada impede que a copia local se passe por uma resposta da conta deste
+// perfil.
+static char *sementeColecoesLocal(int perfil, int principal, const char *usuario) {
+  char *seed = sementeColecoesGuardada(perfil, principal, usuario);
+  if (seed || perfil == principal) return seed;
+  seed = contacache_ler(CC_COLECOES, principal, usuario, NULL);
+  if (!seed || !col_resposta_valida(seed)) { free(seed); return NULL; }
+  if (contacache_gravar_geracao(CC_COLECOES_SEMEADA, perfil, usuario, seed,
+                                copiaGeracaoDoCiclo))
+    printf("[sync] colecoes: perfil %d herdou a copia do perfil %d\n", perfil, principal);
+  return seed;
+}
+
+// Ultimo recurso da primeira entrada numa TV nova: o perfil escolhido nao tem
+// linha na conta e ainda nao existe copia local do principal. Puxa o principal
+// sem transformar essa resposta em resposta do secundario.
+static char *sementeColecoesRede(int principal, const char *usuario) {
   char corpo[160];
+  char *seed = NULL;
+  int n, st;
+  snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", principal);
+  n = puxarBlob("sync_pull_collections", corpo, &seed);
+  st = ultimoSt;
+  if (n < 0 || st < 200 || st >= 300 || !seed || !col_resposta_valida(seed)) {
+    free(seed);
+    return NULL;
+  }
+  contacache_gravar_geracao(CC_COLECOES, principal, usuario, seed,
+                            copiaGeracaoDoCiclo);
+  return seed;
+}
+
+// Biblioteca e vistos crus, do fio do ciclo: so viram caixa em entregarBiblioteca.
+static char *bibDoFio, *vistosDoFio;
+
+static void puxarSoLeitura(void) {
+  char corpo[160], *col = NULL;
   int perfil = perfis_ativo();
 
+  int principal = perfis_principal();
   snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", perfil);
-  cColecoes = puxarBlob("sync_pull_collections", corpo, &colBlob);
-  cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &colBlob);
+  cColecoes = puxarBlob("sync_pull_collections", corpo, &col);
+  colBlobFresco = cColecoes >= 0 && ultimoSt >= 200 && ultimoSt < 300;
+  colBlobSemente = 0;
+  int semLinha = colBlobFresco && cColecoes == 0 && perfil != principal &&
+                 jsonArrayVazio(col);
+  int stAtivo = ultimoSt;
+  if (semLinha) {
+    // A RPC sem linha nao e uma resposta do perfil. Se ja ha colecoes na
+    // memoria, conserva a tela como antes; se a memoria esta vazia (primeira
+    // entrada nesta TV), usa a copia herdada uma unica vez.
+    free(col);
+    col = NULL;
+    cColecoes = 0;
+    if (colVazioNoInicio) {
+      char *seed = sementeColecoesLocal(perfil, principal, usuarioDoCiclo);
+      if (!seed && perfilDoCicloAtual()) {
+        seed = sementeColecoesRede(principal, usuarioDoCiclo);
+        if (seed && contacache_gravar_geracao(CC_COLECOES_SEMEADA, perfil, usuarioDoCiclo,
+                                              seed, copiaGeracaoDoCiclo))
+          printf("[sync] colecoes: perfil %d herdou a copia do perfil %d\n", perfil, principal);
+        ultimoSt = stAtivo;
+      }
+      if (seed && perfilDoCicloAtual()) {
+        col = seed;
+        cColecoes = 1;
+        colBlobFresco = 0;
+        colBlobSemente = 1;
+      } else free(seed);
+    }
+  } else {
+    cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &col);
+    if (cColecoes < 0 && contacache_falha_transitoria(ultimoSt)) {
+      char *seed = sementeColecoesGuardada(perfil, principal, usuarioDoCiclo);
+      if (seed) {
+        free(col);
+        col = seed;
+        cColecoes = 1;
+        colBlobSemente = 1;
+      }
+    }
+  }
   // Collections RPC may return an object: a zero array count is still a successful blob.
-  if (cColecoes >= 0 && colBlob) temColBlob = 1;
+  if (cColecoes >= 0 && col) temColBlob = 1;
+  colEntregar(col);
 
   // A BIBLIOTECA E PAGINADA, e o codigo antigo nao mandava a pagina.
   //
@@ -1244,17 +1519,16 @@ static void puxarSoLeitura(void) {
   // o servidor nao promete ordem, entao a primeira pagina nao e a dos mais
   // novos (issue do Owlphibia29, "o contador nunca passou de 205"). As paginas
   // sao COLADAS num array so e o contalib guarda as CONTALIB_MAX mais recentes.
-  cBiblio = puxarBiblioteca(perfil, &bibBlob);
-  cBiblio = guardarOuCopia(CC_BIBLIOTECA, perfil, cBiblio, &bibBlob);
-  if (cBiblio >= 0) temBibBlob = 1;
+  cBiblio = puxarBiblioteca(perfil, &bibDoFio);
+  bibPullFresco = cBiblio > 0 && ultimoSt >= 200 && ultimoSt < 300;
+  cBiblio = guardarOuCopia(CC_BIBLIOTECA, perfil, cBiblio, &bibDoFio);
 
   // MEDIDO: `p_page` comeca em 1. Com 0 o servidor responde 400 "OFFSET must
   // not be negative" — a conta dele e (p_page - 1) * p_page_size.
   // 900 e o tamanho de pagina do web (WATCHED_ITEMS_PAGE_SIZE), nao um numero
   // escolhido aqui. Todas as paginas, como o web (puxarVistos, issue #199).
-  cVistos = puxarVistos(perfil, &vistosBlob);
-  cVistos = guardarOuCopia(CC_VISTOS, perfil, cVistos, &vistosBlob);
-  if (cVistos >= 0) temVistosBlob = 1;
+  cVistos = puxarVistos(perfil, &vistosDoFio);
+  cVistos = guardarOuCopia(CC_VISTOS, perfil, cVistos, &vistosDoFio);
 
   snprintf(corpo, sizeof corpo,
            "{\"p_profile_id\":%d,\"p_platform\":\"tv\"}", perfil);
@@ -1265,6 +1539,14 @@ static void puxarSoLeitura(void) {
   temCatHome = puxarCatHome(corpo);
 }
 
+// Depois de publicar a estrutura: a Home nao espera a leitura destas duas.
+static void entregarBiblioteca(void) {
+  if (cBiblio >= 0) temBibBlob = 1;
+  if (cVistos >= 0) temVistosBlob = 1;
+  bibEntregar(bibDoFio);       bibDoFio = NULL;
+  vistosEntregar(vistosDoFio); vistosDoFio = NULL;
+}
+
 // O SERVIDOR DA CONTA CAIU NO MEIO DO CICLO (os addons falharam com 5xx/429/
 // sem resposta): o resto do ciclo NAO vai a rede. Cada RPC esperaria o mesmo
 // 504 (ate 25 s cada, ~10 RPCs: minutos de home vazia) e martelaria um
@@ -1272,13 +1554,25 @@ static void puxarSoLeitura(void) {
 // sobe — subir exige a base que o servidor nao deu.
 static void soLeituraDaCopia(int st) {
   int perfil = perfis_ativo();
-  cColecoes = copiaBlob(CC_COLECOES, perfil, st, &colBlob);
+  char *col = NULL;
+  colBlobFresco = 0;
+  colBlobSemente = 0;
+  cColecoes = copiaBlob(CC_COLECOES, perfil, st, &col);
+  if (cColecoes < 0) {
+    char *seed = sementeColecoesGuardada(perfil, perfis_principal(), usuarioDoCiclo);
+    if (seed) {
+      free(col);
+      col = seed;
+      cColecoes = 1;
+      colBlobSemente = 1;
+    }
+  }
   // Collections RPC may return an object: a zero array count is still a successful blob.
-  if (cColecoes >= 0 && colBlob) temColBlob = 1;
-  cBiblio = copiaBlob(CC_BIBLIOTECA, perfil, st, &bibBlob);
-  if (cBiblio >= 0) temBibBlob = 1;
-  cVistos = copiaBlob(CC_VISTOS, perfil, st, &vistosBlob);
-  if (cVistos >= 0) temVistosBlob = 1;
+  if (cColecoes >= 0 && col) temColBlob = 1;
+  colEntregar(col);
+  cBiblio = copiaBlob(CC_BIBLIOTECA, perfil, st, &bibDoFio);
+  cVistos = copiaBlob(CC_VISTOS, perfil, st, &vistosDoFio);
+  entregarBiblioteca();
   if (catordem_tem_ordem())
     printf("[sync] ordem de catalogos: fica a guardada neste aparelho\n");
 }
@@ -1305,8 +1599,30 @@ static int progressoPuxar(int perfil, NvPerfilSessao sessao) {
 }
 static void *fioProgresso(void *u) {
   ProgressoSync *p = u;
+#ifdef NV_WEBOS
+  rede_cancelamento_fio(&syncParando);
+#endif
   p->n = progressoPuxar(p->perfil, p->sessao);
   return NULL;
+}
+
+// ajustesDetectarMudancas no comeco de cada ciclo, no fio dele. Sao uns 40
+// arquivos abertos, e sync_iniciar os lia no desenho, no quadro em que o player
+// fecha (TCL: 23 ms no bloco que chama sync_periodico). Roda antes do primeiro
+// pull, entao a protecao vale para o blob deste ciclo como antes. Sessao trocada ou ajustes entregues a conta (sync_reaplicar_ajustes,
+// que sobe ajustesLocalGer) no meio da leitura: nada e comparado nem marcado.
+static void ajustesDetectarNoCiclo(void) {
+  unsigned ger = __atomic_load_n(&ajustesLocalGer, __ATOMIC_ACQUIRE);
+  unsigned long long hash;
+  if (__atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
+  hash = ajustes_sync_hash();
+  if (!nv_perfil_sessao_travar(sessaoDoCiclo)) return;
+  if (ger == __atomic_load_n(&ajustesLocalGer, __ATOMIC_ACQUIRE) &&
+      !__atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) {
+    if (ajustesTemLocal && hash != ajustesUltimoLocal) sync_proteger_ajustes_locais();
+    ajustesUltimoLocal = hash; ajustesTemLocal = 1;
+  }
+  nv_perfil_sessao_destravar();
 }
 
 static void *rodar(void *u) {
@@ -1314,12 +1630,18 @@ static void *rodar(void *u) {
   ProgressoSync *progresso = NULL;
   (void)u;
   cicloInicioMs = contapend_agora_ms();
+  bibPullFresco = 0;
   foraCiclo = 0;
   copiaCiclo = 0;
   addonsCiclo = 0;
   copiaQuandoCiclo = 0;
   addonsLidosCiclo = 0;
-  perfis_puxar_sessao(sessaoDoCiclo, usuarioDoCiclo, tokenDoCiclo);
+  ajustesDetectarNoCiclo();
+#ifdef NV_WEBOS
+  rede_cancelamento_fio(&syncParando);
+  if (!PRONTO_LER(syncParando))
+#endif
+    perfis_puxar_sessao(sessaoDoCiclo, usuarioDoCiclo, tokenDoCiclo);
   if (!perfilDoCicloAtual()) {
     estado = SYNC_PRONTO;
     PRONTO_PUBLICAR(fioPronto, 1);
@@ -1407,6 +1729,7 @@ static void *rodar(void *u) {
   // Somente estes dois corpos passam ao principal. Os pushes nao os leem;
   // ajustesBlob, credenciais e as demais caixas conservam a porteira final.
   PRONTO_PUBLICAR(estruturaCedo, 1);
+  entregarBiblioteca();
   // O dono do ciclo nao sai nem comeca push antes de o pull de progresso
   // terminar. Assim nenhum pedido sobrevive aos seus dados ou a um novo sync.
   if (progresso) {
@@ -1502,15 +1825,17 @@ static AddonRemoto manualAntes[SY_ADD_MAX];
 static int manualAntesN;
 
 void sync_iniciar(void) {
+#ifdef NV_WEBOS
+  if (PRONTO_LER(syncParando)) return;
+#endif
   plugins_perfil_mudou();   // conta/perfil novos: estado e geracao dos plugins
   colfileiras_contexto();
-  cat_historico_contexto(sessao_logada() ? sessao_usuario() : "",
-                         sessao_logada() ? perfis_ativo() : 0);
+  cat_historico_contexto(sessao_usuario(), perfis_ativo());
   restaurarOrdemLocal();
   // #360: pendencias de addons da versao anterior somem na primeira execucao,
   // com ou sem login — elas nunca mais seriam lidas nem enviadas.
   addonsEsquecer();
-  if (!sessao_logada()) return;
+  if (!sessao_logada()) { addonsRestaurar(); return; }
   // Cached sources are private to this session and do not touch the worker's
   // staging buffers. Restore them even while an old sync drains or backs off.
   addonsRestaurar();
@@ -1521,13 +1846,21 @@ void sync_iniciar(void) {
   // sync_periodico, cinco minutos depois (o ciclo interrompido marca
   // SYNC_PRONTO e conta como `ultimoOk`). sync_passo decide, quando o fio
   // acabar, se precisa de outra volta.
-  if (fioVivo) { pedidoComFioVivo = 1; return; }
+  if (fioVivo) {
+    pedidoComFioVivo = 1;
+    if (!perfis_n()) {
+      pedidoSemListaComFioVivo = 1;
+      pedidoSemListaSessao = nv_perfil_sessao_ler();
+    }
+    return;
+  }
   pedidoComFioVivo = 0;
+  pedidoSemListaComFioVivo = 0;
   if (nuvem_freio_ativo()) return;
-  ajustesDetectarMudancas();
   addonsPerfilCiclo = perfis_ativo_addons();
   cicloInterrompido = 0;
   perfilDoCiclo = perfis_ativo();
+  colVazioNoInicio = colfileiras_perfil_vazio();
   copiaGeracaoDoCiclo = contacache_geracao();
   sessaoDoCiclo = nv_perfil_sessao_ler();
   if (!sessao_identidade_local_copiar(usuarioDoCiclo, sizeof usuarioDoCiclo,
@@ -1541,7 +1874,13 @@ void sync_iniciar(void) {
   __atomic_store_n(&progressoCedo, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
   progressoAplicadoCedo = 0;
-  if (pthread_create(&fio, NULL, rodar, NULL) == 0) { pthread_detach(fio); fioVivo = 1; if (manualPedido) manualRodando = 1; }
+  if (pthread_create(&fio, NULL, rodar, NULL) == 0) {
+#ifndef NV_WEBOS
+    pthread_detach(fio);
+#endif
+    fioVivo = 1;
+    if (manualPedido) manualRodando = 1;
+  }
   else { estado = SYNC_FALHOU; resumoFixo("sem fio para sincronizar"); }
 }
 
@@ -1617,9 +1956,14 @@ static int aplicarEstruturaDaConta(int medir) {
   if (medir) spMarcar(SP_ORDEM);
   if (temColBlob && colBlob) {
     unsigned antes = col_revisao();
-    colfileiras_receber(colBlob);
+    ColFilPronta *p = colPronta;
+    colPronta = NULL;
+    if (p) colfileiras_adotar(p, colBlobFresco, colBlobSemente);
+    else if (colBlobSemente) colfileiras_receber_semente(colBlob);
+    else if (colBlobFresco) colfileiras_receber(colBlob);
+    else colfileiras_receber_cache(colBlob);
     if (antes != col_revisao()) mudou = 1;
-    free(colBlob); colBlob = NULL; temColBlob = 0;
+    free(colBlob); colBlob = NULL; temColBlob = 0; colBlobSemente = 0;
   }
   if (medir) spMarcar(SP_COLECOES);
   // Publish account additions, removals and visibility while Settings is open;
@@ -1663,8 +2007,13 @@ void sync_passo(unsigned agoraMs) {
     }
   }
   if (PRONTO_LER(estruturaCedo)) {
+    // A descoberta pode estar publicando o catalogo sob a mesma trava.
+    // Nao consumir o aviso nem finalizar o ciclo enquanto ela estiver ocupada:
+    // o proximo quadro revalida a geracao antes de tocar nos dados.
+    int posse = nv_perfil_sessao_tentar(sessaoDoCiclo);
+    if (posse < 0) return;
     __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
-    if (nv_perfil_sessao_travar(sessaoDoCiclo)) {
+    if (posse == 1) {
       if (perfilDoCicloAtual()) {
         if (aplicarEstruturaDaConta(0)) desc_remontar_fileiras();
         PRONTO_PUBLICAR(estruturaSessaoAplicada, sessaoDoCiclo);
@@ -1685,6 +2034,9 @@ void sync_passo(unsigned agoraMs) {
   // bytes. Nada e refeito enquanto o catalogo for o mesmo.
   contalib_reconciliar();
   if (!fioVivo || !PRONTO_LER(fioPronto)) return;
+#ifdef NV_WEBOS
+  pthread_join(fio, NULL);
+#endif
   fioVivo = 0;
   __atomic_store_n(&fioPronto, 0, __ATOMIC_RELAXED);
   memset(spMs, 0, sizeof spMs);
@@ -1705,11 +2057,9 @@ void sync_passo(unsigned agoraMs) {
     fflush(stdout);
     temAddonsRem = 0;
     temTraktRem = 0; traktTok[0] = 0;
-    temTmdb = temMdb = temDebridRem = 0;
+    temTmdb = temMdb = temDebridRem = temAnimeskip = 0;
     free(catHomeBlob); catHomeBlob = NULL; temCatHomeBlob = 0;
-    free(colBlob);     colBlob = NULL;     temColBlob = 0;
-    free(bibBlob);     bibBlob = NULL;     temBibBlob = 0;
-    free(vistosBlob);  vistosBlob = NULL;  temVistosBlob = 0;
+    corposSoltar();
     temAjustesBlob = 0;
     // O blob que o ciclo descartado trouxe e do perfil anterior: nao fica
     // como base da costura nem como "Da conta" do perfil novo (#378).
@@ -1776,7 +2126,18 @@ void sync_passo(unsigned agoraMs) {
       temDebridRem = 0;
   }
   if (temTmdb)      { desc_tmdb_definir(tmdbKey);   temTmdb = 0; }
-  if (temMdb)       { extras_definir_chave(mdbKey); temMdb = 0; }
+  if (temAnimeskip) { segfontes_animeskip_id_conta(animeskipId); temAnimeskip = 0; }
+  if (temIntrodb)  { introcontrib_definir_introdb_conta(introdbKey); temIntrodb = 0; memset(introdbKey, 0, sizeof introdbKey); }
+  if (temMdb) {
+    if (perfilDoCicloAtual() && nv_perfil_sessao_travar(sessaoDoCiclo)) {
+      unsigned long long ger = mdblist_sync_contexto(usuarioDoCiclo, perfilDoCiclo, sessaoDoCiclo);
+      if (ger) mdblist_sync_apikey(ger, mdbKey);
+      extras_definir_chave(mdbKey);
+      nv_perfil_sessao_destravar();
+    }
+    memset(mdbKey, 0, sizeof mdbKey);
+    temMdb = 0;
+  }
   spMarcar(SP_CRED);
   // A mesma aplicacao que pode ter ocorrido cedo: as caixas consumidas
   // estao vazias, e nao repetem o parse, a gravacao nem a remontagem.
@@ -1795,24 +2156,30 @@ void sync_passo(unsigned agoraMs) {
   // inteira, aplicar so o gesto e subir com sync_push_library — nunca a lista
   // LOCAL (secao 1.6, regra 2). O que a pessoa tirou e ainda nao saiu da conta
   // fica fora daqui pelo filtro de contalib_aplicar_catalogo.
+  // Prune only after accepting a fresh pull; cached or failed pulls provide
+  // no evidence that the server has incorporated confirmed additions.
+  if (temBibBlob && bibBlob && !bibPullFresco && contalib_n() > 0) {
+    // A cached replay is only a fallback for a dead server. Applying it over
+    // a live mirror would delete account items the stale snapshot never saw
+    // (#639); they would reappear on the next fresh pull, seesawing salvos.
+    // Fresh pulls stay authoritative; a cold mirror still takes the cache.
+    printf("[sync] cached library snapshot not applied over live mirror\n");
+    bibEntregar(NULL); temBibBlob = 0;
+  }
   if (temBibBlob && bibBlob) {
-    int before = contalib_n(), kept = 0;
-    for (int i = 0; i < before; i++) {
-      const ContaLibItem *old = contalib_item(i);
-      for (const char *p = js_raiz_array(bibBlob); p; p = js_prox(js_fim(p))) {
-        char id[24];
-        if (js_texto(p, js_fim(p), "content_id", id, sizeof id) && !strcmp(old->id, id)) {
-          kept++; break;
-        }
-      }
-    }
-    int accepted = contalib_ler_biblioteca(bibBlob);
+    ContaBibPronta *p = bibPronta;
+    bibPronta = NULL;
+    int before = contalib_n();
+    int kept = p ? contalib_mantidos_prontos(p, bibBlob) : contalib_mantidos_contar(bibBlob);
+    int accepted = p ? contalib_adotar_biblioteca(p, bibBlob) : contalib_ler_biblioteca(bibBlob);
+    if (accepted > 0 && bibPullFresco) contapend_podar(cicloInicioMs);
     if (accepted > 0) contalib_aplicar_catalogo();
     printf("[library-sync] source=account profile=%d effective=%d added=%d removed=%d kept=%d accepted=%d\n",
            perfilDoCiclo, ajustes_fonte_biblioteca(), accepted > 0 ? accepted - kept : 0,
            accepted > 0 ? before - kept : 0, accepted > 0 ? kept : before, accepted >= 0);
     free(bibBlob); bibBlob = NULL; temBibBlob = 0;
   }
+  bibPullFresco = 0;
   spMarcar(SP_BIBLIOTECA);
   // OS VISTOS DA CONTA, e so quando o Trakt NAO esta no ar.
   //
@@ -1828,7 +2195,9 @@ void sync_passo(unsigned agoraMs) {
   // ela nao existia: era a mesma queixa do issue por outro angulo.
   if (temVistosBlob && vistosBlob) {
     unsigned rev = contalib_vistos_revisao();
-    if (contalib_ler_vistos(vistosBlob) > 0 && !trakt_ativo())
+    ContaVistosPronta *p = vistosPronta;
+    vistosPronta = NULL;
+    if ((p ? contalib_adotar_vistos(p) : contalib_ler_vistos(vistosBlob)) > 0 && !trakt_ativo())
       contalib_aplicar_vistos();
     free(vistosBlob); vistosBlob = NULL; temVistosBlob = 0;
     // O "a seguir" da conta (issue #199) sai destes vistos. Vistos novos e
@@ -1841,7 +2210,6 @@ void sync_passo(unsigned agoraMs) {
   // aqui e ainda nao esta (ou acabou de entrar) na conta continua valendo na
   // tela, inclusive depois de reabrir o app sem rede. E o que ja foi
   // confirmado antes deste ciclo sai do jornal: o pull acima ja o reflete.
-  contapend_podar(cicloInicioMs);
   contapend_aplicar_local();
   // A LISTA ANTIGA DESTA TV (salvos.txt de antes da lista por perfil) sobe UMA
   // vez para o perfil que a recebeu, item a item pelo jornal — que le a lista
@@ -1941,8 +2309,14 @@ void sync_passo(unsigned agoraMs) {
   }
   if (pedidoComFioVivo) {
     pedidoComFioVivo = 0;
+    // O fio que acabou nao trouxe a lista: o pedido feito enquanto ele rodava
+    // e a unica segunda busca que a tela de escolha vai ter. Uma vez, e so se
+    // a mesma sessao continua sem perfis e logada.
+    int semLista = pedidoSemListaComFioVivo && !perfis_n() && sessao_logada() &&
+                   nv_perfil_sessao_atual(pedidoSemListaSessao);
+    pedidoSemListaComFioVivo = 0;
     if ((cicloInterrompido && !perfis_precisa_escolher()) ||
-        (!cicloInterrompido && perfilDoCiclo != perfis_ativo()))
+        (!cicloInterrompido && perfilDoCiclo != perfis_ativo()) || semLista)
       sync_iniciar();
   }
 }
@@ -1974,6 +2348,14 @@ int sync_manual_addons_estado(int *add, int *rem, int *mud) {
     manualResultado = 0;
   }
   return r;
+}
+int sync_resumo_completo(void) {
+  int completo;
+  if (sync_estado() != SYNC_PRONTO || !sync_perfil_pronto() || sync_servidor_fora() || !sessao_logada()) return 0;
+  pthread_mutex_lock(&resumoTrava);
+  completo = resumoDados.tipo == RES_CICLO && !resumoDados.pend;
+  pthread_mutex_unlock(&resumoTrava);
+  return completo;
 }
 // As frases fixas (resumo guarda o portugues) passam pela tabela aqui; as com
 // numero ja foram montadas com o formato traduzido.
@@ -2010,18 +2392,37 @@ static int pontoEmVoo;
 static struct { int perfil; uint64_t sessao; } pontoPedido;
 static void *empurrarPonto(void *arg) {
   (void)arg;
+#ifdef NV_WEBOS
+  rede_cancelamento_fio(&pontoParando);
+#endif
   syncprog_empurrar_sessao(pontoPedido.perfil, pontoPedido.sessao);
   __atomic_store_n(&pontoEmVoo, 0, __ATOMIC_RELEASE);
   return NULL;
 }
 void sync_sujar_progresso(void) {
   sujoProgresso = 1;
+#ifdef NV_WEBOS
+  if (PRONTO_LER(pontoParando)) return;
+#endif
   if (!sessao_logada() || !ajustes_hist_conta() || nuvem_freio_ativo() ||
       __atomic_exchange_n(&pontoEmVoo, 1, __ATOMIC_ACQUIRE)) return;
+#ifdef NV_WEBOS
+  if (fioPontoVivo) {
+    pthread_join(fioPonto, NULL);
+    fioPontoVivo = 0;
+  }
+#else
+  pthread_t fioPonto;
+#endif
   pontoPedido.perfil = perfis_ativo();
   pontoPedido.sessao = nv_perfil_sessao_ler();
-  pthread_t fioPonto;
-  if (pthread_create(&fioPonto, NULL, empurrarPonto, NULL) == 0) pthread_detach(fioPonto);
+  if (pthread_create(&fioPonto, NULL, empurrarPonto, NULL) == 0) {
+#ifdef NV_WEBOS
+    fioPontoVivo = 1;
+#else
+    pthread_detach(fioPonto);
+#endif
+  }
   else __atomic_store_n(&pontoEmVoo, 0, __ATOMIC_RELEASE);
 }
 // Addon flag state, per account (see addonsAplicar for the merge order):
@@ -2188,6 +2589,10 @@ int sync_empurrar_credencial(const char *provider, const char *credJson) {
 }
 
 void sync_reaplicar_ajustes(void) {
+  // O fio do ciclo pode estar em ajustesDetectarNoCiclo: ou ele ja terminou, e
+  // as linhas abaixo apagam o que marcou, ou ve o contador novo e nao marca.
+  __atomic_add_fetch(&ajustesLocalGer, 1u, __ATOMIC_ACQ_REL);
+  if (nv_perfil_sessao_travar(nv_perfil_sessao_ler())) nv_perfil_sessao_destravar();
   ajustesTemLocal = 0;
   cat_historico_contexto(sessao_usuario(), perfis_ativo());
   // A conta ou o perfil ativo mudou: solta pins dos dois grupos para que cada
@@ -2239,6 +2644,9 @@ void sync_trocar_perfil(int antes) {
   int pendente;
   ajustes_edicao_encerrar();   // 2.1: nunca trocar de perfil com a edicao de outro em curso
   if (antes <= 0 || antes == depois) { sync_reaplicar_ajustes(); return; }
+  // A chave de escrita do TheIntroDB pertence ao perfil que saiu. Sem limpar
+  // aqui, ela continuaria valendo na janela ate a credencial do perfil novo.
+  introcontrib_definir_introdb_conta("");
   ajustes_migrar_escopo();   // 2.1: no-op depois da primeira vez; antes de guardar o que sai
   // 1. O QUE SAI. Os valores na memoria ainda sao os dele: a troca acabou de
   //    acontecer e nada foi aplicado desde entao.
@@ -2275,15 +2683,22 @@ void sync_trocar_perfil(int antes) {
   PRONTO_PUBLICAR(estruturaAplicada, 0);
   __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
   syncprog_esquecer();
+  // The catalog in memory belongs to the profile that just left. Until the
+  // destination cache/discovery publishes, an empty catalog is safer than
+  // showing rows and embedded credentials of the previous profile.
+  desc_esquecer_catalogo_perfil();
 }
 
 void sync_abrir_sessao(int antes) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   visto_iniciar();
+  mdbponte_iniciar();
   char *c;
   if (antes > 0 && antes != perfis_ativo()) sync_trocar_perfil(antes);
   // A fresh opening of the same profile also starts a new history map.
   if (nv_perfil_sessao_travar(sessao)) {
+    if (sessao_logada()) mdblist_sync_contexto(sessao_usuario(), perfis_ativo(), sessao);
+    else mdblist_sync_contexto(NULL, 0, sessao);
     contalib_esquecer();
     vistoep_esquecer();
     cat_historico_contexto("", 0);
@@ -2302,11 +2717,23 @@ void sync_abrir_sessao(int antes) {
   // Validated account/profile envelopes restore only this profile's private
   // data. They remain useful while a cancelled older worker finishes HTTP.
   c = contacache_ler(CC_BIBLIOTECA, perfis_ativo(), sessao_usuario(), NULL);
-  if (c) { contalib_ler_biblioteca(c); free(c); }
+  // Same guard as the cycle publish (#639): a cached snapshot must not run
+  // its destructive replacement over a mirror that is still populated.
+  if (c) { if (contalib_n() == 0) contalib_ler_biblioteca(c); free(c); }
   c = contacache_ler(CC_VISTOS, perfis_ativo(), sessao_usuario(), NULL);
   if (c) { contalib_ler_vistos(c); if (!trakt_ativo()) contalib_aplicar_vistos(); free(c); }
-  c = contacache_ler(CC_COLECOES, perfis_ativo(), sessao_usuario(), NULL);
-  if (c) { colfileiras_receber(c); free(c); }
+  int perfilColecoes = perfis_ativo();
+  c = contacache_ler(CC_COLECOES, perfilColecoes, sessao_usuario(), NULL);
+  int semente = 0;
+  if (!c) {
+    c = sementeColecoesGuardada(perfilColecoes, perfis_principal(), sessao_usuario());
+    semente = c != NULL;
+  }
+  if (c) {
+    if (semente) colfileiras_receber_semente(c);
+    else colfileiras_receber_cache(c);
+    free(c);
+  }
   contapend_aplicar_local();
 }
 
@@ -2334,9 +2761,11 @@ void sync_proteger_ajustes_locais(void) {
 }
 
 void sync_esquecer_usuario(void) {
-  ajustesTemLocal = 0;
   // Reject old worker publications before any private cache is purged.
   perfis_invalidar_sessao();
+  ajustesTemLocal = 0;   // depois: o fio do ciclo ainda o escreve na sessao velha
+  mdblist_sync_logout();
+  extras_definir_chave("");
   cat_historico_contexto("", 0);
   // A ordem importa pouco, mas o CONJUNTO nao: cada linha aqui corresponde a
   // uma coisa que sobrevivia ao logout.
@@ -2349,7 +2778,10 @@ void sync_esquecer_usuario(void) {
   foraHttp = usandoCopia = addonsFora = 0;
   copiaQuando = 0;
   pedidoComFioVivo = 0;
+  pedidoSemListaComFioVivo = 0;
   homeestado_esquecer();
+  cf_esquecer();
+  ov_esquecer();
   cachearte_limpar_referencias();
   // O CACHE DO CATALOGO TAMBEM. Ele guarda o catalogo montado da conta que
   // saiu — watchlist, continuar assistindo, feed de amigos com nome e avatar —
@@ -2364,6 +2796,22 @@ void sync_esquecer_usuario(void) {
   desc_loc_apagar();
   // O mapa de episodios vistos e da conta que saiu, como todo o resto.
   vistoep_esquecer();
+  // O Diario: grava o que falta e solta a memoria; os arquivos ficam marcados
+  // com a conta e outra conta nao os le (diario_dono).
+  diario_esquecer();
+  diario_dono("");
+  // O gosto do Farol: modelo, estado de processamento, cache de fichas e a
+  // marca "notas do Trakt ja lidas" — tudo e da conta que saiu (issue 43).
+  farolsinal_esquecer();
+  farol_fileiras_usuario_esquecer();
+  if (senseregras_esquecer) senseregras_esquecer();
+  if (sensebyok_esquecer_tudo) sensebyok_esquecer_tudo();
+  farolcompor_esquecer();
+  farol_esquecer();
+  faroldica_esquecer_disco();
+  homekit_esquecer_disco();
+  trava_esquecer();
+  trava_definir_conta("");
   // O jornal da conta sai da MEMORIA; o arquivo (por usuario, so ids) fica
   // para quando ESTA pessoa voltar — e o que ainda nao subiu nao se perde.
   contapend_esquecer();
@@ -2413,13 +2861,11 @@ void sync_esquecer_usuario(void) {
   // o que a pessoa procurou — a proxima a entrar abriria a Busca com a lista
   // de quem saiu nas pilulas, a um OK de refazer cada uma.
   buscasrec_esquecer();
-  free(bibBlob);    bibBlob = NULL;    temBibBlob = 0;
-  free(vistosBlob); vistosBlob = NULL; temVistosBlob = 0;
   // colBlob estava de fora desta lista desde que foi criado, ao lado de um
   // catHomeBlob que ja era liberado. Um ciclo que terminou logo antes do logout
   // deixava as colecoes da conta anterior esperando o proximo sync_passo, que
   // as aplicaria na sessao seguinte.
-  free(colBlob);    colBlob = NULL;    temColBlob = 0;
+  corposSoltar();
   addons_esquecer();
   plugins_esquecer();
   desc_esquecer();   // solta a cache de manifestos da conta que saiu
@@ -2431,6 +2877,7 @@ void sync_esquecer_usuario(void) {
   stalker_fontes_invalidar(); m3u_fontes_invalidar(); xtream_fontes_invalidar();
   /* Credentials and caches of every native account/profile were removed. */   // mesma razao: usuario e senha sao a assinatura de quem saiu
   guia_fonte_esquecer("st"); guia_fonte_esquecer("xt");
+  extern void g5ui_forget(void);g5ui_forget();
   servidores_esquecer_todos();   // personal-server tokens of every profile on this TV
   trakt_esquecer();
   // Os ajustes por perfil guardados nesta TV (e as pendencias deles) sao da
@@ -2457,11 +2904,16 @@ void sync_esquecer_usuario(void) {
   traktTok[0] = 0; temTraktRem = 0;
   memset(tmdbKey, 0, sizeof tmdbKey); temTmdb = 0;
   memset(mdbKey, 0, sizeof mdbKey);   temMdb = 0;
+  memset(animeskipId, 0, sizeof animeskipId); temAnimeskip = 0;
+  memset(introdbKey, 0, sizeof introdbKey); temIntrodb = 0;
+  introcontrib_definir_introdb_conta("");
+  segfontes_animeskip_id_conta("");
   cVistos = cBiblio = cColecoes = 0;
   temAjustesPerfil = temCatHome = 0;
   estado = SYNC_PARADO;
   ultimoOk = 0;
-  sujoProgresso = 0; sujoAjustes = 0;
+  sujoProgresso = 0; sujoAjustes = 0; rewatchPendente = 0;
+  rewatch_esquecer();
   // Um pedido do botao de addons (#360) no ar e da conta que saiu.
   manualPedido = manualRodando = manualResultado = 0;
   addonsEsquecer();
@@ -2476,4 +2928,83 @@ void sync_esquecer_usuario(void) {
   printf("[sync] dados do usuario apagados deste aparelho\n");
 }
 
-void        sync_encerrar(void)    { }
+#ifdef NV_WEBOS
+// The stop flag cuts a transfer, but not a libcurl blocked inside the
+// firmware's DNS resolver (rede_pedido.inc). The exit gives the two workers
+// this long IN TOTAL, counted from the first wait, and then goes on without
+// them: the process ends by _exit (coreguarda_sair), which tears nothing down
+// under a live thread. The wait is on the thread itself, so libcurl's
+// per-thread cleanup (handleSoltar) is inside the limit too.
+#ifndef SY_SAIDA_ESPERA_MS
+#define SY_SAIDA_ESPERA_MS 3000u
+#endif
+static int fioPreso, pontoPreso;
+static struct timespec saidaLimite;   // CLOCK_MONOTONIC: a clock set by the TV must not stretch it
+static int fimDoFio(pthread_t t) {
+  struct timespec ag;
+  clock_gettime(CLOCK_MONOTONIC, &ag);
+  if (!saidaLimite.tv_sec && !saidaLimite.tv_nsec) {
+    saidaLimite = ag;
+    saidaLimite.tv_sec += SY_SAIDA_ESPERA_MS / 1000u;
+    saidaLimite.tv_nsec += (long)(SY_SAIDA_ESPERA_MS % 1000u) * 1000000L;
+    if (saidaLimite.tv_nsec >= 1000000000L) { saidaLimite.tv_sec++; saidaLimite.tv_nsec -= 1000000000L; }
+  }
+  for (;;) {
+    if (pthread_tryjoin_np(t, NULL) == 0) return 1;
+    clock_gettime(CLOCK_MONOTONIC, &ag);
+    if (ag.tv_sec > saidaLimite.tv_sec || (ag.tv_sec == saidaLimite.tv_sec && ag.tv_nsec >= saidaLimite.tv_nsec)) return 0;
+    usleep(20000);
+  }
+}
+static void juntarFio(void) {
+  if (!fioVivo || fioPreso) return;
+  if (!fimDoFio(fio)) {
+    fioPreso = 1;
+    printf("[sync] exit: the account worker did not stop within %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+    fflush(stdout);
+    return;
+  }
+  fioVivo = 0;
+}
+#endif
+int sync_saida_abandonou(void) {
+#ifdef NV_WEBOS
+  return (fioPreso ? 1 : 0) | (pontoPreso ? 2 : 0);
+#else
+  return 0;
+#endif
+}
+
+void sync_parar_fundo(void) {
+#ifdef NV_WEBOS
+  PRONTO_PUBLICAR(syncParando, 1);
+  juntarFio();
+#endif
+}
+
+void sync_escoar_progresso(unsigned ms) {
+#ifdef NV_WEBOS
+  for (unsigned t = 0; t < ms && __atomic_load_n(&pontoEmVoo, __ATOMIC_ACQUIRE); t += 20) usleep(20000);
+#else
+  (void)ms;
+#endif
+}
+
+void sync_encerrar(void) {
+#ifdef NV_WEBOS
+  // Prevent new transfers, interrupt pending ones and wait for libcurl's
+  // per-thread handles to be destroyed before process-wide atexit handlers.
+  PRONTO_PUBLICAR(syncParando, 1);
+  PRONTO_PUBLICAR(pontoParando, 1);
+  juntarFio();
+  if (fioPontoVivo && !pontoPreso) {
+    if (fimDoFio(fioPonto)) {
+      fioPontoVivo = 0;
+    } else {
+      pontoPreso = 1;
+      printf("[sync] exit: the progress upload did not stop within %u ms; leaving without it\n", SY_SAIDA_ESPERA_MS);
+      fflush(stdout);
+    }
+  }
+#endif
+}

@@ -18,11 +18,12 @@ int dicascontrole_ocupado(void);
 int dicascontrole_pagina(void);
 int dicascontrole_modo(void);
 const char *dicascontrole_tecla(int pagina);
+float dicascontrole_troca_alfa(void);
 void dicascontrole_evento(const SDL_Event *e);
 void dicascontrole_atualizar(float dt, Uint32 agora);
-// Desenha por cima do app (app_desenhar chama por ultimo): a dica abre o
-// componente DE VERDADE pelo caminho normal e so acrescenta o controle, a
-// legenda e os pontinhos.
+// Desenha por cima do app (app_desenhar chama por ultimo). Na TV e uma tela
+// opaca com a previa desenhada; no celular a dica abre o componente DE VERDADE
+// pelo caminho normal e so acrescenta o celular, a legenda e os pontinhos.
 void dicascontrole_desenhar(Uint32 agora);
 // Screenshot harness: -1 restores the actual platform/device mode.
 void dicascontrole_teste_modo(int modo);

@@ -1,8 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-export TMPDIR=/Volumes/ExternalSSD/tmp/jobtmp
-mkdir -p "$TMPDIR"
+export TMPDIR="${TMPDIR:-/tmp}"
 bin=$(mktemp "$TMPDIR/homevazio.XXXXXX")
 trap 'rm -f "$bin"' EXIT
 cc src/homevazio.c src/qr.c tests/homevazio.c -Isrc -o "$bin" -O1 \

@@ -7,6 +7,23 @@ for the selected DTS track, the app converts that track to stereo AAC-LC
 LG's hardware pipeline. TVs that accept DTS keep native playback; there is no
 software video decoding or output-format setting.
 
+## Experimental DTS core to a receiver
+
+For developer testing, launch Nuvio with `NUVIO_DTS_CORE_PASSTHROUGH=1`. This is off by default.
+On webOS 6 with `liblxa`, the DTS fallback can probe the active sound output and send a 48 kHz
+DTS core as IEC 61937 stereo PCM over ARC/eARC or optical instead of converting it. Set the TV's
+Digital Sound Output to Pass Through and use a receiver that decodes DTS. This does not need root
+or an eARC module, and it does not send DTS-HD extensions or TrueHD.
+
+This step wires only the opt-in probe and session plumbing. If the output is not a supported
+receiver output, the normal conversion path remains in use. Before selecting the carrier, the
+session inspects the first DTS packets at the playback position; a core that cannot fit IEC 61937
+(for example full-rate 1.536 Mb/s DTS-I, whose 2048-byte frame leaves no preamble room) stays on
+the normal conversion path instead of failing after startup. Receiver refusal, volume changes and
+runtime fallback/reconciliation are intentionally left for the following step. Dolby Vision and
+external audio keep their normal routes. Stop playback before changing the TV's sound output.
+This route has not been verified on a physical TV.
+
 ## Architecture and limits
 
 The implementation lives in `src/dts/`, with firmware adapters in
@@ -15,10 +32,17 @@ track. HTTP input uses validated 64-bit ranges, certificate verification and
 cancellation; four workers prefetch up to 33 MiB of compressed data. Native
 backpressure and roughly six seconds of A/V lead bound feeding.
 
-Audio selection, pause, seek, volume and subtitles are preserved. Seeks recreate
-the native pipeline; stalls allow two recovery rebuilds. Decode/CPU failure may
+Audio selection, pause, seek, volume and subtitles are preserved. On webOS 4
+(including the LG C9) or when the webOS version is unknown, resume, seek and
+audio track changes reload the native pipeline rather than reuse its paused or
+flushed decoder. Other versions can reuse the pipeline when the stream format
+is unchanged. Stalls allow two recovery rebuilds. Decode/CPU failure may
 retry once using an available DTS core. Stereo conversion is lossy and loses
 DTS:X objects and lossless DTS-HD audio.
+
+A user seek renews the two native stall recovery attempts. Playback also
+renews them after the native presentation clock advances by 30 seconds in the
+same segment. Short advances between rebuilds still count toward the limit.
 
 The path supports unencrypted MKV/MP4 films and episodes on webOS 3+.
 Live TV, DRM and webOS 1/2 are excluded. H.264/HEVC/VP9/AV1 and HDR depend on the

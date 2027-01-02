@@ -11,7 +11,10 @@
 // stream_definir_lista, e a tela so precisa olhar addons_estado().
 #ifndef NV_ADDONS_H
 #define NV_ADDONS_H
+#include <stddef.h>
+#include "playmotivo.h"
 #include "watchstate.h"
+#include "addonstats.h"
 #include "addonurl.h"
 #include "fontefalha.h"
 #include <stdint.h>
@@ -21,6 +24,15 @@
 typedef struct { char id[96], base[NV_ADDON_URL_MAX]; int ativo; } AddonIdentidade;
 // Copia sob a trava; -1 se a lista mudou, e de outro perfil ou nao cabe inteira.
 int addons_copiar_identidades(AddonIdentidade *saida, int max, unsigned versao, int perfil);
+
+typedef struct {
+  char nome[64];
+  char chave[ADDONSTATS_CHAVE_N];
+  int  ativo;
+  int  temFontes;
+} AddonSaudeRef;
+// Copia referencias de saude saneadas (sem base/credenciais). -1 em divergencia/erro.
+int addons_saude_copiar(AddonSaudeRef *out, int max, unsigned versao, int perfil);
 // Publicar a limpeza so enquanto a MESMA lista da conta continua protegida.
 // Ordem das travas: sessao de perfil, lista de addons, fileiras/colecoes.
 int addons_travar_lista(unsigned versao, int perfil);
@@ -77,11 +89,15 @@ void addons_diferenca(const AddonRemoto *antes, int na, const AddonRemoto *depoi
 void addons_esquecer(void);
 // Abre uma sessao de perfil limpa; nao espera nem refaz pedidos anteriores.
 void addons_abrir_sessao(void);
+void addons_habilitar(int ligado); // Source queries only; keep the installed catalog intact.
 int  addons_n(void);
 // Numero que sobe a cada mudanca na lista de addons (conta, liga/desliga,
 // adicao). app.c refaz a busca de fontes do titulo aberto quando ele muda —
 // era o titulo aberto antes de a lista da conta chegar ficando sem fonte.
 unsigned addons_versao(void);
+struct AddonAioRequest;
+// Local completed AIO requests for the current account/profile/installation/type.
+int addons_aio_history(int index,const char *type,struct AddonAioRequest *out,int max);
 // Capturar na UI para a consulta independente do proximo episodio. Bases
 // privadas e proveniencia pertencem ao snapshot; nenhum worker le a lista
 // de addons do perfil que entrou depois. NULL = captura indisponivel/incompleta.
@@ -92,6 +108,11 @@ int addons_consulta_atual(const AddonsConsulta *consulta);
 // Uma consulta cancelada/incompleta devolve -1 e deixa *saida NULL.
 int addons_consulta_consultar(const AddonsConsulta *consulta, const char *id, const char *tipo,
                               int fios, int (*cancelado)(void *), void *ctx, void *saida /* Stream ** */);
+// The same, keeping what the add-ons that answered sent when another one did
+// not (-1 only cancelled, or nothing at all with one missing). For lists that
+// are only browsed (another episode's versions, audioextep.h).
+int addons_consulta_consultar_parcial(const AddonsConsulta *consulta, const char *id, const char *tipo,
+                                      int fios, int (*cancelado)(void *), void *ctx, void *saida /* Stream ** */);
 // Serial installed add-on availability probe; no plugins, retries, cache, or list publication.
 int addons_consulta_filme(const AddonsConsulta *consulta, const char *id,
                           int (*cancelado)(void *), void *ctx);
@@ -144,6 +165,9 @@ typedef int (*OrigemExtra)(const char *id, const char *tipo, int (*cancelado)(vo
                            void *ctx, OrigemAviso aviso, void *avisoU,
                            void *saida /* Stream ** */);
 void addons_definir_origem_extra(OrigemExtra f, int (*ativa)(void));
+// k of the personal-server origin's notice (servidoresaddons.c): its sources
+// are published BEFORE every addon (D2: the server copy is always first).
+#define ORIGEM_SERVIDOR (-1)
 // Capturar na UI; consultar somente o estado proprio no worker. 0 e uma
 // resposta vazia valida; -1 e falha, cancelamento ou resposta incompleta.
 typedef struct Stream Stream;
@@ -161,6 +185,8 @@ void addons_buscar(const char *imdb, const char *tipo);
 // Recarregar explicito: descarta a resposta anterior e vai a rede, inclusive
 // quando a lista atual esta vazia ou foi filtrada por falta de debrid.
 void addons_buscar_renovar(const char *imdb, const char *tipo);
+// Retry the last source query; before any query, retry manifest discovery.
+void addons_tentar_de_novo(void);
 
 // --- busca em andamento, addon a addon (#221) --------------------------------
 // A busca real de filme/serie publica cada addon que responde, sem esperar os
@@ -196,6 +222,8 @@ typedef struct {
 void addons_inicio_info(AddonsInicioInfo *o);
 // Algum addon de indice menor que `idx` (ordem de instalacao) ainda falta?
 int  addons_pendente_antes(int idx);
+// The same, counting only pending ones with f(nome, plugin, u) >= 0.
+int  addons_pendente_antes_f(int idx, int (*f)(const char *nome, int plugin, void *u), void *u);
 // O addon com este nome (Stream.provedor) ainda falta?
 int  addons_pendente_nome(const char *nome);
 // O menor grupo de auto-play (fonteregra.h, #202) que um pendente pode trazer;
@@ -203,7 +231,8 @@ int  addons_pendente_nome(const char *nome);
 int  addons_pendente_grupo_min(int (*f)(const char *nome, int plugin, void *u), void *u);
 
 // Estado de um addon/plugin na busca parcial, para a folha de Fontes.
-enum { ADDON_ABA_PRONTO = 0, ADDON_ABA_BUSCANDO = 1, ADDON_ABA_FALHOU = 2 };
+enum { ADDON_ABA_PRONTO = 0, ADDON_ABA_BUSCANDO = 1, ADDON_ABA_FALHOU = 2,
+       ADDON_ABA_INCONCLUSIVA = 3 };
 typedef struct {
   char nome[96];
   char chave[FONTEFALHA_CHAVE];
@@ -221,14 +250,15 @@ int addons_parcial_abas(AddonAba *out, int max);
 
 // --- legendas externas dos addons -------------------------------------------
 // Addon de legenda responde em /subtitles/<tipo>/<id>.json com
-// {"subtitles":[{lang,url,subtitleFileName,...}]}. Sao dezenas por titulo, a
-// maioria em idiomas que nao interessam — por isso a lista e FILTRADA por
-// idioma antes de chegar na tela: 70 linhas para rolar seria pior que nenhuma.
-// 36 = 12 por idioma com tres grupos (principal, secundario, ingles); com um
-// grupo so ("Todas"/sem preferencia) sao 36 de uma vez (#268). Cada Legenda tem
-// ~1,3 KB: copias de LEG_MAX NAO vao para a pilha (fio de 128 KB na LG/Tizen),
+// {"subtitles":[{lang,url,subtitleFileName,...}]}. Sao dezenas por titulo e
+// em VARIOS idiomas (06/11: quem configura o SubSense em sueco recebia zero:
+// a lista so guardava principal, secundario e ingles). Agora todo idioma fica
+// e a tela agrupa por idioma (legendasui.c). Teto POR IDIOMA (addons.c):
+// 12 nos idiomas da preferencia (principal, secundario, ingles), 6 em cada
+// outro. LEG_MAX e so o teto de seguranca da lista inteira. Cada Legenda tem
+// ~1,5 KB: copias de LEG_MAX NAO vao para a pilha (fio de 128 KB na LG/Tizen),
 // usam malloc (faixas.c, legendasui.c, addons.c).
-#define LEG_MAX 36
+#define LEG_MAX 256
 
 typedef struct {
   char rotulo[64];   // "Portugues (BR)  ·  Silo.S01E05.WEB"
@@ -242,8 +272,12 @@ typedef struct {
   char arquivo[96];  // subtitleFileName / movieReleaseName as sent; "" = not sent
   char id[256];      // identidade enviada pelo addon; "" = nao enviada
   int addonIndice;   // origem para dedup por id+addon
+  int comExtras;     // resposta ao pedido com dados do arquivo, sem recuo
 } Legenda;
 
+// Optional server resolver (worker thread) and active-session URL predicate (lightweight, mutex-only).
+void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char *, size_t),
+                              int (*ehSessaoUrl)(const char *));
 void addons_buscar_legendas(const char *imdb, const char *tipo);
 
 // O ARQUIVO QUE TOCA, para os extras do Stremio (legextras.h, #201): com a
@@ -251,9 +285,9 @@ void addons_buscar_legendas(const char *imdb, const char *tipo);
 // `videoSize` e `videoHash`. `hash` e o behaviorHints.videoHash quando o addon
 // de fonte manda; vazio, ele e medido aqui por dois Range de 64 KiB em
 // `urlVideo` (so link remoto, sem cabecalho exigido e com `tamanho` exato).
-// Soma a lista nova a atual sem mover indices, ate LEG_MAX; erro/vazio mantem
-// o que ja existe. Duplicatas por URL ou id+addon ficam fora. Mesmo id e mesmos
-// extras de antes: nao faz nada.
+// As respostas com extras vem antes das genericas. Preserva as demais como
+// reserva ate LEG_MAX, sem duplicar URL ou id+addon. A escolha ativa segue
+// a identidade, nao o indice. Mesmo id e mesmos extras: nao faz nada.
 void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arquivo,
                            unsigned long long tamanho, const char *hash,
                            const char *urlVideo, int exigeCabecalhos);
@@ -270,6 +304,9 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
 //
 // Sem titulo carregado nao faz nada.
 void addons_legendas_reiniciar(void);
+// Consulta ou repete a busca atual sem retirar resultados ja selecionados.
+// 0 = sem alvo, 1 = disponivel, 2 = em andamento.
+int addons_legendas_busca_manual(int pedir);
 
 int  addons_n_legendas(void);
 // 1 quando a busca do titulo pedido TERMINOU (a lista nao cresce mais). 0
@@ -277,6 +314,11 @@ int  addons_n_legendas(void);
 // memoria pode ser de outro titulo. Quem liga legenda sozinho (faixas.c, #129)
 // precisa dessa distincao; a folha nao, ela so mostra o que ha.
 int  addons_legendas_prontas(void);
+// Na segunda busca a automatica espera os dados do arquivo ate o prazo.
+int  addons_legendas_para_auto(int prazo, int *prontas);
+// Reserva a URL exata escolhida a mao, mesmo se o addon reutilizar o id.
+// NULL desfaz a reserva ao desligar ou escolher uma faixa embutida.
+void addons_legendas_manual(const Legenda *l);
 // Thread-local copy, valid until this thread calls addons_legenda() again.
 const Legenda *addons_legenda(int i);
 // ATOMIC SNAPSHOT of the subtitle list: copies up to `max` entries while the
@@ -285,6 +327,8 @@ const Legenda *addons_legenda(int i);
 // (optional) the same answer as addons_legendas_prontas(), from the same lock.
 // Returns how many entries were copied.
 int  addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas);
+// Subtitle list revision, including results published during the same search.
+uint64_t addons_legendas_versao(void);
 #ifdef NV_SHOT_HOOKS
 void addons_shot_legendas(const Legenda *v, int n);
 #endif
@@ -298,6 +342,16 @@ enum { ADD_CATALOGO = 0, ADD_STREAM, ADD_LEGENDA, ADD_META };
 
 const char *addons_nome(int i);
 int  addons_ativo(int i);
+// Quarentena de 24 h do Farol (farolacao_addon.h): o add-on segue na lista, mas
+// nao e esperado nem consultado nas buscas de FONTES ate o prazo vencer.
+int  addons_chave_estatistica(int i, char chave[32]);   // 1 = `i` existe
+int  addons_isolado_s(int i);               // segundos que faltam; 0 = livre
+const char *addons_estado_texto(int i);     // "De lado até amanhã" (i18n) ou ""
+int  addons_fontes_vivas_n(void);           // ligados, com fontes e fora da quarentena
+// Chaves de estatistica dos ligados com fontes, de lado ou nao (a guarda do
+// ultimo, em addonstats_isolar_guarda). Devolve quantas gravou em `chaves`.
+int  addons_fontes_chaves(char (*chaves)[32], int max);
+int  addons_lento_isolavel(void);           // indice do que mais segura a lista; -1 nenhum
 int  addons_base_desligada(const char *base);   // 1 = addon da lista desligado na conta
 int  addons_alternar(int i);          // devolve o estado NOVO
 // Acrescenta um addon sem refazer a lista (ver a nota em addons.c). 1 = entrou,
@@ -315,10 +369,14 @@ int  addons_sondado(int i);
 //  -1 = nao da para saber (manifesto nao lido, ou sem idPrefixes).
 // `tipo` vazio nao filtra por tipo.
 int  addons_aceita_id(int i, const char *tipo, const char *id);
-// O addon `i` (ligado, manifesto lido) declara push watch_state v2? Copia a
-// declaracao para `out` e devolve 1; 0 = nao participa. Quem empurra e
-// watchstate.c, que cruza isto com tipo/ids/evento (ws_decl_aceita).
+// O addon `i` (ligado, manifesto lido) declara push ou pull watch_state v2?
+// Copia a declaracao para `out` e devolve 1; 0 = nao participa. Os
+// consumidores decidem push (ws_decl_aceita) ou pull (ws_decl_aceita_pull).
 int  addons_watchstate(int i, WsDecl *out);
+// O addon ligado aceita eventos do resource Stremio `player` ou `library`
+// para este tipo/id, respeitando types/idPrefixes do manifesto. Chamador
+// segura addons_lista_travar().
+int  addons_evento_aceita(int i, const char *resource, const char *tipo, const char *id);
 // Protege snapshots de base/identidade/declaracao com a mesma trava dos
 // escritores da lista e do manifesto. Soltar antes de rede ou wsenvio_podar.
 void addons_lista_travar(void);
@@ -377,6 +435,22 @@ int addons_catalogos_canal(int i, AddCatCanal *saida, int max);
 // addon trouxe fonte). Chamar do fio da UI, depois de addons_estado() sair de
 // ADD_BUSCANDO.
 int addons_motivo_vazio(char *dst, unsigned n);
+// Mesmo resultado para o cartao e a folha. Se houver dica especifica
+// (ja traduzida), ela substitui a sugestao generica de recarregar.
+// Devolve 2 quando repetir a busca resolve (sem internet): a folha mantem o
+// Recarregar mesmo com dica.
+int addons_motivo_vazio_dica(char *dst, unsigned n, const char **dica);
+// So para o registro: a etapa (lista fechada) do ultimo resumo sem fontes.
+PlayEtapa addons_etapa_vazio(void);
+// A BUSCA PUBLICADA, LIDA DE UMA VEZ: id + tipo do alvo de addons_buscar (pagina
+// de detalhe ou player) e, em `motivo`, o que addons_motivo_vazio diz DELA
+// (vazio quando nao ha causa conhecida). O trio sai do mesmo resultado: nunca
+// o motivo de uma busca com o id de outra. Devolve 0 sem resultado publicado,
+// ou com outra busca no ar (a publicada foi substituida). `motivo` pode ser
+// NULL. Chamar do fio da UI: publica o fio que terminou (addons_estado) antes
+// de ler.
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo,
+                      char *motivo, unsigned nMotivo);
 // ADDON FORA DO AR (ilha do relogio, 02/10): sobe 1 cada vez que um addon NAO
 // RESPONDEU a uma busca de fontes de verdade (nem na segunda chance), e so na
 // primeira consulta seguida que falha — responder de novo rearma. Copia o nome

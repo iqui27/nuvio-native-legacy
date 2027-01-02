@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+int ajustes_cw_concluido(void) { return 80; }
 
 int ajustes_idioma_ingles(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
@@ -17,6 +18,9 @@ const char *desc_genero_pt(const char *s) { return s; }
 int prog_ler(ProgRegistro *v, int n) { (void)v; (void)n; return 0; }
 int prog_gravar_local(const char *id, int t, int e, double p, double d, int tocou) {
   (void)id; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+}
+int prog_gravar_local_video(const char *id, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(id, t, e, p, d, tocou);
 }
 
 static int gancho;

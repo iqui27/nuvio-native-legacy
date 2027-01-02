@@ -26,8 +26,11 @@ void contapend_reenviar_com(int (*f)(const char *, const char *, const VistoPar 
 }
 #include <time.h>
 
+// Optional for the tests that link this file without the map.
+extern int vistoep_origem(const char *, int, int, VistoOrigem *) NV_PERFIL_OPCIONAL;
+
 // Mesmo prototipo que contalib.c e app.c usam; mora em catalogo.c.
-extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
+extern void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms);
 
 // Lote por RPC de vistos. O web manda ate 5000 num corpo so; 200 deixa o corpo
 // abaixo de ~30 KB e uma falha custa pouco para repetir.
@@ -47,6 +50,7 @@ typedef struct {
   char tipo[8];
   int  temp, ep;       // 0/0 = titulo inteiro (season/episode nulos)
   int  tvdbEp;         // exact Trakt episode target; 0 = use numeric pair
+  VistoOrigem origem;  // exact Simkl episode of a '-'; 0 = use numeric pair
   long long ms;        // quando a pessoa fez o gesto
   long long confMs;
   char nome[160];
@@ -131,7 +135,7 @@ static void gravar(void) {
   char arq[128], *buf, *p;
   size_t tam = 64;
   int i;
-  for (i = 0; i < nEnt; i++) tam += sizeof(Ent) + 64;   // linha <= campos + TABs
+  for (i = 0; i < nEnt; i++) tam += sizeof(Ent) + 96;   // linha <= campos + TABs
   buf = (char *)malloc(tam);
   if (!buf) return;
   p = buf;
@@ -139,10 +143,10 @@ static void gravar(void) {
   for (i = 0; i < nEnt; i++) {
     const Ent *e = &ents[i];
     int k = snprintf(p, tam - (size_t)(p - buf),
-                     "%c\t%c\t%d\t%d\t%s\t%s\t%d\t%d\t%lld\t%lld\t%s\t%s\t%d\t%d\n",
+                     "%c\t%c\t%d\t%d\t%s\t%s\t%d\t%d\t%lld\t%lld\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n",
                      e->sup, e->op, e->conf, e->perfil, e->id, e->tipo,
                      e->temp, e->ep, e->ms, e->confMs, e->nome, e->poster,
-                     e->destinos, e->tvdbEp);
+                     e->destinos, e->tvdbEp, e->origem.entrada, e->origem.temp, e->origem.ep);
     if (k < 0 || (size_t)k >= tam - (size_t)(p - buf)) break;
     p += k;
   }
@@ -173,12 +177,12 @@ static void lerArquivo(void) {
   b = dados_ler(arq);
   if (!b) return;
   for (linha = b; linha && *linha;) {
-    char *fim = strchr(linha, '\n'), *c[14];
+    char *fim = strchr(linha, '\n'), *c[17];
     int k = 0;
     if (fim) *fim = 0;
     c[k++] = linha;
     { char *q;
-      for (q = linha; *q && k < 14; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; } }
+      for (q = linha; *q && k < 17; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; } }
     if (k >= 10 && (c[0][0] == 'V' || c[0][0] == 'L') &&
         (c[1][0] == '+' || c[1][0] == '-') && c[4][0] && caber(nEnt + 1)) {
       Ent *e = &ents[nEnt];
@@ -198,6 +202,7 @@ static void lerArquivo(void) {
       e->destinos = k > 12 ? atoi(c[12]) : (e->conf ? 0 : VISTO_CONTA);
       e->tvdbEp = k > 13 ? atoi(c[13]) : 0;
       if (e->tvdbEp < 0) e->tvdbEp = 0;
+      if (k > 16) e->origem = (VistoOrigem){ atoi(c[14]), (short)atoi(c[15]), (short)atoi(c[16]) };
       if (e->perfil > 0) nEnt++;
     }
     linha = fim ? fim + 1 : NULL;
@@ -224,12 +229,41 @@ static int garantir(void) {
   return 1;
 }
 
-static int achar(char sup, int perfil, const char *id, int t, int e) {
+// O TIPO FAZ PARTE DA IDENTIDADE DE UM VISTO DE TITULO (ep 0): o filme e a
+// serie de mesmo IMDb sao duas obras. Sem ele, o Mark da serie inteira
+// substituia a entrada do filme homonimo (e o estado dela respondia pelos
+// dois). Episodio e sempre serie. NULL/vazio = qualquer tipo (quem nao sabe).
+static const char *tipoVisto(const char *tipo) {
+  return tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "show") || !strcmp(tipo, "tv")) ? "series" : "movie";
+}
+// Entrada LEGADA sem tipo (jornal antigo, coluna vazia) casa com qualquer
+// pedido: nao ha como provar de qual obra ela era, e e o comportamento de antes.
+static int tipoCasa(const Ent *p, const char *tipo) {
+  return p->sup != 'V' || p->ep > 0 || !tipo || !tipo[0] || !p->tipo[0] || !strcmp(p->tipo, tipoVisto(tipo));
+}
+static int acharTipo(char sup, int perfil, const char *id, int t, int e, const char *tipo) {
   int i;
   for (i = 0; i < nEnt; i++)
     if (ents[i].sup == sup && ents[i].perfil == perfil && ents[i].temp == t &&
-        ents[i].ep == e && !strcmp(ents[i].id, id)) return i;
+        ents[i].ep == e && !strcmp(ents[i].id, id) && tipoCasa(&ents[i], tipo)) return i;
   return -1;
+}
+static int achar(char sup, int perfil, const char *id, int t, int e) {
+  return acharTipo(sup, perfil, id, t, e, NULL);
+}
+// A entrada DESTE gesto (o instante e unico por perfil): filme e serie de
+// mesmo id podem ter as duas uma entrada de titulo. `tipo` (o da copia
+// enviada, NULL = qualquer) separa as duas quando o instante coincide (a
+// evidencia remota reescreve `ms` com o watched_at da linha).
+static int acharMsTipo(char sup, int perfil, const char *id, int t, int e, long long ms, const char *tipo) {
+  int i;
+  for (i = 0; i < nEnt; i++)
+    if (ents[i].sup == sup && ents[i].perfil == perfil && ents[i].temp == t &&
+        ents[i].ep == e && ents[i].ms == ms && !strcmp(ents[i].id, id) && tipoCasa(&ents[i], tipo)) return i;
+  return -1;
+}
+static int acharMs(char sup, int perfil, const char *id, int t, int e, long long ms) {
+  return acharMsTipo(sup, perfil, id, t, e, ms, NULL);
 }
 
 static void tirar(int i) {
@@ -241,7 +275,7 @@ static void tirar(int i) {
 static int registrar(char sup, int perfil, const char *id, const char *tipo,
                      int t, int e, char op, const char *nome,
                      const char *poster, long long ms) {
-  int i = achar(sup, perfil, id, t, e);
+  int i = acharTipo(sup, perfil, id, t, e, sup == 'V' ? tipoVisto(tipo && tipo[0] ? tipo : (e > 0 ? "series" : "movie")) : NULL);
   Ent *x;
   if (i >= 0) {
     // A MESMA INTENCAO AINDA PENDENTE nao muda nada. Confirmada, o gesto novo
@@ -277,6 +311,7 @@ static int registrar(char sup, int perfil, const char *id, const char *tipo,
   x->confMs = 0;
   x->ms = ms;
   x->tvdbEp = 0;
+  x->origem = (VistoOrigem){0};
   limpo(x->tipo, sizeof x->tipo, tipo && tipo[0] ? tipo : (sup == 'V' && e > 0 ? "series" : "movie"));
   if (strcmp(x->tipo, "series") && strcmp(x->tipo, "movie"))
     snprintf(x->tipo, sizeof x->tipo, "%s",
@@ -290,8 +325,13 @@ static int registrar(char sup, int perfil, const char *id, const char *tipo,
 
 int contapend_episodios(const char *imdb, const char *tipo,
                         const VistoPar *pares, int n, int visto) {
+  return contapend_episodios_perfil(perfis_ativo(), imdb, tipo, pares, n, visto);
+}
+
+int contapend_episodios_perfil(int perfil, const char *imdb, const char *tipo,
+                               const VistoPar *pares, int n, int visto) {
   char id[24];
-  int i, k = 0, perfil = perfis_ativo();
+  int i, k = 0;
   long long ms = contapend_agora_ms();
   idVisto(imdb, id, sizeof id);
   if (!id[0] || !pares || n < 1 || perfil < 1 || !sessao_logada()) return 0;
@@ -357,19 +397,24 @@ long long contapend_gesto_alvos(const char *imdb, const char *tipo,
   garantir();
   for (i = 0; i < nEnt; i++)
     if (ents[i].perfil == perfil && ents[i].ms >= ms) ms = ents[i].ms + 1;
-  // A title gesture replaces older episode overrides, including unsent ones.
+  // A title gesture replaces older episode overrides, including unsent ones —
+  // DA MESMA OBRA: o gesto da serie tira a entrada de titulo da serie e os
+  // episodios; o do filme so a do filme. Um nunca apaga o outro.
   if (!n)
     for (i = nEnt - 1; i >= 0; i--)
-      if (ents[i].sup == 'V' && ents[i].perfil == perfil && !strcmp(ents[i].id, id)) tirar(i);
+      if (ents[i].sup == 'V' && ents[i].perfil == perfil && !strcmp(ents[i].id, id) &&
+          (ents[i].ep > 0 ? !strcmp(tipoVisto(tipo), "series") : !strcmp(ents[i].tipo, tipoVisto(tipo)))) tirar(i);
   for (i = 0; i < (n ? n : 1); i++) {
     int t = n ? pares[i].temporada : 0, e = n ? pares[i].episodio : 0;
     if (t < 0 || (n && e < 1)) continue;
     k += registrar('V', perfil, id, tipo, t, e, visto ? '+' : '-', temps, "", ms);
-    int p = achar('V', perfil, id, t, e);
+    int p = acharMs('V', perfil, id, t, e, ms);
     if (p >= 0) {
       ents[p].destinos = destinos & (VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA);
       ents[p].conf = !ents[p].destinos;
       ents[p].tvdbEp = tvdbEps && tvdbEps[i] > 0 ? tvdbEps[i] : 0;
+      if (n && !visto && (destinos & VISTO_SIMKL) && vistoep_origem)
+        vistoep_origem(imdb, t, e, &ents[p].origem);
     }
   }
   if (k) gravar();
@@ -392,7 +437,7 @@ int contapend_estado(const char *imdb, const char *tipo, int t, int e, long long
   garantir();
   for (i = 0; i < nEnt; i++) {
     Ent *p = &ents[i];
-    if (p->sup != 'V' || p->perfil != perfil || strcmp(p->id, id) ||
+    if (p->sup != 'V' || p->perfil != perfil || strcmp(p->id, id) || (e == 0 && !tipoCasa(p, tipo)) ||
         !((p->temp == t && p->ep == e) || (p->ep == 0 && e == 0) ||
           (!p->ep && e > 0 && !strcmp(p->tipo, "series") && (!tipo || !strcmp(tipo, p->tipo))))) continue;
     if (melhor < 0 || p->ms >= ents[melhor].ms) melhor = i;
@@ -439,7 +484,7 @@ static void confirmar(const char *usu, const Ent *env, int n, int destino) {
   pthread_mutex_lock(&trava);
   if (carregado && !strcmp(usuario, usu)) {
     for (i = 0; i < n; i++) {
-      k = achar(env[i].sup, env[i].perfil, env[i].id, env[i].temp, env[i].ep);
+      k = acharMsTipo(env[i].sup, env[i].perfil, env[i].id, env[i].temp, env[i].ep, env[i].ms, env[i].tipo);
       if (k >= 0 && ents[k].op == env[i].op && ents[k].ms == env[i].ms && !ents[k].conf) {
         repetirOverrides(&ents[k], destino);
         ents[k].destinos &= ~destino;
@@ -452,13 +497,25 @@ static void confirmar(const char *usu, const Ent *env, int n, int destino) {
   pthread_mutex_unlock(&trava);
 }
 
+int contapend_origem(const char *imdb, int t, int e, VistoOrigem *o) {
+  char id[24];
+  *o = (VistoOrigem){0};
+  idVisto(imdb, id, sizeof id);
+  pthread_mutex_lock(&trava);
+  garantir();
+  int k = achar('V', perfis_ativo(), id, t, e);
+  if (k >= 0 && ents[k].op == '-') *o = ents[k].origem;
+  pthread_mutex_unlock(&trava);
+  return o->entrada > 0;
+}
+
 int contapend_gesto_atual(const char *imdb, int t, int e, long long ms) {
   char id[24];
   int atual = 0, perfil = perfis_ativo();
   idVisto(imdb, id, sizeof id);
   pthread_mutex_lock(&trava);
   if (garantir()) {
-    int k = achar('V', perfil, id, t, e);
+    int k = acharMs('V', perfil, id, t, e, ms);
     atual = k >= 0 && ents[k].ms == ms;
   }
   pthread_mutex_unlock(&trava);
@@ -473,7 +530,7 @@ void contapend_confirmar_gesto(const char *imdb, const VistoPar *pares, int n,
   pthread_mutex_lock(&trava);
   garantir();
   for (i = 0; i < (n ? n : 1); i++) {
-    int k = achar('V', perfil, id, n ? pares[i].temporada : 0, n ? pares[i].episodio : 0);
+    int k = acharMs('V', perfil, id, n ? pares[i].temporada : 0, n ? pares[i].episodio : 0, ms);
     if (k >= 0 && ents[k].ms == ms) {
       repetirOverrides(&ents[k], destinos);
       ents[k].destinos &= ~destinos;
@@ -489,7 +546,7 @@ static void superar(const char *usu, const Ent *env) {
   int k;
   pthread_mutex_lock(&trava);
   if (carregado && !strcmp(usuario, usu)) {
-    k = achar(env->sup, env->perfil, env->id, env->temp, env->ep);
+    k = acharMsTipo(env->sup, env->perfil, env->id, env->temp, env->ep, env->ms, env->tipo);
     if (k >= 0 && ents[k].op == env->op && ents[k].ms == env->ms) { tirar(k); gravar(); }
   }
   pthread_mutex_unlock(&trava);
@@ -913,7 +970,7 @@ static int reenviar(const char *id, long long ms) {
     // Revalidate after the write gate: a newer gesture may already be confirmed.
     pthread_mutex_lock(&trava);
     int k = carregado && !strcmp(usuario, usu)
-          ? achar('V', snap[i].perfil, snap[i].id, snap[i].temp, snap[i].ep) : -1;
+          ? acharMs('V', snap[i].perfil, snap[i].id, snap[i].temp, snap[i].ep, snap[i].ms) : -1;
     if (k < 0 || ents[k].ms != snap[i].ms || ents[k].op != snap[i].op) bits = 0;
     else bits = ents[k].destinos & (VISTO_TRAKT | VISTO_SIMKL);
     pthread_mutex_unlock(&trava);
@@ -1001,11 +1058,22 @@ static int oculto(char sup, const char *id, int t, int e, long long remotoMs) {
 
 int contapend_visto_oculto(const char *imdb, int temporada, int episodio,
                            long long remotoMs) {
+  return contapend_visto_oculto_tipo(imdb, NULL, temporada, episodio, remotoMs);
+}
+
+// A LINHA DA CONTA COM O TIPO DELA (content_type): o titulo do filme so e
+// julgado pela entrada de titulo do filme, o da serie so pela da serie. Sem
+// isto o Unmark da serie escondia a linha antiga do filme homonimo, e a linha
+// nova do filme reescrevia a entrada da serie para '+' e a confirmava. Episodio
+// e sempre serie. Tipo vazio/NULL = quem nao sabe (o filtro antigo, qualquer).
+int contapend_visto_oculto_tipo(const char *imdb, const char *tipo, int temporada,
+                                int episodio, long long remotoMs) {
   char id[24];
   idVisto(imdb, id, sizeof id);
   if (!id[0]) return 0;
   if (episodio <= 0) temporada = episodio = 0;
-  return contapend_estado(id, NULL, temporada, episodio, remotoMs, 1) == 0;
+  else tipo = "series";
+  return contapend_estado(id, tipo && tipo[0] ? tipo : NULL, temporada, episodio, remotoMs, 1) == 0;
 }
 
 int contapend_lista_pendente(const char *imdb) {
@@ -1016,7 +1084,7 @@ int contapend_lista_pendente(const char *imdb) {
   pthread_mutex_lock(&trava);
   if (garantir()) {
     int k = achar('L', perfil, id, 0, 0);
-    res = k >= 0 && ents[k].op == '+' && !ents[k].conf;
+    res = k >= 0 && ents[k].op == '+';
   }
   pthread_mutex_unlock(&trava);
   return res;
@@ -1069,8 +1137,8 @@ int contapend_aplicar_local(void) {
         printf("[visto] marcado por conta-jornal-importacao pos=0 dur=0 assistido=0s id=%s\n", copia[i].id);
         fflush(stdout);
       }
-      cat_historico_definir_id(copia[i].id, copia[i].tipo,
-                               contapend_estado(copia[i].id, copia[i].tipo, 0, 0, copia[i].ms, copia[i].op == '+'));
+      cat_historico_definir_tempo(copia[i].id, copia[i].tipo,
+        contapend_estado(copia[i].id, copia[i].tipo, 0, 0, copia[i].ms, copia[i].op == '+'), copia[i].ms);
     }
     k++;
   }

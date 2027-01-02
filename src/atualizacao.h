@@ -44,7 +44,10 @@ int  atualizacao_cobre_ilha(void);
 void atualizacao_evento(const SDL_Event *e);
 void atualizacao_atualizar(float dt, Uint32 agora);
 void atualizacao_desenhar(Uint32 agora);
-// Teste do ponteiro (#99): 0 = "Atualizar agora", 1 = "Depois".
+// Foco atual: em U1/U4 com duas opcoes, 0 = "Depois", 1 = acao; em U5, 0 = "Tentar de novo", 1 = "Fechar".
 int  atualizacao_teste_foco(void);
+void atualizacao_teste_f03(int est, float pct, const char *passo, const char *tag,
+                           const char *notasTxt, int encenada, int podeInst);
+int  atualizacao_teste_changelog(char out[3][140], int maxItens);
 
 #endif

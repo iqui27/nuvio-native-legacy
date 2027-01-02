@@ -71,6 +71,8 @@ static unsigned hashAjustes(void) {
   h = hashBytes(h, &(int){ajustes_posteres_deitados()}, sizeof(int));
   h = hashBytes(h, &(int){ajustes_rotulos_poster()}, sizeof(int));
   h = hashBytes(h, &(int){ajustes_hero_fonte()}, sizeof(int));
+  h = hashBytes(h, &(int){ajustes_ocultar_filmes_vistos()}, sizeof(int));
+  h = hashBytes(h, &(int){ajustes_itens_fileira()}, sizeof(int));
   fonte = fil_hero_fonte(); h = hashTexto(h, fonte);
   return h;
 }

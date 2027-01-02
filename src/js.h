@@ -30,15 +30,30 @@ int js_texto_linhas(const char *ini, const char *fim, const char *chave,
 // O mesmo decodificador para uma string JSON ja na mao: `p` aponta para a aspa
 // de abertura (elemento de array, sem chave para js_texto achar).
 int js_cadeia(const char *p, char *dst, size_t tam);
+int js_cadeia_linhas(const char *p, char *dst, size_t tam);
 
 // Numero de "chave". Exige que o caractere apos a chave seja digito/sinal, o
 // que evita casar com um OBJETO de mesmo nome — o caso real e
 // {"currentTime":{"currentTime":8580}}, onde a primeira ocorrencia da 0.
 double js_num(const char *ini, const char *fim, const char *chave, double padrao);
 
+// Inteiro de "chave" com saturacao (TASK-258): o numero vem de JSON de
+// servidor/addon externo sem teto, e "(int)js_num(...)" com valor hostil
+// (1e300, -1e300) e float-cast-overflow — UB reproduzido sob UBSan. Saturar
+// preserva o comportamento em toda faixa real (temporada/episodio/ordem sao
+// pequenos) e da um valor definido para o hostil em vez de UB.
+static inline int js_int(const char *ini, const char *fim, const char *chave, double padrao) {
+  double v = js_num(ini, fim, chave, padrao);
+  if (v > 2147483647.0) return 2147483647;
+  if (v < -2147483648.0) return -2147483647 - 1;
+  return (int)v;
+}
+
 // Primeiro elemento do array de nome `chave`; NULL se nao houver. Avance com
 // js_prox.
 const char *js_array(const char *ini, const char *fim, const char *chave);
+// Recognize an actual, closed array, including an empty one.
+int js_array_presente(const char *ini, const char *fim, const char *chave);
 
 // Proximo elemento do array a partir do fim do anterior; NULL no fim.
 const char *js_prox(const char *fimAnterior);
@@ -101,5 +116,10 @@ int js_texto_raiz(const char *corpo, const char *chave, char *dst, size_t tam);
 // significa "ate o fim da string".
 int js_texto_raiz_em(const char *ini, const char *fim, const char *chave,
                      char *dst, size_t tam);
+// Pointer to the start of a member value at the object's root.
+const char *js_valor_raiz_em(const char *ini, const char *fim, const char *chave);
+// Campo de um objeto JSON terminado em NUL. Devolve o próprio '[' mesmo
+// quando o array está vazio. Ignora campos homônimos dentro de metadados.
+const char *js_campo_array_raiz(const char *corpo, const char *chave);
 
 #endif

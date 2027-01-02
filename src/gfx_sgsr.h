@@ -31,10 +31,18 @@
 #define NV_SGSR_SHADER \
 "// Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved.\n" \
 "// SPDX-License-Identifier: BSD-3-Clause; full terms in src/gfx_sgsr.h\n" \
-"#if defined(GL_ES) && (!defined(GL_FRAGMENT_PRECISION_HIGH) || defined(NV_SGSR_MEDIUMP))\n" \
+"#ifndef GL_ES\n" \
+"#define SRP highp\n" \
+"#else\n" \
+"#ifdef NV_SGSR_MEDIUMP\n" \
 "#define SRP mediump\n" \
 "#else\n" \
+"#ifdef GL_FRAGMENT_PRECISION_HIGH\n" \
 "#define SRP highp\n" \
+"#else\n" \
+"#define SRP mediump\n" \
+"#endif\n" \
+"#endif\n" \
 "#endif\n" \
 "vec2 srWeight(vec2 d, float c, float stddev) {\n" \
 "  float x = dot(d,d)*0.55 + clamp(abs(c)*stddev,0.0,1.0);\n" \

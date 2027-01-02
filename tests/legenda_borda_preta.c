@@ -15,11 +15,15 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) { (void)e; }
 
 // Compile the real player picker and key handler with the real preference writer.
 #define FX_COL_ESTILO 2
-#define FX_N_ESTILO 11
 #define FX_BARRA_COLS 3
 #include "legendasui.h"
-enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10 };
+enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
+       EST_ESPACO, EST_FUNDO_OPAC, EST_TOTAL };
+#define FX_N_ESTILO EST_TOTAL
 static int ctl = -1, foco[3], coluna;
+static int estLinhas[EST_TOTAL] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, estNLinhas = EST_TOTAL;
+static int nEst(void) { return EST_TOTAL; }
+static int estId(int pos) { return pos; }
 static int estiloPreservadoAss(int linha) { (void)linha; return 0; }
 #include "picker.inc"
 

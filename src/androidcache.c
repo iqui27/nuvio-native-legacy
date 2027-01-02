@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utime.h>
+#include <time.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 typedef struct { char path[1200]; uint64_t bytes; time_t used; } Entry;
@@ -64,12 +65,18 @@ static int scan(const char *dir, Entry **list, size_t *n, uint64_t *bytes, int c
     } else if (S_ISREG(st.st_mode)) {
       *bytes+=(uint64_t)st.st_size;
       if (list) {
-        Entry *next=realloc(*list,(*n+1)*sizeof **list);
-        if (!next) { ok=0; break; }
-        *list=next;
-        snprintf(next[*n].path,sizeof next[*n].path,"%s",p);
-        next[*n].bytes=(uint64_t)st.st_size;
-        next[*n].used=st.st_mtime; (*n)++;
+        // A single shared count spans all subdirectories. Grow geometrically
+        // instead of copying a 1200-byte path array on every cache entry.
+        if (!*n || (*n >= 64 && !(*n & (*n-1)))) {
+          if (*n > SIZE_MAX / sizeof **list / 2) { ok=0; break; }
+          Entry *next=realloc(*list,(*n ? 2 * *n : 64)*sizeof **list);
+          if (!next) { ok=0; break; }
+          *list=next;
+        }
+        Entry *entry=&(*list)[(*n)++];
+        snprintf(entry->path,sizeof entry->path,"%s",p);
+        entry->bytes=(uint64_t)st.st_size;
+        entry->used=st.st_mtime;
       }
     }
   }
@@ -98,7 +105,7 @@ void nv_android_cache_trim(uint64_t cap) {
   Entry *list=NULL; size_t n=0; uint64_t bytes=0;
   pthread_mutex_lock(&lock);
   scan(nv_android_cache_dir(),&list,&n,&bytes,0,0);
-  if (n>1) qsort(list,n,sizeof *list,oldest);
+  if (bytes>cap && n>1) qsort(list,n,sizeof *list,oldest);
   for (size_t i=0;i<n && bytes>cap;i++)
     if (!unlink(list[i].path)) bytes-=list[i].bytes;
   free(list); pthread_mutex_unlock(&lock);
@@ -123,6 +130,68 @@ void nv_android_cache_migrate(const char *data) {
   }
   closedir(d);
 }
+// Never take the directory-walk lock on a writer or the settings render path.
+// Writes during a scan set another bit, so even the last write gets a pass.
+// Startup trim and explicit clear stay synchronous and share the scan lock.
+enum { TRIM = 1, MEASURE = 2 };
+static pthread_mutex_t queueLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
+static int running, pending, measured;
+static uint64_t lastSize;
+
+static void *maintain(void *unused) {
+  (void)unused;
+  for (;;) {
+    pthread_mutex_lock(&queueLock);
+    while (!pending) pthread_cond_wait(&wake, &queueLock);
+    if (pending & TRIM) {
+      // Coalesce bursts of fclose + rename without delaying indefinitely.
+      pthread_mutex_unlock(&queueLock);
+      const struct timespec delay = {0, 200000000};
+      nanosleep(&delay, NULL);
+      pthread_mutex_lock(&queueLock);
+    }
+    int jobs = pending;
+    pending = 0;
+    pthread_mutex_unlock(&queueLock);
+    if (jobs & TRIM) nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+    if (jobs & MEASURE) {
+      uint64_t bytes = nv_android_cache_size_all();
+      pthread_mutex_lock(&queueLock);
+      lastSize = bytes;
+      measured = 1;
+      pthread_mutex_unlock(&queueLock);
+    }
+  }
+  return NULL;
+}
+
+static void scheduleCache(int job) {
+  pthread_mutex_lock(&queueLock);
+  if (!running) {
+    pthread_t thread;
+    if (!pthread_create(&thread, NULL, maintain, NULL)) {
+      pthread_detach(thread);
+      running = 1;
+    }
+  }
+  int started = running;
+  if (started) {
+    pending |= job;
+    pthread_cond_signal(&wake);
+  }
+  pthread_mutex_unlock(&queueLock);
+  if (!started && (job & TRIM)) nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+}
+
+int nv_android_cache_estimate(uint64_t *bytes, int refresh) {
+  if (refresh) scheduleCache(MEASURE);
+  pthread_mutex_lock(&queueLock);
+  *bytes = lastSize;
+  int ready = measured;
+  pthread_mutex_unlock(&queueLock);
+  return ready;
+}
 #ifdef NV_ANDROID
 /* Native cache writers include direct stdio (EPG/trailers) and atomic
  * rename (images/catalogues). Enforce the same budget at both boundaries. */
@@ -141,13 +210,13 @@ int __wrap_fclose(FILE *f) {
   int rc=__real_fclose(f);
   if (cached && !rc) {
     nv_android_cache_touch(p);
-    if (writing) nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+    if (writing) scheduleCache(TRIM);
   }
   return rc;
 }
 int __wrap_rename(const char *a,const char *b) {
   int rc=__real_rename(a,b);
-  if (!rc && cachePath(b)) nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+  if (!rc && cachePath(b)) scheduleCache(TRIM);
   return rc;
 }
 #endif

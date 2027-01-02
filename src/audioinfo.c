@@ -62,3 +62,80 @@ int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t 
                (atmos || audioinfo_codec_atmos(codec)) ? " Atmos" : "");
   return w < 0 || (size_t)w >= n ? (int)strlen(out) : w;
 }
+
+int audioinfo_bitstream_codec(const char *codec, const char *rotulo) {
+  const char *c = codec ? codec : "";
+  const char *r = rotulo ? rotulo : "";
+  const char *norm = audioinfo_codec(c);
+  if (!strcmp(norm, "TrueHD") || !strcmp(norm, "MLP") ||
+      achaSemCaixa(c, "truehd") || achaSemCaixa(c, "true-hd") ||
+      achaSemCaixa(r, "truehd") || achaSemCaixa(r, "true-hd"))
+    return AUDIO_BS_TRUEHD;
+  if (!strncmp(norm, "DTS-HD", 6) || !strcmp(norm, "DTS:X") ||
+      achaSemCaixa(c, "dtshd") || achaSemCaixa(c, "dts-hd") ||
+      achaSemCaixa(c, "dts_hd") || achaSemCaixa(c, "dts.hd") ||
+      achaSemCaixa(c, "dts.uhd") || achaSemCaixa(r, "dts-hd") ||
+      achaSemCaixa(r, "dtshd") || achaSemCaixa(r, "dts:x") ||
+      achaSemCaixa(r, "dts-ma") || achaSemCaixa(r, "dts-hra") ||
+      achaSemCaixa(r, "dts ma") || achaSemCaixa(r, "dts hd"))
+    return AUDIO_BS_DTSHD;
+  if (!strcmp(norm, "E-AC-3") ||
+      achaSemCaixa(c, "eac3") || achaSemCaixa(c, "e-ac3") ||
+      achaSemCaixa(c, "e-ac-3") || achaSemCaixa(c, "ec-3") ||
+      achaSemCaixa(c, "ec3") || achaSemCaixa(r, "e-ac-3") ||
+      achaSemCaixa(r, "eac3") || achaSemCaixa(r, "dd+") ||
+      achaSemCaixa(r, "dolby digital plus"))
+    return AUDIO_BS_EAC3;
+  return AUDIO_BS_NENHUM;
+}
+
+const char *audioinfo_bitstream_nome(int bsCodec) {
+  switch (bsCodec) {
+    case AUDIO_BS_TRUEHD: return "TrueHD";
+    case AUDIO_BS_DTSHD:  return "DTS-HD";
+    case AUDIO_BS_EAC3:   return "E-AC-3";
+    default:              return "";
+  }
+}
+
+int audioinfo_superficie(int passthrough, const char *codec, const char *rotulo,
+                         int canais, int atmos, int matCapaz, int bitstreamPermitido) {
+  int bs = audioinfo_bitstream_codec(codec, rotulo);
+  int temAtmos = atmos || audioinfo_codec_atmos(codec) ||
+                 (rotulo && achaSemCaixa(rotulo, "Atmos") != NULL);
+  int dolbyObj = temAtmos || bs == AUDIO_BS_TRUEHD || bs == AUDIO_BS_EAC3 ||
+                 !strcmp(audioinfo_codec(codec), "AC-3");
+  if (passthrough > 0 && bitstreamPermitido != 0)
+    return AUDIO_SUP_BITSTREAM;
+  if (matCapaz > 0 && (temAtmos || (dolbyObj && canais > 2)))
+    return AUDIO_SUP_MAT;
+  if (passthrough == 0 || bitstreamPermitido == 0)
+    return AUDIO_SUP_PCM;
+  return AUDIO_SUP_DESCONHECIDA;
+}
+
+const char *audioinfo_superficie_nome(int superficie) {
+  switch (superficie) {
+    case AUDIO_SUP_BITSTREAM: return "Bitstream";
+    case AUDIO_SUP_MAT:       return "MAT";
+    case AUDIO_SUP_PCM:       return "PCM";
+    default:                  return "";
+  }
+}
+
+int audioinfo_superficie_texto(int superficie, const char *codec, int canais,
+                               int atmos, char *out, size_t n) {
+  char base[96];
+  const char *sup = audioinfo_superficie_nome(superficie);
+  int w;
+  if (!out || !n) return 0;
+  out[0] = 0;
+  if (audioinfo_texto(codec, canais, atmos, base, sizeof base) <= 0)
+    base[0] = 0;
+  if (!base[0] && !sup[0]) return 0;
+  if (base[0] && sup[0])
+    w = snprintf(out, n, "%s · %s", base, sup);
+  else
+    w = snprintf(out, n, "%s", base[0] ? base : sup);
+  return w < 0 || (size_t)w >= n ? (int)strlen(out) : w;
+}

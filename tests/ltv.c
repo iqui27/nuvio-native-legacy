@@ -9,8 +9,14 @@
 
 // Disco dublado: as preferencias vao para uma string.
 static char disco[8192];
+static int falharGravacao;
 char *dados_ler(const char *nome) { (void)nome; return disco[0] ? strdup(disco) : NULL; }
-int dados_gravar(const char *nome, const char *c) { (void)nome; snprintf(disco, sizeof disco, "%s", c); return 1; }
+int dados_gravar(const char *nome, const char *c) {
+  (void)nome;
+  if (falharGravacao) return 0;
+  snprintf(disco, sizeof disco, "%s", c);
+  return 1;
+}
 
 static int falhas;
 #define OK(c, m) do { if (c) printf("ok  %s\n", m); else { printf("FALHOU %s\n", m); falhas++; } } while (0)
@@ -201,6 +207,17 @@ int main(void) {
     OK(!strcmp(v[1].url, "https://epg.exemplo/a.xml.gz") && v[1].tipo == LTV_URL_XMLTV, "tipo e URL aparada");
     ltv_urls_carregar(1);
     OK(ltv_urls_copiar(v, LTV_URLS_MAX) == 2, "ida e volta no disco");
+    LtvUrl original = v[0];
+    const char *nova = "https://nova.invalid/lista.m3u";
+    falharGravacao = 1;
+    OK(!ltv_urls_trocar(0, nova), "troca informa falha de gravacao");
+    OK(ltv_urls_copiar(v, LTV_URLS_MAX) == 2 && !strcmp(v[0].url, original.url),
+       "falha preserva a URL em memoria");
+    falharGravacao = 0;
+    OK(ltv_urls_trocar(0, nova), "repetir a troca funciona");
+    ltv_urls_carregar(1);
+    OK(ltv_urls_copiar(v, LTV_URLS_MAX) == 2 && !strcmp(v[0].url, nova),
+       "a nova URL persiste apos recarregar");
     ltv_urls_remover(0);
     OK(ltv_urls_copiar(v, LTV_URLS_MAX) == 1 && v[0].tipo == LTV_URL_XMLTV, "remover");
     ltv_url_host("https://user:pw@h.exemplo/x?y", h, sizeof h);

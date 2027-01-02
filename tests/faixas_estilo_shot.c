@@ -111,14 +111,19 @@ int main(int argc, char **argv) {
   quadros(60);
   assert(faixas_estilo_topo());
   snprintf(nome, sizeof nome, "%s-barra-pos4.bmp", saida); salvar(nome);
-  tecla(SDLK_DOWN);                  // linha 2, coluna 1: "Posicao"
-  for (i = 0; i < 4; i++) tecla(SDLK_RETURN);   // 4 de 8 -> 8 de 8
+  // Position is the third cell on row three. OK opens the slider.
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  for (i = 0; i < 7; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
   quadros(30);
   snprintf(nome, sizeof nome, "%s-barra-pos8.bmp", saida); salvar(nome);
-  tecla(SDLK_RETURN);                // 8 de 8 -> 1 de 8 (volta ao inicio)
+  tecla(SDLK_RETURN);
+  for (i = 0; i < 7; i++) tecla(SDLK_LEFT);
+  tecla(SDLK_RETURN);
   quadros(30);
   snprintf(nome, sizeof nome, "%s-barra-pos1.bmp", saida); salvar(nome);
-  tecla(SDLK_LEFT);                  // coluna 1 da grade: volta a lista
+  tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
   quadros(60);
   assert(!faixas_estilo_topo());
   snprintf(nome, sizeof nome, "%s-volta-lista.bmp", saida); salvar(nome);

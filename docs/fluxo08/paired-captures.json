@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "pr": 1294,
+  "head": "55fce8c",
+  "resolution": [
+    1920,
+    1080
+  ],
+  "scope": {
+    "atlas": "l7BJA",
+    "atlasTotalStates": 167,
+    "inScopeFamilies": {
+      "N": 24,
+      "P": 27,
+      "I": 84
+    },
+    "inScopeStates": 135,
+    "deferred": [
+      {
+        "family": "S",
+        "states": 32,
+        "reason": "Sense será tratado em outro fluxo"
+      }
+    ]
+  },
+  "pairs": [
+    {
+      "specId": "N-01",
+      "pencil": "evidence/pencil/N-01.png",
+      "app": "evidence/app/N-01.png",
+      "appProvenance": "fresh native SDL capture from PR head, 240 settled frames, Cocoa/Metal",
+      "captureStatus": "paired-baseline",
+      "pencilSha256": "c549c2d577be60e30616e9679fddee3f75940335864648fe3c25f1a5f95a4acd",
+      "pencilSize": [
+        1920,
+        1080
+      ],
+      "appSha256": "6adf4d6dc6b45606974a638078c5604cfb540a7dc11f058471e5183b2539468a",
+      "appSize": [
+        1920,
+        1080
+      ],
+      "appCaptureFresh": true
+    },
+    {
+      "specId": "I-01",
+      "pencil": "evidence/pencil/I-01.png",
+      "app": "evidence/app/I-01.png",
+      "appProvenance": "fresh native SDL capture from PR head, 240 settled frames, Cocoa/Metal",
+      "captureStatus": "paired-baseline",
+      "pencilSha256": "04b5e1232825e55b0dcc3079d364c11ef324480506f3455a989177a1768c961a",
+      "pencilSize": [
+        1920,
+        1080
+      ],
+      "appSha256": "595a78d8da46e03bfd855e691d3fae6fdd1ffc904c021d72a84ecfd78c199c18",
+      "appSize": [
+        1920,
+        1080
+      ],
+      "appCaptureFresh": true
+    },
+    {
+      "specId": "I-03",
+      "pencil": "evidence/pencil/I-03.png",
+      "app": "evidence/app/I-03.png",
+      "appProvenance": "fresh native SDL capture from PR head, 240 settled frames, Cocoa/Metal",
+      "captureStatus": "paired-baseline",
+      "pencilSha256": "f3c30f9b82a1fc58f03f73711244544cd232faab4ed57b37d338232a64637890",
+      "pencilSize": [
+        1920,
+        1080
+      ],
+      "appSha256": "720e77c18f215f8a7088b773aa929e00f575df0f4b3de3af3a1797e0a1811001",
+      "appSize": [
+        1920,
+        1080
+      ],
+      "appCaptureFresh": true
+    }
+  ],
+  "motion": {
+    "contractBoard": "evidence/motion/X1pDJ.png",
+    "framesBoard": "evidence/motion/r9AUJb.png",
+    "sequenceCount": 34,
+    "normalMs": {
+      "scene": 220,
+      "depth": 320
+    },
+    "reducedFadeMs": 120,
+    "requiredPhases": [
+      "normal",
+      "reduced",
+      "interrupt",
+      "back"
+    ],
+    "gate": "PASS",
+    "freshNativeCapture": true,
+    "scopeNote": "Motion cobre o lote Ajustes deste PR; Sense segue em outro fluxo",
+    "nativeFrames": [
+      "evidence/motion/native/frame-02.png",
+      "evidence/motion/native/frame-04.png",
+      "evidence/motion/native/frame-06.png",
+      "evidence/motion/native/frame-08.png",
+      "evidence/motion/native/frame-10.png",
+      "evidence/motion/native/frame-12.png",
+      "evidence/motion/native/frame-14.png",
+      "evidence/motion/native/frame-16.png",
+      "evidence/motion/native/frame-20.png",
+      "evidence/motion/native/frame-60.png"
+    ],
+    "nativeStill": "evidence/motion/native/still-bl-secao.png",
+    "nativeMotionCheck": "PASS: transition=1 at 2,4,6,8,10,12 ms; transition=0 at 14,16,20,60 ms",
+    "nativeCaptureLog": "evidence/motion/native/motion-check.log",
+    "captureLog": "evidence/native-capture.log"
+  },
+  "visualVerdict": "PARIDADE_AJUSTES_135_ESTADOS_SENSE_DEFERIDO"
+}

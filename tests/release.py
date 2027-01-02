@@ -16,6 +16,14 @@ spec = importlib.util.spec_from_file_location('release', ROOT/'tools/release.py'
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
 
+packages = r.expected_files('2.1.0')
+assert len(set(packages)) == len(packages) == 11
+assert {name for name in packages if name.endswith(('.tpk', '.so'))} == {
+    'Nuvio-2.1.0-NuvioTpk40.tpk', 'Nuvio-2.1.0-NuvioTpk60.tpk',
+    'Nuvio-2.1.0-NuvioTpk65.tpk', 'Nuvio-2.1.0-NuvioTpk.tpk',
+    'libnuvio-2.1.0-tpk-arm.so', 'libnuvio-2.1.0-tpk40-arm.so',
+}
+
 (ROOT/'build').mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=ROOT/'build', prefix='release-test-') as tmp:
     tmp = Path(tmp)
@@ -96,7 +104,7 @@ with tempfile.TemporaryDirectory(dir=ROOT/'build', prefix='release-test-') as tm
     (out/'SHA256SUMS').write_text('stale')
     (out/'sentinel.apk').write_text('preserve')
     values={'NV_VERSAO':'2.0.4'}
-    with patch.object(r,'ROOT',fake), patch.object(r,'tree_state',return_value=('', 'abc')), patch.object(r,'config',return_value=values), patch.object(r,'prepare_ass'), patch.object(sys,'argv',['release.sh','2.0.4']):
+    with patch.object(r,'ROOT',fake), patch.object(r,'tree_state',return_value=('', 'abc')), patch.object(r,'config',return_value=values), patch.object(sys,'argv',['release.sh','2.0.4']):
         start=time.monotonic()
         try: r.main()
         except RuntimeError as e: assert 'rc=17' in str(e)

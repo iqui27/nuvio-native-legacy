@@ -29,6 +29,7 @@
 //
 //   SANITIZE=1 bash tests/catvida.sh
 #include "../src/catalogo.h"
+int ajustes_cw_concluido(void) { return 80; }
 #include "../src/progresso.h"
 #include <assert.h>
 #include <stdio.h>
@@ -46,6 +47,9 @@ const char *desc_genero_pt(const char *g) { return g; }
 int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+}
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
 }
 
 #define N_ITENS 4

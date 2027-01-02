@@ -19,6 +19,8 @@
 # Pacote/appid proprio (NvMemfd): nao encosta nos pacotes publicados.
 set -euo pipefail
 cd "$(dirname "$0")/.." && source tools/ctr.sh
+# Requires the Debian buster armel image (gcc targeting ARM32, glibc <= 2.28).
+TPK_SDK_REQUIRE_ARMEL=1
 source tools/tpk/sdk.sh
 RAIZ="$PWD"
 SPIKE="tizen-tpk-spike"

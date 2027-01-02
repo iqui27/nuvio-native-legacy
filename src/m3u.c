@@ -78,7 +78,9 @@ static void invalidar(void) {
 }
 static void carregar(void) {
   int p=perfis_ativo(); uint64_t sessao=nv_perfil_sessao_ler();
-  if(lido&&perfil==p&&sessaoLida==sessao)return;
+  // Token renovado: o cadastro e do perfil, nao da sessao. Reler zeraria a lista
+  // e cancelaria o download em curso.
+  if(lido&&perfil==p&&nv_perfil_fonte_mesma(sessaoLida,sessao))return;
   lido=1;perfil=p;sessaoLida=sessao;invalidar();lista[0]=epg[0]=0;
   char nome[64];nomeConfig(nome,sizeof nome,p);
   char *body=dados_ler(nome);if(!body)return;
@@ -99,7 +101,7 @@ static int definir(const char *url,const char *grade) {
   pthread_mutex_lock(&trava);carregar();
   char body[2300],nome[64];nomeConfig(nome,sizeof nome,perfil);
   snprintf(body,sizeof body,"lista\t%s\nepg\t%s\n",url?url:lista,grade?grade:epg);
-  int atual=nv_perfil_sessao_travar(sessaoLida);
+  int atual=nv_perfil_fonte_travar(sessaoLida);
   int ok=atual && dados_gravar(nome,body);
   if(ok){
     limparEpg(perfil);
@@ -119,7 +121,7 @@ int m3u_definir_epg(const char *s){return s?definir(NULL,s):0;}
 int m3u_conta_definir(const char *s,const char *e){return s && *s && e?definir(s,e):0;}
 void m3u_esquecer(void) {
   pthread_mutex_lock(&trava);carregar();
-  if (nv_perfil_sessao_travar(sessaoLida)) {
+  if (nv_perfil_fonte_travar(sessaoLida)) {
     char nome[96];limparEpg(perfil);
     nomeCache(nome,sizeof nome,perfil,lista);
     dados_apagar(nome);nomeConfig(nome,sizeof nome,perfil);dados_apagar(nome);
@@ -158,7 +160,7 @@ static int atualizar(uint64_t sessao,int renovar,M3uCanal *saida,int max) {
   char url[1100],nome[96],descoberta[1100];uint64_t rev;int p;
   pthread_mutex_lock(&cargaTrava);
   pthread_mutex_lock(&trava);carregar();
-  if(!nv_perfil_sessao_atual(sessao)||!lista[0]){pthread_mutex_unlock(&trava);pthread_mutex_unlock(&cargaTrava);return 0;}
+  if(!nv_perfil_fonte_atual(sessao)||!lista[0]){pthread_mutex_unlock(&trava);pthread_mutex_unlock(&cargaTrava);return 0;}
   renovar = renovar || renovarCache;
   if(!saida&&!renovar&&canais&&time(NULL)-carregada<3600){int n=nCanais;pthread_mutex_unlock(&trava);pthread_mutex_unlock(&cargaTrava);return n;}
   snprintf(url,sizeof url,"%s",lista);p=perfil;rev=revisao;cancelada=0;
@@ -198,7 +200,7 @@ static int atualizar(uint64_t sessao,int renovar,M3uCanal *saida,int max) {
   }
   if(!novo)n=0;
   pthread_mutex_lock(&trava);
-  if(n>0&&rev==revisao&&p==perfil&&nv_perfil_sessao_travar(sessao)){
+  if(n>0&&rev==revisao&&p==perfil&&nv_perfil_fonte_travar(sessao)){
     liberarLigacoes(canais,nCanais);canais=novo;novo=NULL;nCanais=n;total=totalNovo;
     carregada=daRede?time(NULL):(renovar?0:time(NULL));renovarCache=0;
     snprintf(epgDetectada,sizeof epgDetectada,"%s",descoberta);
@@ -216,10 +218,10 @@ int m3u_canais_sessao(M3uCanal *out,int max,uint64_t sessao) {
 int m3u_ultimo_total(void){pthread_mutex_lock(&trava);int n=total;pthread_mutex_unlock(&trava);return n;}
 static int resolverSessao(const char *id,char *out,unsigned n,uint64_t sessao,int renovar) {
   if(n)out[0]=0;
-  if(!m3u_e_id(id)||!nv_perfil_sessao_atual(sessao))return 0;
+  if(!m3u_e_id(id)||!nv_perfil_fonte_atual(sessao))return 0;
   int pronto=0;
   pthread_mutex_lock(&trava);carregar();
-  if(!renovar && nv_perfil_sessao_atual(sessao)) {
+  if(!renovar && nv_perfil_fonte_atual(sessao)) {
     for(int i=0;i<nCanais;i++)if(!strcmp(id,canais[i].id)) {
       int k=snprintf(out,n,"%s",canais[i].url);pronto=k>0&&(unsigned)k<n;break;
     }
@@ -228,7 +230,7 @@ static int resolverSessao(const char *id,char *out,unsigned n,uint64_t sessao,in
   if(pronto)return 1;
   if(!atualizar(sessao,renovar,NULL,0))return 0;
   pthread_mutex_lock(&trava);int ok=0;
-  if(nv_perfil_sessao_atual(sessao)) {
+  if(nv_perfil_fonte_atual(sessao)) {
     for(int i=0;i<nCanais;i++)if(!strcmp(id,canais[i].id)){
       int k=snprintf(out,n,"%s",canais[i].url);ok=k>0&&(unsigned)k<n;break;
     }
@@ -263,6 +265,7 @@ int m3u_fonte_urls(unsigned id,char *url,unsigned nUrl,char *grade,unsigned nGra
 int m3u_fonte_epg(unsigned id,char *out,unsigned n){unsigned a=usarFonte(id);int r=m3u_url_epg(out,n);usarFonte(a);return r;}
 int m3u_fonte_total(unsigned id){unsigned a=usarFonte(id);int r=m3u_ultimo_total();usarFonte(a);return r;}
 void m3u_fonte_recarregar(unsigned id){unsigned a=usarFonte(id);m3u_recarregar();usarFonte(a);}
+int m3u_fonte_definir(unsigned id,const char *l,const char *e){unsigned a=usarFonte(id);int r=m3u_conta_definir(l,e);usarFonte(a);return r;}
 void m3u_fonte_esquecer(unsigned id){unsigned a=usarFonte(id);m3u_esquecer();usarFonte(a);}
 int m3u_resolver_sessao(const char *id,char *out,unsigned n,uint64_t sessao,int renovar){
   unsigned f;char original[80];if(!m3u_e_id(id)||!iptvid_ler("nvm3u:",id,&f,original,sizeof original))return 0;

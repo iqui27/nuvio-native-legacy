@@ -166,6 +166,37 @@ int main(void) {
 #else
   confere("sem NV_TPK: IMDb-primeiro da tela cheia desligado por padrao", trailerfonte_imdb_primeiro_cheia() == 0);
 #endif
+  trailerfonte_definir_imdb_primeiro_cheia(1);
+  c = todas(); c.appleIdiomaPreferido = 1;
+#ifdef NV_TPK
+  // Samsung/TPK (NV_TRAILER_SAMSUNG): the Apple variant is video-only, so a
+  // localized-but-silent Apple must NOT jump the IMDb-first-for-sound order.
+  confere("localized Apple never beats IMDb-with-audio on TPK",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE && n == TRF_IMDB);
+  c = todas(); c.appleIdiomaPreferido = 1; c.imdb = NULL;
+  confere("localized Apple still plays when IMDb is absent on TPK",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE && n == TRF_APPLE);
+#else
+  confere("localized Apple beats English IMDb on native TPK fullscreen",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE && n == TRF_APPLE);
+#endif
+  c = todas(); c.appleIdiomaPreferido = 1;
+  confere("localized Apple respects a fixed IMDb provider",
+          escolhe(TRF_IMDB, 0, &c, &u) == TRF_IMDB);
+  c.appleIdiomaPreferido = -1; c.apple = NULL; c.appleRespondeu = 0;
+#ifndef NV_TPK
+  confere("wait for localized Apple before native TPK English default",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ESPERA);
+  c.appleRespondeu = 1;
+  confere("localized lookup deadline releases English fallback",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE && n == TRF_IMDB);
+#else
+  confere("pending localized Apple does not stall IMDb-with-audio on TPK",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE && n == TRF_IMDB);
+#endif
+  c = todas(); c.appleIdiomaPreferido = 1; c.appleFalhou = 1;
+  confere("failed localized Apple releases fallback",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE && n == TRF_IMDB);
   trailerfonte_definir_imdb_primeiro_cheia(0);   // o que o .wgt e a LG compilam
   for (tz = 0; tz <= 1; tz++) {
     int aj, a[3], b[3], na, nb, k, igual;
@@ -269,6 +300,49 @@ int main(void) {
   n = trailerfonte_ordem_destaque(TRF_AUTO, 1, o);
   confere("wgt com o desvio ligado: sem IMDb la, Apple -> YouTube", n == 2 && o[0] == TRF_APPLE && o[1] == TRF_YOUTUBE);
   trailerfonte_definir_imdb_primeiro_destaque(0);
+
+  // --- Local YouTube resolver on native targets (Vetro trailer-resolver :8102)
+  confere("yt_local desligado por padrao", trailerfonte_yt_local() == 0);
+  trailerfonte_definir_yt_local(1);
+  trailerfonte_definir_imdb_primeiro_cheia(1);
+  trailerfonte_definir_imdb_primeiro_destaque(1);
+  n = trailerfonte_ordem(TRF_AUTO, 0, o);
+  confere("nativo com yt_local: Apple -> IMDb -> YouTube",
+          n == 3 && o[0] == TRF_APPLE && o[1] == TRF_IMDB && o[2] == TRF_YOUTUBE);
+  n = trailerfonte_ordem_cheia(TRF_AUTO, 0, 1, o);
+  confere(".tpk tela cheia com yt_local: IMDb -> Apple -> YouTube",
+          n == 3 && o[0] == TRF_IMDB && o[1] == TRF_APPLE && o[2] == TRF_YOUTUBE);
+  n = trailerfonte_ordem_destaque(TRF_AUTO, 0, o);
+  confere(".tpk destaque com yt_local: IMDb -> Apple -> YouTube",
+          n == 3 && o[0] == TRF_IMDB && o[1] == TRF_APPLE && o[2] == TRF_YOUTUBE);
+  c = todas();
+  c.youtube = "http://127.0.0.1:8102/mpd?token=abc";
+  c.youtubeIdiomaPreferido = 1;
+  confere("yt_local dublado vence IMDb/Apple na tela cheia",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE &&
+          n == TRF_YOUTUBE && !strcmp(u, c.youtube));
+  confere("yt_local dublado vence IMDb/Apple no destaque",
+          trailerfonte_escolher_destaque(TRF_AUTO, 0, &c, &u, &n) == TRF_ABRE &&
+          n == TRF_YOUTUBE && !strcmp(u, c.youtube));
+  c.youtube = NULL; c.youtubeRespondeu = 0;
+  confere("yt_local dublado em voo segura fila antes do ingles",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ESPERA);
+  c.youtubeRespondeu = 1;
+  confere("yt_local dublado falhou cai no IMDb",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE &&
+          n == TRF_IMDB);
+  c = todas();
+  c.apple = NULL; c.imdb = NULL;
+  c.youtube = "http://127.0.0.1:8102/hls?token=xyz";
+  confere("yt_local entra como reserva quando Apple e IMDb faltam",
+          trailerfonte_escolher_cheia(TRF_AUTO, 0, 1, &c, &u, &n) == TRF_ABRE &&
+          n == TRF_YOUTUBE && !strcmp(u, c.youtube));
+  confere("yt_local depois_dublado: YouTube -> Apple -> IMDb",
+          trailerfonte_depois_dublado(TRF_AUTO, 0, TRF_YOUTUBE) == TRF_APPLE &&
+          trailerfonte_depois_dublado(TRF_AUTO, 0, TRF_APPLE) == TRF_IMDB);
+  trailerfonte_definir_imdb_primeiro_cheia(0);
+  trailerfonte_definir_imdb_primeiro_destaque(0);
+  trailerfonte_definir_yt_local(0);
 
   // Atalho do build: le o ajuste gravado.
   ajusteTeste = TRF_YOUTUBE;

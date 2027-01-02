@@ -1,17 +1,33 @@
 // Ponte do nucleo com o Android. Ver android.h.
 #ifdef NV_ANDROID
+#include "rede.h"
 #include "android.h"
 #include "queda.h"
+#include "tvhome.h"
+#include "ajustes.h"
+#include "perfis.h"
+#include "admin.h"
+#include "perfilinfantil.h"
+#include "sessao.h"
+#include "proximo.h"
+#include "cwordem.h"
+#include "jsw.h"
+#include <time.h>
 #include <SDL2/SDL.h>
 #include <android/log.h>
 #include <jni.h>
 #include <pthread.h>
+#include <sys/resource.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <limits.h>
 #include <poll.h>
 #include <android/api-level.h>
+#include "nvbackend.h"
+#include "streams.h"
+#include "video.h"
 
 #define AND_TAG "nuvio"
 
@@ -72,6 +88,16 @@ Java_space_nuvio_nativelegacy_NuvioActivity_nativeCheckpoint(JNIEnv *env, jobjec
   SDL_Event e = {0};
   e.type = SDL_APP_WILLENTERBACKGROUND;
   SDL_PushEvent(&e);
+}
+
+// O ajuste de taxa do video troca o modo do painel sem novo surfaceChanged: a
+// atividade avisa por DisplayListener.
+static SDL_atomic_t taxaTela;
+int android_taxa_tela(void) { return SDL_AtomicGet(&taxaTela); }
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeTaxaTela(JNIEnv *env, jobject act, jfloat hz) {
+  (void)env; (void)act;
+  SDL_AtomicSet(&taxaTela, hz >= 1.0f && hz <= 1000.0f ? (int)(hz + 0.5f) : 0);
 }
 
 #ifdef NV_TOUCH_UI
@@ -220,6 +246,44 @@ static void armarRelatorDeQueda(void) {
   fflush(stdout);
 }
 
+// LEGENDAS ASS (libass hybrid, como no .tpk). Antes de qualquer fio do app:
+//  - os fios de evento do libass seguem os CPUs que o app pode usar
+//    (assrender_fios_ambiente);
+//  - armv7 (TVs de 32 bits, como a TCL do dono) = TV lenta (dono 25/11/2026):
+//    as regras de TV lenta do .tpk (resolucao 50 % nas cenas pesadas, pedido
+//    adiante pelo pico) e o modo de desempenho do mpvNova
+//    (LIBASS_EXPERIMENTAL_EDGES=1: no teste do NuvioTV num Android TV armv7,
+//    85 -> 48 ms por quadro na mediana; muda alguns pixels), e o modo de
+//    resolucao padrao Low auto (o do Tizen 4/5). arm64 fica com a saida exata
+//    e High auto. Um valor posto a mao (teste) ou salvo na folha vence.
+#ifdef NV_ASS_LIBASS
+#include "assrender.h"
+#include "assperf.h"
+#endif
+static void assAmbiente(void) {
+#ifdef NV_ASS_LIBASS
+  assrender_fios_ambiente();
+#if defined(__arm__)
+  setenv("LIBASS_EXPERIMENTAL_EDGES", "1", 0);
+  assperf_tv_lenta_definir(1);
+  assperf_tizen_definir(4);   // default render mode Low auto, as Tizen 4/5 (a saved choice wins)
+#else
+  assperf_tizen_definir(7);   // High auto: arm64 keeps full quality
+#endif
+  printf("[ass] android: abi=%s, tv lenta=%d, modo de desempenho=%s, fios de evento=%s\n",
+#if defined(__aarch64__)
+         "arm64-v8a",
+#elif defined(__arm__)
+         "armeabi-v7a",
+#else
+         "outra",
+#endif
+         assperf_tv_lenta(), getenv("LIBASS_EXPERIMENTAL_EDGES") ? getenv("LIBASS_EXPERIMENTAL_EDGES") : "0",
+         getenv("LIBASS_RENDER_THREADS") ? getenv("LIBASS_RENDER_THREADS") : "padrao do libass");
+  fflush(stdout);
+#endif
+}
+
 void android_iniciar(void) {
   // Mesma pilha para os fios criados pelo SDL (SDL_CreateThread).
   SDL_SetHint(SDL_HINT_THREAD_STACK_SIZE, "8388608");
@@ -229,6 +293,8 @@ void android_iniciar(void) {
   espelharNoLogcat();
   logaTv();
   armarRelatorDeQueda();
+  assAmbiente();
+  stream_cdn_lembrar = video_android_destino_lembrar;
 }
 
 // SUPERFICIE 4K. A TCL Smart TV Pro (Android 14) tem painel 3840x2160 mas poe
@@ -264,6 +330,22 @@ int android_hdr_interface(int ativa) {
   if (cls) (*env)->DeleteLocalRef(env, cls);
   (*env)->DeleteLocalRef(env, act);
   return ok;
+}
+
+void android_taxa_interface(int ativa) {
+  static int atual;
+  ativa = ativa ? 1 : 0;
+  if (ativa == atual) return;
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = (jobject)SDL_AndroidGetActivity();
+  if (!env || !act) return;
+  atual = ativa;
+  jclass cls = (*env)->GetObjectClass(env, act);
+  jmethodID m = cls ? (*env)->GetMethodID(env, cls, "taxaInterface", "(Z)V") : NULL;
+  if (m) (*env)->CallVoidMethod(env, act, m, ativa ? JNI_TRUE : JNI_FALSE);
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
 }
 
 int android_pedir_superficie(int w, int h) {
@@ -348,8 +430,25 @@ static int chamaBool(const char *nome, const char *assin, const char *s, int i, 
   return ok;
 }
 
-int android_st_teclado(const char *inicial, int max) {
-  return chamaBool("abrirTeclado", "(Ljava/lang/String;I)Z", inicial ? inicial : "", max, 1);
+int android_st_teclado(const char *inicial, int max, const char *rotulo) {
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = (jobject)SDL_AndroidGetActivity();
+  jclass cls;
+  jmethodID m;
+  jstring js = NULL, jr = NULL;
+  int ok = 0;
+  if (!env || !act) return 0;
+  cls = (*env)->GetObjectClass(env, act);
+  m = cls ? (*env)->GetMethodID(env, cls, "abrirTeclado", "(Ljava/lang/String;ILjava/lang/String;)Z") : NULL;
+  js = (*env)->NewStringUTF(env, inicial ? inicial : "");
+  jr = (*env)->NewStringUTF(env, rotulo ? rotulo : "");
+  if (m && js && jr) ok = (*env)->CallBooleanMethod(env, act, m, js, (jint)max, jr) ? 1 : 0;
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = 0; }
+  if (js) (*env)->DeleteLocalRef(env, js);
+  if (jr) (*env)->DeleteLocalRef(env, jr);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+  return ok;
 }
 int android_st_ditar(const char *idioma) {
   return chamaBool("ditar", "(Ljava/lang/String;)Z", idioma ? idioma : "", 0, 0);
@@ -533,9 +632,11 @@ int android_abrir_loja(const char *pacote, const char *nome) {
 
 // Ver android.h. A resposta vem como byte[]: 4 bytes de status (big-endian) e
 // 4 bytes de Retry-After em segundos e o corpo; status 0 = falha de transporte.
-char *android_http(const char *verbo, const char *url, const char *cabs,
-                   const char *corpo, int prazoMs, int *status, int *retryAfter, long *n,
-                   char *erro, size_t nErro) {
+// teto > 0 chama a variante com teto (httpPedirTeto): o Java para de ler em
+// teto + 1 bytes de corpo, e quem corta no teto exato e o rede.c.
+static char *httpJni(const char *metodoJni, const char *verbo, const char *url,
+                     const char *cabs, const char *corpo, int prazoMs, long teto,
+                     int *status, int *retryAfter, long *n, char *erro, size_t nErro) {
   JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
   jobject act = env ? (jobject)SDL_AndroidGetActivity() : NULL;
   jclass cls = NULL;
@@ -547,19 +648,36 @@ char *android_http(const char *verbo, const char *url, const char *cabs,
   if (n) *n = 0;
   if (retryAfter) *retryAfter = 0;
   if (erro && nErro) snprintf(erro, nErro, "jni indisponivel");
-  if (!env || !act) return NULL;
-  m = metodo(env, act, &cls, "httpPedir", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)[B");
+  if (!env) return NULL;
+  if (!act) {
+    // A obtencao da Activity pode deixar excecao pendente; volta limpa para
+    // nao vazar o erro para o proximo chamador JNI neste fio.
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    return NULL;
+  }
+  m = metodo(env, act, &cls, metodoJni, teto > 0
+             ? "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BII)[B"
+             : "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)[B");
   if (m && !(*env)->ExceptionCheck(env)) {
+    // Cada chamada JNI so vale sem excecao pendente: um NewStringUTF que
+    // estoura (OOM) invalida o proximo — cria na sequencia conferindo.
     jm = (*env)->NewStringUTF(env, verbo ? verbo : "GET");
-    ju = (*env)->NewStringUTF(env, url ? url : "");
-    jc = (*env)->NewStringUTF(env, cabs ? cabs : "");
-    if (corpo) {
+    if (jm && !(*env)->ExceptionCheck(env))
+      ju = (*env)->NewStringUTF(env, url ? url : "");
+    if (ju && !(*env)->ExceptionCheck(env))
+      jc = (*env)->NewStringUTF(env, cabs ? cabs : "");
+    if (corpo && !(*env)->ExceptionCheck(env)) {
       jsize k = (jsize)strlen(corpo);
       jcorpo = (*env)->NewByteArray(env, k);
       if (jcorpo) (*env)->SetByteArrayRegion(env, jcorpo, 0, k, (const jbyte *)corpo);
     }
-    if (jm && ju && jc && (!corpo || jcorpo) && !(*env)->ExceptionCheck(env))
-      jr = (jbyteArray)(*env)->CallObjectMethod(env, act, m, jm, ju, jc, jcorpo, (jint)prazoMs);
+    if (jm && ju && jc && (!corpo || jcorpo) && !(*env)->ExceptionCheck(env)) {
+      if (teto > 0)
+        jr = (jbyteArray)(*env)->CallObjectMethod(env, act, m, jm, ju, jc, jcorpo, (jint)prazoMs,
+                                                  (jint)(teto < INT_MAX - 1 ? teto : INT_MAX - 1));
+      else
+        jr = (jbyteArray)(*env)->CallObjectMethod(env, act, m, jm, ju, jc, jcorpo, (jint)prazoMs);
+    }
   }
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); jr = NULL; }
   if (jr) {
@@ -594,6 +712,31 @@ char *android_http(const char *verbo, const char *url, const char *cabs,
   (*env)->DeleteLocalRef(env, act);
   return r;
 }
+char *android_http(const char *verbo, const char *url, const char *cabs,
+                   const char *corpo, int prazoMs, int *status, int *retryAfter, long *n,
+                   char *erro, size_t nErro) {
+  return httpJni("httpPedir", verbo, url, cabs, corpo, prazoMs, 0, status, retryAfter, n,
+                 erro, nErro);
+}
+// Ver android.h: mesma reserva, com o corpo lido no maximo ate teto + 1 bytes.
+char *android_http_teto(const char *verbo, const char *url, const char *cabs,
+                        const char *corpo, int prazoMs, long teto, int *status,
+                        int *retryAfter, long *n, char *erro, size_t nErro) {
+  if (teto <= 0) return android_http(verbo, url, cabs, corpo, prazoMs, status, retryAfter, n,
+                                     erro, nErro);
+  return httpJni("httpPedirTeto", verbo, url, cabs, corpo, prazoMs, teto, status, retryAfter, n,
+                 erro, nErro);
+}
+// RESERVA VERIFICADA (F94, android.h): NuvioActivity.httpPedirSeguro faz UM
+// salto por chamada — redirect desligado no Java e, num 3xx, o "corpo" e o
+// Location resolvido. O salto seguinte e decidido no C (viaAndroidSeguro,
+// rede.c) contra a lista oficial. Activity sem o metodo novo falha fechado.
+char *android_http_seguro(const char *verbo, const char *url, const char *cabs,
+                          const char *corpo, int prazoMs, int *status, int *retryAfter,
+                          long *n, char *erro, size_t nErro) {
+  return httpJni("httpPedirSeguro", verbo, url, cabs, corpo, prazoMs, 0, status, retryAfter, n,
+                 erro, nErro);
+}
 
 // PILHA DOS FIOS. O bionic da ~1 MB a um pthread criado sem atributo; o glibc
 // da LG e do Tizen da 8 MB, e o nucleo foi escrito contando com isso (vetores
@@ -602,16 +745,57 @@ char *android_http(const char *verbo, const char *url, const char *cabs,
 // biblioteca passam por aqui. Quem ja pede tamanho (descoberta.c, mapa.c) fica
 // como esta.
 #define AND_PILHA_FIO (8u << 20)
+// PRIORIDADE DOS FIOS. No Linux o nice vale por fio e quem nasce HERDA o de quem
+// criou. MEDIDO na TCL Smart TV Pro (23/12/2026): o fio de desenho e todos os
+// nossos fios de rede, disco e decodificacao rodavam com o mesmo -4, e na hora em
+// que varios trabalhavam o desenho ficava sem nucleo: quadros de 80 a 118 ms sem
+// uma funcao culpada. O desenho sobe ao nivel que o Android reserva para a tela
+// (THREAD_PRIORITY_URGENT_DISPLAY) e os demais nascem abaixo do normal; quem quer
+// outro nivel (decodificacao, gravador) pede depois de nascer.
+#define AND_NICE_DESENHO (-8)
+#define AND_NICE_FIO 4
+void android_prioridade(int nice) { setpriority(PRIO_PROCESS, (id_t)gettid(), nice); }
+void android_prioridade_desenho(void) {
+  android_prioridade(AND_NICE_DESENHO);
+  printf("[fios] desenho em nice %d, fundo em %d\n", getpriority(PRIO_PROCESS, (id_t)gettid()), AND_NICE_FIO);
+}
+typedef struct { void *(*f)(void *); int (*fSdl)(void *); void *arg; } AndFio;
+static void *andFioInicio(void *p) {
+  AndFio v = *(AndFio *)p;
+  free(p);
+  android_prioridade(AND_NICE_FIO);
+  return v.f(v.arg);
+}
+static int andFioInicioSdl(void *p) {
+  AndFio v = *(AndFio *)p;
+  free(p);
+  android_prioridade(AND_NICE_FIO);
+  return v.fSdl(v.arg);
+}
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg);
 int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg) {
   pthread_attr_t at;
+  AndFio *v = malloc(sizeof *v);
   int r;
-  if (a) return __real_pthread_create(t, a, f, arg);
-  pthread_attr_init(&at);
-  pthread_attr_setstacksize(&at, AND_PILHA_FIO);
-  r = __real_pthread_create(t, &at, f, arg);
-  pthread_attr_destroy(&at);
+  if (v) { *v = (AndFio){ .f = f, .arg = arg }; f = andFioInicio; arg = v; }
+  if (a) r = __real_pthread_create(t, a, f, arg);
+  else {
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, AND_PILHA_FIO);
+    r = __real_pthread_create(t, &at, f, arg);
+    pthread_attr_destroy(&at);
+  }
+  if (r) free(v);
   return r;
+}
+SDL_Thread *__real_SDL_CreateThread(SDL_ThreadFunction f, const char *nome, void *arg);
+SDL_Thread *__wrap_SDL_CreateThread(SDL_ThreadFunction f, const char *nome, void *arg) {
+  AndFio *v = malloc(sizeof *v);
+  SDL_Thread *t;
+  if (!v) return __real_SDL_CreateThread(f, nome, arg);
+  *v = (AndFio){ .fSdl = f, .arg = arg };
+  if (!(t = __real_SDL_CreateThread(andFioInicioSdl, nome, v))) free(v);
+  return t;
 }
 
 // VIGIA DO ARRANQUE (#266). TVs Android 11 (TCL 43P745, Shield, uma caixa)
@@ -627,6 +811,120 @@ void android_etapa(const char *nome) {
   if (nome) __atomic_store_n(&etapaAtual, nome, __ATOMIC_RELEASE);
 }
 void android_quadro(void) { __atomic_add_fetch(&quadrosFeitos, 1, __ATOMIC_RELAXED); }
+
+/* SDL thread only. Coalesce progress saves and asynchronous Home refreshes. */
+// Do que a fileira da TV e feita. Refazer le todo o progresso, copia os cartoes e
+// monta o JSON: picos de 20 a 39 ms na TCL (23/12/2026), a cada 2 s e tambem com
+// o filme tocando, quase sempre para achar o mesmo texto. O minuto cobre a estreia que chega.
+typedef struct {
+  int profile, minimo, concluido, proximo, idioma;
+  unsigned prog, bloco, itens, eps, epsGer, futuros, minuto;
+} TvHomeChave;
+static TvHomeChave tvHomeChave(int profile, Uint32 now) {
+  TvHomeChave k;
+  memset(&k, 0, sizeof k);
+  k.profile = profile; k.minimo = ajustes_cw_minimo(); k.concluido = ajustes_cw_concluido();
+  k.proximo = ajustes_cw_proximo(); k.idioma = ajustes_idioma();
+  k.prog = prog_revisao(); k.bloco = cat_revisao(); k.itens = cat_revisao_itens();
+  k.eps = cat_versao_episodios(); k.epsGer = cat_geracao_episodios(); k.futuros = cwo_revisao();
+  k.minuto = now / 60000u;
+  return k;
+}
+static void tvHomeAtualizar(int ready, int forcar) {
+  static Uint32 last;
+  static int supported = -1, previousProfile = -1;
+  static char *previous;
+  static TvHomeChave pronta;
+  static int temPronta;
+  static ProgRegistro records[PROG_MAX];
+  static CatItem cards[TVHOME_MAX];
+  static TvHomeItem items[TVHOME_MAX];
+  if (supported == 0) return;
+  Uint32 now = SDL_GetTicks();
+  int ativo = perfis_ativo();
+  const ContaPerfil *cp = perfis_item_ativo();
+  int temPin = (cp && cp->temPin) || admin_perfil_pin_definido(ativo);
+  int profile = ready && sessao_logada() && ajustes_tv_home() &&
+                  ajustes_cw_ligado() && !perfil_infantil_ativo() && !temPin
+                  ? ativo : 0;
+  if (!forcar && previousProfile == profile && now - last < 2000) return;
+  last = now;
+  // Lida antes dos dados: o que mudar durante a montagem refaz na proxima.
+  TvHomeChave chave = tvHomeChave(profile, now);
+  if (!forcar && temPronta && !memcmp(&chave, &pronta, sizeof chave)) return;
+  JNIEnv *env = SDL_AndroidGetJNIEnv();
+  jobject act = env ? SDL_AndroidGetActivity() : NULL;
+  if (!act) return;
+  jclass cls = (*env)->GetObjectClass(env, act);
+  if (supported < 0 && cls) {
+    jmethodID method = (*env)->GetMethodID(env, cls, "tvHomeSupported", "()Z");
+    supported = method && (*env)->CallBooleanMethod(env, act, method);
+  }
+  if (!supported || !cls || (*env)->ExceptionCheck(env)) goto done;
+  int count = profile ? prog_ler(records, PROG_MAX) : 0;
+  int cardCount = profile ? cat_copiar_fileira("continue_watching", cards, TVHOME_MAX, NULL) : 0;
+  if (cardCount < 0) cardCount = 0;
+  int kept = 0, proximo = ajustes_cw_proximo();
+  /* Resolve completed anchors and align filters with Home Continue Watching. */
+  for (int i = 0; i < cardCount; i++) {
+    CatItem c = cards[i];
+    if (cwo_e_futuro(c.imdb)) continue;
+    if (c.progresso >= ajustes_cw_concluido()) {
+      if (!proximo) continue;
+      int idx = cat_indice_titulo(c.imdb, cat_indice_por_imdb(c.imdb));
+      ProxSugestao next;
+      int nEps = 0;
+      const CatEp *eps = idx >= 0 ? cat_episodios(idx, &nEps) : NULL;
+      if (eps && prox_seguinte(&c, eps, nEps,
+          ajustes_cw_concluido(), (long long)time(NULL) * 1000, &next)) {
+        c.temporada = next.temporada; c.episodio = next.episodio; c.progresso = 0;
+        snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "%s", next.nome);
+      }
+    } else if (!proximo && c.progresso == 0 && !strcmp(c.tipo, "series")) {
+      continue;
+    }
+    cards[kept++] = c;
+  }
+  int n = tvhome_select(records, count, cards, kept, profile,
+                         ajustes_cw_minimo(), ajustes_cw_concluido(), items, TVHOME_MAX);
+  Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
+  jsw_ci(&w, "profile", profile);
+  jsw_chave(&w, "items"); jsw_arr_ini(&w);
+  for (int i = 0; i < n; i++) {
+    TvHomeItem *v = &items[i];
+    jsw_obj_ini(&w);
+    jsw_cs(&w, "id", v->id); jsw_cs(&w, "type", v->type);
+    jsw_cs(&w, "title", v->title); jsw_cs(&w, "episodeTitle", v->episodeTitle);
+    jsw_cs(&w, "poster", v->poster); jsw_cs(&w, "backdrop", v->backdrop);
+    jsw_ci(&w, "season", v->season); jsw_ci(&w, "episode", v->episode);
+    jsw_cb(&w, "next", v->next); jsw_ci(&w, "position", v->positionMs);
+    jsw_ci(&w, "duration", v->durationMs); jsw_ci(&w, "watched", v->watchedMs);
+    jsw_obj_fim(&w);
+  }
+  jsw_arr_fim(&w); jsw_obj_fim(&w);
+  const char *json = jsw_texto_final(&w);
+  if (json && (!previous || strcmp(previous, json))) {
+    jmethodID method = (*env)->GetMethodID(env, cls, "tvHomePublish", "(Ljava/lang/String;)V");
+    jstring text = (*env)->NewStringUTF(env, json);
+    if (method && text) {
+      (*env)->CallVoidMethod(env, act, method, text);
+      if (!(*env)->ExceptionCheck(env)) {
+        free(previous); previous = strdup(json); previousProfile = profile;
+      }
+    }
+    if (text) (*env)->DeleteLocalRef(env, text);
+  }
+  // Publicada (agora ou antes): so volta aqui quando algo mudar. Falhou, tenta de novo.
+  if (json && previous && !strcmp(previous, json)) { pronta = chave; temPronta = 1; }
+  jsw_livre(&w);
+done:
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+}
+
+void android_tv_home(int ready) { tvHomeAtualizar(ready, 0); }
+void android_tv_home_agora(int ready) { tvHomeAtualizar(ready, 1); }
 
 JNIEXPORT jstring JNICALL
 Java_space_nuvio_nativelegacy_NuvioActivity_nativeEtapa(JNIEnv *env, jobject act) {
@@ -645,8 +943,35 @@ Java_space_nuvio_nativelegacy_NuvioActivity_nativeQuadros(JNIEnv *env, jobject a
 JNIEXPORT jstring JNICALL
 Java_space_nuvio_nativelegacy_NuvioActivity_nativeRecUrl(JNIEnv *env, jobject act) {
   (void)act;
-  return (*env)->NewStringUTF(env, NV_REC_URL);
+  char rec[400];
+  nv_rec_url_copiar(rec, sizeof rec);
+  return (*env)->NewStringUTF(env, rec);
 }
 
-#endif
+// SHARED CONNECTION PAUSE (27/11/2026): MediaHttpBudget (Kotlin) reads and feeds rede.c's #385 table, so the
+// player, the hardware thumbnails and the C side readers leave a debrid node that refused a connection alone
+// together. The URL is only parsed for its host here; it is never logged.
+JNIEXPORT jlong JNICALL
+Java_space_nuvio_nativelegacy_MediaHttpBudget_calmaFaltaNativa(JNIEnv *env, jclass cls, jstring u) {
+  const char *s = u ? (*env)->GetStringUTFChars(env, u, NULL) : NULL;
+  unsigned long r = s ? rede_calma_falta(s) : 0;
+  (void)cls;
+  if (s) (*env)->ReleaseStringUTFChars(env, u, s);
+  return (jlong)r;
+}
+JNIEXPORT jlong JNICALL
+Java_space_nuvio_nativelegacy_MediaHttpBudget_calmaRecusouNativa(JNIEnv *env, jclass cls, jstring u, jint erro) {
+  const char *s = u ? (*env)->GetStringUTFChars(env, u, NULL) : NULL;
+  unsigned long r = s ? rede_calma_recusou(s, (int)erro) : 0;
+  (void)cls;
+  if (s) (*env)->ReleaseStringUTFChars(env, u, s);
+  return (jlong)r;
+}
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_MediaHttpBudget_calmaAtendeuNativa(JNIEnv *env, jclass cls, jstring u) {
+  const char *s = u ? (*env)->GetStringUTFChars(env, u, NULL) : NULL;
+  (void)cls;
+  if (s) { rede_calma_atendeu(s); (*env)->ReleaseStringUTFChars(env, u, s); }
+}
 
+#endif // NV_ANDROID

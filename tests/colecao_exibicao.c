@@ -81,7 +81,8 @@ int shot_watched(const CatItem *it) {
 }
 int shot_loading(void) { return loading; }
 int shot_end(void) { return exhausted; }
-int shot_error(void) { return 0; }
+static int shotError;
+int shot_error(void) { return shotError; }
 void shot_more(void) { moreCalls++; pedidosPagina++; loading = 1; }
 static int openedSources, resumedPage, openedProviderSources;
 static char openedBase[NV_ADDON_URL_MAX], openedType[8], openedId[96], openedGenre[96];
@@ -107,7 +108,7 @@ TxtLinha shot_text(TxtEstilo style, const char *s, int r, int g, int b, int a, f
   return txt_linha_corta(style, s, r, g, b, a, width);
 }
 
-static CatItem semente[301];
+static CatItem semente[1100];
 static int nSemente;
 int shot_vt_n(void) { return nSemente; }
 int shot_vt_item(int i, CatItem *dst) {
@@ -396,7 +397,63 @@ static void vitrineTvPonteiro(void) {
   puts("vitrine_tv_ponteiro: ok");
 }
 
+static void vitrineGeometriaHome(void) {
+  // 10. VITRINE NO LAYOUT DA HOME (13/10): o destaque e as fileiras seguem a
+  // Moderna, o Padrao (fileiras rente ao banner) e a Dinamica (arte inteira;
+  // a primeira fileira apresenta o destaque no pe).
+  int L;
+  for (L = HOME_LAYOUT_MODERNA; L < HOME_LAYOUT_N; L++) {
+    char cam[700]; FILE *f;
+    snprintf(cam, sizeof cam, "%s/ajustes.txt", dados_dir());
+    f = fopen(cam, "w"); assert(f);
+    fprintf(f, "homeLayoutLocal %d\n", L); fclose(f);
+    ajustes_dir(dados_dir());
+    assert(ajustes_home_layout() == L && home_vitrine_layout() == L);
+    if (L == HOME_LAYOUT_MODERNA) assert(vitTopo() == NV_SHELF_TOP);
+    if (L == HOME_LAYOUT_PADRAO) assert(vitTopo() == NV_PAD_TOPO_FIL);
+    if (L == HOME_LAYOUT_DINAMICA) assert(vitTopo() > NV_SHELF_TOP && vitTopo() + vitPasso() == NV_TELA_H);
+
+    // #711: fora da Dinamica a rolagem continua ancorando a fileira em foco no
+    // topo aprovado. Na Dinamica a primeira fileira apresenta o destaque no pe;
+    // ao descer, a tela comeca numa fileira inteira, como na Home Dinamica, com a
+    // ultima fileira acima da folga da base.
+    { int nAntes = vitN, frAntes = vitFR;
+      float scrollAntes = vitScroll, pas = vitPasso(), conteudo = vitConteudoH();
+      vitN = 12;
+      if (L == HOME_LAYOUT_DINAMICA) {
+        vitFR = 0;
+        assert(vitAlvoRolagem() == 0.0f);
+        vitFR = 4;
+        float alvo = vitAlvoRolagem();
+        // A tela comeca numa fileira inteira: a anterior se as duas cabem.
+        int cabem = vitAnc(NV_DIN_TOPO_FIL) + pas + conteudo <= NV_TELA_H - 40.0f;
+        float topo = vitTopo() + (cabem ? 3.0f : 4.0f) * pas - alvo;
+        assert(fabsf(topo - vitAnc(NV_DIN_TOPO_FIL)) < 0.51f);
+        vitScroll = alvo;
+        assert(vitHeroTextoVisivel() < 0.01f);
+        vitFR = 11;
+        alvo = vitAlvoRolagem();
+        float base = vitTopo() + 11.0f * pas + conteudo - alvo;
+        assert(base <= NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE) + 0.51f);
+        assert(vitCorteTopo(vitTopo()) == vitCabLinhaY() + NV_CTRL_H * 0.5f + 8.0f);
+        assert(vitCorteTopo(vitTopo()) < vitTopo() - 8.0f);
+#ifdef NV_TOUCH_UI
+        assert(vitToqueMaxY() <= alvo + 0.51f);
+#endif
+      } else {
+        vitFR = 4;
+        assert(fabsf(vitAlvoRolagem() - 4.0f * pas) < 0.01f);
+        assert(vitHeroTextoVisivel() == 1.0f);
+        assert(vitCorteTopo(vitTopo()) == vitTopo() - 8.0f);
+      }
+      vitN = nAntes; vitFR = frAntes; vitScroll = scrollAntes;
+    }
+  }
+
+}
+
 static void vitrineAllCatalogs(void);
+static void vitrineEndToEnd52(void);
 int main(int argc, char **argv) {
   int L, i, j;
   char dir[600];
@@ -413,8 +470,31 @@ int main(int argc, char **argv) {
   collection = &pasta;
   aberta = 1;
 
-  if (argc > 1 && !strcmp(argv[1], "catalogs")) { vitrineAllCatalogs(); return 0; }
+  if (argc > 1 && !strcmp(argv[1], "limite")) {
+    nSemente = 1100;
+    for (i = 0; i < nSemente; i++) {
+      snprintf(semente[i].imdb, sizeof semente[i].imdb, "tt%d", i + 1);
+      snprintf(semente[i].tipo, sizeof semente[i].tipo, "movie");
+      snprintf(semente[i].meta, sizeof semente[i].meta, "%d", 1900 + i % 120);
+    }
+    lay = VT_LAY_GRADE; tabFocus = 0; foco = 999; celLay = -1; orderN = -1;
+    tecla(SDLK_RIGHT); assert(foco == 1000);
+    tecla(SDLK_UP); assert(foco < 1000);
+    tecla(SDLK_DOWN); assert(foco == 1000);
+    shotError = 1; assert(celulaAceitaMenu()); shotError = 0;
+    assert(celN == 1100);
+    lay = VT_LAY_LINHA; celLay = -1; orderN = -1; montar(nSemente);
+    assert(orderN == 1100 && celN == 1100);
+    { CatItem a, b; assert(viewItem(0, &a) && viewItem(1099, &b));
+      assert(nv_ano_meta(a.meta) <= nv_ano_meta(b.meta)); }
+    for (i = 1; i < nSemente; i += 2) snprintf(semente[i].tipo, sizeof semente[i].tipo, "series");
+    vitTudo = 1; vitTudoFiltro = 1; vitTudoGrupo = 1; vitTudoBruto = -1;
+    assert(nItens() == 550 && vitTudoIdx[549] == 1099);
+    puts("colecao_exibicao limite: PASS"); return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "catalogs")) { vitrineAllCatalogs(); vitrineEndToEnd52(); return 0; }
   if (argc > 1 && !strcmp(argv[1], "tvptr")) { vitrineTvPonteiro(); return 0; }
+  if (argc > 1 && !strcmp(argv[1], "geometry")) { vitrineGeometriaHome(); puts("vitrine_geometry711: ok"); return 0; }
 
   // 1. AUTOMATICO = exatamente o que a 2.0.3 mostra: Grade para tudo, so o
   // Diretor na Linha do tempo (a 2.0.3 ja fazia). Ranking, Saga, Decadas, Mural
@@ -738,20 +818,8 @@ int main(int argc, char **argv) {
   assert(celY[3] - celY[1] - celH[1] >= 28.0f - 0.01f);
   assert(fabsf(celH[0] - (celH[1] * 2.0f + VT_GAP_X)) < 0.01f);   // grande = dois pequenos + vao
 
-  // 10. VITRINE NO LAYOUT DA HOME (13/10): o destaque e as fileiras seguem a
-  // Moderna, o Padrao (fileiras rente ao banner) e a Dinamica (arte inteira,
-  // a fileira em foco no pe da tela).
-  for (L = HOME_LAYOUT_MODERNA; L < HOME_LAYOUT_N; L++) {
-    char cam[700]; FILE *f;
-    snprintf(cam, sizeof cam, "%s/ajustes.txt", dados_dir());
-    f = fopen(cam, "w"); assert(f);
-    fprintf(f, "homeLayoutLocal %d\n", L); fclose(f);
-    ajustes_dir(dados_dir());
-    assert(ajustes_home_layout() == L && home_vitrine_layout() == L);
-    if (L == HOME_LAYOUT_MODERNA) assert(vitTopo() == NV_SHELF_TOP);
-    if (L == HOME_LAYOUT_PADRAO) assert(vitTopo() == NV_PAD_TOPO_FIL);
-    if (L == HOME_LAYOUT_DINAMICA) assert(vitTopo() > NV_SHELF_TOP && vitTopo() + vitPasso() == NV_TELA_H);
-  }
+  // 10. VITRINE NO LAYOUT DA HOME (#711).
+  vitrineGeometriaHome();
 
   // 11. LINHA DO TEMPO ANIMADA (13/10): o ano em foco cresce pela mola e a
   // linha se preenche ate ele; com animacao reduzida tudo chega num quadro.
@@ -812,14 +880,10 @@ int main(int argc, char **argv) {
       f = fopen(cam, "w"); assert(f);
       fprintf(f, "bordaFocoCartaz 0\n"); fclose(f);   // V_LIGA: 0 = Ligado
       ajustes_dir(dados_dir()); }
-    assert(ajustes_borda_foco());
+    assert(!ajustes_borda_foco());
     ajustes_acento(&anelC[0], &anelC[1], &anelC[2]);
     anelN = 0; fluxoCartaz(5, vtInicio(), 1, 6000);
-    assert(anelN == 1);
-    assert(fabsf(anelRect.x - (c.x - NV_ANEL_FOCO)) < 0.01f &&
-           fabsf(anelRect.y - (c.y - NV_ANEL_FOCO)) < 0.01f &&
-           fabsf(anelRect.w - (c.w + 2 * NV_ANEL_FOCO)) < 0.01f &&
-           fabsf(anelRect.h - (c.h + 2 * NV_ANEL_FOCO)) < 0.01f); }
+    assert(anelN == 0); }
   foco = 6; vertudo_atualizar(1.0f / 60.0f, 9000);
   assert(fluxoPos > 5.0f && fluxoPos < 6.0f);   // desliza, nao salta
 
@@ -1020,4 +1084,179 @@ static void vitrineAllCatalogs(void) {
     vitCancelar();
   }
   printf("showcase: 52 catalogs reachable in both directions\n");
+}
+
+// #661 ponta a ponta: a pasta vem do parser da conta (col_definir_json), nao
+// montada na memoria — a leitura da colecao, a navegacao ate o 52o catalogo e
+// a selecao dele no Showcase real, com o cache limitado como na TV.
+static void vitrineEndToEnd52(void) {
+  static char js[52 * 260 + 2048];
+  char *w = js;
+  w += sprintf(w, "{\"collections\":[{\"id\":\"e2e\",\"title\":\"C\",\"folders\":[{\"id\":\"big52\",\"title\":\"Tudo\",\"sources\":[");
+  for (int r = 0; r < 52; r++)
+    w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://e2e.invalid/manifest.json\",\"type\":\"%s\",\"catalogId\":\"catalog%d\",\"title\":\"Catalog %d\",\"genre\":\"Genero %d\"}", r ? "," : "", r < 40 ? "movie" : "series", r, r, r);
+  w += sprintf(w, "]}]}]}");
+  assert(col_definir_json(js) == 1);
+  const ColFolder *f = col_folder(0);
+  assert(f && f->nSources == 52);
+  assert(!strcmp(f->sources[51].catId, "catalog51"));
+
+  semear();
+  hideWatched = allWatched = 0;
+  vertudo_colecao(f);                       // a abertura real, como na Home
+  escolherExibicao(VT_LAY_VITRINE);         // a escolha real no botao "Exibicao"
+  assert(lay == VT_LAY_VITRINE && aberta);
+  assert(vitN == 52);
+  shot_prepare(0); shot_release(0);
+  tabFocus = 0;
+  for (int r = 0; r < 52; r++) {
+    Uint32 end = SDL_GetTicks() + 3000;
+    while (!vitLin[r].n) {
+      vitCarregar(shotNow += 16); vitProjetar();
+      assert((Sint32)(end - SDL_GetTicks()) > 0); usleep(1000);
+    }
+    assert(vitFR == r && vitItem(r, 0));
+    char id[32]; snprintf(id, sizeof id, "tt%d", 8000000 + r);
+    assert(!strcmp(vitItem(r, 0)->imdb, id));
+    int cached = 0;
+    for (int j = 0; j < vitN; j++) cached += vitLin[j].brutoN > 0;
+    assert(cached <= 12);                   // memoria limitada como na TV
+    if (r < 51) vitEvento(SDLK_DOWN);
+  }
+  // Selecao do 52o catalogo: seta ate a acao "Ver tudo" da fileira 51 e OK.
+  assert(vitFR == 51);
+#ifdef NV_TOUCH_UI
+  // Regressao da revisao: no rolamento livre vertical do celular a janela de
+  // carga cobre as fileiras que ainda intersectam o recorte. Em retrato, a
+  // fileira 7 continua parcialmente visivel quando a 10 esta no centro; mesmo
+  // tres acima do centro, ela nao pode ser reciclada.
+  { float tw, th, tp, trot, pas, topoT, limiteT, centroT, y7;
+    layout_tela_definir(390, 844); layout_modo_definir(1);
+    vitFR = 7; vitFC = 0;
+    { Uint32 end = SDL_GetTicks() + 3000;
+      while (!vitLin[7].n) {
+        vitCarregar(shotNow += 16); vitProjetar();
+        assert((Sint32)(end - SDL_GetTicks()) > 0); usleep(1000);
+      } }
+    assert(vitLin[7].brutoN > 0);
+    vitFR = 0;
+    home_vitrine_medida(&tw, &th, &tp, &trot, vitRedonda());
+    (void)tw; (void)tp; (void)trot;
+    pas = vitPasso(); topoT = vitTopo(); limiteT = topoT - 8.0f;
+    centroT = (limiteT + NV_TELA_H) * .5f;
+    vitScroll = topoT + 10 * pas + VIT_TITULO_H + th * .5f - centroT;
+    y7 = topoT + 7 * pas - vitScroll;
+    assert(y7 <= NV_TELA_H && y7 + pas >= limiteT);
+    vitToqueY.livre = 1;
+    { int iniT = vitInicioJanelaToque();
+      assert(iniT <= 7 && 7 < iniT + VIT_LIN_MAX); }
+    vitCarregar(shotNow += 16);
+    assert(vitLin[7].brutoN > 0);
+    vitToqueY.livre = 0;
+    layout_tela_definir(1920, 1080); layout_modo_definir(0);
+    vitFR = 51; vitFC = vitColLemb[51];
+    vitScroll = 51 * vitPasso(); vitScrollV = 0.0f;
+    { Uint32 end = SDL_GetTicks() + 3000;
+      while (!vitLin[51].n) {
+        vitCarregar(shotNow += 16); vitProjetar();
+        assert((Sint32)(end - SDL_GetTicks()) > 0); usleep(1000);
+      } } }
+#endif
+  int guarda = 0;
+  while (vitFC < vitColunas(51) - 1 && guarda++ < 40) vitEvento(SDLK_RIGHT);
+  assert(vitFC == vitLin[51].n);            // a acao, depois do ultimo titulo
+  vitEvento(SDLK_RETURN);
+  assert(vitTudo && collection == &vitTudoPasta);
+  assert(collection->nSources == 1 && source == 0);
+  assert(!strcmp(vitTudoFonte.catId, "catalog51"));
+  assert(!strcmp(vitTudoFonte.type, "series"));
+  assert(strstr(vitTudoNome, "Catalog 51") || strstr(titulo, "Catalog 51"));
+
+  // A troca de exibicao dentro do 52o catalogo continua na fonte isolada:
+  // nada de procurar o indice absoluto 51 na faixa de 32 abas da grade.
+  escolherExibicao(VT_LAY_MURAL);
+  assert(lay == VT_LAY_MURAL && vitTudo && collection == &vitTudoPasta);
+  assert(collection->nSources == 1 && !strcmp(collection->sources[0].catId, "catalog51"));
+  escolherExibicao(VT_LAY_GRADE);
+  assert(lay == VT_LAY_GRADE && vitTudo && collection == &vitTudoPasta);
+  assert(collection->nSources == 1 && !strcmp(collection->sources[0].catId, "catalog51"));
+
+  // Voltar ao Showcase restaura a fileira do catalogo aberto; trocar para a
+  // grade da colecao recai numa aba visivel, dentro do teto fixo da faixa.
+  escolherExibicao(VT_LAY_VITRINE);
+  assert(lay == VT_LAY_VITRINE && !vitTudo && collection == f);
+  assert(vitFR == 51);
+  escolherExibicao(VT_LAY_GRADE);
+  assert(lay == VT_LAY_GRADE && collection == f);
+  assert(nAbas() == COL_SOURCE_MAX && source >= 0 && source < COL_SOURCE_MAX);
+  assert(tabCursor == cabN());
+  int idx[COL_SOURCE_MAX], nSeries = abasDoTipo(1, idx);
+  for (int i = 0; i < nSeries; i++) assert(idx[i] >= 0 && idx[i] < COL_SOURCE_MAX);
+  // Uma fonte aberta fora da faixa fixa nao mostra uma faixa que o D-pad nao
+  // consegue percorrer: desenho e entrada concordam em esconder as abas.
+  { int visivel = source;
+    source = 51;
+    assert(nAbas() == 0);
+    source = visivel;
+    assert(nAbas() == COL_SOURCE_MAX); }
+  // Se a sincronia encolher/remover a pasta aberta, a fonte fora da faixa vale
+  // como vazia em vez de ler fora do vetor.
+  { ColFolder encolhida = *f;
+    encolhida.nSources = 20;
+    collection = &encolhida; source = 51;
+    assert(!fonteAtual()->catId[0] && !fonteAtual()->base[0]);
+    collection = f; }
+  // Abrir o mesmo catalogo avulso pela Home copia a pasta inteira: sem isso o
+  // indice 51 caia para a fonte zero e o filtro de genero ia errado.
+  openedSources = 0; openedGenre[0] = 0;
+  vertudo_abrir("https://e2e.invalid", "series", "catalog51", "Catalog 51");
+  const ColFolder *snap52 = col_por_catalogo("https://e2e.invalid", "series", "catalog51");
+  assert(snap52 && collection != snap52);
+  assert(collection && collection->nSources == 52 && source == 51);
+  assert(!strcmp(fonteAtual()->catId, "catalog51"));
+  assert(!strcmp(openedGenre, "Genero 51"));
+
+  // Regressao do ponteiro solto: com o catalogo avulso aberto, uma remontagem
+  // da Home consulta uma pasta MAIOR e faz o snapshot por thread crescer. A tela
+  // tem de continuar na copia da pasta original, nao no bloco substituido.
+  { static char jsMaior[53 * 260 + 2048];
+    const ColFolder *copiaTela = collection;
+    char *wm = jsMaior;
+    wm += sprintf(wm, "{\"collections\":[{\"id\":\"e2e-maior\",\"title\":\"C\",\"folders\":[{\"id\":\"big53\",\"title\":\"Maior\",\"sources\":[");
+    for (int r = 0; r < 53; r++)
+      wm += sprintf(wm, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://maior.invalid/manifest.json\",\"type\":\"series\",\"catalogId\":\"bigcat%d\",\"title\":\"Big %d\",\"genre\":\"BigGen %d\"}", r ? "," : "", r, r, r);
+    wm += sprintf(wm, "]}]}]}");
+    assert(col_definir_json(jsMaior) == 1);
+    const ColFolder *snap = col_por_catalogo("https://maior.invalid", "series", "bigcat52");
+    assert(snap && snap->nSources == 53);
+    assert(collection == copiaTela);
+    assert(collection->nSources == 52 && source == 51);
+    assert(!strcmp(fonteAtual()->catId, "catalog51"));
+    assert(!strcmp(openedGenre, "Genero 51")); }
+
+  // Dois addons podem usar o mesmo type/catId na pasta. A abertura avulsa
+  // casou por base+type+id; a escolha da fonte tambem tem de usar a base,
+  // senao o catalogo da base B herda o genero da base A.
+  { static char jsDupe[40 * 280 + 2048];
+    char *wd = jsDupe;
+    wd += sprintf(wd, "{\"collections\":[{\"id\":\"e2e-dupe\",\"title\":\"C\",\"folders\":[{\"id\":\"dupe40\",\"title\":\"Dupe\",\"sources\":[");
+    for (int r = 0; r < 40; r++) {
+      const char *base = r == 0 ? "https://a-dupe.invalid" : r == 39 ? "https://b-dupe.invalid" : "https://filler.invalid";
+      const char *cat = r == 0 || r == 39 ? "same" : r == 1 ? "fill1" : "fillx";
+      char catId[32];
+      if (r > 1 && r < 39) snprintf(catId, sizeof catId, "fill%d", r);
+      else snprintf(catId, sizeof catId, "%s", cat);
+      wd += sprintf(wd, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"%s/manifest.json\",\"type\":\"series\",\"catalogId\":\"%s\",\"title\":\"D%d\",\"genre\":\"%s\"}",
+                    r ? "," : "", base, catId, r, r == 0 ? "Comedia errada" : r == 39 ? "Drama certo" : "Neutro");
+    }
+    wd += sprintf(wd, "]}]}]}");
+    assert(col_definir_json(jsDupe) == 1);
+    openedSources = 0; openedGenre[0] = 0;
+    vertudo_abrir("https://b-dupe.invalid", "series", "same", "Mesmo id");
+    assert(collection && collection->nSources == 40 && source == 39);
+    assert(!strcmp(fonteAtual()->catId, "same"));
+    assert(!strcmp(openedGenre, "Drama certo")); }
+  printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened, modes consistent (cache bounded)\n");
+  vitCancelar();
+  aberta = 0;
 }

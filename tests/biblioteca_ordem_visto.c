@@ -12,6 +12,24 @@ static int ids(char *dst) {
   return k;
 }
 
+static void verTudoAZ(void) {
+  const char *titulos[] = { "banana", "Água", "abacate" };
+  CatItem v[3] = {0};
+  for (int i = 0; i < 3; i++) {
+    snprintf(v[i].imdb, sizeof v[i].imdb, "tt88000%d", i);
+    snprintf(v[i].titulo, sizeof v[i].titulo, "%s", titulos[i]);
+    snprintf(v[i].tipo, sizeof v[i].tipo, "movie");
+    v[i].naLista = 1;
+    v[i].listaFontes = 1u << AJ_SALVOS_LOCAL;
+  }
+  cat_definir(v, 3);
+  biblioteca_abrir_da_home(AJ_SALVOS_LOCAL, FIL_ORD_AZ, 0);
+  char s[16];
+  assert(ids(s) == 3);
+  fprintf(stderr, "biblioteca_ordem_visto: indices A-Z de Ver tudo = %s (esperado 210)\n", s);
+  assert(!strcmp(s, "210"));
+}
+
 int main(void) {
   CatItem v[6];
   char s[16];
@@ -39,6 +57,7 @@ int main(void) {
   cat_historico_definir_id("tt770004", "movie", 0);
   ordenar(ORD_VISTO);       ids(s); assert(!strcmp(s, "012345"));
   assert(BIB_N_ORD == 5);
+  verTudoAZ();
   printf("biblioteca_ordem_visto: ok\n");
   return 0;
 }

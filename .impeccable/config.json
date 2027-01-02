@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "servidor/recomendacoes/admin-web/styles.css"
+        ],
+        "createdAt": "2026-12-21T06:07:46.719Z",
+        "reason": "Agent: .notice uses the left accent as an intentional severity marker for database-unavailable and load-error banners; the component already has a full border and semantic danger variant."
+      }
+    ]
+  }
+}

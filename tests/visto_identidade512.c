@@ -83,6 +83,14 @@ int simkl_episodios_marcar_destino(const SimklDestino *d,const char *id,const Vi
   assert(!strcmp(d->aut,"fixture-simkl-profile-1"));
   memcpy(paresSimkl,p,(size_t)n*sizeof *p);return 1;
 }
+// Nada aqui veio do Simkl: sem origem, o numero da pagina vai como antes.
+int contapend_origem(const char *id,int t,int e,VistoOrigem *o) {
+  (void)id; (void)t; (void)e; memset(o,0,sizeof *o); return 0;
+}
+int simkl_episodios_desmarcar_destino(const SimklDestino *d,const char *id,const VistoPar *p,const VistoOrigem *o,int n) {
+  for (int i=0;i<n;i++) assert(!o[i].entrada);
+  return simkl_episodios_marcar_destino(d,id,p,n,0);
+}
 int simkl_episodios_marcar(const char *id,const VistoPar *p,int n,int v) {
   (void)id;(void)p;(void)n;(void)v;assert(!"captured Simkl destination required");return 0;
 }

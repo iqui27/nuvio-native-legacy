@@ -486,7 +486,7 @@ static void iniciarPlayer(int f) {
     video_janela((int)quadroPlayer.x, (int)quadroPlayer.y, (int)quadroPlayer.w, (int)quadroPlayer.h);
   if (!L.pfVivo) {
     x->falha = LTD_TEM_PLAYER ? LTD_ERRO_PLAYER : LTD_SEM_TESTE;
-    snprintf(x->erro, sizeof x->erro, "%s", LTD_TEM_PLAYER ? "load recusado" : "");
+    snprintf(x->erro, sizeof x->erro, "%s", LTD_TEM_PLAYER ? i18n("Falha na reprodução") : "");
   }
 }
 
@@ -759,8 +759,8 @@ static void ponteiroBotao(int i, int b) {
 int livetvdiag_teste_foco(void) { return L.botao; }
 
 // --- desenho -------------------------------------------------------------------
-static float areaX(void) { float x; ajustes_area_conteudo(NV_MARGEM_X, NV_MARGEM_X, &x, NULL); return x; }
-static float areaW(void) { float w; ajustes_area_conteudo(NV_MARGEM_X, NV_MARGEM_X, NULL, &w); return w; }
+static float areaX(void) { float x; ajustes_area_conteudo(NV_CONTENT_PAD, NV_LEGACY_CONTENT_RIGHT, &x, NULL); return x; }
+static float areaW(void) { float w; ajustes_area_conteudo(NV_CONTENT_PAD, NV_LEGACY_CONTENT_RIGHT, NULL, &w); return w; }
 static char sepDec(void) { return idioma_ponto_decimal(ajustes_idioma()) ? '.' : ','; }
 
 // GLASS UI (mockup de Ajustes, quadros "livetv-diag"): cada painel e uma

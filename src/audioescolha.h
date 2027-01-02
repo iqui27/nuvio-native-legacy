@@ -7,6 +7,8 @@
 //      por contentId): fechar o app ou abrir outro titulo no meio nao a perde.
 //      Com o MESMO bingeGroup da fonte em que ela foi escolhida (a mesma
 //      release, o mesmo arranjo de faixas) vale a faixa exata pelo numero;
+//      se o numero mudou de rotulo, um unico destino com o rotulo completo,
+//      idioma, codec e canais guardados identifica a faixa reordenada;
 //      em outra fonte, a parecenca de idioma/rotulo/codec/canais;
 //   2. o idioma de audio preferido (ling_audio);
 //   3. o segundo idioma de audio (ling_audio2);
@@ -17,6 +19,8 @@
 // tudo) nao ha essa regra: o alvo marca dts = 0 e vale a primeira do idioma. Uma faixa que o alvo nao consegue tocar
 // (`pode` = 0: DTS/TrueHD no .wgt, ou no .tpk com a conversao desligada) nao
 // entra. Quem toca a escolhida (converter ou nao) e o alvo.
+// Em empate automático de idioma, região e classe de conversão, comentário
+// explícito vem depois das demais. Entre principais vale a ordem do arquivo.
 #ifndef NV_AUDIOESCOLHA_H
 #define NV_AUDIOESCOLHA_H
 
@@ -31,7 +35,7 @@ typedef struct {
 } AudioCand;
 
 // De onde veio a escolha (para o log).
-enum { AUDIOESC_NADA = 0, AUDIOESC_LEMBRADA, AUDIOESC_PREF1, AUDIOESC_PREF2, AUDIOESC_ORIGINAL };
+enum { AUDIOESC_NADA = 0, AUDIOESC_LEMBRADA, AUDIOESC_PREF1, AUDIOESC_PREF2, AUDIOESC_ORIGINAL, AUDIOESC_ESTEREO };
 const char *audioesc_origem_nome(int origem);
 
 // 1 quando o codec/rotulo e DTS (qualquer variante) ou TrueHD/MLP.
@@ -41,7 +45,7 @@ int audioesc_dts_truehd(const char *codec, const char *rotulo);
 // ("" = a fonte nao declarou: nunca ha faixa exata) e `numero` o
 // audio memory identity at that source (video_audio_numero_memoria).
 typedef struct {
-  char idioma[16], codec[24], rotulo[48];
+  char idioma[16], codec[24], rotulo[112]; // mesmo espaço de VideoFaixa.rotulo
   int canais;
   int numero;
   char binge[128];
@@ -87,4 +91,22 @@ int audioesc_escolher_com(const AudioCand *c, int n, const AudioLembrada *lembra
                           const char *pref1, const char *pref2, const char *original, int *origem);
 int audioesc_escolher_binge(const AudioCand *c, int n, const AudioLembrada *lembrada, const char *binge,
                             const char *pref1, const char *pref2, const char *original, int *origem);
+
+// MODO NOITE onde o app nao toca no PCM (LG/Samsung, modonoite.h): depois da
+// ordem, troca a escolhida pela faixa ESTEREO (1 ou 2 canais) do MESMO idioma,
+// se houver uma que o alvo toca sem converter e que nao e comentario nem
+// audiodescricao. Nunca contra a faixa escolhida a mao (AUDIOESC_LEMBRADA) e
+// nunca quando a ordem nao decidiu (`escolhida` < 0): sem idioma certo, trocar
+// seria chute. Devolve `escolhida` quando nada muda. Puro.
+int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem);
+// Liga/desliga a regra acima dentro de audioesc_escolher (modonoite_armar).
+void audioesc_preferir_estereo(int ligado);
+
+// Gate por codec de bitstream (TrueHD=0 / DTS-HD=1 / EAC3=2).
+// Padrao vem de ajustes_bitstream_codec(codec); audioesc_bitstream_definir
+// permite override na sessao (-1 volta ao ajuste persistido).
+int audioesc_bitstream_permitido(const char *codec, const char *rotulo);
+void audioesc_bitstream_definir(int bsCodec, int permitido);
+int audioesc_negociar_superficie(int passthrough, const char *codec, const char *rotulo,
+                                 int canais, int atmos, int matCapaz);
 #endif

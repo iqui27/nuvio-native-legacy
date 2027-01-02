@@ -59,6 +59,15 @@ uint64_t legenda2_sessao(void);
 // never logged. Returns the new selection generation.
 unsigned legenda2_escolher(const char *identidade, const char *url,
                            const char *idioma, const char *origem);
+// A traducao so pode publicar se a selecao nao mudou desde a autorizacao.
+// Assume a propriedade de cues (malloc) mesmo se a pessoa ja trocou de faixa.
+unsigned legenda2_selecao(void);
+unsigned legenda2_publicar_traducao(unsigned dona, const char *identidade, LegendaCue *cues, int n);
+int legenda2_traduzida(void);  // 1 apenas com documento traduzido ativo
+// Numero de falas ja publicadas. Um lote novo pode falhar sem retirar
+// da tela o anterior. erro (opcional) informa falha da ultima publicacao.
+int legenda2_falas_traduzidas(int *erro);
+void legenda2_remover_traducao(void); // nunca remove uma escolha manual
 // Turn the second subtitle off (also cancels a download in flight).
 void legenda2_desligar(void);
 
@@ -88,16 +97,24 @@ void legenda2_vincular_atraso(int ms, Leg2SalvarAtraso salvar);
 // Publish a successful Settings load/save, without writing or calling back.
 void legenda2_atualizar_offset_manual(int ms);
 
-// Cues of the second document at `posSeg`, with the total offset applied
-// once. 0 when nothing is active.
+// Manual: posicao do video. Aplica mapa e atraso proprios uma unica vez.
+// Traducao: o player passa o instante efetivo da principal ja corrigido.
 int legenda2_cues(double posSeg, LegendaCue *dst, int max);
 // AutoSync (2.1): video time -> subtitle time for an accepted scale/pieces
 // result (legsync.c). Called by legenda2_cues OUTSIDE this module's lock, so
 // it may take its own. NULL = identity.
 void legenda2_definir_tempo(double (*tempo)(double posSeg));
+// Relógio da consulta em legenda2_cues. Mapa NULL significa identidade.
+typedef struct {
+  double (*mapa)(double);
+  int offsetMs;
+} Leg2Relogio;
+Leg2Relogio legenda2_relogio(void);
 // Retained reference to the published document (NULL = none). Caller must
 // legenda_documento_liberar. For AutoSync (F05).
 LegendaDocumento *legenda2_documento(void);
+// Somente uma escolha manual precisa de AutoSync independente no slot 1.
+LegendaDocumento *legenda2_documento_manual(void);
 
 // Stops and joins the worker (teardown/tests). Safe to call twice.
 void legenda2_encerrar(void);

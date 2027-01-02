@@ -22,12 +22,18 @@
 #include "perfis.h"
 
 typedef struct {
-  char  titulo[160];
-  char  poster[NV_ARTE_URL_MAX];     // vazio: cartao so de texto
-  char  epNome[96];      // so serie, e so quando se sabe o nome deste episodio
-  int   serie, t, e;
-  float progresso;       // 0..1
-  int   restanteMin;
+  char   titulo[160];
+  char   poster[NV_ARTE_URL_MAX];     // vazio: cartao so de texto
+  char   epNome[96];      // so serie, e so quando se sabe o nome deste episodio
+  char   travaAviso[120]; // lembrete discreto de trava esperando (!temPin)
+  int    serie, t, e;
+  float  progresso;       // 0..1
+  int    restanteMin;
+  char   contentId[48];   // ID estavel do titulo (guarda generation + perfil + contentId)
+  char   backdrop[512];   // arte paisagem 16:9 do titulo
+  char   logo[512];       // logotipo do titulo (vazio quando ausente)
+  double durSeg;          // duracao em segundos (> 0 governa o trilho)
+  double posSeg;          // posicao em segundos
 } PerfilCont;
 
 // 1 e preenche `saida` quando ha cartao para este perfil.

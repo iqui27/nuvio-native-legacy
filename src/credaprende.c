@@ -17,7 +17,7 @@ static void ler(void) {
   lido = 1;
   t = dados_ler(ARQ);
   if (!t) return;
-  for (p = strtok(t, "\n"); p && N < MAXN; p = strtok(NULL, "\n")) {
+  char *ctx=NULL; for (p = strtok_r(t, "\n", &ctx); p && N < MAXN; p = strtok_r(NULL, "\n", &ctx)) {
     char id[24]; double r;
     if (sscanf(p, "%23s %lf", id, &r) == 2 && r >= 15.0 && r <= 900.0) {
       snprintf(L[N].imdb, sizeof L[N].imdb, "%s", id); L[N].resto = r; N++;

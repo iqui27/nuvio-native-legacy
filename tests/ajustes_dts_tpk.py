@@ -7,6 +7,7 @@ replaced ("DTS convertido em" = dtsSaidaLocal, and the delivery test =
 dtsTpkModoLocal), plus the table entries that make the row on the .tpk.
 """
 from pathlib import Path
+import os
 import re
 import subprocess
 import tempfile
@@ -63,19 +64,23 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory() as d:
     (Path(d) / 't.c').write_text(c)
-    subprocess.run(['cc', '-Wall', '-Werror', '-o', f'{d}/t', f'{d}/t.c'], check=True)
+    flags = ['-fsanitize=address,undefined', '-fno-omit-frame-pointer'] if os.getenv('SANITIZE') == '1' else []
+    subprocess.run(['cc', *flags, '-Wall', '-Werror', '-o', f'{d}/t', f'{d}/t.c'], check=True)
     r = subprocess.run([f'{d}/t'], capture_output=True, text=True)
     print(r.stdout, end='')
     falhas += r.returncode
 
 # 2. The row on the .tpk: three values, its own saved key, both old keys read.
-tpk = re.search(r'#ifdef NV_TPK\nstatic const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 3\n#else\n'
-                r'static const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 2', src)
+tpk = re.search(r'#ifdef NV_TPK\nstatic const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 3\n#else\n(?://[^\n]*\n)?'
+                r'static const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 4', src)
 confere(tpk is not None and tpk.group(1).strip() == '"Desligado", "5.1 (Dolby Digital)", "Estéreo (AAC)"',
         '.tpk values: Desligado / 5.1 (Dolby Digital) / Estereo (AAC)')
-confere(tpk is not None and tpk.group(2).strip() == '"Estéreo (AAC)", "5.1 (Dolby Digital)"', 'LG values unchanged')
-confere(re.search(r'#ifdef NV_TPK\n  "dtsTpkLocal",[^\n]*\n#else\n  "dtsSaidaLocal",\n#endif', src) is not None,
-        '.tpk saves the row as dtsTpkLocal, LG keeps dtsSaidaLocal')
+confere(tpk is not None and tpk.group(2).strip() == '"Original", "Estéreo (AAC)", "5.1 (Dolby Digital)", "Desligado"',
+        'LG values: Original / Estereo (AAC) / 5.1 (Dolby Digital) / Desligado')
+confere(re.search(r'#ifdef NV_TPK\n  "dtsTpkLocal",[^\n]*\n#else\n  "dtsLgLocal",[^\n]*\n#endif', src) is not None,
+        '.tpk saves the row as dtsTpkLocal, LG as dtsLgLocal')
+confere('if (!viuDtsTpk && dtsSaidaAntiga >= 0) valor[AJ_DTS_AC3] = dtsSaidaAntiga == 1 ? 2 : 1;' in src,
+        'LG migrates dtsSaidaLocal (0 = Estereo, 1 = 5.1) to the new order')
 confere('if (!strcmp(chave, "dtsSaidaLocal")) { dtsSaidaAntiga = v; continue; }' in src and
         'if (!strcmp(chave, "dtsTpkModoLocal")) { dtsModoAntigo = v; continue; }' in src and
         'valor[AJ_DTS_AC3] = dtsTpkMigrar(dtsModoAntigo, dtsSaidaAntiga);' in src,

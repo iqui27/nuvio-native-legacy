@@ -39,6 +39,24 @@ int rede_url_final_cab(const char *url, int segundos, const char *const *cab,
   if (dst && tam) dst[0] = 0;
   return 0;
 }
+// A retransmissao do TS continuo (#302) le a fonte em fluxo; aqui a fonte
+// falsa entrega pedacos alinhados ate o chamador cortar.
+int rede_baixar_fluxo(const char *url, int segundos, const char *const *cab,
+                      int (*cb)(const char *dados, size_t n, void *u), void *u,
+                      long long maxBytes, int *status, long long *bytes) {
+  unsigned char b[188 * 20];
+  long long total = 0;
+  (void)url; (void)segundos; (void)cab; (void)maxBytes;
+  memset(b, 0x11, sizeof b);
+  for (size_t i = 0; i < sizeof b / 188; i++) b[i * 188] = 0x47;
+  if (status) *status = 200;
+  while (cb((const char *)b, sizeof b, u)) {
+    total += (long long)sizeof b;
+    if (total > (long long)(188 * 200)) break;   // teto do fixture, so se ninguem cortar
+  }
+  if (bytes) *bytes = total;
+  return 1;
+}
 char *rede_baixar_bin_medido_controle(const char *url, int segundos,
     const char *const *cab, const RedeControle *ctl, long *n, RedeMedida *md) {
   unsigned char *b;
@@ -74,7 +92,7 @@ static void iniciarCliente(int par[2], pthread_t *fio) {
   assert(c && socketpair(AF_UNIX, SOCK_STREAM, 0, par) == 0);
   setsockopt(par[0], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
   c->s = par[1];
-  snprintf(req, sizeof req, "GET /live.ts?s=%u HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\n\r\n",
+  snprintf(req, sizeof req, "GET /live.ts?s=%u&k=1 HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\n\r\n",
            sessaoPedido ? sessaoPedido : atomic_load(&sessaoAtual));
   assert(send(par[0], req, strlen(req), 0) == (ssize_t)strlen(req));
   assert(pthread_create(fio, NULL, pxAtender, c) == 0);
@@ -88,6 +106,7 @@ int main(void) {
   ssize_t n;
   signal(SIGPIPE, SIG_IGN);
   atomic_store(&sessaoAtual, 1);
+  chaveAtual = 1;
   snprintf(fonteAtual, sizeof fonteAtual, "http://fixture.invalid/canal.m3u8");
   iniciarCliente(principal, &f1);
   do {
@@ -197,13 +216,23 @@ int main(void) {
   pthread_join(f1, NULL); pthread_join(f2, NULL);
   proxyts_parar();
 
-  // TS continuo segue direto a fonte; URL da sessao antiga continua404.
+  // TS continuo e retransmitido pelo proxy (#302): 200 video/mp2t com bytes
+  // da fonte falsa, nao o 302 antigo; URL da sessao antiga continua 404.
   fonteTs = 1;
   snprintf(fonteAtual, sizeof fonteAtual, "http://fixture.invalid/continuo.ts");
   iniciarCliente(principal, &f1);
-  n = recv(principal[0], cab, sizeof cab - 1, 0); assert(n > 0); cab[n] = 0;
-  assert(strstr((char *)cab, "302 Found") && strstr((char *)cab, "Location: http://fixture.invalid/continuo.ts"));
+  total = nCab = 0;
+  do {
+    const char *fimCab;
+    n = recv(principal[0], recebido + total, sizeof recebido - total - 1, 0);
+    assert(n > 0); total += (size_t)n; recebido[total] = 0;
+    fimCab = strstr((char *)recebido, "\r\n\r\n");
+    if (fimCab) nCab = (size_t)(fimCab - (char *)recebido) + 4;
+  } while (!nCab || total - nCab < TAM_SEG);
+  assert(strstr((char *)recebido, "200 OK") && strstr((char *)recebido, "video/mp2t"));
+  assert(!strstr((char *)recebido, "302"));
   close(principal[0]); pthread_join(f1, NULL);
+  proxyts_parar();
   sessaoPedido = atomic_load(&sessaoAtual);
   proxyts_parar();
   iniciarCliente(principal, &f1);

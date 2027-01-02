@@ -8,6 +8,8 @@ typedef struct DtsPipeline DtsPipeline;
 DtsPipeline *dts_pipeline_create(const char *, const char *, int,
                                 void (*)(void *, const char *), void *);
 int dts_pipeline_available(int);
+/* Some firmware crashes when resuming an already paused BUFFERSTREAM. */
+int dts_pipeline_resume_requires_reload(void);
 /* A resposta acima fica guardada pelo processo. Esquecer serve a quem troca o
  * NUVIO_DTS_ADAPTER_DIR no meio (testes); o app nao precisa. */
 void dts_pipeline_available_esquecer(void);

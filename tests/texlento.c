@@ -84,6 +84,8 @@ int main(void) {
     cachearte_marcar_grupo(NV_CACHE_ARTE_GRUPO_PERFIL, u, NV_CACHE_ARTE_MEDIUM, 1, 0);
   }
   mtx = SDL_CreateMutex(); nMax = 4;
+  rodando = 1;
+  orcamento = 96L * 1024 * 1024;
 
   /* Instalacao que ja passou pela limpeza unica da 1.4.3: sem a marca o fio
    * de fundo apagaria este cache de teste (ver limparCacheEnvenenado). */

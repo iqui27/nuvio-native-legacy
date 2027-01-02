@@ -17,6 +17,7 @@ int contalib_tem_conta(void) { return 0; }
 int trakt_ativo(void) { return 0; }
 int simkl_ativo(void) { return 0; }
 unsigned addons_versao(void) { return 0; }
+void gfx_mini_liberar(GfxMini *m) { memset(m, 0, sizeof *m); }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_txt(void) { return 1.0f; }
 float gfx_escala_tela_txt(void) { return 1.0f; }
@@ -312,13 +313,16 @@ int main(void) {
     { CatItem t = itens[17]; itens[17] = itens[18]; itens[18] = t; }
     cat_definir_tudo(itens, 48, ontem, 6);
     sincronizarFileiras();
-    // The See More tile has no catalogue item identity.
-    foco.coluna = fileiras[alvo].n;
-    posCapturar();
-    assert(!posAchar(posViva, nPosViva, "pos_3")->itemId[0]);
-    filsAplicadas = -1;
-    sincronizarFileiras();
-    assert(foco.coluna == fileiras[alvo].n);
+    // The See More tile has no catalogue item identity. Ranked rows suppress
+    // that synthetic tile, so this part only applies when the row exposes it.
+    if (fileiras[alvo].verTudo) {
+      foco.coluna = fileiras[alvo].n;
+      posCapturar();
+      assert(!posAchar(posViva, nPosViva, "pos_3")->itemId[0]);
+      filsAplicadas = -1;
+      sincronizarFileiras();
+      assert(foco.coluna == fileiras[alvo].n);
+    }
   }
 
   free(itens);

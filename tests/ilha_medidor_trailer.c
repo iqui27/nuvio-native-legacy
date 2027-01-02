@@ -24,6 +24,7 @@ const char *i18n(const char *s) { return s; }
 int ajustes_relogio_ligado(void) { return 1; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int gfx_efeitos_minimos(void) { return 0; }
 int gfx_efeitos_leves(void) { return 0; }
 // Texto e textura: a ilha so precisa das MEDIDAS (a pilula cresce e encolhe
@@ -63,6 +64,7 @@ int desempenho_forma(void) { return forma; }
 float desempenho_linha_w(int f) { (void)f; return f == DS_DESLIGADO ? 0.0f : 90.0f; }
 void  desempenho_corpo_tam(int f, float *w, float *h) { (void)f; *w = 0.0f; *h = 0.0f; }
 void  desempenho_linha(int f, float x, float yc, float a) { (void)f; (void)x; (void)yc; (void)a; }
+void  desempenho_linha_tv(int f, float e, float x, float yc, float a) { (void)f; (void)e; (void)x; (void)yc; (void)a; }
 void  desempenho_corpo(int f, GfxRect r, float a) { (void)f; (void)r; (void)a; }
 // Nada e desenhado aqui: o teste olha o ESTADO (dsVez), nao pixels.
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
@@ -97,6 +99,8 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float px, float py,
   (void)r; (void)t; (void)m; (void)f; (void)px; (void)py; (void)ra;
   (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_cor(GfxRect r, float ra, float cr, float cg, float cb, float ca) {
   (void)r; (void)ra; (void)cr; (void)cg; (void)cb; (void)ca;
 }

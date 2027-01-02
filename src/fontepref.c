@@ -19,10 +19,22 @@ static int carregado;
 static int perfil;
 static pthread_mutex_t travaTocando = PTHREAD_MUTEX_INITIALIZER;
 static FontePref tocandoPref;
+// Só na RAM. Para Próximo, conservar a evidência da faixa 4K que de fato
+// tocou. A preferência persistida não prova que o aparelho já a reproduziu.
+typedef struct {
+  uint64_t addon, badges, filtro[FONTEFILTRO_N];
+  int dv, atmos, av1, ac3;
+  const char *edicao;
+  char chave[FONTEFALHA_CHAVE];
+  char audio[sizeof ((Stream *)0)->audioIdiomas], legenda[sizeof ((Stream *)0)->legendaIdiomas];
+  char container[sizeof ((Stream *)0)->container];
+} FaixaTocando;
+static FaixaTocando tocando4k;
 
 static void esquecerTocando(void) {
   pthread_mutex_lock(&travaTocando);
   memset(&tocandoPref, 0, sizeof tocandoPref);
+  memset(&tocando4k, 0, sizeof tocando4k);
   pthread_mutex_unlock(&travaTocando);
 }
 
@@ -1184,7 +1196,7 @@ static int melhorAuto(const AutoPref *a, int total, const Stream *(*item)(int, v
   return melhor;
 }
 
-static int semPerdaGlobal(int i, int forte, void *ctx) { (void)ctx; return stream_grupo_sem_perda(i, forte); }
+static int semPerdaGlobal(int i, int forte, void *ctx) { return stream_grupo_sem_perda(i, forte, ctx); }
 
 // Lado de leitura: ver melhorAuto.
 static int escolherAuto(const char *id) {
@@ -1195,7 +1207,8 @@ static int escolherAuto(const char *id) {
   fontepref_id_base(id, base, sizeof base);
   k = autoAchar(base);
   if (!autoUsavel(k)) return -1;
-  melhor = melhorAuto(&tabAuto[k], stream_n(), itemGlobal, NULL, semPerdaGlobal, NULL, &como);
+  StreamGrupoReferencia ref = {0};
+  melhor = melhorAuto(&tabAuto[k], stream_n(), itemGlobal, NULL, semPerdaGlobal, &ref, &como);
   // Logged when the answer changes, not on every repeat of the same pick.
   { static char ultBase[24]; static int ultMelhor = -2;
     if (melhor >= 0 && (melhor != ultMelhor || strcmp(ultBase, base))) {
@@ -1242,13 +1255,99 @@ int fontepref_escolher_lista(const char *id, const Stream *fontes, int total,
 // --- NEXT: A FONTE QUE ESTA TOCANDO (dono, 16/10, como o Nuvio) -----------
 // So na RAM: o bingeGroup e o add-on da fonte que tocou de verdade agora.
 // Lido tambem pelo worker do proximo episodio, dai a trava.
+static int tocandoMp4;
 void fontepref_tocando(const char *id, const Stream *s) {
   char base[24];
   if (!id || !s) return;
   fontepref_id_base(id, base, sizeof base);
+  int temFaixa = s->altura == 2160 && s->arquivoReal && s->audioIdiomas[0] && s->container[0] &&
+                 s->addonIdentidade && s->addonChave[0] && !s->dolbyVision;
+  FonteFiltroDados dados;
+  if (temFaixa) stream_filtro_dados(s, &dados);
   pthread_mutex_lock(&travaTocando);
   montar(base, s, &tocandoPref);
+  tocandoMp4 = stream_e_mp4(s);
+  memset(&tocando4k, 0, sizeof tocando4k);
+  if (temFaixa) {
+    tocando4k.addon = s->addonIdentidade;
+    snprintf(tocando4k.chave, sizeof tocando4k.chave, "%s", s->addonChave);
+    tocando4k.badges = s->badges;
+    tocando4k.dv = s->dolbyVision;
+    tocando4k.atmos = s->dolbyAtmos;
+    tocando4k.av1 = s->av1;
+    tocando4k.ac3 = dados.ac3Explicito;
+    tocando4k.edicao = stream_edicao(s); // nome da tabela estática de edições
+    memcpy(tocando4k.filtro, dados.valores, sizeof tocando4k.filtro);
+    snprintf(tocando4k.audio, sizeof tocando4k.audio, "%s", s->audioIdiomas);
+    snprintf(tocando4k.legenda, sizeof tocando4k.legenda, "%s", s->legendaIdiomas);
+    snprintf(tocando4k.container, sizeof tocando4k.container, "%s", s->container);
+  }
   pthread_mutex_unlock(&travaTocando);
+}
+
+int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *outra) {
+  char base[24], nome[FONTEPREF_ARQUIVO], audio[FONTEPREF_TRILHA];
+  char lanc[FONTEPREF_LANC], nivel[FONTEPREF_NIVEL];
+  if (!id || !cfgBinge || !grupo || !outra || grupo->altura <= 0 || grupo->altura >= 2160 ||
+      outra->altura != 2160 || !outra->arquivoReal || !outra->audioIdiomas[0]) return 0;
+  fontepref_id_base(id, base, sizeof base);
+  fileKey(outra->arquivo, nome, sizeof nome);
+  fontepref_trilha(outra, audio, sizeof audio);
+  fontepref_nivel(outra, nivel, sizeof nivel);
+  fontepref_lancamento(outra, lanc, sizeof lanc);
+  const char *formato = strchr(lanc, '|'), *edicao = stream_edicao(outra);
+  // Mesma obra, fonte de vídeo, codec e HDR, ainda que mude o grupo de
+  // lançamento. O nome precisa confirmar o 4K. Metadados parciais não bastam.
+  if (!nome[0] || !formato || strncmp(formato, "|2160|", 6) ||
+      formato[6] == '|' || strstr(formato, "||")) return 0;
+  int mp4 = stream_e_mp4(outra);
+  FonteFiltroDados dados;
+  stream_filtro_dados(outra, &dados);
+  pthread_mutex_lock(&travaTocando);
+  const FontePref *p = &tocandoPref;
+  const FaixaTocando *v = &tocando4k;
+  const char *anterior = strchr(p->lancamento, '|');
+  int ok = p->altura == 2160 && tocandoMp4 >= 0 && tocandoMp4 == mp4 && v->addon &&
+           base[0] && !strcmp(p->id, base) && p->bingeGroup[0] && !strcmp(p->bingeGroup, grupo->bingeGroup) &&
+           p->provedor[0] && !strcasecmp(p->provedor, outra->provedor) && v->addon == outra->addonIdentidade &&
+           !strcmp(v->chave, outra->addonChave) && !strcmp(nome, p->arquivo) && anterior &&
+           !strcmp(anterior, formato) && !strcmp(nivel, p->nivel) &&
+           !strcmp(audio, p->trilha) && !strcmp(v->audio, outra->audioIdiomas) &&
+           !strcmp(v->legenda, outra->legendaIdiomas) && !strcmp(v->container, outra->container) &&
+           !strcmp(v->edicao ? v->edicao : "", edicao ? edicao : "") &&
+           v->badges == outra->badges && v->dv == outra->dolbyVision && v->atmos == outra->dolbyAtmos &&
+           v->av1 == outra->av1 && v->ac3 == dados.ac3Explicito &&
+           !memcmp(v->filtro, dados.valores, sizeof v->filtro);
+  pthread_mutex_unlock(&travaTocando);
+  return ok;
+}
+
+// CONTINUAR ASSISTINDO SEM LINK GUARDADO (dono, 25/11): o card do proximo
+// episodio (ou um link que venceu) segue a fonte do ultimo episodio como o
+// Next. Na RAM ela ainda esta se o episodio anterior tocou neste processo; se
+// nao (app reaberto), entra a escolha da PESSOA para o titulo — a mesma que a
+// folha mostraria como "Sua escolha anterior", com as mesmas regras (Reusar,
+// entre sessoes, validade). O contentor dela nao e conhecido: o MP4 nao entra
+// no casamento por release (tocandoMp4 = -1).
+int fontepref_tocando_semear(const char *id) {
+  char base[24];
+  const FontePref *p;
+  int ja;
+  if (!id) return 0;
+  fontepref_id_base(id, base, sizeof base);
+  if (!base[0]) return 0;
+  pthread_mutex_lock(&travaTocando);
+  ja = (tocandoPref.bingeGroup[0] || tocandoPref.lancamento[0]) && !strcmp(base, tocandoPref.id);
+  pthread_mutex_unlock(&travaTocando);
+  if (ja) return 1;
+  p = fontepref_do_titulo(base);
+  if (!p || (!p->bingeGroup[0] && !p->lancamento[0])) return 0;
+  pthread_mutex_lock(&travaTocando);
+  tocandoPref = *p;
+  tocandoMp4 = -1;
+  memset(&tocando4k, 0, sizeof tocando4k);
+  pthread_mutex_unlock(&travaTocando);
+  return 2;
 }
 
 int fontepref_tocando_de(const char *id, char *provedor, unsigned tamProv, char *binge, unsigned tamBinge) {
@@ -1257,7 +1356,7 @@ int fontepref_tocando_de(const char *id, char *provedor, unsigned tamProv, char 
   if (!id || !cfgBinge) return 0;
   fontepref_id_base(id, base, sizeof base);
   pthread_mutex_lock(&travaTocando);
-  ok = base[0] && tocandoPref.bingeGroup[0] && !strcmp(base, tocandoPref.id);
+  ok = base[0] && (tocandoPref.bingeGroup[0] || tocandoPref.lancamento[0]) && !strcmp(base, tocandoPref.id);
   if (ok && provedor) snprintf(provedor, tamProv, "%s", tocandoPref.provedor);
   if (ok && binge) snprintf(binge, tamBinge, "%s", tocandoPref.bingeGroup);
   pthread_mutex_unlock(&travaTocando);
@@ -1265,7 +1364,7 @@ int fontepref_tocando_de(const char *id, char *provedor, unsigned tamProv, char 
 }
 
 static int bingeTocando(const char *id, int total, const Stream *(*item)(int, void *), void *ctx,
-                        int (*podeTocar)(int, int, void *), void *ctxPode) {
+                        int (*podeTocar)(int, int, void *), void *ctxPode, uint64_t *addon4k) {
   char base[24];
   FontePref p;
   int i, melhor = -1, melhorPts = -1;
@@ -1273,12 +1372,20 @@ static int bingeTocando(const char *id, int total, const Stream *(*item)(int, vo
   fontepref_id_base(id, base, sizeof base);
   pthread_mutex_lock(&travaTocando);
   p = tocandoPref;
+  int mp4 = tocandoMp4;
+  if (addon4k) *addon4k = tocando4k.addon;
   pthread_mutex_unlock(&travaTocando);
-  if (!base[0] || !p.bingeGroup[0] || strcmp(base, p.id)) return -1;
+  if (!base[0] || (!p.bingeGroup[0] && !p.lancamento[0]) || strcmp(base, p.id)) return -1;
   // Broad groups share releases: use the playing release/audio to break ties.
   for (i = 0; i < total; i++) {
     const Stream *s = item(i, ctx);
-    if (!s || strcmp(s->bingeGroup, p.bingeGroup) || (podeTocar && !podeTocar(i, 1, ctxPode))) continue;
+    if (!s) continue;
+    int binge = p.bingeGroup[0] && !strcmp(s->bingeGroup, p.bingeGroup);
+    char audio[FONTEPREF_TRILHA]; fontepref_trilha(s, audio, sizeof audio);
+    int release = p.lancamento[0] && pontosLanc(p.provedor, p.lancamento, s) >= 1000 &&
+                  s->altura == p.altura && (mp4 < 0 || stream_e_mp4(s) == mp4) &&
+                  contemMarcas(audio, p.trilha);
+    if ((!binge && !release) || (podeTocar && !podeTocar(i, 1, ctxPode))) continue;
     int pts = casar(&p, s, NULL);
     if (pts > melhorPts) { melhorPts = pts; melhor = i; }
   }
@@ -1286,8 +1393,13 @@ static int bingeTocando(const char *id, int total, const Stream *(*item)(int, vo
 }
 
 int fontepref_binge_tocando(const char *id) {
-  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, NULL);
-  if (i >= 0) { printf("[fonte] next: mesmo bingeGroup da fonte que tocava, posicao %d\n", i); fflush(stdout); }
+  StreamGrupoReferencia ref = {0};
+  uint64_t addon4k = 0;
+  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, &ref, &addon4k);
+  if (i >= 0) { printf("[fonte] next: matched playing bingeGroup/release, posicao %d\n", i); fflush(stdout); }
+  const Stream *grupo = i >= 0 && addon4k ? stream_item(i) : NULL;
+  if (grupo && grupo->addonIdentidade == addon4k)
+    i = stream_proximo_automatico(i, &ref);
   return i;
 }
 
@@ -1295,8 +1407,8 @@ int fontepref_escolher_lista_next(const char *id, const Stream *fontes, int tota
                                   int (*semPerda)(int, int, void *), void *ctx) {
   int i;
   if (!fontes || total < 1) return -1;
-  i = bingeTocando(id, total, itemVetor, (void *)fontes, semPerda, ctx);
-  if (i >= 0) { printf("[fonte] next (preparado): mesmo bingeGroup da fonte que tocava, posicao %d\n", i); fflush(stdout); return i; }
+  i = bingeTocando(id, total, itemVetor, (void *)fontes, semPerda, ctx, NULL);
+  if (i >= 0) { printf("[fonte] next (preparado): matched playing bingeGroup/release, posicao %d\n", i); fflush(stdout); return i; }
   return fontepref_escolher_lista(id, fontes, total, semPerda, ctx);
 }
 

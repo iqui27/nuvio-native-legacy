@@ -39,6 +39,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "modal21.h"
 #include "menu.h"
 #include "ponteiro.h"
 #include "salvosintro.h"
@@ -963,10 +964,8 @@ static void cenaBarra(float x, float y, float t, float a) {
 
   // ---- o veu so do lado esquerdo, como tvSombra: faixas de cor chapada.
   if (s > 0.01f) {
-    float sx = x + 360.0f;
     gfx_cor((GfxRect){ x, y, 360.0f, H }, 0.0f, 0, 0, 0, 0.26f * s * a);
-    for (i = 1; i <= 12; i++, sx += 20.0f)
-      gfx_cor((GfxRect){ sx, y, 20.0f, H }, 0.0f, 0, 0, 0, 0.26f * s * a * (1.0f - (float)i / 13.0f));
+    gfx_rect((GfxRect){ x + 360.0f, y, 240.0f, H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.26f * s * a);
   }
 
   // ---- a superficie: escura translucida, tingida de leve pelo realce.
@@ -1352,8 +1351,9 @@ static void selo(float x, float y, float a) {
   GfxRect s = { x + 24.0f, y + 24.0f, (float)l.w + 36.0f, 44.0f };
   float tA = anim_suave(transicao);
   gfx_cor(s, 0.5f, 0.02f, 0.02f, 0.03f, 0.58f * a);
-  if (naPrevia) { botao_luz(s, 1.0f, a); gfx_cor(s, 0.5f, fr, fg, fb, a); }
-  txt_desenhar_alpha(naPrevia ? lf : l, s.x + 18.0f, s.y + (s.h - (float)l.h) * 0.5f, a * tA);
+  float f = modal21_foco(&naPrevia, 0, naPrevia);
+  if (f > 0.002f) { botao_luz(s, f, a); gfx_cor(s, 0.5f, fr, fg, fb, a * f); }
+  txt_desenhar_alpha(f > 0.5f ? lf : l, s.x + 18.0f, s.y + (s.h - (float)l.h) * 0.5f, a * tA);
   seloRect = s;
   { float tw = 26.0f, gap = 8.0f, lw = (float)N170_NC * (tw + gap) - gap;
     GfxRect p = { x + N170_PV_W - 24.0f - lw - 16.0f, y + 32.0f, lw + 32.0f, 28.0f };
@@ -1506,8 +1506,8 @@ static void novidades170_desenharCorpo_(Uint32 agora) {
                      150, 156, 170, 255, bD.x - 32.0f - (N170_X + N170_PAD));
       txt_desenhar_alpha(h, N170_X + N170_PAD + 4.0f, yBase - BOTAO_H_PRIMARIO * 0.5f - (float)h.h * 0.5f,
                          a * 0.9f); }
-    botao_pilula(bD, rotD, NULL, !naPrevia && foco == B_DEPOIS ? 1.0f : 0.0f, 0, 0, a);
-    botao_pilula(bS, rotS, "menu_search", !naPrevia && foco == B_SPOT ? 1.0f : 0.0f, 1, 0, a);
+    botao_pilula(bD, rotD, NULL, modal21_foco(&foco, B_DEPOIS, !naPrevia && foco == B_DEPOIS), 0, 0, a);
+    botao_pilula(bS, rotS, "menu_search", modal21_foco(&foco, B_SPOT, !naPrevia && foco == B_SPOT), 1, 0, a);
     if (aberto) {
       ponteiro_alvo(bD.x, bD.y, bD.w, bD.h, ponteiroFoco, NULL, B_DEPOIS, 0);
       ponteiro_alvo(bS.x, bS.y, bS.w, bS.h, ponteiroFoco, NULL, B_SPOT, 0);

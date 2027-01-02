@@ -188,18 +188,12 @@ static void ajFilToqueSoltar(int destino, int campo) {
   if (!layout_modo_mobile() || !filAberta || !filPegou || filAba || destino < 0 || destino >= filListaN || filIdx(destino) < 0 || idx < 0) return;
   while (filFoco != destino && passos-- > 0) {
     int dir = destino > filFoco ? 1 : -1;
-    int novo = filPegou == 2 ? fil_mover_grupo(idx, dir) : fil_mover(idx, dir);
-    if (novo == idx) break;
-    idx = novo;
+    if (!fil_previa_mover(dir, filPegou == 2)) break;
     filMontarLista();
-    int pos = -1;
-    for (int i = 0; i < filListaN; i++) if (filLista[i] == idx) { pos = i; break; }
-    if (pos < 0) break;
-    filFoco = pos;
-    if ((dir > 0 && pos >= destino) || (dir < 0 && pos <= destino)) break;
+    if (!filPegou) return;
+    if ((dir > 0 && filFoco >= destino) || (dir < 0 && filFoco <= destino)) break;
   }
-  filPegou = 0; filCampo = 0; filNaBarra = 0;
-  if (idx != filPegouDe) fileirasReagir();
+  filSoltar(1);
 }
 static void ajFilToqueAba(int aba, int b) {
   (void)b;
@@ -254,7 +248,7 @@ static void desenhaFileiras(void) {
 #ifdef NV_TOUCH_UI
     // Com uma fileira na mao, ofereca o modo de movimento no lugar do refresh.
     if (layout_modo_mobile() && filPegou && !filAba) {
-      const char *r = filPegou == 2 ? "Bloco do addon" : "Só a fileira";
+      const char *r = filPegou == 2 ? "Bloco do add-on" : "Só a fileira";
       float max = fmaxf(56.0f, cw - ajSegLargura(rot, num, 2) - 38.0f);
       float w = fminf(txt_largura(TXT_AJ_SEG, i18n(r)) + 44.0f, max);
       TxtLinha t = ajTxtC(TXT_AJ_SEG, r, w - 44.0f);
@@ -274,7 +268,7 @@ static void desenhaFileiras(void) {
     else { ajNeutro((GfxRect){ bx, by, 56, 56 }, 28, 0.08f, AJ_CHIP_SOL, 1); ajIcone("aj_rotate-cw", bx + 17, by + 17, 22, 0.85f); }
     }
     if (filAba == 1) {
-      const char *r = filForaAgrupada ? (ajRetrato() ? "Addon" : "Por addon") : (ajRetrato() ? "A–Z" : "Alfabética");
+      const char *r = filForaAgrupada ? (ajRetrato() ? "Add-on" : "Por add-on") : (ajRetrato() ? "A–Z" : "Alfabética");
       TxtLinha t = fAgrupar ? ajTxtT(TXT_AJ_SEG, r) : ajTxt(TXT_AJ_SEG, r);
       float w = 22 + 20 + 10 + t.w + 22;
       bx -= 10 + w;
@@ -318,7 +312,7 @@ static void desenhaFileiras(void) {
     txt_desenhar(t, cx + 14, topo + 20);
     ajBloco(TXT_AJ_ESTADO, filAba == 0
             ? "Vá para a aba \"Fora da Home\" (↑ e depois →) e aperte OK numa fileira para adicioná-la."
-            : "As fileiras aparecem aqui depois que o app lê os catálogos dos seus addons. Abra a Home, espere o catálogo carregar e volte a esta tela.",
+            : "As fileiras aparecem aqui depois que o app lê os catálogos dos seus add-ons. Abra a Home, espere o catálogo carregar e volte a esta tela.",
             cx + 14, topo + 64, cw - 60, 25, 0.55f, 3);
   }
   // ROLAGEM: a primeira linha desenhada (filTopo) acompanha o foco.
@@ -539,13 +533,13 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
   int idx = filFoco < n ? filLista[filFoco] : -1;
   ajNeutro(pr, 28, 0.04f, 0.106f, 0.110f, 0.129f, 1);
   if (filNaBarra) {
-    const char *t = filBarra == 2 ? (filForaAgrupada ? "Por addon" : "Alfabética")
+    const char *t = filBarra == 2 ? (filForaAgrupada ? "Por add-on" : "Alfabética")
                   : filBarra == 3 ? "Atualizar tudo"
                   : filBarra == 0 ? "Na Home" : "Fora da Home";
-    const char *s = filBarra == 2 ? "OK alterna entre agrupado por addon e lista alfabética."
-                  : filBarra == 3 ? "Sincroniza a conta e refaz a Home agora: addons, coleções e fileiras."
+    const char *s = filBarra == 2 ? "OK alterna entre agrupado por add-on e lista alfabética."
+                  : filBarra == 3 ? "Sincroniza a conta e refaz a Home agora: add-ons, coleções e fileiras."
                   : filBarra == 0 ? "As fileiras ligadas, na ordem em que a Home monta. As que passam do limite esperam na fila."
-                  : "Tudo o que está desligado, agrupado por addon e em ordem alfabética.";
+                  : "Tudo o que está desligado, agrupado por add-on e em ordem alfabética.";
     ajKicker("Fileiras da Home", x, y, 1);
     { TxtLinha l = ajTxt(TXT_AJ_TIT28, t); txt_desenhar(l, x, y + 28); }
     ajBloco(TXT_AJ_ESTADO, s, x, y + 28 + 40, w, 27, 0.62f, 4);
@@ -559,10 +553,11 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
     for (k = 0; k < 2; k++) ajImg(ajArte(AJA_FUNDO, k ? 15 : ajArteFundoN), (GfxRect){ x + 16 + k * 260, y + 24, 250, 140 }, 10, k ? 0.6f : 1);
   } else if (idx >= 0) {
     char k[220], sb[160];
-    const char *cont = fil_linha_conteudo(idx);
+    const char *cont = fil_linha_conteudo(idx), *chIdx = fil_chave(idx);
+    int ehKit = chIdx && (!strncmp(chIdx, "collection_kit_home_", 20) || !strncmp(chIdx, "colpin_kit_", 11));
     int it = fil_linha_itens(idx), tipo = fil_aceita_tipo(idx) ? fil_linha_tipo(idx) : FIL_TIPO_AUTO;
     int len = snprintf(k, sizeof k, "%s", fil_titulo(idx));
-    if (filAba == 1) len = snprintf(k, sizeof k, "%s", i18n(fil_origem_rotulo(fil_linha_origem(idx))));
+    if (filAba == 1) len = snprintf(k, sizeof k, "%s", ehKit ? i18n("Kit de Home") : i18n(fil_origem_rotulo(fil_linha_origem(idx))));
     if (fil_linha_addon(idx)[0]) len += snprintf(k + len, sizeof k - len, " · %s", fil_linha_addon(idx));
     if (cont && cont[0]) len += snprintf(k + len, sizeof k - len, " · %s", i18n(cont));
     if (it >= 0) snprintf(k + len, sizeof k - len, it == 1 ? i18n(" · %d título") : i18n(" · %d títulos"), it);
@@ -572,7 +567,7 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
       int j;
       TxtLinha l = ajTxtC(TXT_AJ_TIT28, fil_titulo(idx), w);
       txt_desenhar(l, x, y); y += 40;
-      y += ajBloco(TXT_AJ_ESTADO, fil_origem_ajuda(fil_linha_origem(idx)), x, y, w, 27, 0.62f, 3) + 26;
+      y += ajBloco(TXT_AJ_ESTADO, ehKit ? "Grupo de coleções trazido por um Kit de Home local deste perfil. Não altera a sua conta." : fil_origem_ajuda(fil_linha_origem(idx)), x, y, w, 27, 0.62f, 3) + 26;
       ajKickerC("Do catálogo, quando ele já foi lido", x, y, 1, w);
       y += 18 + 14;
       { float pw = (w - 36) / 4.0f, ph = pw * 1.5f;
@@ -594,7 +589,9 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
       { TxtLinha l = ajTxtC(TXT_AJ_TIT28, t, w); txt_desenhar(l, x, y); y += 40; }
       y += ajBloco(TXT_AJ_ESTADO, frase, x, y, w, 27, 0.62f, 3) + 22;
       // COMO FICA NA HOME: tres titulos da propria fileira na forma escolhida.
-      { int deit = ajFormaDeitada(tipo) || (tipo == FIL_TIPO_AUTO && fil_linha_origem(idx) != FIL_ORIGEM_CATALOGO);
+      { const char *chF = fil_chave(idx);
+        int appDeitada = !strcmp(chF, "continue_watching") || !strcmp(chF, "social_activity");
+        int deit = ajFormaDeitada(tipo) || (tipo == FIL_TIPO_AUTO && appDeitada);
         float fh = 120, fw = deit ? fh * 16.0f / 9.0f : fh * 2.0f / 3.0f, s = fil_tam_escala(fil_linha_tam(idx));
         int j;
         if (filCampo == 3) { fh *= s; fw *= s; }
@@ -622,11 +619,11 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
       if (layout_modo_mobile()) {
         d[nd++] = (AjDica){ "Toque", "Escolher destino" }; d[nd++] = (AjDica){ "Voltar", "Cancelar" };
       } else {
-        d[nd++] = (AjDica){ "↑ ↓", filPegou == 2 ? "Mover o bloco" : "Mover" }; d[nd++] = (AjDica){ "← →", filPegou == 2 ? "Só a fileira" : "Bloco do addon" };
+        d[nd++] = (AjDica){ "↑ ↓", filPegou == 2 ? "Mover o bloco" : "Mover" }; d[nd++] = (AjDica){ "← →", filPegou == 2 ? "Só a fileira" : "Bloco do add-on" };
         d[nd++] = (AjDica){ "OK", "Soltar" }; d[nd++] = (AjDica){ "Voltar", "Cancelar" };
       }
 #else
-      d[nd++] = (AjDica){ "↑ ↓", filPegou == 2 ? "Mover o bloco" : "Mover" }; d[nd++] = (AjDica){ "← →", filPegou == 2 ? "Só a fileira" : "Bloco do addon" };
+      d[nd++] = (AjDica){ "↑ ↓", filPegou == 2 ? "Mover o bloco" : "Mover" }; d[nd++] = (AjDica){ "← →", filPegou == 2 ? "Só a fileira" : "Bloco do add-on" };
       d[nd++] = (AjDica){ "OK", "Soltar" }; d[nd++] = (AjDica){ "Voltar", "Cancelar" };
 #endif
     }

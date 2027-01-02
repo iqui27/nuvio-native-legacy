@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sources sheet: no drop shadow, tab change slides the pill. Not in the suite (GL window).
+# Sources sheet: no drop shadow, tab change lights in place. Not in the suite (GL window).
 #   bash tests/fontes_sombra.sh <dir> [git-ref-of-old-streams.c]
 set -eu
 cd "$(dirname "$0")/.."
@@ -18,7 +18,7 @@ done
 bin="$D/test"
 flags=(-DNV_SHOT_HOOKS -Isrc -O0 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
   -Wno-deprecated-declarations -Wno-macro-redefined)
-if [ -n "${2:-}" ] && ! rg -q 'stream_folha_pilula_x' "$D/streams.c"; then
+if [ -n "${2:-}" ] && ! rg -q 'stream_folha_aba_acesa' "$D/streams.c"; then
   flags+=(-DNV_BASELINE)
 fi
 objs=()

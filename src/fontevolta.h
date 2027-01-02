@@ -47,6 +47,27 @@ void fontevolta_guardar(const char *alvo, const char *conta, int perfil,
 // validade. Entrada vencida ou de outra pessoa e apagada aqui (0).
 int  fontevolta_pegar(const char *alvo, const char *conta, int perfil,
                       Uint32 agora, Stream *saida);
+// The saved entry for `url` with no hash at all (hashTorrent and infoHash
+// empty) keeps `hash` (40 hex): TorBox burn-in's match (owner 24/11/2026).
+void fontevolta_completar_hash(const char *url, const char *hash);
+
+// O AUDIO DE OUTRA FONTE ("Audio from another source") que tocava com a fonte
+// guardada: o Retomar do Continuar assistindo volta com ele e com a mesma
+// sincronia (offset, velocidade, faixa). Fica na mesma entrada e vai com ela
+// para o disco no modo ligado; a URL dele, como a do video, nunca vai ao log.
+typedef struct {
+  int tem;
+  char url[NV_MEDIA_URL_MAX], cabecalhos[512], nome[192], idioma[8];
+  int faixa, offsetMs, velocidadePpm;
+} FontevoltaAudio;
+// Poe (a->tem) ou tira (NULL ou !a->tem) o audio da entrada deste alvo/conta/
+// perfil, so se ela guarda o video `urlVideo`. fontevolta_guardar comeca sem
+// audio. 1 = a entrada mudou ou ja era essa (igual nao grava de novo).
+int  fontevolta_guardar_audio(const char *alvo, const char *conta, int perfil,
+                              const char *urlVideo, const FontevoltaAudio *a);
+// O audio guardado da entrada deste alvo/conta/perfil (chamar depois de um
+// fontevolta_pegar que deu 1). 0 = sem audio de outra fonte.
+int  fontevolta_audio(const char *alvo, const char *conta, int perfil, FontevoltaAudio *out);
 
 // 1 when the saved URL may start before the source sheet. escolherManual is
 // "Escolher a fonte ao reproduzir": the sheet picks, so a live URL from the
@@ -87,10 +108,13 @@ void fontevolta_esquecer(const char *porque);
 // antes de o player desistir sozinho (no webOS isso leva dezenas de segundos).
 enum { FV_NADA = 0, FV_CONFERINDO, FV_OK, FV_FALHOU };
 void fontevolta_conferir(const char *url, const char *cabecalhos);
+void fontevolta_conferir_prazo(const char *url, const char *cabecalhos, int prazoS);
+void fontevolta_conferir_fonte(const Stream *s);
 int  fontevolta_conferencia(void);
 // A sonda e trocavel para os testes do Mac. NULL volta para a de verdade
 // (stream_url_serve).
 void fontevolta_definir_sonda(int (*sonda)(const char *url, const char *cab));
+void fontevolta_definir_sonda_prazo(int (*sonda)(const char *url, const char *cab, int prazoS));
 
 // A DECISAO DO VIGIA (app.c), separada para o teste do Mac. Por quadro, com a
 // fonte guardada abrindo: esperar, deu certo, ou recuar para a busca normal

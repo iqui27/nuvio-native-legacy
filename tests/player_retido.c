@@ -205,4 +205,5 @@ int main(void) {
   puts("ok padrao: sair libera o pipeline e guarda a fonte para o Retomar");
 
   SDL_Quit(); puts("player_retido: tudo ok");
+  return 0;
 }

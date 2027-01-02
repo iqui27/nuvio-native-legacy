@@ -32,6 +32,19 @@ int arte_reserva_url(const char *url, char *saida, size_t tam);
 // quantos guardou. Copia; `corpo` pode ser liberado depois.
 int arte_reserva_episodios(const char *imdb, const char *corpo);
 
+// THE PICTURE OF ONE EPISODE, for a card whose show page was never opened (the
+// next episode of a Simkl anime, simklprox.h). Its number is the list's own,
+// which metahub and TMDB may not have (One Piece is S22E38 on one list and
+// S22E1123 on TMDB), or may give to another episode (Cowboy Bebop S1E16). So
+// `foto`, the list's picture, comes before metahub's (arte_reserva_foto); "" =
+// none, or metahub's. If metahub fails too, `absoluto` (the row's place in the
+// list, from 1) and `data` find the episode on TMDB, as above. Copies.
+void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data);
+// Forgets them all: another list of episodes is in use.
+void arte_reserva_stills_esquecer(void);
+// The picture given above. 1 = there is one and it fits.
+int arte_reserva_foto(const char *imdb, int temp, int ep, char *foto, size_t tam);
+
 // ARTE DE OUTRO HOST (#67, 20/09/2026): a biblioteca da Owlphibia vinha com
 // cartazes de bingecat.com, que responde 404 — e a URL nao carrega o id do
 // IMDb, entao a reserva acima nao tinha por onde procurar. O catalogo registra
@@ -74,6 +87,8 @@ int arte_reserva_registrar(const char *url, const char *imdb, int poster);
 //   fanart/full/<tt>/<m|s>/<id tmdb>              so com a chave pessoal
 //   anime/large/<tt|kitsu:N|mal:N|anilist:N>/<m|s>/<ano>/<titulo>
 // O titulo vai codificado por af_codificar (artefontes.h).
+// tmdb, tmdbalt e tmdblogo terminam em /<2 letras> (/pt, /ja) quando o idioma
+// dos metadados nao e o ingles: a url e a chave do cache.
 #define ARTE_VIRTUAL_PREFIXO "https://nuvio.invalid/arte/"
 
 // 0 = `url` nao e virtual (baixe como esta); 1 = `saida` tem a url real;
@@ -83,6 +98,10 @@ int arte_reserva_registrar(const char *url, const char *imdb, int poster);
 // Com MEMORIA em RAM (tabela fixa, LRU, thread-safe): a mesma fonte e titulo
 // nao voltam a rede na sessao; "a API respondeu sem fundo" vale 5 min.
 int arte_fonte_resolver(const char *url, char *saida, size_t tam);
+// Variante que informa se a resolucao tentou rede (#1124): *transporte 1 =
+// a falha e de transporte/HTTP e o erro curl do fio e dela; 0 = terminou sem
+// rede (cache negativo, fonte sem consulta) e o erro curl nao pode ser dela.
+int arte_fonte_resolver_transporte(const char *url, char *saida, size_t tam, int *transporte);
 
 // A url real de uma virtual JA RESOLVIDA nesta sessao, sem rede. 1 = `saida`
 // preenchida; 0 = nao e virtual ou ainda nao se sabe.
@@ -106,6 +125,16 @@ void arte_fonte_chave_fanart(const char *chave);
 uint64_t arte_bytes_hash(const void *b, long n);
 void arte_bytes_registrar(const char *url, const void *b, long n);
 int  arte_mesma_imagem(const char *a, const char *b);
+
+// ENDERECO DE STILL MAIOR QUE O CAMPO (CatEp.thumb, 512). Alguns addons publicam
+// o `thumbnail` do episodio com quase 800 bytes; aumentar o campo custaria
+// memoria em TODO episodio (sao ate CAT_EP_MAX). O endereco inteiro fica aqui,
+// uma vez, e `dst` recebe a url virtual ARTE_VIRTUAL_PREFIXO "longa/<hash>",
+// que o fio de rede troca pela real em arte_fonte_resolver_transporte. O hash
+// e do endereco: o arquivo no cache de disco vale para a proxima sessao.
+// 1 = `dst` tem o apelido; 0 = vazio, passa do teto de arte, ou tabela cheia
+// (ela e limitada em entradas e em bytes, e vale pela sessao).
+int arte_longa_apelido(const char *url, char *dst, size_t tam);
 
 // So para teste: esvazia a memoria do resolvedor / troca o relogio (ms
 // monotonico; NULL volta ao do sistema).

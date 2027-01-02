@@ -18,8 +18,8 @@ static int falhas;
 #define OK(c) do { if (!(c)) { printf("FALHOU %d\n", __LINE__); falhas++; } } while (0)
 
 static pthread_mutex_t tr = PTHREAD_MUTEX_INITIALIZER;
-static int posts, postsA, postsB, caps = REDE_CAP_CORPO;
-static char urlPost[NV_ADDON_PEDIDO_MAX];
+static int posts, postsA, postsB, gets, caps = REDE_CAP_CORPO;
+static char urlPost[NV_ADDON_PEDIDO_MAX], urlGet[NV_ADDON_PEDIDO_MAX];
 static char *disco;
 static pthread_cond_t mudou = PTHREAD_COND_INITIALIZER;
 static pthread_t escritor;
@@ -57,6 +57,15 @@ void testeTrocaSlot(void) {
 unsigned rede_pedido_capacidades(void) { return (unsigned)caps; }
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
   memset(r, 0, sizeof *r);
+  if (p->metodo && !strcmp(p->metodo, "GET")) {
+    pthread_mutex_lock(&tr);
+    gets++;
+    snprintf(urlGet, sizeof urlGet, "%s", p->url ? p->url : "");
+    pthread_mutex_unlock(&tr);
+    r->erro = REDE_OK; r->status = 200;
+    r->corpo = strdup("{\"version\":\"ro:1\",\"items\":[{\"type\":\"movie\",\"metaId\":\"tt0133093\",\"videoId\":\"tt0133093\",\"progressPercent\":35,\"at\":1788974000}]}");
+    return 0;
+  }
   pthread_mutex_lock(&tr);
   posts++;
   if (strstr(p->url, "addon.test")) postsA++;
@@ -66,7 +75,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   r->erro = REDE_OK; r->status = trocarSlot == 2 ? 204 : 503;
   return 0;
 }
-void rede_resposta_limpar(RedeResposta *r) { (void)r; }
+void rede_resposta_limpar(RedeResposta *r) { if (r) { free(r->corpo); r->corpo = NULL; } }
 
 int dados_gravar(const char *n, const char *c) { (void)n; pthread_mutex_lock(&tr); free(disco); disco = strdup(c); pthread_mutex_unlock(&tr); return 1; }
 char *dados_ler(const char *n) { char *s; (void)n; pthread_mutex_lock(&tr); s = disco ? strdup(disco) : NULL; pthread_mutex_unlock(&tr); return s; }
@@ -80,6 +89,7 @@ void perfis_sessao_destravar(void) {}
 
 // addons.c pede estes ao mudar a lista; nenhum muda o que se confere aqui.
 void fontecache_vod_limpar(void) {}
+void sync_sujar_addons(const char *url) { (void)url; }
 const char *rede_ultimo_erro(void) { return ""; }
 char *rede_baixar(const char *url, int s) {
   (void)s;
@@ -185,7 +195,31 @@ int main(int argc, char **argv) {
     testeLerManifesto();
     OK(download == 1);
     OK(!addons_watchstate(0, &(WsDecl){0}));
+    if (argc > 1 && !strcmp(argv[1], "--pull-somente-leitura")) {
+    static const char *RO_MAN =
+      "{\"id\":\"com.fixture.ro\",\"name\":\"FixtureRO\",\"resources\":[\"stream\","
+      "{\"name\":\"watch_state\",\"types\":[\"movie\"]}],"
+      "\"watchState\":{\"version\":2,\"pull\":{\"items\":true,\"ttlSeconds\":60}}}";
+    WsDecl d = {0};
+    WsPullItem pOut[4];
+    int got;
+    addons_manifesto_lido(0, RO_MAN);
+    OK(addons_watchstate(0, &d) == 1);
+    OK(!d.push && d.pull && ws_decl_aceita_pull(&d, WS_PULL_ITEMS));
+    OK(!ws_decl_aceita(&d, WS_STOP, "movie", "tt0133093", "tt0133093"));
+    got = wsenvio_puxar_items(pOut, 4);
+    OK(got == 1 && gets == 1 && !strcmp(pOut[0].videoId, "tt0133093") && ws_pull_pct(&pOut[0]) == 35);
+    OK(strstr(urlGet, "https://addon.test/cfg/watch_state/pull.json?apikey=fixture") != NULL);
     wsenvio_emitir(&e);
+    usleep(100000);
+    pthread_mutex_lock(&tr); OK(posts == 0); pthread_mutex_unlock(&tr);
+    printf("watchstate_pull_somente_leitura: gets=%d, posts=%d, %s\n",
+           gets, posts, falhas ? "FAIL" : "PASS");
+    alarm(0);
+    return falhas ? 1 : 0;
+  }
+
+  wsenvio_emitir(&e);
     usleep(300000);
     pthread_mutex_lock(&tr);
     OK(postsA == 0 && postsB == 0 && posts == 0);
@@ -229,6 +263,30 @@ int main(int argc, char **argv) {
     caps = 0; // apagar nao depende de capacidade de POST
     addons_esquecer();
     OK(disco == NULL && posts == 0);
+    return falhas ? 1 : 0;
+  }
+
+  if (argc > 1 && !strcmp(argv[1], "--pull-somente-leitura")) {
+    static const char *RO_MAN =
+      "{\"id\":\"com.fixture.ro\",\"name\":\"FixtureRO\",\"resources\":[\"stream\","
+      "{\"name\":\"watch_state\",\"types\":[\"movie\"]}],"
+      "\"watchState\":{\"version\":2,\"pull\":{\"items\":true,\"ttlSeconds\":60}}}";
+    WsDecl d = {0};
+    WsPullItem pOut[4];
+    int got;
+    addons_manifesto_lido(0, RO_MAN);
+    OK(addons_watchstate(0, &d) == 1);
+    OK(!d.push && d.pull && ws_decl_aceita_pull(&d, WS_PULL_ITEMS));
+    OK(!ws_decl_aceita(&d, WS_STOP, "movie", "tt0133093", "tt0133093"));
+    got = wsenvio_puxar_items(pOut, 4);
+    OK(got == 1 && gets == 1 && !strcmp(pOut[0].videoId, "tt0133093") && ws_pull_pct(&pOut[0]) == 35);
+    OK(strstr(urlGet, "https://addon.test/cfg/watch_state/pull.json?apikey=fixture") != NULL);
+    wsenvio_emitir(&e);
+    usleep(100000);
+    pthread_mutex_lock(&tr); OK(posts == 0); pthread_mutex_unlock(&tr);
+    printf("watchstate_pull_somente_leitura: gets=%d, posts=%d, %s\n",
+           gets, posts, falhas ? "FAIL" : "PASS");
+    alarm(0);
     return falhas ? 1 : 0;
   }
 

@@ -8,6 +8,7 @@
 #include "layout.h"
 #include "ajustes.h"
 #include "trailerfonte.h"
+#include "trailerio.h"
 #include <assert.h>
 #include <stdio.h>
 static int pronto,tocando,ativo,falhou,terminou,conflito;
@@ -26,6 +27,7 @@ static int volN,volUlt=-1;
 void video_volume(int p){volN++;volUlt=p;}
 void video_pausar(int p){tocando=!p;}
 int video_ativo(void){return ativo;}
+int video_busca_em_voo(void){return 0;}
 int video_pronto(void){return pronto;}
 int video_tocando(void){return tocando;}
 int video_falhou(void){return falhou;}
@@ -35,7 +37,9 @@ int video_altura(void){return 1080;}
 double video_pos(void){return pos;}
 void video_bombear(void){}
 int video_recorte_fonte(void){return recorte;}
+#ifdef NV_TPK
 int video_recorte_fonte_trailer(void){return recorte;}   // NV_TPK: trailer.c asks for the trailer-only setting
+#endif
 void video_tpk_trailer_marcar(int sim){(void)sim;}
 void video_tpk_cartao_marcar(int sim){(void)sim;}
 static int cover;
@@ -48,7 +52,21 @@ void video_janela_fonte(int sx,int sy,int sw,int sh,int x,int y,int w,int h){
   (void)x;(void)y;(void)w;(void)h;
 }
 /* Platform headers above remain the Mac SDK. Only the actual production
- * trailer implementation below selects its native TPK path in this fixture. */
+ * trailer implementation below selects its native TPK path in this fixture.
+ * The resolver/provider edges stay deterministic stubs: this fixture proves the
+ * native playback state and volume plumbing, not network source discovery. */
+float gfx_escala_tela_txt(void){return 1.0f;}
+void video_definir_cabecalhos(const char *cabs){(void)cabs;}
+void video_definir_dv(int dv){(void)dv;}
+void video_definir_mp4(int ehMp4){(void)ehMp4;}
+int video_tocar_trailerio(const char *url,int hls){(void)hls;return video_tocar(url);}
+const char *trailerapple_url(const char *imdb){(void)imdb;return NULL;}
+int trailerapple_respondeu(const char *imdb){(void)imdb;return 1;}
+const char *trailerimdb_url(const char *imdb,const char **nome){(void)imdb;if(nome)*nome=NULL;return NULL;}
+int trailerimdb_respondeu(const char *imdb){(void)imdb;return 1;}
+int trailerio_iniciar(const char *id,const char *tipo){(void)id;(void)tipo;return 0;}
+int trailerio_resultado(TrailerioLista **lista){(void)lista;return 0;}
+void trailerio_cancelar(void){}
 #undef __APPLE__
 #include "../src/trailer.c"
 int main(void) {

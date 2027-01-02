@@ -4,6 +4,7 @@
 #include "dados.h"
 #include "avisodisp.h"
 #include "ilha.h"
+#include "layout.h"
 #include "ilhaacao.h"
 #include "idioma.h"
 #include "js.h"
@@ -17,6 +18,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "nvbackend.h"
 #ifndef NV_REC_URL
 #define NV_REC_URL ""
 #endif
@@ -143,7 +145,7 @@ static int lerCorpo(const char *r, Resp *out) {
   int i;
   memset(&out->e, 0, sizeof out->e);
   if (!r || !js_tem(r, NULL, "optout")) return 0;
-  out->optout = (int)js_num(r, NULL, "optout", 0.0) ? 1 : 0;
+  out->optout = js_int(r, NULL, "optout", 0.0) ? 1 : 0;
   o = strstr(r, "\"enquete\"");
   if (!o) return 1;
   o += 9;
@@ -154,12 +156,12 @@ static int lerCorpo(const char *r, Resp *out) {
   js_texto_raiz_em(o, fim, "pergunta", out->e.pergunta, sizeof out->e.pergunta);
   js_texto_raiz_em(o, fim, "arte", out->e.arte, sizeof out->e.arte);
   out->e.fim = (long long)js_num(o, fim, "fim", 0.0);
-  out->e.voto = (int)js_num(o, fim, "voto", 0.0);
+  out->e.voto = js_int(o, fim, "voto", 0.0);
   a = js_array(o, fim, "opcoes");
   while (a && *a == '{' && out->e.n < 3) {
     const char *f = js_fim(a);
     int k = out->e.n;
-    out->e.idx[k] = (int)js_num(a, f, "idx", (double)(k + 1));
+    out->e.idx[k] = js_int(a, f, "idx", (double)(k + 1));
     js_texto(a, f, "texto", out->e.texto[k], sizeof out->e.texto[k]);
     out->e.n++;
     a = js_prox(f);
@@ -171,18 +173,18 @@ static int lerCorpo(const char *r, Resp *out) {
     out->e.temResultado = 1;
     while (a && *a == '{') {
       const char *f = js_fim(a);
-      int idx = (int)js_num(a, f, "idx", 0.0), v = (int)js_num(a, f, "votos", 0.0);
+      int idx = js_int(a, f, "idx", 0.0), v = js_int(a, f, "votos", 0.0);
       for (i = 0; i < out->e.n; i++) if (out->e.idx[i] == idx) out->e.votos[i] = v;
       a = js_prox(f);
     }
-    out->e.total = (int)js_num(o, fim, "total", 0.0);
+    out->e.total = js_int(o, fim, "total", 0.0);
   }
   return 1;
 }
 
 static void executar(const Op *op) {
   const char *cab[4];
-  char aut[3200], via[40], pf[40], url[300], corpo[200], id[100];
+  char aut[NV_AUT_TAM], via[40], pf[40], url[300], corpo[200], id[100];
   Resp r;
   int st = 0;
   char *txt;
@@ -207,7 +209,7 @@ static void executar(const Op *op) {
   if (txt && st >= 200 && st < 300) {
     if (op->tipo == OP_OPTOUT) r.ok = js_tem(txt, NULL, "optout");
     else r.ok = lerCorpo(txt, &r);
-    if (op->tipo == OP_OPTOUT) r.optout = (int)js_num(txt, NULL, "optout", 0.0) ? 1 : 0;
+    if (op->tipo == OP_OPTOUT) r.optout = js_int(txt, NULL, "optout", 0.0) ? 1 : 0;
   }
   free(txt);
   if (op->tipo == OP_OPTOUT && r.ok && op->gen == gen) {
@@ -295,18 +297,28 @@ static void mostrarConvite(int doPonto) {
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Enquete"));
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê o seu voto, só o total."));
-  snprintf(m.icone, sizeof m.icone, "aj_bell");
+  snprintf(m.icone, sizeof m.icone, "aj_vote");
   m.cabecalho = 1; m.tipo = ILHA_ACENTO; m.nBotoes = 3;
+  m.focoInicial = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Responder"));
-  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", doPonto ? i18n("Dispensar") : i18n("Agora não"));
   conviteDoPonto = doPonto;
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber mais enquetes"));
-  snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
+  if (layout_tv_ativo()) {   // I04 (bmJgC)
+    snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê seu voto, só o total."));
+    snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Sem enquetes"));
+    snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
+    m.midia = ILHA_MIDIA_CENA;
+    prazoTexto(&cur, m.estado, sizeof m.estado);
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_check");
+    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "%s", doPonto ? "aj_x" : "aj_clock");
+    snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_bell-off");
+  }
   memset(&e, 0, sizeof e);
-  e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
+  e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
-  ilha_avisar_ex(&e);
+  if (!doPonto || !layout_tv_ativo()) ilha_avisar_ex(&e);
+  else if (!ilha_ponto_abrir(CH_CONVITE, &m)) return;
   posto(CH_CONVITE);
   printf("[enquete] convite na ilha: %s\n", cur.id);
 }
@@ -322,13 +334,18 @@ static void mostrarOpcoes(void) {
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
   if (cur.arte[0]) tex_obter_larg(cur.arte, 480.0f);   // aquece antes de a pilula crescer
-  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_bell");
+  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_vote");
   prazoTexto(&cur, m.estado, sizeof m.estado);
   snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Voltar deixa para depois."));
   m.tipo = ILHA_ACENTO; m.nBotoes = cur.n;
   for (i = 0; i < cur.n; i++) snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
+  if (layout_tv_ativo()) {   // uma linha por opcao, sem botao embaixo
+    m.opcoes = cur.n; m.midia = ILHA_MIDIA_CENA; m.rodape[0] = 0;
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_vote");
+    snprintf(m.linha, sizeof m.linha, "%s", i18n("Escolha uma opção"));
+  }
   memset(&e, 0, sizeof e);
-  e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
+  e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
   ilha_avisar_ex(&e);
   posto(CH_OPCOES);
@@ -343,7 +360,7 @@ static void mostrarResultado(void) {
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Obrigado pelo voto"));
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
-  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_bell");
+  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_vote");
   m.resultado = 1; m.tipo = ILHA_OK;
   for (i = 0; i < cur.n; i++) {
     snprintf(m.lista[i], sizeof m.lista[i], "%s", cur.texto[i]);
@@ -355,9 +372,16 @@ static void mostrarResultado(void) {
   prazoTexto(&cur, m.linha, sizeof m.linha);
   snprintf(m.estado, sizeof m.estado, "%s", fr);
   m.nBotoes = 1;
-  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Ok"));
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", layout_tv_ativo() ? i18n("Fechar") : i18n("Ok"));
+  if (layout_tv_ativo()) {
+    snprintf(m.estado, sizeof m.estado, "%s", m.linha);
+    snprintf(m.linha, sizeof m.linha, "%s", fr);
+    m.midia = ILHA_MIDIA_CENA;
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_vote");
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_x");
+  }
   memset(&e, 0, sizeof e);
-  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "check";
+  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "aj_check";
   e.texto = i18n("Obrigado pelo voto"); e.ms = 30000u; e.modal = &m; e.abrir = 1;
   ilha_avisar_ex(&e);
   posto(CH_RESULTADO);
@@ -384,9 +408,9 @@ static void optoutFeito(void) {
   ajustes_espelhar_enquetes(0);
   enquete_definir_optout(1);
   memset(&a, 0, sizeof a);
-  a.icone = "aj_bell"; a.frase = i18n("Você não vai mais receber enquetes");
+  a.icone = "aj_bell-off"; a.frase = i18n("Você não vai mais receber enquetes");
   a.titulo = ""; a.onde = i18n("Dá para ligar de novo em Ajustes.");
-  a.tipo = ILHA_INFO; a.desfazer = desfazerOptout;
+  a.tipo = ILHA_OK; a.desfazer = desfazerOptout;
   ilhaacao_feita(&a);
 }
 
@@ -423,7 +447,7 @@ static void aplicar(const Resp *r) {
       const char *t = r->status == 410 ? i18n("Esta enquete já terminou.")
                                        : i18n("Não deu para enviar o voto. Tente de novo.");
       if (r->status == 410) memset(&cur, 0, sizeof cur);
-      ilha_avisar("enquete:e1", ILHA_ERRO, "aj_triangle-alert", t, 6000u, 0);
+      ilha_avisar("enquete:e1", ILHA_ERRO, "aj_circle-alert", t, 6000u, 0);
       atualizarPonto();
       return;
     }

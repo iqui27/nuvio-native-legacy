@@ -3,9 +3,12 @@
 #include "streams.h"
 #include "selospacote.h"
 #include "fonteregra.h"
+#ifndef FONTESMORTAS_ORCAMENTO
 #include "stub_perfisessao.h"
+#endif
 #include "../src/streams.c"
 #include "stub_player_source_actions.h"
+#include "f10_farol_stub.h"
 #include <errno.h>
 #include <assert.h>
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
@@ -13,20 +16,47 @@ int xtream_url_limitada(const char *url) { (void)url; return 0; }
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "addonmodo.h"
+#include "addons.h"
+
+// As sondas simuladas não fazem transferência nem registram metadados.
+int rede_url_final_curl(void) { return 0; }
+void debrid_dica_fonte(const char *hash, int idx, const char *arq, const char *fontes) {
+  (void)hash; (void)idx; (void)arq; (void)fontes;
+}
+
+#ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
+AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
+int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
+  (void)id; (void)direto; (void)debrid; (void)p2p; return 1;
+}
+#endif
+int addons_parcial_abas(AddonAba *out, int max) { (void)out; (void)max; return 0; }
 
 static time_t agora = 1000000;
 static char *disco;
+static const char *arquivoMortas = "fontesmortas.txt";
 time_t time(time_t *t) { if (t) *t = agora; return agora; }
 char *dados_ler(const char *nome) {
-  assert(!strcmp(nome, "fontesmortas.txt"));
+  assert(!strcmp(nome, arquivoMortas));
   return disco ? strdup(disco) : NULL;
 }
 int dados_gravar(const char *nome, const char *s) {
-  assert(!strcmp(nome, "fontesmortas.txt"));
+  assert(!strcmp(nome, arquivoMortas));
   free(disco); disco = strdup(s); return disco != NULL;
 }
 Uint32 SDL_GetTicks(void) { return 1000; }
 int debrid_ativo(void) { return 0; }
+#ifndef FONTESMORTAS_ORCAMENTO
+// list cache check (streams.c cacheLoteConferir): no service answers here
+int debrid_servico_disponivel(int q) { (void)q; return 0; }
+void debrid_contexto_capturar(DebridContexto *c) { (void)c; }
+void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
+void debrid_contexto_sair(void) {}
+#endif
+int debrid_cache_lote(int q, const char (*h)[48], int n, signed char *r, unsigned t) {
+  (void)q; (void)h; (void)t; for (int i = 0; i < n; i++) r[i] = -1; return -1;
+}
 int p2p_ativo(void) { return 0; }
 int selospacote_ativo(void) { return -1; }
 unsigned selospacote_versao(void) { return 1; }
@@ -37,23 +67,81 @@ void selospacote_colorido(int c) { (void)c; }
 int selospacote_embutidos_ok(void) { return 0; }
 const SeloFiltro *selospacote_filtro(unsigned short id) { (void)id; return NULL; }
 int ajustes_selos_coloridos(void) { return 0; }
+#ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
+const char *ajustes_qualidade(void) { return "Automatica"; }
+int ajustes_dolby_atmos(void) { return 0; }
+int ajustes_dolby_vision(void) { return 0; }
+int ajustes_dv_mkv(void) { return 0; }
 int ajustes_fonte_escopo(void) { return 0; }
+int ajustes_fonte_hdr(void) { return 0; }
+int ajustes_fonte_manual(void) { return 0; }
+int ajustes_fonte_ordem_uso(void) { return 0; }
+int ajustes_fonte_primeira(void) { return 0; }
+int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_fonte_regex_modo(void) { return 0; }
+#endif
+int ajustes_fonte_texto_addon(void) { return 0; }
+#ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
 int ajustes_fonte_usar_outros(void) { return 0; }
+int ajustes_fonte_idioma_audio(void) { return 0; }
+int ajustes_tamanho_max_gb(void) { return 0; }
+int ajustes_tamanho_min_gb(void) { return 0; }
+int fonteregra_no_escopo(const FonteRegraCfg *c, int plugin)
+  { (void)c; (void)plugin; return 1; }
+int fonteregra_ordem_rank(const char *nome) { (void)nome; return 0; }
+#endif
+int fontepref_escolher(const char *id) { (void)id; return -1; }
+int fontepref_escolher_manual(const char *id) { (void)id; return -1; }
+int ajustes_fonte_ocultar(int regra) { (void)regra; return 0; }
+int ajustes_audio_externo(void) { return 0; }
+int ajustes_audio_externo_ocultar_fora_cache(void) { return 0; }
+int ajustes_dts_desligado(void) { return 0; }
+void audioext_alvo(const char *alvo) { (void)alvo; }
+int audioext_alternar(const char *url, const char *cabecalhos, const char *nome) {
+  (void)url; (void)cabecalhos; (void)nome; return -1;
+}
+void audioext_lembrar_serie(const AudioExtIdent *id) { (void)id; }
+int audioext_serie_procura(const char *alvo, AudioExtIdent *id) { (void)alvo; (void)id; return 0; }
+void audioext_serie_achou(const char *url, const char *cabecalhos, const char *nome) {
+  (void)url; (void)cabecalhos; (void)nome;
+}
+int audioext_marcada(const char *url) { (void)url; return 0; }
+TxtFamilia txt_fonte_interface(void) { return TXT_FAMILIA_INTER; }
+void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
+  (void)estilo; if (corpo) *corpo = 20; if (peso) *peso = 400;
+}
+int txt_largura(TxtEstilo estilo, const char *s) {
+  (void)estilo; return s ? (int)(8 * strlen(s)) : 0;
+}
+float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b,
+                float x, float y, float w, float leading, float alpha, int max) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)max;
+  return s && s[0] ? leading : 0;
+}
+void vazao_fmt_mbps(char *dst, size_t n, int kbps, char sep) {
+  (void)sep; if (dst && n) snprintf(dst, n, "%.1f", kbps / 1000.0);
+}
+void vazao_fmt_gb(char *dst, size_t n, double gb, char sep) {
+  (void)sep; if (dst && n) snprintf(dst, n, "%.2f", gb);
+}
+float gfx_escala_ui(void) { return 1; }
+float gfx_escala_txt(void) { return 1.0f; }
+#ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
+const char *i18n(const char *s) { return s; }
+#endif
+int ajustes_idioma(void) { return IDIOMA_EN; }
+#ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
 unsigned fonteregra_versao(void) { return 0; }
+#endif
 int fonteregra_grupo(const FonteRegraCfg *c, const char *nome, int plugin, const char *texto) {
   (void)c; (void)nome; (void)plugin; (void)texto; return 0;
 }
-uint64_t badges_bit(const char *s) { (void)s; return 0; }
-uint64_t badges_detectar(const char *s) { (void)s; return 0; }
-int naovideo_nome(const char *a, const char *b, int h, long t) {
-  (void)a; (void)b; (void)h; (void)t; return 0;
-}
-
-static int sondas, sondaTroca, sondaFalha, falhasAte;
+static int sondas, falhasAte;
 int debrid_resolver_cache(const char *h, int f, char *u, unsigned t, int *fora) {
   (void)h; (void)f; (void)u; (void)t; (void)fora; assert(!"sem torrent nesta sonda"); return 0;
 }
+#ifndef TROCA_FONTE_APP  // A integração pausa a sonda enquanto o player responde.
+static int sondaTroca, sondaFalha;
 int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
                         unsigned t, int *st, char *m, unsigned mt, long *b) {
   (void)s; (void)c; (void)st; (void)m; (void)mt; (void)b;
@@ -69,7 +157,7 @@ int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
   (void)u; (void)s; (void)c; (void)st; assert(!"sem HLS nesta sonda"); return NULL;
 }
-int naovideo_mime(const char *m, const char *u, long b) { (void)m; (void)u; (void)b; return 0; }
+#endif
 int fa_player_falhou_foi(unsigned r, int i) { (void)r; (void)i; return 0; }
 void fa_concluir(unsigned r, int i, int ok) { (void)r; (void)i; (void)ok; }
 
@@ -133,6 +221,59 @@ void prepararOrcamento(int falhas) {
 }
 int totalSondas(void) { return sondas; }
 #else
+static void identidadeLonga(Stream *l) {
+  // Chaves gravadas pela versão anterior, inclusive no limite de 4095 bytes
+  // de host + caminho. Um seletor após esse limite ainda identifica o vídeo.
+  const size_t limite = strlen("https://") + 4095;
+  strcpy(l[0].url, "https://CDN.invalid/");
+  size_t ini = strlen(l[0].url);
+  memset(l[0].url + ini, 'a', limite - ini);
+  strcpy(l[0].url + limite, "?video=A&token=velho#fim");
+  fontesmortas_marcar(&l[0]);
+  assert(strstr(disco, "f5c8197292730e60 1000000\n"));
+
+  l[0].url[limite] = 'b';
+  strcpy(l[0].url + limite + 1, "?video=A&token=velho");
+  fontesmortas_marcar(&l[0]);
+  fontesmortas_iniciar();
+  l[1] = l[0];
+  strcpy(l[1].url + limite + 1, "?sig=nova&video=B#fim");
+  assert(fontesmortas_idade(&l[1]) < 0 && "seletor de outro arquivo após 4095 bytes");
+  strcpy(l[1].url + limite + 1, "?sig=nova&video=A#fim");
+  assert(fontesmortas_idade(&l[1]) == 0);
+
+  // As duas URLs aceitas pelo player diferem só no último byte do caminho.
+  size_t fim = sizeof l[0].url - 1;
+  memset(l[0].url + ini, 'a', fim - ini);
+  l[0].url[fim] = 0;
+  l[0].altura = 1080;
+  l[1] = l[0];
+  l[1].url[fim - 1] = 'A';
+  l[1].altura = 2160;
+  stream_definir_lista(l, 2);
+  stream_vod_falhou(0);
+  fontesmortas_iniciar();
+  assert(!stream_automatico_disponivel(0) && stream_automatico_disponivel(1));
+  assert(stream_proxima_vod(-1) == 1 && sondas == 0);
+  stream_definir_lista(NULL, 0);
+  assert(!strstr(disco, "video=") && !strstr(disco, "token") && !strstr(disco, "invalid"));
+
+  // Mesmo torrent e índice sobrevivem à troca de URL e de caixa do hash.
+  strcpy(l[0].infoHash, "ABC123"); l[0].fileIdx = 2;
+  fontesmortas_marcar(&l[0]);
+  assert(strstr(disco, "3030d9bb70d40245 1000000\n"));
+  strcpy(l[1].infoHash, "abc123"); l[1].fileIdx = 2;
+  assert(fontesmortas_idade(&l[1]) == 0);
+  l[1].fileIdx = 3;
+  assert(fontesmortas_idade(&l[1]) < 0);
+  free(disco); disco = NULL;
+  arquivoMortas = "fontesmortas-631716b538f5cb1e-p2.txt";
+  fontesmortas_definir_escopo("conta-a", 2);
+  assert(fontesmortas_idade(&l[0]) < 0);
+  fontesmortas_marcar(&l[0]);
+  assert(!strcmp(disco, "3030d9bb70d40245 1000000\n"));
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "concorrencia")) {
     concorrencia(); puts("fontesmortas: PASS (concorrencia)"); return 0;
@@ -167,8 +308,10 @@ int main(int argc, char **argv) {
     assert(fontesmortas_idade(&l[1]) < 0 && "filme B nunca foi aberto");
     strcpy(l[1].url, "https://proxy.example/play?token=novo&video=filmeA#fragmento");
     assert(fontesmortas_idade(&l[1]) >= 0);
+    assert(!strcmp(disco, "dcbd6eebd2beb4a0 1000000\n"));
+    identidadeLonga(l);
     free(l); free(disco);
-    puts("fontesmortas: PASS (seletor de conteudo)"); return 0;
+    puts("fontesmortas: PASS (seletor, URL longa, 4K, escopo e registros antigos)"); return 0;
   }
   Stream *s = calloc(4, sizeof *s);
   assert(s);

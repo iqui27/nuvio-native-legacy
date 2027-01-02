@@ -1,0 +1,7 @@
+$ wsl bash tests/faixas_audioext_tv.sh
+faixas_audioext_tv [tv-webos]: all checks passed
+faixas_audioext_tv [tv-tpk]: all checks passed
+faixas_audioext_tv [desktop]: all checks passed
+faixas_audioext_tv [touch]: all checks passed
+faixas_audioext_tv: webos, tpk, desktop and touch sheets passed
+exit=0

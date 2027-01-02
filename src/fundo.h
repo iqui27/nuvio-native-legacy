@@ -19,6 +19,9 @@
 
 #define FUNDO_ARTE    0
 #define FUNDO_BORRADA 1
+// O fundo dos Ajustes em colunas (prancha do Fluxo 08): ameixa no alto, violeta e
+// azul a direita, quase preto embaixo. Na Imersiva quem manda e a cena, como no Frost.
+void fundo_ajustes(void);
 #define FUNDO_FROST   2
 
 // O modo escolhido nesta TV (ajustes_fundo).

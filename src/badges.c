@@ -49,9 +49,9 @@ uint64_t badges_detectar(const char *metadata) {
   if(HAS("imax enhanced")||HAS("imax.enhanced"))ADD("v-imax-enhanced");else if(HAS("imax"))ADD("v-imax");
   if(HAS("sdr"))ADD("v-sdr");
   if(atmos)ADD(dv?"a-atmos-dv":"a-atmos");
-  else if(thd)ADD(dv?"a-truehd-dv":"a-truehd");
-  else if(ddp||dd)ADD(dv?"a-dd-dv":ddp?"a-ddp":"a-dd");
-  else if(dv)ADD("v-dv");
+  if(thd)ADD((dv&&!atmos)?"a-truehd-dv":"a-truehd");
+  else if(!atmos&&(ddp||dd))ADD(dv?"a-dd-dv":ddp?"a-ddp":"a-dd");
+  if(dv&&!atmos&&!thd&&!ddp&&!dd)ADD("v-dv");
   if(HAS("dts:x")||HAS("dts-x")||HAS("dts.x"))ADD("a-dtsx");
   else if(HAS("dts-hd ma")||HAS("dts-hd.ma")||HAS("dts.hd.ma")||HAS("dts-ma"))ADD("a-dtshdma");
   else if(HAS("dts-hd")||HAS("dts.hd"))ADD("a-dtshd");else if(HAS("dts"))ADD("a-dts");
@@ -169,7 +169,46 @@ float marca_formato(FormatoMarca f, float x, float y, float altura,
     txt_desenhar_alpha(l, x, y + (altura - (float)l.h) * 0.5f, a);
     return (float)l.w; }
 }
+static const struct { const char *id; float w; } LINHA_W[] = {
+#include "marcas_formato.inc"
+};
+static char dirMarcas[600];
+#define LINHA_ALT 72.0f   // altura da imagem
+#define LINHA_CAP 34.0f   // altura das maiusculas dentro dela, centradas
+float marca_linha_largura(FormatoMarca f, float cap) {
+  if ((int)f < 0 || f >= FMT_N) return 0.0f;
+  for (size_t i = 0; i < sizeof LINHA_W / sizeof *LINHA_W; i++)
+    if (!strcmp(LINHA_W[i].id, FORMATOS[f].id)) return LINHA_W[i].w * cap / LINHA_CAP;
+  return 0.0f;
+}
+static float marcaLinha(FormatoMarca f, float x, float yc, float cap, float r, float g, float b, float a, int sombra) {
+  float w = marca_linha_largura(f, cap), h = LINHA_ALT * cap / LINHA_CAP;
+  char p[700];
+  GLuint t;
+  if (w <= 0.0f || a < 0.004f) return w;
+  snprintf(p, sizeof p, "%s/marcas/formato/%s.png", dirMarcas, FORMATOS[f].id);
+  t = tex_obter_larg(p, w * 2.0f);
+  if (!t) return w;
+  x = floorf(x + 0.5f);
+  { float y = floorf(yc - h * 0.5f + 0.5f);
+    if (sombra) gfx_rect((GfxRect){ x, y + 1.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0, 0, 0, 0, a * 0.45f);
+    gfx_rect((GfxRect){ x, y, w, h }, t, GFX_MARCA, 0, 0, 0, 0, r, g, b, a); }
+  return w;
+}
+float marca_linha(FormatoMarca f, float x, float yc, float cap, float a) {
+  return marcaLinha(f, x, yc, cap, 0.953f, 0.949f, 0.937f, a, 1);
+}
+float marca_linha_tinta(FormatoMarca f, float x, float yc, float cap, float tinta, float a) {
+  return marcaLinha(f, x, yc, cap, tinta, tinta, tinta, a, 0);
+}
+int marca_som(const char *c) {
+  static const struct { const char *n; int m; } T[] = { { "E-AC-3", FMT_DDP }, { "AC-3", FMT_DD }, { "TrueHD", FMT_TRUEHD },
+    { "DTS-HD MA", FMT_DTSHD }, { "DTS-HD", FMT_DTSHD }, { "DTS:X", FMT_DTSX }, { "DTS", FMT_DTS } };
+  for (size_t i = 0; c && i < sizeof T / sizeof *T; i++) if (!strcmp(c, T[i].n)) return T[i].m;
+  return -1;
+}
 void badges_carregar(const char *dir) {
+  snprintf(dirMarcas, sizeof dirMarcas, "%s", dir);
   char path[700];snprintf(path,sizeof path,"%s/badges/index.json",dir);FILE *f=fopen(path,"rb");if(!f)return;
   char body[24000];size_t n=fread(body,1,sizeof body-1,f);body[n]=0;fclose(f);
   for(const char *p=js_array(body,NULL,"badges");p;p=js_prox(js_fim(p))){char id[48],name[64],file[128];const char *e=js_fim(p);
@@ -393,7 +432,7 @@ float marca_rotulo(TxtEstilo est, const char *rotulo, FormatoMarca f, float x, f
 
 // --- SELOS DE TEXTO ----------------------------------------------------------
 float badge_largura(const char *texto) {
-  TxtLinha l = txt_linha(TXT_CAPTION2, texto, 0, 0, 0, 255);
+  TxtLinha l = txt_linha(TXT_VOD_16S, texto, 0, 0, 0, 255);
   return (float)l.w + BADGE_PADX * 2.0f;
 }
 float badge_desenhar(float x, float y, const char *texto, BadgeEstilo estilo, float a) {
@@ -414,13 +453,13 @@ float badge_desenhar(float x, float y, const char *texto, BadgeEstilo estilo, fl
       fr = fg = fb = t; fa = 0.12f; c = ajustes_tinta_foco2(); break; }
     default: break;
   }
-  l = txt_linha(TXT_CAPTION2, texto, c, c, c, 255);
+  l = txt_linha(TXT_VOD_16S, texto, c, c, c, 255);
   p.x = x; p.y = y; p.w = (float)l.w + BADGE_PADX * 2.0f; p.h = BADGE_H;
   gfx_cor(p, 0.5f, fr, fg, fb, fa * a);
   txt_desenhar_alpha(l, x + BADGE_PADX, y + (BADGE_H - (float)l.h) * 0.5f, a);
   return p.w;
 }
-static void notaTexto(char *dst, size_t n, int nota) {
+void badge_nota_texto(char *dst, size_t n, int nota) {
   // Separador decimal pelo idioma: "8,4" em portugues, "8.4" em ingles — em
   // ingles a virgula le como milhar interrompido (ver recomenda.c).
   snprintf(dst, n, idioma_ponto_decimal(ajustes_idioma()) ? "%d.%d" : "%d,%d", nota / 10, nota % 10);
@@ -433,24 +472,30 @@ static float imdbMarcaLargura(void) {
 float badge_imdb_largura(int nota) {
   char t[8]; TxtLinha l;
   if (nota <= 0) return 0.0f;
-  notaTexto(t, sizeof t, nota);
+  badge_nota_texto(t, sizeof t, nota);
   l = txt_linha(TXT_CAPTION2, t, 0, 0, 0, 255);
   return imdbMarcaLargura() + BADGE_IMDB_GAP + (float)l.w;
 }
 float badge_imdb(float x, float y, int nota, int escuro, float a) {
-  char t[8]; TxtLinha l, lm; GfxRect m;
+  char t[8]; TxtLinha l;
   int c = escuro ? ajustes_tinta_foco() : 235;
   if (nota <= 0) return 0.0f;
-  notaTexto(t, sizeof t, nota);
+  badge_nota_texto(t, sizeof t, nota);
   l = txt_linha(TXT_CAPTION2, t, c, c, c, 255);
+  float mw = badge_imdb_marca(x, y, a);
+  txt_desenhar_alpha(l, x + mw + BADGE_IMDB_GAP, y + (BADGE_H - (float)l.h) * 0.5f, a);
+  return mw + BADGE_IMDB_GAP + (float)l.w;
+}
+float badge_imdb_marca(float x, float y, float a) {
+  TxtLinha lm; GfxRect m;
   m.x = x; m.y = y; m.w = imdbMarcaLargura(); m.h = BADGE_H;
+  if (a <= 0.0f) return m.w;
   // #F5C518 e o amarelo da marca; o texto e preto porque e assim que ela
   // existe — nao segue o realce nem a tinta da linha.
   gfx_cor(m, BADGE_IMDB_R / BADGE_H, 0.961f, 0.773f, 0.094f, a);
   lm = txt_linha(TXT_MINI, "IMDb", 10, 10, 10, 255);
   txt_desenhar_alpha(lm, m.x + (m.w - (float)lm.w) * 0.5f, m.y + (m.h - (float)lm.h) * 0.5f, a);
-  txt_desenhar_alpha(l, x + m.w + BADGE_IMDB_GAP, y + (BADGE_H - (float)l.h) * 0.5f, a);
-  return m.w + BADGE_IMDB_GAP + (float)l.w;
+  return m.w;
 }
 
 // CHECK DE ASSISTIDO (U4, 205): UM desenhador para todos os estilos de cartao.

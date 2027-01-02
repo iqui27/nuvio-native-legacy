@@ -80,6 +80,7 @@ int  sync_manual_addons_estado(int *add, int *rem, int *mud);
 int  sync_manual_addons_rodando(void);
 
 SyncEstado  sync_estado(void);
+int sync_resumo_completo(void);  // ciclo aplicado ao perfil ativo, sem pendências
 const char *sync_resumo(void);   // uma linha para a tela de ajustes
 
 // Marca uma superficie como suja: o proximo ciclo empurra. Chamar quando o
@@ -214,6 +215,17 @@ long sync_copia_quando(void);
 // (servidor fora); 2 = o servidor falhou e nao ha copia neste aparelho.
 int  sync_addons_fora(void);
 
+// App exit (webOS; no-ops elsewhere). sync_parar_fundo stops and joins the
+// account worker before the teardown; the progress upload stays allowed so the
+// player's last position, saved while the app closes, still goes to the
+// account. sync_escoar_progresso waits up to `ms` for that upload, then
+// sync_encerrar cancels what is left and joins every worker.
+void sync_parar_fundo(void);
+// webOS: the workers the exit left behind (blocked past the wait, in the
+// firmware's DNS for example): bit 1 the account worker, bit 2 the progress
+// upload. 0 elsewhere.
+int  sync_saida_abandonou(void);
+void sync_escoar_progresso(unsigned ms);
 void sync_encerrar(void);
 
 #endif

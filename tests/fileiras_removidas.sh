@@ -45,7 +45,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then
   fi
   export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1"
 fi
-"${CC:-cc}" "${flags[@]}" src/fileiras.c src/colecoes.c src/colfileiras.c src/js.c src/redeurl.c \
+"${CC:-cc}" "${flags[@]}" src/fileiras.c tests/dados_ler_estado_stub.c src/colecoes.c src/colfileiras.c src/js.c src/redeurl.c \
   tests/fileiras_removidas.c -o "$tmp/teste"
 mkdir "$tmp/dados"
 "$tmp/teste" "$tmp/dados"

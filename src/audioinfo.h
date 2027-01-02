@@ -24,4 +24,30 @@ int audioinfo_codec_atmos(const char *codec);
 // comprimento escrito; 0 (e out vazio) quando o codec e desconhecido.
 int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t n);
 
+typedef enum {
+  AUDIO_BS_NENHUM = -1,
+  AUDIO_BS_TRUEHD = 0,
+  AUDIO_BS_DTSHD = 1,
+  AUDIO_BS_EAC3 = 2
+} AudioBitstreamCodec;
+
+typedef enum {
+  AUDIO_SUP_DESCONHECIDA = 0,
+  AUDIO_SUP_PCM = 1,
+  AUDIO_SUP_MAT = 2,
+  AUDIO_SUP_BITSTREAM = 3
+} AudioSuperficie;
+
+// Classifica codecs controlados pela trava por codec de bitstream
+// (0=TrueHD, 1=DTS-HD, 2=EAC3, -1=demais).
+int audioinfo_bitstream_codec(const char *codec, const char *rotulo);
+const char *audioinfo_bitstream_nome(int bsCodec);
+
+// Negocia a superficie de saida (Bitstream / MAT / PCM).
+int audioinfo_superficie(int passthrough, const char *codec, const char *rotulo,
+                         int canais, int atmos, int matCapaz, int bitstreamPermitido);
+const char *audioinfo_superficie_nome(int superficie);
+int audioinfo_superficie_texto(int superficie, const char *codec, int canais,
+                               int atmos, char *out, size_t n);
+
 #endif

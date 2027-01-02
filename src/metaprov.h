@@ -49,11 +49,22 @@ int metaprov_meta_valido(const char *corpo);
 // O corpo e uma busca valida? (tem o array "metas"; vazio e valido).
 int metaprov_busca_valida(const char *corpo);
 
+// Who wrote this series body? The caches keep the body and not the provider,
+// and the two number episodes in different ways (simkleps.h). METAPROV_NUVIO,
+// METAPROV_CINEMETA, or -1 when it carries neither one's mark. Only for a body
+// that came from metaprov_meta: an add-on's may look like either.
+int metaprov_quem(const char *corpo);
+
 // /meta com reserva. `seg_cine` = prazo do Cinemeta (o do chamador de sempre).
 // *prov (opcional) diz quem respondeu; NULL em corpo = ninguem.
 char *metaprov_meta_com(const char *tipo, const char *id, int seg_cine,
                         MetaprovGet get, void *ctx, int *prov);
 char *metaprov_meta(const char *tipo, const char *id, int seg_cine, int *prov);
+// #794: temporadas/episodios — addonOnly pula o catalogo do Nuvio na chave e no /meta.
+void metaprov_chave_episodios(char *dst, size_t n, const char *tipo, const char *id,
+                              int addonOnly);
+char *metaprov_meta_ficha_episodios(const char *tipo, const char *id, int seg_cine,
+                                    int addonOnly, int *prov);
 // So o Cinemeta (sem passar pelo catalogo do Nuvio); NULL se falhar ou vier
 // sem ficha valida. Para quem precisa conferir o que o Nuvio nao listou.
 typedef enum {
@@ -78,6 +89,10 @@ void metaprov_duracao(char *s, size_t n);
 
 // Callback padrao (rede_baixar_st sem cabecalhos).
 char *metaprov_get_rede(const char *url, int seg, int *st, void *ctx);
+#ifdef NV_SHOT_HOOKS
+// Install the fixture transport before starting any metadata workers.
+void metaprov_shot_get(MetaprovGet get);
+#endif
 
 // Memoria do "Nuvio fora do ar" (so p/ teste: zera a pausa).
 void metaprov_zerar_pausa(void);

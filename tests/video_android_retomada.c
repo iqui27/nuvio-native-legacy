@@ -5,6 +5,9 @@
 void *SDL_AndroidGetJNIEnv(void);
 void *SDL_AndroidGetActivity(void);
 #include "../src/video_android.c"
+#ifdef LEGSYNC_AUDIO_TRECHOS
+#include "video_android_reserva_stub.h"
+#endif
 #include "../src/cacheboost.c"   // F07: video_android reads the session volume
 #include <assert.h>
 #include "../src/livestall.h"
@@ -14,8 +17,14 @@ void *SDL_AndroidGetActivity(void);
 
 int xtream_url_limitada(const char *u) { (void)u; return 0; }
 int xtream_conexoes_limitadas(void) { return 0; }
+static int canalTeste;
+int player_eh_canal(void) { return canalTeste; }
 int xtream_conta_ler(XtreamConta *c) { memset(c, 0, sizeof *c); return 0; }
 int stream_kbps_atual(void) { return 0; }
+// Session-source edges of video_tocar_retomada (player.c/streams.c are not
+// linked): a plain VOD with no saved source, as in the cacheboost fixture.
+const Stream *stream_fonte_reproducao(const char *u, const char *c) { (void)u; (void)c; return NULL; }
+int stream_kbps(const Stream *st) { (void)st; return 0; }
 static int cap4k[4];
 void stream_definir_decoder4k(int h, int a, int v, int av) {
   cap4k[0] = h; cap4k[1] = a; cap4k[2] = v; cap4k[3] = av;
@@ -29,12 +38,32 @@ static JNIEnv env = &jni;
 static int chamadasNormais, chamadasPosicao, recebidoMs, recebidoGeracao, excecao, lancar;
 static int ausente, ausenteFracao, chamadasFracao, recebidoFracao;
 static int chamadasPausa, ultimoPausar, chamadasBusca, ultimoBuscar;
+static int lobbyPreload, chamadasPausadas;
+int juntos_precarregando(void) { return lobbyPreload; }
 static unsigned relogio = 100;
 void *SDL_AndroidGetJNIEnv(void) { return &env; }
 void *SDL_AndroidGetActivity(void) { return NULL; }
 Uint32 SDL_GetTicks(void) { return relogio; }
-SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
+Uint64 SDL_GetTicks64(void) { return relogio; }
+// Mutexes reais (pthread) como no fixture cacheboost: video_parar limpa
+// legTexto sob travaLeg e o JNI de legenda/posicao pode correr em paralelo
+// no replay — dublê noop esvaziaria a prova de exclusão.
+SDL_mutex *SDL_CreateMutex(void) {
+  pthread_mutex_t *m = malloc(sizeof *m);
+  if (m) pthread_mutex_init(m, NULL);
+  return (SDL_mutex *)m;
+}
+int SDL_LockMutex(SDL_mutex *m) { return m ? pthread_mutex_lock((pthread_mutex_t *)m) : -1; }
+int SDL_UnlockMutex(SDL_mutex *m) { return m ? pthread_mutex_unlock((pthread_mutex_t *)m) : -1; }
+void SDL_DestroyMutex(SDL_mutex *m) {
+  if (!m) return;
+  pthread_mutex_destroy((pthread_mutex_t *)m);
+  free(m);
+}
 const char *ling_audio(void) { return ""; }
+const char *ling_audio_preferido(void) { return ""; }
+int ajustes_audio_normalizar(void) { return 0; }
+int ajustes_buffer_preset(void) { return 0; }
 void marco(const char *s) { (void)s; }
 void tex_pressao_reproducao(int l) { (void)l; }
 void vel_log(int cent, const char *estado) { (void)cent; (void)estado; }
@@ -52,7 +81,12 @@ static jmethodID JNICALL metodo(JNIEnv *e, jclass c, const char *nome, const cha
     if (ausenteFracao) { excecao = 1; return NULL; }
     return (jmethodID)(uintptr_t)5;
   }
+  if (!strcmp(nome, "abrirPausada")) {
+    assert(!strcmp(sig, "(Ljava/lang/String;Ljava/lang/String;IIIILjava/lang/String;)V"));
+    return (jmethodID)(uintptr_t)9;
+  }
   if (!strcmp(nome, "kbps")) return (jmethodID)(uintptr_t)8;
+  if (!strcmp(nome, "normalizar")) return (jmethodID)(uintptr_t)10;
   if (!strcmp(nome, "pausar")) return (jmethodID)(uintptr_t)6;
   if (!strcmp(nome, "buscar")) return (jmethodID)(uintptr_t)7;
   return (jmethodID)(uintptr_t)1;
@@ -65,7 +99,7 @@ static jboolean JNICALL temExcecao(JNIEnv *e) { (void)e; return excecao; }
 static void JNICALL limparExcecao(JNIEnv *e) { (void)e; excecao = 0; }
 static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
   (void)e; (void)c;
-  if (m == mParar || (uintptr_t)m == 8) return;
+  if (m == mParar || (uintptr_t)m == 8 || (uintptr_t)m == 10) return;
   if (m == mPausar) {
     va_list ap; va_start(ap, m); ultimoPausar = va_arg(ap, jint); va_end(ap);
     chamadasPausa++; return;
@@ -76,7 +110,12 @@ static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
   }
   va_list ap; va_start(ap, m);
   (void)va_arg(ap, jstring); (void)va_arg(ap, jstring);
-  if (m == mAbrirRetomada) {
+  if (m == mAbrirPausada) {
+    chamadasPausadas++;
+    recebidoMs = va_arg(ap, jint); recebidoFracao = va_arg(ap, jint);
+    recebidoGeracao = va_arg(ap, jint);
+    (void)va_arg(ap, jint); (void)va_arg(ap, jstring);
+  } else if (m == mAbrirRetomada) {
     chamadasFracao++;
     recebidoMs = va_arg(ap, jint); recebidoFracao = va_arg(ap, jint);
     recebidoGeracao = va_arg(ap, jint);
@@ -88,7 +127,74 @@ static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
   } else chamadasNormais++;
   va_end(ap);
 }
+
+static void evento(int tipo) {
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, tipo, 0, 0);
+}
+
+static void testarPrazoSemQuadro(void) {
+  // Inclui a virada do relogio exatamente no prazo e logo apos o inicio.
+  const Uint32 inicios[] = { 0, 100, 101, UINT32_MAX - 2999u, UINT32_MAX - 1u, UINT32_MAX };
+  const Uint32 atrasos[] = { 0, 1, 2999, 3000, 3001 };
+  int erros = 0;
+  for (size_t i = 0; i < sizeof inicios / sizeof *inicios; i++) {
+    relogio = inicios[i];
+    assert(video_tocar("https://example.invalid/audio.mp4"));
+    evento(EV_PRONTO);
+    assert(!video_pronto());
+    evento(EV_TOCANDO);
+    for (size_t j = 0; j < sizeof atrasos / sizeof *atrasos; j++) {
+      relogio = inicios[i] + atrasos[j];
+      if (video_pronto() != (atrasos[j] >= 3000)) {
+        fprintf(stderr, "prazo sem quadro incorreto em inicio=%u atraso=%u\n", inicios[i], atrasos[j]);
+        erros++;
+      }
+      assert(!video_quadro_visto());
+    }
+  }
+  assert(!erros);
+
+  // A pausa suspende a liberacao, sem reiniciar o prazo no proximo EV_TOCANDO.
+  relogio = 0;
+  assert(video_tocar("https://example.invalid/pausa.mp4"));
+  evento(EV_PRONTO);
+  evento(EV_TOCANDO);
+  relogio = 2999;
+  evento(EV_PAUSADO);
+  relogio++;
+  assert(!video_pronto());
+  evento(EV_TOCANDO);
+  assert(video_pronto() && !video_quadro_visto());
+
+  // A proxima abertura nao herda o prazo. O quadro real libera no mesmo tick.
+  assert(video_tocar("https://example.invalid/quadro.mp4"));
+  evento(EV_PRONTO);
+  evento(EV_TOCANDO);
+  assert(!video_pronto() && !video_quadro_visto());
+  evento(EV_PRIMEIRO_QUADRO);
+  assert(video_pronto() && video_quadro_visto());
+  video_parar();
+  puts("ok prazo sem quadro no tick zero, par, impar e virada, pausa e nova abertura");
+}
+
 int main(int argc, char **argv) {
+  // Waiting for decoder release must not consume the live request deadline.
+  canalTeste = 1; ativo = 1; sessao = 42; liveRequestDesde = 0;
+  relogio = 9000;
+  assert(video_live_pedido_ms() == 0);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeLiveRequest(NULL, NULL, 41);
+  assert(video_live_pedido_ms() == 0);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeLiveRequest(NULL, NULL, 42);
+  assert(video_live_pedido_ms() == 0); // Same even tick must not underflow.
+  relogio += 12000;
+  assert(video_live_pedido_ms() == 12000);
+  relogio = 0;
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeLiveRequest(NULL, NULL, 42);
+  assert(video_live_pedido_ms() == 0);
+  relogio = 12;
+  assert(video_live_pedido_ms() == 12); // Tick zero is a valid request start.
+  assert(video_bufferando_ms() == 0); // Buffering has not begun.
+  canalTeste = 0; ativo = 0; relogio = 100;
   assert(argc == 2); // eventos produzidos pelo abrirMain real no teste JVM
   Java_space_nuvio_nativelegacy_NvPlayer_nativeDecoder4k(NULL, NULL, 1, 0, -1, 1);
   assert(cap4k[0] == 1 && cap4k[1] == 0 && cap4k[2] == -1 && cap4k[3] == 1);
@@ -100,6 +206,12 @@ int main(int argc, char **argv) {
   // IDs distintos so para o falso separar parar de abrir.
   Java_space_nuvio_nativelegacy_NvPlayer_nativeIniciar(&env, (jclass)(uintptr_t)3);
   mParar = (jmethodID)(uintptr_t)4;
+  lobbyPreload = 1;
+  assert(video_tocar_retomada("https://example.invalid/lobby.mp4", 12, 0));
+  assert(chamadasPausadas == 1 && pausaPedida && recebidoMs == 12000);
+  video_pausar(0);
+  assert(!pausaPedida); // Room Go releases the prepared player.
+  lobbyPreload = 0;
   assert(video_tocar_posicao("https://example.invalid/um.mp4", 612.345));
   assert(chamadasPosicao == 1 && recebidoMs == 612345 && chamadasNormais == 0);
   assert(video_retomada_inicial_estado() == 0);
@@ -118,13 +230,16 @@ int main(int argc, char **argv) {
   Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomada(&env, NULL, atual, 1);
   assert(video_retomada_inicial_estado() == -1);
   puts("ok JNI posicao imutavel, ack da geracao e cancelamento");
+  // O piso da retomada que o Kotlin aplica ao percentual e o do player.c.
+  assert(Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomarMinMs(&env, NULL) == 120000);
+  assert(PLAYER_RETOMAR_MIN_SEG * 1000 == 120000);
 
   lancar = 1;
   int normais = chamadasNormais;
   assert(video_tocar_posicao("https://example.invalid/fallback.mp4", 50));
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1 && !excecao);
   lancar = 0; ausente = 1;
-  assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   normais = chamadasNormais;
   assert(video_tocar_posicao("https://example.invalid/legado.mp4", 50));
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1);
@@ -138,7 +253,7 @@ int main(int argc, char **argv) {
   assert(chamadasPosicao == posicoes);
   // StreamFit (F03): with the current shell, a start at 0 also goes through
   // abrirPosicao so Kotlin learns the generation; resume state stays -1.
-  ausente = 0; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausente = 0; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   normais = chamadasNormais;
   assert(video_tocar("https://example.invalid/zero.mp4"));
   assert(chamadasPosicao == posicoes + 1 && chamadasNormais == normais && recebidoMs == 0);
@@ -171,12 +286,12 @@ int main(int argc, char **argv) {
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1 && !excecao);
   lancar = 0;
   // Casca sem abrirRetomada: abrirPosicao em 0, estado -1, seek tardio.
-  ausenteFracao = 1; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausenteFracao = 1; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   fracoes = chamadasFracao; posicoes = chamadasPosicao;
   assert(video_tocar_retomada("https://example.invalid/casca.mkv", 0, 34));
   assert(chamadasFracao == fracoes && chamadasPosicao == posicoes + 1 && recebidoMs == 0);
   assert(video_retomada_inicial_estado() == -1);
-  ausenteFracao = 0; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausenteFracao = 0; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   puts("ok percentual na abertura, segundos vencem, invalido e casca antiga recuam");
   // #409 R2: mesmos codigos Media3 em audio/video/desconhecido. So video
   // pode alimentar o bloqueio por codec nos dois caminhos do automatico.
@@ -353,5 +468,6 @@ int main(int argc, char **argv) {
   assert(!draining.pendente && draining.tentativa==0);
   assert(nv_ls_passo_buf_prazo(&draining,38000,raw,1,0,0,0,edge,36000)==NV_LS_AGENDOU);
   puts("ok signed live progress, same-window buffer, actual allocator bytes, freeze and stale-session guards");
+  testarPrazoSemQuadro();
   puts("video Android retomada: PASS (JNI, geracoes, fallback e limites)");
 }

@@ -5,6 +5,7 @@
 #include <string.h>
 
 int prog_ler(ProgRegistro *out, int max) { (void)out; (void)max; return 0; }
+int ajustes_cw_concluido(void) { return 90; }
 int ajustes_idioma(void) { return 0; }
 const char *i18n(const char *s) { return s; }
 const char *dados_dir(void) { return ""; }

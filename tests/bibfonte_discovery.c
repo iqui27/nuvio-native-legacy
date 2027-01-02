@@ -25,7 +25,7 @@ int bibfonte_discovery_watchlist(void) {
   free(job.wl); free(job.col);
   failLibrary = 1;
   int kept = 0;
-  CatItem *fallback = listaBuscar("watchlist", &kept);
+  CatItem *fallback = listaBuscar("watchlist", &kept, montagemGeracao);
 #ifndef BIBFONTE_BASELINE
   assert(kept == 1 && fallback && !strcmp(fallback[0].imdb, "tt9999999"));
 #endif

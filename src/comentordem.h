@@ -17,6 +17,7 @@
 typedef struct {
   char u[40]; char *t; int c, nota; char l[4];
   char data[40]; int spoiler, respostas;
+  long long id;   // id do comentario no Trakt (curtir: /comments/<id>/like)
 } ComentAchado;
 
 // 1 = `lingua` (do Trakt, pode ser "" ou "pt-br") e o idioma `iso` da interface.

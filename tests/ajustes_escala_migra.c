@@ -1,4 +1,4 @@
-// Interface defaults to 85%; migrate legacy defaults and preserve versioned choices.
+// Interface defaults to 100%; migrate legacy/v1 85% defaults and preserve v2+ choices.
 #include "../src/ajustes.c"
 #include "nvtmp.h"
 #include <assert.h>
@@ -9,7 +9,7 @@ static void escreve(const char *dir, const char *linha) {
   snprintf(p, sizeof p, "%s/ajustes.txt", dir);
   f = fopen(p, "w"); assert(f); fputs(linha, f);
   if (strstr(linha, "tamanhoAjustesLocal"))
-    fputs("escalaTextoLocal 2\nescalaTextoVersaoLocal 1\n", f);
+    fputs("escalaTextoLocal 2\nescalaTextoVersaoLocal 2\n", f);
   fclose(f);
 }
 static void apaga_marca(const char *dir) {
@@ -23,32 +23,44 @@ int main(void) {
   assert(mkdtemp(dir));
   setenv("NUVIO_DADOS", dir, 1); dados_iniciar(dir);
   assert(valorPadrao[AJ_TAMANHO_AJUSTES] == 2);
+  assert(valorPadrao[AJ_ESCALA_TEXTO] == 2);
   ajustes_dir(dir);
-  assert(ajustes_escala_texto() == 0.85f);                     // fresh interface
+  assert(ajustes_escala_texto() == 1.0f);                      // fresh interface: 100%
+  assert(gfx_escala_txt() == 1.0f && gfx_escala_ui() == 1.0f);
   assert(somenteDesteAparelho(AJ_ESCALA_TEXTO));
   for (int v = -1; v <= 6; v++) {
-    static const float scales[] = { .85f, .85f, .9f, 1.f, 1.1f, 1.2f, 1.3f, .85f };
+    static const float scales[] = { 1.f, .85f, .9f, 1.f, 1.1f, 1.2f, 1.3f, 1.f };
     valor[AJ_ESCALA_TEXTO] = v;
     assert(ajustes_escala_texto() == scales[v + 1]);
   }
+  // Legacy unversioned 100% is never downgraded to 85%.
   escreve(dir, "escalaTextoLocal 2\nvidroOpacLocal 1\n"); ajustes_dir(dir);
-  assert(ajustes_escala_texto() == .85f);                      // unrelated save persisted the legacy default
-  ajustes_dir(dir); assert(ajustes_escala_texto() == .85f);     // migration persists
+  assert(ajustes_escala_texto() == 1.0f);
+  ajustes_dir(dir); assert(ajustes_escala_texto() == 1.0f);
+  // v1 (85%-default) and unversioned 85% migrate once to 100% and persist as v2.
+  escreve(dir, "escalaTextoLocal 0\nescalaTextoVersaoLocal 1\n"); ajustes_dir(dir);
+  assert(ajustes_escala_texto() == 1.0f);
+  ajustes_dir(dir); assert(ajustes_escala_texto() == 1.0f);
   for (int v = 0; v < 6; v++) {
     assert(definirValorDireto(AJ_ESCALA_TEXTO, v));
     assert(gravar());
-    ajustes_dir(dir); assert(valor[AJ_ESCALA_TEXTO] == v);     // saved choices, including 100%
+    ajustes_dir(dir); assert(valor[AJ_ESCALA_TEXTO] == v);     // saved v2 choices, including explicit 85%
   }
   for (int v = -1; v <= 6; v++) {
     char linha[64];
     snprintf(linha, sizeof linha, "escalaTextoLocal %d\n", v);
     escreve(dir, linha); ajustes_dir(dir);
-    assert(valor[AJ_ESCALA_TEXTO] == (v >= 0 && v < 6 && v != 2 ? v : 0));
+    assert(valor[AJ_ESCALA_TEXTO] == (v >= 1 && v < 6 ? v : 2));
     ajustes_dir(dir);
-    assert(valor[AJ_ESCALA_TEXTO] == (v >= 0 && v < 6 && v != 2 ? v : 0));
+    assert(valor[AJ_ESCALA_TEXTO] == (v >= 1 && v < 6 ? v : 2));
   }
+  // Key order does not matter for v2 explicit choices (including 85%) or v1 100%.
+  escreve(dir, "escalaTextoVersaoLocal 2\nescalaTextoLocal 0\n"); ajustes_dir(dir);
+  assert(ajustes_escala_texto() == .85f);
+  escreve(dir, "escalaTextoLocal 0\nescalaTextoVersaoLocal 2\n"); ajustes_dir(dir);
+  assert(ajustes_escala_texto() == .85f);
   escreve(dir, "escalaTextoVersaoLocal 1\nescalaTextoLocal 2\n"); ajustes_dir(dir);
-  assert(ajustes_escala_texto() == 1.f);                       // key order does not matter
+  assert(ajustes_escala_texto() == 1.f);
   escreve(dir, "escalaTextoLocal 2\nescalaTextoVersaoLocal 1\n"); ajustes_dir(dir);
   assert(ajustes_escala_texto() == 1.f);
   char *merged = NULL;
@@ -59,11 +71,10 @@ int main(void) {
   assert(ajustes_escala_texto() == 1.f);
   free(merged);
   escreve(dir, ""); ajustes_dir(dir);
-  assert(ajustes_escala_texto() == .85f);                      // absent key resets stale state
+  assert(ajustes_escala_texto() == 1.0f);                      // absent key resets stale state to 100%
   char path[1200]; snprintf(path, sizeof path, "%s/ajustes.txt", dir);
-  unlink(path); ajustes_dir(dir); assert(ajustes_escala_texto() == .85f);
-  // Settings-size assertions below require an explicit 100% text baseline.
-  assert(definirValorDireto(AJ_ESCALA_TEXTO, 2));
+  unlink(path); ajustes_dir(dir); assert(ajustes_escala_texto() == 1.0f);
+  // Fresh default is already 100% text x 100% Settings.
   assert(ajustes_tamanho_ajustes() == 1.0f);
   for (int v = -1; v <= 3; v++) {
     static const float escalas[] = { 1.0f, 0.8f, 0.9f, 1.0f, 1.0f };

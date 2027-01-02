@@ -40,10 +40,28 @@ static int pendLista;
 int contapend_lista_pendente(const char *id) {
   return pendLista && id && !strcmp(id, "tt0903747");
 }
+static int ocultarUmLista(const char *id, long long ms) {
+  (void)ms;
+  return id && !strcmp(id, "tt2000003");
+}
 // O app chama salvos_remover_remoto ao tirar um titulo do snapshot; aqui a
 // chamada e contada para provar quando o espelho local e poupado.
-static int removidosSalvos;
-void salvos_remover_remoto(const char *id) { (void)id; removidosSalvos++; }
+static int removidosSalvos, removeuTituloAntigo;
+#define REMOVIDOS_TESTE_MAX 1024
+static char removidosTeste[REMOVIDOS_TESTE_MAX][24];
+void salvos_remover_remoto(const char *id) {
+  if (removidosSalvos < REMOVIDOS_TESTE_MAX)
+    snprintf(removidosTeste[removidosSalvos], sizeof removidosTeste[removidosSalvos], "%s", id);
+  removidosSalvos++;
+  if (!strcmp(id, "tt1000000")) removeuTituloAntigo++;
+}
+// Introspecao para benchmarks diferenciais que compilam este fixture com o
+// main renomeado; os testes acima continuam usando so os contadores estaticos.
+int testSalvosRemovidosN(void) { return removidosSalvos; }
+const char *testSalvosRemovido(int i) {
+  return i >= 0 && i < removidosSalvos && i < REMOVIDOS_TESTE_MAX ? removidosTeste[i] : "";
+}
+void testSalvosRemovidosZerar(void) { removidosSalvos = 0; removeuTituloAntigo = 0; }
 static int falhas;
 
 static void confere(const char *o_que, int obtido, int esperado) {
@@ -102,6 +120,22 @@ int cat_indice_por_imdb(const char *imdb) {
 void cat_definir_na_lista(int i, int naLista) {
   if (i >= 0 && i < catN) cat[i].naLista = naLista ? 1 : 0;
 }
+void cat_remover_conta(const char *id) {
+  int i = cat_indice_por_imdb(id);
+  if (i >= 0) cat_definir_na_lista(i, 0);
+}
+void cat_marcar_fonte(int i, int fonte) {
+  if (i >= 0 && i < catN) { cat[i].naLista = 1; cat[i].fontes |= fonte; }
+}
+int cat_marcar_fonte_lote(const char *const *ids, int qtd, int fonte, int *primeiros) {
+  int achados = 0;
+  for (int k = 0; k < qtd; k++) {
+    int i = cat_indice_por_imdb(ids[k]);
+    if (primeiros) primeiros[k] = i;
+    if (i >= 0) { cat_marcar_fonte(i, fonte); achados++; }
+  }
+  return achados;
+}
 
 int cat_acrescentar_lote(const CatItem *v, int qtd, int *saidaIdx) {
   int k;
@@ -120,10 +154,13 @@ int cat_acrescentar_lote(const CatItem *v, int qtd, int *saidaIdx) {
 
 static char histId[16][24];
 static char histTipo[16][8];
+static long long histMs[16];
 static int  nHist;
 
-void cat_historico_definir_id(const char *imdb, const char *tipo, int visto) {
+// A data de "assistido em" vem da conta: o duble guarda o instante recebido.
+void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms) {
   if (!visto || nHist >= 16) return;
+  histMs[nHist] = ms;
   snprintf(histId[nHist], sizeof histId[nHist], "%s", imdb ? imdb : "");
   snprintf(histTipo[nHist], sizeof histTipo[nHist], "%s", tipo ? tipo : "");
   nHist++;
@@ -132,6 +169,12 @@ void cat_historico_definir_id(const char *imdb, const char *tipo, int visto) {
 static int histTem(const char *imdb) {
   int i;
   for (i = 0; i < nHist; i++) if (!strcmp(histId[i], imdb)) return 1;
+  return 0;
+}
+
+static long long histMsDe(const char *imdb) {
+  int i;
+  for (i = 0; i < nHist; i++) if (!strcmp(histId[i], imdb)) return histMs[i];
   return 0;
 }
 
@@ -280,6 +323,14 @@ int main(void) {
   printf("\nreconciliacao depois de a descoberta trocar o catalogo:\n");
   confere("nada a refazer com o catalogo intacto", (contalib_reconciliar(), cat_n()), 5);
   confere("a marca continua onde estava", naListaDe("tt1375666"), 1);
+  // Mesmos IDs/indices e naLista: a republicacao trouxe so Trakt.
+  for (int i = 0; i < catN; i++)
+    if (cat[i].naLista) cat[i].fontes = CAT_FONTE_TRAKT;
+  contalib_reconciliar();
+  confere("republicar Trakt repoe Nuvio no titulo da conta",
+          catDe("tt1375666")->fontes, CAT_FONTE_TRAKT | CAT_FONTE_NUVIO);
+  confere("republicar Trakt repoe Nuvio nos demais titulos",
+          catDe("tt0111161")->fontes, CAT_FONTE_TRAKT | CAT_FONTE_NUVIO);
   // cat_definir_tudo: a descoberta publica um catalogo NOVO e tudo que a conta
   // acrescentou desaparece. Sem reconciliar, a Biblioteca esvaziava sozinha uns
   // 20 s depois do arranque.
@@ -297,6 +348,8 @@ int main(void) {
   confere("o filme foi marcado", histTem("tt0111161"), 1);
   confere("a serie sem episodio tambem", histTem("tt0944947"), 1);
   confere("os episodios NAO marcaram a serie inteira", histTem("tt0903747"), 0);
+  confere("o filme levou a data que a conta mandou", histMsDe("tt0111161") == 1788124500000LL, 1);
+  confere("a serie tambem levou a dela", histMsDe("tt0944947") == 1756300000000LL, 1);
   confere("vistos vazio tambem e recusado", contalib_ler_vistos("[]"), -1);
   confere("e os guardados sobrevivem", contalib_n_vistos(), 4);
 
@@ -321,14 +374,41 @@ int main(void) {
   confere("o pendente continua marcado", naListaDe("tt0903747"), 1);
   confere("e o espelho local NAO foi removido", removidosSalvos, 0);
   pendLista = 0;
-  // Sem pendencia a remocao acontece — para um titulo QUE CONTINUA na lista
-  // antiga (tt0903747 ja saiu de `itens` na substituicao anterior: o '+'
-  // pendente preservou a marca do catalogo, nao a linha do snapshot).
+  // A previously guarded item remains tracked until a later snapshot.
   confere("de novo, agora sem pendencia", contalib_ler_biblioteca(BIB_SOLO), 1);
   confere("a marca do nao-pendente sai", naListaDe("tt0111161"), 0);
-  confere("a do pendente continua", naListaDe("tt0903747"), 1);
-  confere("e so um espelho foi removido", removidosSalvos, 1);
+  confere("a marca antes protegida sai", naListaDe("tt0903747"), 0);
+  confere("os dois espelhos foram removidos", removidosSalvos, 2);
   contalib_esquecer();
+
+  printf("\nreconciliacao em lote respeita titulo oculto nesta TV:\n");
+  {
+    static const char *LOTE[12] = {
+      "tt2000000", "tt2000001", "tt2000002", "tt2000003",
+      "tt2000004", "tt2000005", "tt2000006", "tt2000007",
+      "tt2000008", "tt2000009", "tt2000010", "tt2000011"
+    };
+    char json[4096];
+    size_t k = 0;
+    k += (size_t)snprintf(json + k, sizeof json - k, "[");
+    for (int i = 0; i < 12; i++)
+      k += (size_t)snprintf(json + k, sizeof json - k,
+                            "%s{\"content_id\":\"%s\",\"content_type\":\"movie\","
+                            "\"name\":\"L%d\",\"added_at\":%lld}",
+                            i ? "," : "", LOTE[i], i, 1700000000000LL + (long long)i);
+    snprintf(json + k, sizeof json - k, "]");
+    semear(LOTE, 12);
+    confere("doze linhas do lote sao lidas", contalib_ler_biblioteca(json), 12);
+    contalib_filtros(ocultarUmLista, NULL);
+    confere("lote marca as onze visiveis", contalib_aplicar_catalogo(), 11);
+    confere("uma visivel foi marcada", naListaDe("tt2000000"), 1);
+    confere("a oculta nao foi marcada", naListaDe("tt2000003"), 0);
+    confere("nada faltou do catalogo", cat_n(), 12);
+    contalib_filtros(NULL, NULL);
+    confere("sem oculta o lote marca as doze", contalib_aplicar_catalogo(), 12);
+    confere("a antes oculta tambem foi marcada", naListaDe("tt2000003"), 1);
+    contalib_esquecer();
+  }
 
   printf("\nconta com mais que o teto guarda os MAIS RECENTES (Owlphibia29):\n");
   // 205 no contador e o titulo recem-salvo sumindo: o corte de CONTALIB_MAX era
@@ -350,7 +430,13 @@ int main(void) {
     k += (size_t)snprintf(json + k, cap - k,
                           ",{\"content_id\":\"tt%07d\",\"content_type\":\"movie\","
                           "\"name\":\"T0\",\"added_at\":1}]", 1000000);
+    semear((const char *[]) {"tt1000000"}, 1);
+    confere("snapshot inicial inclui titulo antigo", contalib_ler_biblioteca("[{\"content_id\":\"tt1000000\"}]"), 1);
+    contalib_aplicar_catalogo();
+    removidosSalvos = 0;
     confere("guarda exatamente o teto", contalib_ler_biblioteca(json), CONTALIB_MAX);
+    confere("titulo presente fora do teto nao e removido", naListaDe("tt1000000"), 1);
+    confere("espelho presente fora do teto nao e removido", removidosSalvos, 0);
     for (i = 0; i < contalib_n(); i++) {
       if (!strcmp(item(i)->id, "tt1000539")) achouNovo = 1;   // o ultimo salvo
       if (!strcmp(item(i)->id, "tt1000000")) achouVelho = 1;
@@ -361,6 +447,9 @@ int main(void) {
                  item(0)->titulo, "T539");
     confereTexto("o mais velho que ficou fecha a lista",
                  item(CONTALIB_MAX - 1)->titulo, "T40");
+    confere("snapshot posterior omite titulo antigo", contalib_ler_biblioteca(BIB_SOLO), 1);
+    confere("excluido depois do corte perde marca", naListaDe("tt1000000"), 0);
+    confere("excluido depois do corte perde espelho", removeuTituloAntigo, 1);
     free(json);
   }
   contalib_esquecer();

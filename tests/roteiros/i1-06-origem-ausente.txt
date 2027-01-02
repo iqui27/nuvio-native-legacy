@@ -1,0 +1,40 @@
+lento 30000
+espera 8000
+tecla OK
+espera 13000
+semrede
+espera 2000
+tecla BAIXO
+espera 1500
+tecla AZUL
+espera 1800
+texto algo curto sem terror
+espera 400
+tecla OK
+espera 900
+foto i106-pensando
+tecla VOLTAR
+espera 2000
+tecla VOLTAR
+espera 2500
+foto i106-origem
+segura OK 900
+espera 1800
+foto i106-menu
+tecla BAIXO
+espera 400
+tecla OK
+espera 1200
+foto i106-confirma
+tecla OK
+espera 2000
+foto i106-removido
+espera 12000
+foto i106-pronto
+tecla OK
+espera 2500
+foto i106-resposta
+tecla VOLTAR
+espera 2500
+foto i106-volta
+sair

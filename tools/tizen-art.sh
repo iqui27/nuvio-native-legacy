@@ -42,8 +42,33 @@ DESTINO="${NUVIO_ARTE_ESTAGIO:-build/art-pacote}"
 rm -rf "$DESTINO"
 mkdir -p "$DESTINO"
 
-for d in icones icones-app badges selos marcas prov editorial logo poster ep elenco texturas; do
-  [ -d "$ORIGEM/$d" ] && cp -R "$ORIGEM/$d" "$DESTINO/"
+# A LISTA SAI DO CODIGO, nao de memoria. Cada pasta que o app procura esta
+# escrita em src/*.c ou src/*.inc num caminho montado com dirArte:
+#     snprintf(cam, "%s/marcas/abertura.jpg", dirArte)   -> "marcas/"
+# e nas tabelas de arte dos novidades:  "poster/00.jpg", "elenco/07_0.jpg".
+# Foi assim que aiostreams/ ficou de fora (D9 do plano 2.1): a lista tinha 14
+# pastas escritas a mao e a do painel do AIOStreams, acrescentada depois,
+# entrou no codigo e nunca entrou no APK, no .wgt e no .tpk — os tres herdam
+# este estagio. Sem isso o painel abria com retangulo chapado no lugar do
+# backdrop e do logo.
+#
+# O filtro pelas pastas que existem em deploy/app/art descarta o resto dos
+# caminhos encontrados em src ("api/", "v1/", "find/", "emby/": URL de rede,
+# nao pasta de arte). `find -printf` e GNU; no Mac do build nao existe, e a
+# lista tem de sair nos dois.
+PASTAS=$(mktemp "${TMPDIR:-/tmp}/nuvio-pastas.XXXXXX")
+trap 'rm -f "$PASTAS"' EXIT
+# Os capítulos e exemplos do guia também declaram imagens nos .inc.
+# Percorrer as fontes uma vez e limitar os resultados às pastas da arte.
+{ grep -hoE '"%s/[a-z0-9_-]+' src/*.c src/*.inc | tr -d '"' | sed 's|^%s/||;s|/.*||';
+  grep -hoE '"[a-z0-9_-]+/' src/*.c src/*.inc | tr -d '"' | cut -d/ -f1; } \
+  | LC_ALL=C sort -u | while IFS= read -r d; do
+    if [ -d "$ORIGEM/$d" ]; then printf '%s\n' "$d"; fi
+  done > "$PASTAS"
+[ -s "$PASTAS" ] || { echo "tizen-art.sh: nenhuma pasta de arte derivada de src — abortado" >&2; exit 1; }
+
+for d in $(cat "$PASTAS"); do
+  cp -R "$ORIGEM/$d" "$DESTINO/"
 done
 # Public trust roots only; never copy arbitrary PEM or token files.
 cp "$ORIGEM/discord-ca.pem" "$DESTINO/discord-ca.pem"
@@ -78,7 +103,12 @@ if find "$DESTINO" -name '*.webp' | grep -q .; then
     exit 1
   fi
   N=0
-  for w in $(find "$DESTINO" -name '*.webp'); do
+  while IFS= read -r -d '' w; do
+    # Os atlas do Studio são texturas, com resolução e alfa fixos. TPK
+    # e APK incluem WebP nativo e não precisam de uma cópia PNG maior.
+    case "$w" in
+      */avatares-v2/*) [ "${NUVIO_AVATAR_WEBP:-0}" = "1" ] && continue ;;
+    esac
     # BADGES AT THEIR DRAWING HEIGHT (#159). The badges ship 194 px tall and are
     # drawn at 28 at most (BADGE_H); on Tizen each cost ~300 ms to decode
     # ("[tex] decode lento: 312 ms ... 663x194 (saiu 160x47)", records
@@ -90,14 +120,14 @@ if find "$DESTINO" -name '*.webp' | grep -q .; then
       sips -s format png $RED "$w" --out "${w%.webp}.png" >/dev/null 2>&1 || {
         echo "tizen-art.sh: failed converting $w" >&2; exit 1; }
     elif [ -n "$RED" ]; then
-      if ! ffmpeg -v error -i "$w" -vf "scale=-1:64:flags=lanczos" -y "${w%.webp}.png" 2>/dev/null; then
+      if ! ffmpeg -nostdin -v error -i "$w" -vf "scale=-1:64:flags=lanczos" -y "${w%.webp}.png" 2>/dev/null; then
         echo "tizen-art.sh: failed converting $w" >&2; exit 1; fi
     else
-      if ! ffmpeg -v error -i "$w" -y "${w%.webp}.png" 2>/dev/null; then
+      if ! ffmpeg -nostdin -v error -i "$w" -y "${w%.webp}.png" 2>/dev/null; then
         echo "tizen-art.sh: failed converting $w" >&2; exit 1; fi
     fi
     rm -f "$w"; N=$((N+1))
-  done
+  done < <(find "$DESTINO" -type f -name '*.webp' -print0)
   # The index points at the old names; without this the app looks for a .webp
   # that is gone and one silent defect replaces another.
   # `sed -i ''` is BSD syntax: on GNU sed the '' becomes the script itself and
@@ -115,7 +145,7 @@ fi
 # e "login-fundo.jpg" faltando no .tpk em 5 TVs). marcas/ e copiada inteira
 # acima, mas um estagio sem estes arquivos nao pode virar pacote em silencio:
 # abertura e login caem no fundo liso, e os logos do 2.0 voltam ao Classico.
-for f in abertura.jpg login-fundo.jpg logo-classico.png logo-novo-marca.png \
+for f in abertura.jpg login-fundo.jpg login-veus.jpg login-logo.png logo-classico.png logo-novo-marca.png \
          logo-novo-simbolo.png logo-novo-horizontal.png nuvio_wordmark.png; do
   [ -s "$DESTINO/marcas/$f" ] || { echo "tizen-art.sh: marcas/$f ausente do estagio — abortado" >&2; exit 1; }
 done

@@ -15,7 +15,7 @@ for source in src/*.c src/dts/*.c; do
   if [ "$source" != src/main.c ]; then sources+=("$source"); fi
 done
 cc "${sources[@]}" tests/salvospainel.c -Isrc -o "$tmp/teste" \
-  -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' \
+  -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' -DNV_SHOT_HOOKS \
   -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
   -Wall -Wno-deprecated-declarations -Wno-macro-redefined

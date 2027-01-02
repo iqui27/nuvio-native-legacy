@@ -31,6 +31,7 @@
 #include "perfisessao.h"
 #include "iptvid.h"
 #include <stdatomic.h>
+#include <stdint.h>
 #include "xmltv.h"
 #include "rede.h"
 #include "dados.h"
@@ -82,7 +83,8 @@ static const EpgPais PAISES[] = {
 #define EPG_MAX_FONTES 8
 static const char *PADRAO_ARQ[] = { "BR1", "BR2", "PT1", "MX1", "AR1" };
 // Arquivos ativos ("RO1"...). Escritos sob `trava`; o fio copia no comeco.
-static char fontesArq[EPG_MAX_FONTES][8];
+typedef char EpgArquivos[EPG_MAX_FONTES][8];
+static EpgArquivos fontesArq;
 static int  nFontesArq = -1;           // -1 = nunca definido: o padrao
 static char paisesAtivos[64];
 static volatile int fontesMudaram;
@@ -131,7 +133,20 @@ static void nomesFonte(const char *arq, char *url, size_t nu, char *xml, char *g
 // teto para cache velho), e o que comeca depois de 7 dias tambem: grade de
 // provedor com um mes inteiro nao cabe numa TV e ninguem rola tanto.
 #define EPG_JANELA_PASSADO (48 * 3600)
-#define EPG_JANELA_FUTURO  (7 * 86400)
+#define EPG_JANELA_FUTURO  (7 * 86400)   /* teto; ajustes_guia_dias() afina */
+// Sinopse tem orcamento proprio, separado da arena dos titulos (#776): um
+// provedor verboso nao pode derrubar programas da grade — na pior hipotese
+// fica sem descricao. Cresce por realloc ate o teto; depois trunca/descarta
+// a sinopse, nunca o programa.
+#define EPG_DESC_MAX    383            // bytes por sinopse
+#if defined(__EMSCRIPTEN__)
+#define EPG_DARENA_MAX  (2L << 20)
+#elif defined(NV_TPK)
+#define EPG_DARENA_MAX  (4L << 20)
+#else
+#define EPG_DARENA_MAX  (6L << 20)
+#endif
+#define EPG_DARENA_INI  (64L << 10)
 // Prazo da grade por URL: 5 min no total, e o vigia da rede corta corpo parado.
 #define EPG_PRAZO_FLUXO_S 300
 
@@ -146,7 +161,7 @@ typedef struct {
 } EpgCanal;
 
 // 16 bytes em toda plataforma. `tit` e deslocamento na arena de titulos.
-typedef struct { int canal; int ini, fim; unsigned tit; } EpgEv;
+typedef struct { int canal; int ini, fim; unsigned tit, desc; } EpgEv;
 
 // Indice de chave normalizada -> canal, para o casamento exato (M5): ordenado
 // por chave, busca binaria. Montado em wFechar.
@@ -157,6 +172,7 @@ typedef struct {
   int      *hash;  int capHash;        // (fonte, id sem caixa) -> canal; -1 vazio
   EpgEv   *evs;    int nEvs, capEvs;
   char    *arena;  long arenaN, arenaCap;   // titulos
+  char    *darena; long darenaN, darenaCap; // sinopses (orcamento separado)
   char    *k;      long kN, kCap;           // ids, nomes e chaves
   EpgIdx  *idx;    int nIdx;
   int      descartados;
@@ -176,18 +192,14 @@ static struct {
   NvPerfilSessao sessao;
   volatile int cancelada;
   int perfil, memoriaBaixa, soProvedores, forcarRede;
+  int dias;                              // alcance do guia (instantaneo sob trava)
   time_t agora;
 } carga;
 static int epgMemoriaBaixa, soProvedores, forcarRede;
 static unsigned epgRevisao;
 
 void epg_memoria_definir(int modo, long ramMB) {
-  if (modo < EPG_MEMORIA_AUTO || modo > EPG_MEMORIA_COMPLETA) modo = EPG_MEMORIA_AUTO;
-  int baixa = modo == EPG_MEMORIA_BAIXA ||
-              (modo == EPG_MEMORIA_AUTO && (ramMB <= 0 || ramMB <= 2048));
-#ifdef __EMSCRIPTEN__
-  if (modo == EPG_MEMORIA_AUTO) baixa = 1;
-#endif
+  int baixa = epg_memoria_eh_baixa(modo, ramMB);
   pthread_mutex_lock(&trava);
   if (epgMemoriaBaixa != baixa) {
     epgMemoriaBaixa = baixa; fontesMudaram = 1;
@@ -196,11 +208,27 @@ void epg_memoria_definir(int modo, long ramMB) {
   pthread_mutex_unlock(&trava);
 }
 
+int epg_memoria_baixa(void) {
+  pthread_mutex_lock(&trava);
+  int baixa = epgMemoriaBaixa;
+  pthread_mutex_unlock(&trava);
+  return baixa;
+}
+
 static int aceitaHorario(long long ini, long long fim, time_t agora) {
-  if (carga.memoriaBaixa) return (fim ? fim : ini + 1800) > (long long)agora &&
-                                      ini < (long long)agora + 24 * 3600;
+  // O instantaneo `carga.dias` vem de epg_iniciar() sob a trava: o worker nao
+  // le `valor[AJ_GUIA_DIAS]` (escrito pelo fio da UI) durante o parse.
+  // Em aparelho de pouca RAM o perfil de memoria limita a janela a 24 h,
+  // qualquer que seja o alcance pedido (#776, decisao registrada em
+  // CORRECAO-F39.md: o perfil vence a escolha e a UI avisa na ajuda).
+  if (carga.memoriaBaixa)
+    return (fim ? fim : ini + 1800) > (long long)agora &&
+           ini < (long long)agora + 24 * 3600;
+  // O "Alcance do guia" dos Ajustes governa a carga e o cache (#776): menos
+  // dias, menos programas guardados (carga.dias = instantaneo de
+  // ajustes_guia_dias() * 86400, lido uma vez sob a trava; 0 = teto).
   return (fim ? fim : ini + 1800) >= (long long)agora - EPG_JANELA_PASSADO &&
-         ini <= (long long)agora + EPG_JANELA_FUTURO;
+         ini <= (long long)agora + (long long)(carga.dias > 0 ? carga.dias : 7) * 86400;
 }
 
 static int cargaAtual(void) {
@@ -208,7 +236,7 @@ static int cargaAtual(void) {
 }
 
 static void gradeSoltar(EpgGrade *g) {
-  free(g->canais); free(g->hash); free(g->evs); free(g->arena); free(g->k); free(g->idx);
+  free(g->canais); free(g->hash); free(g->evs); free(g->arena); free(g->darena); free(g->k); free(g->idx);
   memset(g, 0, sizeof *g);
 }
 #define KS(g, off) ((g)->k + (off))
@@ -395,10 +423,16 @@ static int wAbrir(EpgGrade *g) {
   g->evs = malloc(sizeof(EpgEv) * (size_t)g->capEvs);
   g->arenaCap = EPG_ARENA_INI;
   g->arena = malloc((size_t)g->arenaCap);
+  g->darenaCap = EPG_DARENA_INI;
+  g->darena = malloc((size_t)g->darenaCap);
   g->kCap = 256 * 1024;
   g->k = malloc((size_t)g->kCap);
+  // A arena de sinopses e opcional: se nao couber no aparelho, a grade sobe
+  // sem descricao — nunca derruba os programas por falta dela.
   if (!g->evs || !g->arena || !g->k) { gradeSoltar(g); return 0; }
   g->k[0] = 0; g->kN = 1;              // deslocamento 0 = ""
+  if (g->darena) { g->darena[0] = 0; g->darenaN = 1; }
+  else { g->darenaCap = 0; }           // idem: deslocamento 0 = sem sinopse
   return 1;
 }
 
@@ -552,13 +586,45 @@ static long wTitulo(EpgGrade *g, const char *s) {
   return d;
 }
 
-static int wAddEv(EpgGrade *g, int canal, long long ini, long long fim, const char *titulo) {
-  long copia;
+static int wAddEv(EpgGrade *g, int canal, long long ini, long long fim,
+                    const char *titulo, const char *desc) {
+  long copia, d = 0;
   if (!wReservarEv(g) || (copia = wTitulo(g, titulo)) < 0) { g->descartados++; return 0; }
+  if (desc && desc[0]) {
+    long n = (long)strnlen(desc, EPG_DESC_MAX) + 1;
+    // O corte em EPG_DESC_MAX nao pode partir um caractere: recua ate a
+    // fronteira para a sinopse guardada continuar UTF-8 valido.
+    if (n - 1 == EPG_DESC_MAX && desc[n - 1]) {
+      long corte = n - 1;                        // primeiro byte fora do corte
+      while (corte > 0 && (desc[corte] & 0xC0) == 0x80) corte--;
+      if ((unsigned char)desc[corte] >= 0x80) {
+        int esperado = ((desc[corte] & 0xE0) == 0xC0) ? 2 :
+                       ((desc[corte] & 0xF0) == 0xE0) ? 3 :
+                       ((desc[corte] & 0xF8) == 0xF0) ? 4 : 1;
+        if (corte + esperado > n - 1) n = corte + 1;
+      }
+    }
+    if (g->darenaN + n > g->darenaCap) {
+      long cap = g->darenaCap ? g->darenaCap : EPG_DARENA_INI;
+      while (cap < g->darenaN + n && cap < EPG_DARENA_MAX) cap *= 2;
+      if (cap > EPG_DARENA_MAX) cap = EPG_DARENA_MAX;
+      if (cap >= g->darenaN + n) {
+        char *no = realloc(g->darena, (size_t)cap);
+        if (no) { g->darena = no; g->darenaCap = cap; }
+      }
+    }
+    if (g->darenaN + n <= g->darenaCap) {
+      d = g->darenaN;
+      memcpy(g->darena + d, desc, (size_t)(n - 1));
+      g->darena[d + n - 1] = 0;
+      g->darenaN += n;
+    }
+  }
   g->evs[g->nEvs].canal = canal;
   g->evs[g->nEvs].ini = (int)ini;
   g->evs[g->nEvs].fim = (int)fim;
   g->evs[g->nEvs].tit = (unsigned)copia;
+  g->evs[g->nEvs].desc = (unsigned)d;
   g->nEvs++;
   return 1;
 }
@@ -665,7 +731,7 @@ static void cbIcone(const char *id, const char *src, void *u) {
 }
 
 static void cbPrograma(const char *canal, const char *ini, const char *fim,
-                       const char *titulo, void *u) {
+                       const char *titulo, const char *desc, const char *icon, void *u) {
   EpgProc *p = u;
   long long a, b;
   int ci = wCanalPorId(p->g, p->fonte, canal);
@@ -674,7 +740,8 @@ static void cbPrograma(const char *canal, const char *ini, const char *fim,
   b = fim[0] ? xmltv_tempo(fim) : 0;
   if (!a || (b && b <= a)) return;
   if (!aceitaHorario(a, b, p->agora)) { p->foraJanela++; return; }
-  if (wAddEv(p->g, ci, a, b, titulo)) p->programas++;
+  (void)icon;   /* fanart do programa: sem consumidor na UI, fora do escopo */
+  if (wAddEv(p->g, ci, a, b, titulo, desc)) p->programas++;
 }
 
 // Alimenta uma grade inteira que ja esta na memoria (gz ou XML), em pedacos.
@@ -692,7 +759,8 @@ static int processarBuf(EpgProc *p, const char *b, long n) {
 // Ver o topo de PAISES. `codigos` = "RO,BR" (paises); "" volta ao padrao.
 // Pais desconhecido e ignorado. Devolve quantos ARQUIVOS ficaram ativos.
 int epg_paises_definir(const char *codigos) {
-  char arq[EPG_MAX_FONTES][8], ativos[64] = "";
+  EpgArquivos arq = {0};
+  char ativos[64] = "";
   int n = 0, i, mudou;
   const char *p = codigos ? codigos : "";
   while (*p && n < EPG_MAX_FONTES) {
@@ -739,7 +807,7 @@ int epg_paises_definir(const char *codigos) {
     int eraPadrao = nFontesArq < 0;
     int igualPadrao = n == 5;
     for (i = 0; igualPadrao && i < 5; i++) if (strcmp(arq[i], PADRAO_ARQ[i])) igualPadrao = 0;
-    for (i = 0; i < n; i++) snprintf(fontesArq[i], sizeof fontesArq[i], "%s", arq[i]);
+    memcpy(fontesArq, arq, sizeof arq);
     nFontesArq = n;
     if (!(eraPadrao && igualPadrao)) fontesMudaram = 1;
   }
@@ -777,12 +845,18 @@ static long arquivoIdade(const char *nome) {
 // gravar o XML aberto (~10x o gzip) derrubava o FPS. Abrir o gzip de novo e
 // barato e agora e em fluxo (xmltv.c): o XML aberto nunca existe inteiro.
 static int gravarBin(const char *nome, const char *nomeTs, const char *gz, long n) {
-  char cam[640], tbuf[24]; FILE *f;
+  char cam[640], tmp[660], tbuf[24]; FILE *f;
   int ok = 0;
   if (!dados_caminho(cam, sizeof cam, nome)) return 0;
+  snprintf(tmp, sizeof tmp, "%s.tmp", cam);
   dados_fs_travar();
-  f = fopen(cam, "wb");
-  if (f) { ok = fwrite(gz, 1, (size_t)n, f) == (size_t)n; ok = (fclose(f) == 0) && ok; }
+  f = fopen(tmp, "wb");
+  if (f) {
+    ok = fwrite(gz, 1, (size_t)n, f) == (size_t)n;
+    ok = (fclose(f) == 0) && ok;
+    if (ok && rename(tmp, cam) != 0) ok = 0;
+    if (!ok) remove(tmp);
+  }
   dados_fs_liberar();
   if (!ok) return 0;
   snprintf(tbuf, sizeof tbuf, "%ld", (long)time(NULL));
@@ -845,7 +919,16 @@ typedef struct {
   char **nomes; int nNomes;    // normalizados, ordenados
   unsigned long hFiltro;
 } EpgExtraInt;
-static EpgExtraInt extras[EPG_MAX_EXTRAS];
+// O pedido como veio do guia, num bloco so: url, ids e nomes, um "\0" depois de
+// cada. Normalizar, ordenar e tirar repeticao fica para fioEpg: feito na chamada
+// custava ~16 ms do quadro em que a lista de canais publicava (TCL).
+typedef struct {
+  char chave[24];
+  char *url;                   // comeco do bloco
+  size_t bytes;
+  int nIds, nNomes;
+} EpgExtraCru;
+static EpgExtraCru extras[EPG_MAX_EXTRAS];
 static int nExtras;
 static volatile int extraMudou;
 static EpgFonteInfo infoPub[EPG_MAX_EXTRAS], infoW[EPG_MAX_EXTRAS];
@@ -874,28 +957,45 @@ static void hashUrl(const char *u, char *dst, size_t tam) {
   snprintf(dst, tam, "%016llx", h);
 }
 
-// Monta a copia interna (com os vetores ordenados e sem repeticao).
-static void extraMontar(EpgExtraInt *e, const char *chave, const char *url,
-                        const char *const *ids, int nIds, const char *const *nomes, int nNomes) {
+// Monta a copia interna (com os vetores ordenados e sem repeticao). O filtro
+// e atomico: sem memoria para qualquer pedaco, a fonte inteira fica de fora.
+// Aceitar tudo por um filtro incompleto faria a carga crescer justo no OOM; um
+// vetor com buraco NULL derrubaria o bsearch da filtragem.
+static int extraMontar(EpgExtraInt *e, const char *chave, const char *url,
+                       const char *const *ids, int nIds, const char *const *nomes, int nNomes) {
   int i, w;
   memset(e, 0, sizeof *e);
   snprintf(e->chave, sizeof e->chave, "%s", chave ? chave : "");
   e->url = strdup(url ? url : "");
-  if (nIds > 0 && (e->ids = malloc(sizeof(char *) * (size_t)nIds)) != NULL)
+  if (!e->url) goto falha;
+  if (nIds > 0) {
+    if ((size_t)nIds > SIZE_MAX / sizeof(char *)) goto falha;
+    e->ids = malloc(sizeof(char *) * (size_t)nIds);
+    if (!e->ids) goto falha;
     for (i = 0; i < nIds; i++)
       if (ids[i] && ids[i][0]) {
         char low[160];
         minusc(ids[i], low, sizeof low);
-        if ((e->ids[e->nIds] = strdup(low)) != NULL) e->nIds++;
+        e->ids[e->nIds] = strdup(low);
+        if (!e->ids[e->nIds]) goto falha;
+        e->nIds++;
       }
-  if (nNomes > 0 && (e->nomes = malloc(sizeof(char *) * (size_t)nNomes * 2)) != NULL)
+  }
+  if (nNomes > 0) {
+    if ((size_t)nNomes > SIZE_MAX / (2 * sizeof(char *))) goto falha;
+    e->nomes = malloc((size_t)nNomes * 2 * sizeof(char *));
+    if (!e->nomes) goto falha;
     for (i = 0; i < nNomes; i++) {
       char k[96]; int curta;
       if (!nomes[i] || !nomes[i][0]) continue;
       for (curta = 0; curta < 2; curta++)
-        if (normChave(nomes[i], k, sizeof k, curta, NULL, 0) && k[0] &&
-            (e->nomes[e->nNomes] = strdup(k)) != NULL) e->nNomes++;
+        if (normChave(nomes[i], k, sizeof k, curta, NULL, 0) && k[0]) {
+          e->nomes[e->nNomes] = strdup(k);
+          if (!e->nomes[e->nNomes]) goto falha;
+          e->nNomes++;
+        }
     }
+  }
   if (e->nIds) qsort(e->ids, (size_t)e->nIds, sizeof(char *), cmpStr);
   if (e->nNomes) qsort(e->nomes, (size_t)e->nNomes, sizeof(char *), cmpStr);
   for (i = 1, w = e->nIds ? 1 : 0; i < e->nIds; i++)
@@ -907,20 +1007,61 @@ static void extraMontar(EpgExtraInt *e, const char *chave, const char *url,
   e->hFiltro = 2166136261UL;
   for (i = 0; i < e->nIds; i++) e->hFiltro = hashTexto(e->hFiltro, e->ids[i]);
   for (i = 0; i < e->nNomes; i++) e->hFiltro = hashTexto(e->hFiltro, e->nomes[i]);
+  return 1;
+falha:
+  extraSoltar(e);
+  return 0;
+}
+
+// Guarda o pedido cru. Sem memoria a fonte fica de fora, como em extraMontar.
+static int cruGuardar(EpgExtraCru *c, const EpgExtra *v) {
+  size_t n = strlen(v->url) + 1, k;
+  char *p;
+  int i;
+  memset(c, 0, sizeof *c);
+  for (i = 0; i < v->nIds; i++) if (v->ids[i] && v->ids[i][0]) n += strlen(v->ids[i]) + 1;
+  for (i = 0; i < v->nNomes; i++) if (v->nomes[i] && v->nomes[i][0]) n += strlen(v->nomes[i]) + 1;
+  p = c->url = malloc(n);
+  if (!p) return 0;
+  snprintf(c->chave, sizeof c->chave, "%s", v->chave ? v->chave : "");
+  c->bytes = n;
+  k = strlen(v->url) + 1; memcpy(p, v->url, k); p += k;
+  for (i = 0; i < v->nIds; i++)
+    if (v->ids[i] && v->ids[i][0]) { k = strlen(v->ids[i]) + 1; memcpy(p, v->ids[i], k); p += k; c->nIds++; }
+  for (i = 0; i < v->nNomes; i++)
+    if (v->nomes[i] && v->nomes[i][0]) { k = strlen(v->nomes[i]) + 1; memcpy(p, v->nomes[i], k); p += k; c->nNomes++; }
+  return 1;
+}
+
+static int cruCopiar(EpgExtraCru *d, const EpgExtraCru *c) {
+  *d = *c;
+  d->url = malloc(c->bytes);
+  if (d->url) memcpy(d->url, c->url, c->bytes);
+  return d->url != NULL;
+}
+
+// Do pedido cru para a copia interna (no fio do EPG).
+static int cruMontar(EpgExtraInt *e, const EpgExtraCru *c) {
+  int i, n = c->nIds + c->nNomes, ok;
+  const char *p = c->url + strlen(c->url) + 1, **v = malloc(sizeof *v * ((size_t)n + 1));
+  if (!v) { memset(e, 0, sizeof *e); return 0; }
+  for (i = 0; i < n; i++) { v[i] = p; p += strlen(p) + 1; }
+  ok = extraMontar(e, c->chave, c->url, v, c->nIds, v + c->nIds, c->nNomes);
+  free(v);
+  return ok;
 }
 
 void epg_extras_definir(const EpgExtra *v, int n) {
-  EpgExtraInt novo[EPG_MAX_EXTRAS];
+  EpgExtraCru novo[EPG_MAX_EXTRAS];
   int i, k = 0, mudou;
   if (n > EPG_MAX_EXTRAS) n = EPG_MAX_EXTRAS;
   for (i = 0; i < n; i++)
-    if (v[i].url && v[i].url[0])
-      extraMontar(&novo[k++], v[i].chave, v[i].url, v[i].ids, v[i].nIds, v[i].nomes, v[i].nNomes);
+    if (v[i].url && v[i].url[0] && cruGuardar(&novo[k], &v[i])) k++;
   pthread_mutex_lock(&trava);
   mudou = k != nExtras;
   for (i = 0; !mudou && i < k; i++)
     if (strcmp(novo[i].chave, extras[i].chave) || strcmp(novo[i].url, extras[i].url)) mudou = 1;
-  for (i = 0; i < nExtras; i++) extraSoltar(&extras[i]);
+  for (i = 0; i < nExtras; i++) free(extras[i].url);
   for (i = 0; i < k; i++) extras[i] = novo[i];
   nExtras = k;
   if (mudou) {
@@ -959,7 +1100,7 @@ void epg_fonte_extra(const char *url) {
 // milissegundos e sem reabrir XML. Cabecalho com o hash da URL e do filtro:
 // trocou o provedor ou a lista, o cache nao vale.
 #define EPGX_MAGIA 0x3245564eu   /* "NVE2" */
-#define EPGX_VERSAO 2u   /* 2: <icon src> por canal */
+#define EPGX_VERSAO 3u   /* 3: <desc> por programa (2: icon por canal) */
 static void nomeCacheX(const char *chave, char *d, size_t n) { snprintf(d, n, "epg-x-%s-p%d.bin", chave[0] ? chave : "geral", carga.perfil > 0 ? carga.perfil : 1); }
 
 static int escreveStr(FILE *f, const char *s) {
@@ -998,7 +1139,8 @@ static void cacheXGravar(const EpgExtraInt *e, const EpgGrade *g, int c0, int e0
   for (i = e0; ok && i < g->nEvs; i++) {
     int loc[3];
     loc[0] = g->evs[i].canal - c0; loc[1] = g->evs[i].ini; loc[2] = g->evs[i].fim;
-    ok = fwrite(loc, sizeof loc, 1, f) == 1 && escreveStr(f, g->arena + g->evs[i].tit);
+    ok = fwrite(loc, sizeof loc, 1, f) == 1 && escreveStr(f, g->arena + g->evs[i].tit) &&
+         escreveStr(f, g->evs[i].desc ? g->darena + g->evs[i].desc : "");
   }
   ok = (fclose(f) == 0) && ok;
   if (!ok || rename(tmp, cam) != 0) remove(tmp);
@@ -1032,7 +1174,7 @@ static int cacheXLer(const EpgExtraInt *e, EpgGrade *g, int fonte, int fresco, l
   *idade = (long)((long long)time(NULL) - ts);
   if (fresco && (carga.forcarRede || hf != e->hFiltro || *idade >= EPG_CACHE_SEG || *idade < 0)) { free(b); return -1; }
   if (u[2] > EPG_MAX_CANAL || u[3] > EPG_EVS_MAX ||
-      (unsigned long long)u[2] * 4 + (unsigned long long)u[3] * 14 > (unsigned long long)(fim-p)) {
+      (unsigned long long)u[2] * 4 + (unsigned long long)u[3] * 16 > (unsigned long long)(fim-p)) {
     free(b); return -1;
   }
   mapa = malloc(sizeof(int) * (u[2] ? u[2] : 1));
@@ -1051,13 +1193,13 @@ static int cacheXLer(const EpgExtraInt *e, EpgGrade *g, int fonte, int fresco, l
   if (i == (int)u[2]) {
     time_t agora = time(NULL);
     for (i = 0; i < (int)u[3]; i++) {
-      int loc[3]; char t[240];
+      int loc[3]; char t[240], dc[384];
       if (p + sizeof loc > fim) break;
       memcpy(loc, p, sizeof loc); p += sizeof loc;
-      if (!leStr(&p, fim, t, sizeof t)) break;
+      if (!leStr(&p, fim, t, sizeof t) || !leStr(&p, fim, dc, sizeof dc)) break;
       if (loc[0] < 0 || loc[0] >= (int)u[2] || mapa[loc[0]] < 0) continue;
       if (!aceitaHorario(loc[1], loc[2], agora)) continue;
-      if (wAddEv(g, mapa[loc[0]], loc[1], loc[2], t)) prog++;
+      if (wAddEv(g, mapa[loc[0]], loc[1], loc[2], t, dc)) prog++;
     }
   }
   free(mapa); free(b);
@@ -1132,9 +1274,11 @@ static void carregarExtra(const EpgExtraInt *e, int fonte, EpgFonteInfo *info) {
 
 static void *fioEpg(void *u) {
   int i, ok = 0, nx = 0;
-  char arq[EPG_MAX_FONTES][8];
+  EpgArquivos arq;
   int nArq;
   static EpgExtraInt copia[EPG_MAX_EXTRAS + 1];
+  static EpgExtraCru cru[EPG_MAX_EXTRAS];
+  int nCru = 0;
   (void)u;
   pthread_mutex_lock(&trava);
   extraMudou = 0;
@@ -1143,33 +1287,41 @@ static void *fioEpg(void *u) {
     for (nArq = 0; nArq < (int)(sizeof PADRAO_ARQ / sizeof PADRAO_ARQ[0]); nArq++)
       snprintf(arq[nArq], sizeof arq[0], "%s", PADRAO_ARQ[nArq]);
   } else {
-    for (nArq = 0; nArq < nFontesArq; nArq++) snprintf(arq[nArq], sizeof arq[0], "%s", fontesArq[nArq]);
+    nArq = nFontesArq;
+    memcpy(arq, fontesArq, sizeof arq);
   }
-  // Copia profunda: o fio do guia pode trocar a lista durante a carga.
-  for (i = 0; i < nExtras && nx < EPG_MAX_EXTRAS; i++) {
-    const char **ids = (const char **)extras[i].ids, **nms = (const char **)extras[i].nomes;
-    extraMontar(&copia[nx++], extras[i].chave, extras[i].url, NULL, 0, NULL, 0);
-    // os vetores ja estao normalizados: copia direta
-    copia[nx - 1].ids = malloc(sizeof(char *) * (size_t)(extras[i].nIds ? extras[i].nIds : 1));
-    copia[nx - 1].nomes = malloc(sizeof(char *) * (size_t)(extras[i].nNomes ? extras[i].nNomes : 1));
-    if (copia[nx - 1].ids) { int k; for (k = 0; k < extras[i].nIds; k++) copia[nx - 1].ids[copia[nx - 1].nIds++] = strdup(ids[k]); }
-    if (copia[nx - 1].nomes) { int k; for (k = 0; k < extras[i].nNomes; k++) copia[nx - 1].nomes[copia[nx - 1].nNomes++] = strdup(nms[k]); }
-    copia[nx - 1].hFiltro = extras[i].hFiltro;
+  // Copia do pedido: o fio do guia pode trocar a lista durante a carga. A montagem
+  // roda sem a trava, que o desenho tambem toma para casar canal com grade.
+  for (i = 0; i < nExtras; i++) if (cruCopiar(&cru[nCru], &extras[i])) nCru++;
+  pthread_mutex_unlock(&trava);
+  for (i = 0; i < nCru; i++) {
+    if (cargaAtual() && cruMontar(&copia[nx], &cru[i])) nx++;
+    free(cru[i].url);
   }
+  pthread_mutex_lock(&trava);
   if (legadoUrl[0] && nx < EPG_MAX_EXTRAS) {
     int k, tem = 0;
     for (k = 0; k < nx; k++) if (!strcmp(copia[k].chave, "xt")) tem = 1;
     if (!tem) {
       const char **ids = malloc(sizeof(char *) * (size_t)(nLegadoIds ? nLegadoIds : 1));
       if (ids) for (k = 0; k < nLegadoIds; k++) ids[k] = legadoIds[k];
-      extraMontar(&copia[nx++], "xt", legadoUrl, ids, ids ? nLegadoIds : 0, NULL, 0);
+      if (extraMontar(&copia[nx], "xt", legadoUrl, ids, ids ? nLegadoIds : 0, NULL, 0)) nx++;
       free(ids);
     }
   }
   if (legadoM3uUrl[0] && nx < EPG_MAX_EXTRAS)
-    extraMontar(&copia[nx++], "ma00000000", legadoM3uUrl, NULL, 0, NULL, 0);
-  for (i = 0; i < nx; i++)
-    copia[i].hFiltro = hashTexto(copia[i].hFiltro, carga.memoriaBaixa ? "24h" : "full");
+    if (extraMontar(&copia[nx], "ma00000000", legadoM3uUrl, NULL, 0, NULL, 0)) nx++;
+  for (i = 0; i < nx; i++) {
+    char janela[16];
+    // O hash cobre a janela efetiva completa (passado + futuro) e o perfil:
+    // baixa guarda so as proximas 24 h; completa mantem EPG_JANELA_PASSADO
+    // atras ate o alcance pedido. Trocar de perfil ou de dias tem de
+    // invalidar o cache — o Completo recupera o passado que o baixo omite.
+    snprintf(janela, sizeof janela, "%s:%dh",
+             carga.memoriaBaixa ? "24h" : "48h",
+             (carga.memoriaBaixa ? 1 : (carga.dias > 0 ? carga.dias : 7)) * 24);
+    copia[i].hFiltro = hashTexto(copia[i].hFiltro, janela);
+  }
   if (carga.soProvedores) nArq = 0;
   pthread_mutex_unlock(&trava);
   if (!cargaAtual() || !wAbrir(&W)) { for (i = 0; i < nx; i++) extraSoltar(&copia[i]); goto fim; }
@@ -1217,6 +1369,7 @@ fim:
 }
 // --- API ---------------------------------------------------------------------------
 void epg_iniciar(void) {
+  extern int ajustes_guia_dias(void);   /* declarado sem ajustes.h (SDL pesado) */
   pthread_t t;
   if (fioVivo) {
     if (!cargaAtual()) reiniciarPend = 1;
@@ -1227,6 +1380,7 @@ void epg_iniciar(void) {
   pthread_mutex_lock(&trava);
   carga.memoriaBaixa = epgMemoriaBaixa; carga.soProvedores = soProvedores;
   carga.forcarRede = forcarRede; forcarRede = 0; carga.agora = time(NULL);
+  carga.dias = ajustes_guia_dias();     // instantaneo: o worker nao le a UI
   pthread_mutex_unlock(&trava);
   fioVivo = 1;
   estado = EPG_BAIXANDO;
@@ -1288,7 +1442,7 @@ void epg_abrir_sessao(int perfil) {
   carga.cancelada = 1;
   pthread_mutex_lock(&trava);
   gradeSoltar(&P);
-  for (int i = 0; i < nExtras; i++) extraSoltar(&extras[i]);
+  for (int i = 0; i < nExtras; i++) free(extras[i].url);
   nExtras = nInfoPub = nChaveFonteP = 0;
   free(legadoIds); legadoIds = NULL; nLegadoIds = 0; legadoUrl[0] = legadoM3uUrl[0] = 0;
   paisesAtivos[0] = 0; nFontesArq = -1; extraMudou = fontesMudaram = 0;
@@ -1535,12 +1689,16 @@ static int tokens(const char *s, char tok[][24], int max) {
   }
   return n;
 }
-int epg_sugerir(const char *nome, int *out, int max) {
+int epg_sugerir(const char *nome, int *out, int max) { return epg_sugerir_pct(nome, out, NULL, max); }
+// O mesmo, com a semelhanca de cada sugestao em 0..100: a pontuacao sobre a
+// maxima possivel (todas as palavras do nome casadas e o mesmo comeco).
+int epg_sugerir_pct(const char *nome, int *out, int *pct, int max) {
   char a[12][24], b[12][24];
-  int na, i, n = 0, *pts;
+  int na, i, n = 0, *pts, total = 3;
   if (!P.nCanais || !nome || max <= 0) return 0;
   na = tokens(epg_sem_prefixo(nome, NULL), a, 12);
   if (!na) return 0;
+  for (i = 0; i < na; i++) total += 10 + (int)strlen(a[i]);
   pts = malloc(sizeof(int) * (size_t)max);
   if (!pts) return 0;
   pthread_mutex_lock(&trava);
@@ -1555,12 +1713,17 @@ int epg_sugerir(const char *nome, int *out, int max) {
     if (nb && na && !strncmp(a[0], b[0], 3)) s += 3;
     if (s <= 0) continue;
     // insercao ordenada, os `max` melhores
-    { int k = n < max ? n++ : max - 1;
-      if (k == max - 1 && n == max && pts[k] >= s) continue;
+    { int k;
+      if (n < max) k = n++;
+      else {
+        if (pts[max - 1] >= s) continue;
+        k = max - 1;
+      }
       while (k > 0 && pts[k - 1] < s) { pts[k] = pts[k - 1]; out[k] = out[k - 1]; k--; }
       pts[k] = s; out[k] = i; }
   }
   pthread_mutex_unlock(&trava);
+  if (pct) for (i = 0; i < n; i++) { int v = pts[i] * 100 / total; pct[i] = v > 100 ? 100 : v; }
   free(pts);
   return n;
 }
@@ -1598,8 +1761,25 @@ static int canalPublicadoValido(int epg) {
   return f == 0 || (f > 0 && f < nChaveFonteP && fontePorChave(chaveFonteP[f]) == f);
 }
 
+time_t epg_fim_url(const char *url) {
+  time_t end = 0; char hash[17];
+  if (!url || !url[0]) return 0;
+  hashUrl(url, hash, sizeof hash);
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < P.nCanais; i++) {
+    int f = P.canais[i].fonte;
+    if (f <= 0 || f >= nChaveFonteP || !P.canais[i].evN || strcmp(hash, hashFonteP[f]) || !canalPublicadoValido(i)) continue;
+    long last = P.canais[i].evIni + P.canais[i].evN - 1;
+    if (P.evs[last].fim > end) end = (time_t)P.evs[last].fim;
+  }
+  pthread_mutex_unlock(&trava);
+  return end;
+}
+
 static void pubProg(long m, EpgProg *p) {
-  p->ini = (time_t)P.evs[m].ini; p->fim = (time_t)P.evs[m].fim; p->titulo = P.arena + P.evs[m].tit;
+  p->ini = (time_t)P.evs[m].ini; p->fim = (time_t)P.evs[m].fim;
+  p->titulo = P.arena + P.evs[m].tit;
+  p->desc = P.evs[m].desc ? P.darena + P.evs[m].desc : "";
 }
 
 static long pubPrimeiroVivo(int epg, time_t t) {
@@ -1630,9 +1810,34 @@ int epg_proximo(int epg, time_t agora, int k, EpgProg *p) {
   pthread_mutex_lock(&trava);
   topo = P.canais[epg].evIni + P.canais[epg].evN;
   m = pubPrimeiroVivo(epg, agora);
-  if (m >= 0 && (time_t)P.evs[m].ini <= agora) m++;
+  if (m >= 0 && (time_t)P.evs[m].ini <= agora) {
+    const char *curTit = P.arena + P.evs[m].tit;
+    int curFim = P.evs[m].fim;
+    m++;
+    while (m < topo && P.evs[m].ini < curFim) {
+      const char *nt = P.arena + P.evs[m].tit;
+      if ((curTit && nt && !strcmp(nt, curTit)) || P.evs[m].fim <= curFim) {
+        m++;
+        continue;
+      }
+      break;
+    }
+  }
   if (m >= 0) {
-    m += k;
+    while (k > 0 && m < topo) {
+      const char *prevTit = P.arena + P.evs[m].tit;
+      int prevFim = P.evs[m].fim;
+      m++;
+      while (m < topo && P.evs[m].ini < prevFim) {
+        const char *nt = P.arena + P.evs[m].tit;
+        if ((prevTit && nt && !strcmp(nt, prevTit)) || P.evs[m].fim <= prevFim) {
+          m++;
+          continue;
+        }
+        break;
+      }
+      k--;
+    }
     if (m < topo) { pubProg(m, p); ok = 1; }
   }
   pthread_mutex_unlock(&trava);
@@ -1702,6 +1907,13 @@ int epg_faixa_desde(int epg, time_t de, time_t ate, int pular, EpgProg *out, int
 
 int epg_faixa(int epg, time_t de, time_t ate, EpgProg *out, int cap) {
   return epg_faixa_desde(epg, de, ate, 0, out, cap);
+}
+
+int epg_canal_tier(int epg, int metodo) {
+  if (epg < 0) return EPG_TIER_NENHUM;
+  if (metodo == EPG_M_MANUAL) return EPG_TIER_MANUAL;
+  const char *f = epg_canal_fonte(epg);
+  return (f && f[0]) ? EPG_TIER_PROVEDOR : EPG_TIER_PUBLICO;
 }
 
 // --- teste ----------------------------------------------------------------------------

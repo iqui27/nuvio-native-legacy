@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
+static int plSujo;
 static int nivel, foco, repo, armado, sair, focoSalvo, pediuRelogio;
 static char aviso[160];
 
@@ -25,7 +26,10 @@ static int linhas(void) {
   return 1 + plugins_repo_scrapers(repo, NULL);
 }
 
+static void plZerar(void);
+
 void pluginsui_abrir(void) {
+  plZerar();
   nivel = 0; foco = 0; repo = 0; armado = 0; sair = 0; pediuRelogio = 0; aviso[0] = 0;
   // Os manifestos se conferem ao abrir (cache de 6 h; fio proprio).
   if (plugins_disponivel()) plugins_atualizar();
@@ -46,6 +50,7 @@ static void ok(void) {
   if (nivel == 0) {
     if (foco == 0) { plugins_definir_ligado(!plugins_ligado()); return; }
     if (foco == 1) {
+      if (ajustes_tv()) teclado_apresentacao(TECLADO_FOLHA_TV);
       teclado_contexto("Plugins");
       teclado_abrir_com("Endereço do repositório", "A URL do manifest.json. Ex.: raw.githubusercontent.com/usuario/repo/main",
                         TECLADO_LONGO, ALFA_URL, "https://");
@@ -84,6 +89,7 @@ void pluginsui_evento(const SDL_Event *e) {
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   n = linhas();
+  plSujo = 1;
   switch (e->key.keysym.sym) {
     case SDLK_UP:   if (foco > 0) { foco--; armado = 0; } else pediuRelogio = 1; break;
     case SDLK_DOWN: if (foco < n - 1) { foco++; armado = 0; } break;
@@ -106,8 +112,11 @@ void pluginsui_ponteiro(int i, int b) {
 }
 int pluginsui_foco(void) { return foco; }
 
+#include "pluginsui_tv.inc"
+
 void pluginsui_atualizar(float dt, Uint32 agora) {
   int n;
+  if (ajustes_tv()) { tfPainelAtualizar(&plL, dt); tfPainelAtualizar(&plI, dt); tfAtualizar(&plT, dt); }
   if (teclado_aberto()) teclado_atualizar(dt, agora);
   if (teclado_resultado() == TECLADO_PRONTO) {
     int r = plugins_adicionar_repo(teclado_texto());
@@ -125,6 +134,7 @@ void pluginsui_atualizar(float dt, Uint32 agora) {
 
 void pluginsui_desenhar(Uint32 agora) {
   AjPluginsVista v;
+  if (ajustes_tv()) { plDesenhar(); plTeclado(); return; }
   v.nivel = nivel; v.foco = foco; v.repo = repo; v.armado = armado; v.aviso = aviso;
   ajustes_desenhar_plugins(&v);
   if (teclado_aberto()) teclado_desenhar(agora);

@@ -79,7 +79,7 @@ int sintro_aberto(void) { return aberto; }
 static void juntarMinis(void) {
   // A MESMA UNIAO DO PAINEL (salvos_uniao): um titulo com duas copias no
   // catalogo ("tt123" e "tt123:1:2") nao vira dois cartazes iguais aqui.
-  static SalvosEntrada u[SALVOS_MAX + CAT_MAX];
+  static SalvosEntrada u[SALVOS_MAX + CAT_CAP_MAX];
   int i, n = salvos_uniao(u, (int)(sizeof u / sizeof u[0]));
   nMinis = 0;
   for (i = 0; i < n && nMinis < SI_N_MINI; i++) {

@@ -6,6 +6,8 @@
 static pthread_mutex_t gate=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake=PTHREAD_COND_INITIALIZER;
 static int firstWaiting, releaseFirst;
+static int purchasesBlocked;
+int perfil_regra_compras(void) { return purchasesBlocked; }
 #if defined(NV_TPK)
 static int launches, stores;
 static char launched[96];
@@ -16,8 +18,17 @@ static void actions(void) {
   nv_tpk_apps_registrar(mockList,mockLaunch,mockStore);
   ondever_apps_limpar();
   assert(ondever_estado("Netflix")==ONDE_LOJA);
+  purchasesBlocked=1;
+  // A linha da folha le o estado: nao pode prometer a loja que o OK recusa.
+  assert(ondever_estado("Netflix")==ONDE_INFO);
+  assert(ondever_abrir("Netflix")==ONDE_INFO && stores==0 && launches==0);
+  purchasesBlocked=0;
   assert(ondever_abrir("Netflix")==ONDE_LOJA && stores==1);
   ondever_app_visto("installed.netflix","Netflix");
+  purchasesBlocked=1;
+  assert(ondever_estado("Netflix")==ONDE_INFO);
+  assert(ondever_abrir("Netflix")==ONDE_INFO && stores==1 && launches==0);
+  purchasesBlocked=0;
   assert(ondever_abrir("Netflix")==ONDE_ABRIR && launches==1);
   assert(!strcmp(launched,"installed.netflix"));
   assert(ondever_abrir("HBO Max Amazon Channel")==ONDE_INFO);

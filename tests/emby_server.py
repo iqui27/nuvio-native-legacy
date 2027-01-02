@@ -20,16 +20,32 @@ LIB_SHOWS = "22"
 PASSWORD = "emby pässword"
 TOKEN = "embytoken0123456789abcdef0123456789"
 
-lock = threading.Lock()
-state = {"events": [], "unknown": []}
+lock = threading.RLock()
+state = {"events": [], "unknown": [], "catalogs": 0, "played": {}, "played_at": {}, "fail_played": False}
+
+
+def catalog_views():
+    # AIOMetadata-style: one view per catalog, every supported collection type (#468).
+    return [{"Name": "Catalog %d" % i, "Id": str(600 + i),
+             "CollectionType": ["movies", "tvshows", "boxsets", "mixed", ""][i % 5]}
+            for i in range(state["catalogs"])]
 
 
 def movie(i):
-    return {"Name": "Emby Movie %d" % i, "Id": str(1000 + i), "Type": "Movie", "ProductionYear": 2010 + i,
-            "RunTimeTicks": 72000000000, "Overview": "Overview %d" % i, "Genres": ["Action"],
-            "OfficialRating": "PG", "CommunityRating": 6.5,
-            "ImageTags": {"Primary": "pt%d" % i}, "BackdropImageTags": ["bt%d" % i],
-            "UserData": {"PlaybackPositionTicks": 18000000000, "PlayedPercentage": 25.0, "Played": False}}
+    mid = str(1000 + i)
+    with lock:
+        played = state["played"].get(mid, False)
+        dt = state["played_at"].get(mid)
+    d = {"Name": "Emby Movie %d" % i, "Id": mid, "Type": "Movie", "ProductionYear": 2010 + i,
+         "RunTimeTicks": 72000000000, "Overview": "Overview %d" % i, "Genres": ["Action"],
+         "OfficialRating": "PG", "CommunityRating": 6.5,
+         "ImageTags": {"Primary": "pt%d" % i}, "BackdropImageTags": ["bt%d" % i],
+         "UserData": {"PlaybackPositionTicks": 18000000000, "PlayedPercentage": 25.0, "Played": played}}
+    if dt:
+        d["DateLastSaved"] = dt
+    if i == 2:
+        d["MediaStreams"] = [{"Type": "Video", "Height": 2160, "VideoRangeType": "HDR10"}]
+    return d
 
 
 SERIES = {"Name": "Emby Show", "Id": "2001", "Type": "Series", "ProductionYear": 2019, "Overview": "Show",
@@ -42,9 +58,14 @@ def episodes():
     out = []
     for s in (1, 2):
         for e in (1, 2):
-            out.append({"Name": "Ep %d-%d" % (s, e), "Id": str(3000 + s * 10 + e), "Type": "Episode",
-                        "ParentIndexNumber": s, "IndexNumber": e, "RunTimeTicks": 27000000000,
-                        "ImageTags": {"Primary": "ep"}})
+            eid = str(3000 + s * 10 + e)
+            ep = {"Name": "Ep %d-%d" % (s, e), "Id": eid, "Type": "Episode",
+                  "ParentIndexNumber": s, "IndexNumber": e, "RunTimeTicks": 27000000000,
+                  "ImageTags": {"Primary": "ep"}}
+            with lock:
+                if eid in state["played"]:
+                    ep["UserData"] = {"Played": state["played"][eid]}
+            out.append(ep)
     return out
 
 
@@ -55,7 +76,10 @@ def media_source(item):
             "TranscodingUrl": "/videos/%s/master.m3u8?MediaSourceId=mediasource_%s&PlaySessionId=ps1&api_key=%s"
                               % (item, item, TOKEN),
             "MediaStreams": [{"Type": "Video", "Codec": "hevc", "Height": 1080, "VideoRange": "HDR"},
-                             {"Type": "Audio", "Codec": "eac3", "Channels": 6}]}
+                             {"Type": "Audio", "Codec": "eac3", "Channels": 6},
+                             {"Type": "Subtitle", "Index": 2, "Codec": "subrip", "Language": "por", "DisplayTitle": "Portuguese"},
+                             {"Type": "Subtitle", "Index": 5, "Codec": "ass", "Language": "eng", "IsExternal": True,
+                              "Path": "/srv/private/movie.en.ass", "DisplayTitle": "English ASS"}]}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -108,6 +132,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, state["events"])
                 if p == "/control/unknown":
                     return self.reply(200, state["unknown"])
+                if p == "/control/catalogs":
+                    state["catalogs"] = int(q.get("n", ["0"])[0])
+                    return self.reply(200, {})
+                if p == "/control/played":
+                    if "fail" in q:
+                        state["fail_played"] = q["fail"][0] != "0"
+                    if "id" in q:
+                        iid = q["id"][0]
+                        state["played"][iid] = q.get("v", ["0"])[0] != "0"
+                        state["played_at"][iid] = q.get("at", ["2026-10-07T00:00:00Z"])[0]
+                    return self.reply(200, {})
             return self.reply(404)
         if p == "/jf/emby/System/Info/Public":
             return self.reply(200, {"ServerName": "Actually Jellyfin", "Version": "10.10.3",
@@ -131,26 +166,86 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authed():
             return self.reply(401)
         base = "/Users/%s" % USER_ID
+        if p == base + "/Items/Resume" and method == "GET":
+            m = movie(2)
+            m["ProviderIds"] = {"Imdb": "tt0002002"}
+            m["UserData"]["LastPlayedDate"] = "2026-10-06T10:00:00Z"
+            ep = episodes()[0]
+            ep["SeriesId"] = "2001"
+            ep["UserData"] = {"PlaybackPositionTicks": 9000000000,
+                              "LastPlayedDate": "2026-10-06T11:00:00Z"}
+            return self.reply(200, {"Items": [movie(1), m, ep]})
+        if p == "/Shows/NextUp" and method == "GET":
+            if not state["catalogs"]:
+                return self.reply(200, {"Items": []})
+            ep = episodes()[2]
+            ep["SeriesId"] = "2001"
+            ep["SeriesName"] = "Emby Show"
+            return self.reply(200, {"Items": [ep]})
         if p == base + "/Views" and method == "GET":
             return self.reply(200, {"Items": [
                 {"Name": "Movies", "Id": LIB_MOVIES, "CollectionType": "movies"},
                 {"Name": "Shows", "Id": LIB_SHOWS, "CollectionType": "tvshows"},
-                {"Name": "Music", "Id": "33", "CollectionType": "music"}]})
+                {"Name": "Music", "Id": "33", "CollectionType": "music"}] + catalog_views()})
         if p == base + "/Items" and method == "GET":
             parent = q.get("parentid", [""])[0]
             items = [movie(1), movie(2)] if parent == LIB_MOVIES else [SERIES] if parent == LIB_SHOWS else []
+            for v in catalog_views():
+                if parent == v["Id"]:
+                    items = [dict(SERIES)] if v["CollectionType"] == "tvshows" else [movie(i) for i in range(1, 11)]
+            if q.get("includeitemtypes", [""])[0] == "BoxSet":
+                return self.reply(200, {"Items": [{"Id": "4001", "Type": "BoxSet", "Name": "Family"}], "TotalRecordCount": 1})
+            if q.get("includeitemtypes", [""])[0] == "Playlist":
+                return self.reply(200, {"Items": [{"Id": "5001", "Type": "Playlist", "Name": "Weekend"}], "TotalRecordCount": 1})
+            if parent == "4001":
+                items = [movie(2)]
+            if not parent and q.get("recursive", [""])[0] == "true":
+                # The matching index: Emby spells the keys like Jellyfin.
+                m2 = movie(2)
+                m2["ProviderIds"] = {"Imdb": "tt0002002"}
+                m2["DateLastSaved"] = "2026-08-01T10:00:00.0000000Z"
+                sh = dict(SERIES)
+                sh["ProviderIds"] = {"Tmdb": "4242"}
+                items = [movie(1), m2, sh]
+            if parent:
+                for item in items:
+                    if item["Id"] == "1002":
+                        item["ProviderIds"] = {"Imdb": "tt0002002"}
+                    elif item["Id"] == "2001":
+                        item["ProviderIds"] = {"Tmdb": "4242"}
+            genre = q.get("genres", [""])[0]
+            if genre:
+                items = [item for item in items if genre in item.get("Genres", [])]
+            if q.get("sortby", [""])[0] == "SortName":
+                items.sort(key=lambda item: item["Name"])
+                if q.get("sortorder", [""])[0] != "Ascending":
+                    return self.reply(400)
             start = int(q.get("startindex", ["0"])[0])
-            return self.reply(200, {"Items": items[start:], "TotalRecordCount": len(items)})
+            limit = int(q.get("limit", ["100"])[0])
+            return self.reply(200, {"Items": items[start:start + limit], "TotalRecordCount": len(items)})
         m = re.fullmatch(re.escape(base) + r"/Items/(\d+)", p)
         if m and method == "GET":
             i = m.group(1)
             if i == "2001":
-                return self.reply(200, SERIES)
+                d = dict(SERIES)
+                if "providerids" in q.get("fields", [""])[0].lower():
+                    d["ProviderIds"] = {"Tmdb": "4242"}
+                return self.reply(200, d)
+            if i == "3021":
+                return self.reply(200, {"Id": "3021", "Type": "Episode", "Name": "Ep 2-1",
+                                        "ParentIndexNumber": 2, "IndexNumber": 1, "SeriesId": "2001",
+                                        "MediaSources": [media_source("3021")]})
             if i in ("1001", "1002"):
                 d = movie(int(i) - 1000)
                 d["People"] = [{"Name": "Mov Actor", "Id": "88", "Type": "Actor", "Role": "R"}]
+                d["ProviderIds"] = {"Imdb": "tt0002002"} if i == "1002" else {}
+                d["MediaSources"] = [media_source(i)]
                 return self.reply(200, d)
             return self.reply(404)
+        if p == "/Playlists/5001/Items" and method == "GET":
+            m = movie(2)
+            m["ProviderIds"] = {"Imdb": "tt0002002"}
+            return self.reply(200, {"Items": [m], "TotalRecordCount": 1})
         if p == "/Shows/2001/Episodes" and method == "GET":
             if q.get("userid", [""])[0] != USER_ID:
                 return self.reply(400)
@@ -160,6 +255,11 @@ class Handler(BaseHTTPRequestHandler):
             b = self.body()
             if b.get("UserId") != USER_ID or "DeviceProfile" not in b:
                 return self.reply(400)
+            prof = b["DeviceProfile"]
+            with lock:
+                state["events"].append({"direct": b.get("EnableDirectPlay"), "stream": b.get("EnableDirectStream"),
+                                        "transcoding": b.get("EnableTranscoding"), "bitrate": b.get("MaxStreamingBitrate"),
+                                        "profileBitrate": prof.get("MaxStreamingBitrate"), "staticBitrate": prof.get("MaxStaticBitrate")})
             return self.reply(200, {"PlaySessionId": "ps1", "MediaSources": [media_source(m.group(1))]})
         if p in ("/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped") and method == "POST":
             b = self.body()
@@ -176,6 +276,17 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 state["events"].append({"route": "logout"})
             return self.reply(204)
+        m = re.fullmatch(re.escape(base) + r"/PlayedItems/(\d+)", p)
+        if m and method in ("POST", "DELETE"):
+            iid = m.group(1)
+            with lock:
+                if state["fail_played"]:
+                    return self.reply(503)
+                played = (method == "POST")
+                state["played"][iid] = played
+                state["played_at"][iid] = "2026-10-07T00:00:00Z"
+                state["events"].append({"route": "played", "id": iid, "played": played})
+            return self.reply(200, {"Played": played})
         with lock:
             state["unknown"].append(method + " " + p)
         return self.reply(404)

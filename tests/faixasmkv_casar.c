@@ -144,6 +144,25 @@ int main(void) {
        "2a sonda: idioma unico nao conta a PGS anexada", leg[0].codec);
   }
 
+  // #1289: remux com TrueHD na frente, a TV o esconde e diz "der" para o
+  // alemao. MKV [TrueHD eng 7.1, AC3 eng, AC3 fr, AC3 de, AC3 it], TV
+  // [eng, fre, der, ita]: a alema tem de casar com a "de" do arquivo.
+  mkv(&fx[0], 1, "V_MPEGH/ISO/HEVC", "en", "", 0);
+  mkv(&fx[1], 2, "A_TRUEHD", "en", "Dolby TrueHD 7.1 Atmos", 8);
+  mkv(&fx[2], 2, "A_AC3", "en", "DD 5.1", 6);
+  mkv(&fx[3], 2, "A_AC3", "fr", "DD 5.1", 6);
+  mkv(&fx[4], 2, "A_AC3", "de", "DD 5.1", 6);
+  mkv(&fx[5], 2, "A_AC3", "it", "DD 5.1", 6);
+  // Como video_tpk.c le: o codigo do player passa por ling_do_player_tizen.
+  tv(&a[0], 0, "eng"); tv(&a[1], 1, "fre"); tv(&a[2], 2, ling_do_player_tizen("der")); tv(&a[3], 3, "ita");
+  faixasmkv_aplicar(a, 4, NULL, 0, fx, 6);
+  ok(!strcmp(a[2].codec, "A_AC3") && !strcmp(a[2].idioma, "de") && !strstr(a[2].rotulo, "TV3"),
+     "#1289 TV diz \"der\", arquivo \"de\": alema casa", a[2].rotulo);
+  ok(!strcmp(a[1].idioma, "fr") && !strcmp(a[3].idioma, "it") && !strstr(a[3].rotulo, "TV4"),
+     "#1289 fr e it continuam no seu lugar", a[3].rotulo);
+  // eng tem duas candidatas (TrueHD e AC3) e a TV nao da codec: nao adivinha.
+  ok(!strcmp(a[0].rotulo, "TV1"), "#1289 eng ambigua fica com o rotulo da TV", a[0].rotulo);
+
   printf("[faixasmkv_idiomas_coerentes] SEM_IMAGEM nao pode contradizer o idioma\n");
   {
     MkvFaixa fx2[2]; VideoFaixa lv[2]; int idx[2] = { 0, 1 };

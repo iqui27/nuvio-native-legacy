@@ -42,6 +42,45 @@ int main(void) {
     }
   printf("larguras iguais em %d combinacoes\n", n);
 
+  // App-sheared italic (SDL_ttf < 2.0.18, LG firmware): the measured width,
+  // shear included, must equal the drawn one, or a subtitle passes its width
+  // limit without the "…", or a line that fits loses its last word to one.
+  // The shear grows with the drawn picture's height, which is not always the
+  // face's own: taller with glyphs below the descent (SDL_ttf 2.0.14) or with
+  // fallback faces mixed in; shorter on newer SDL_ttf, whose TTF_FontHeight
+  // counts the line gap (Latin + Arabic: Noto Sans Arabic is the face, 153
+  // rows, the drawn line 140 at 180%). That line fails when the shear is
+  // measured from TTF_FontHeight.
+  txt_teste_italico_proprio(1);
+  {
+    const char *it[] = {
+      "gjpqy", "Ainda não sei o que ele quer de mim", "jogging, yoga, quiz",
+      "Olá 你好 gjpqy", "Olá مرحبا gjpqy", "ok สวัสดี ฎฏ ปู่", "Voilà ★ ✓ ♪ gjpqy", "The quick brown fox jumps over the lazy dog",
+    };
+    const int enf[] = { TXT_ENF_ITALICO, TXT_ENF_ITALICO | TXT_ENF_NEGRITO };
+    const TxtEstilo est[] = { TXT_LEG_100, TXT_LEG_180 };
+    int ni = 0;
+    for (unsigned e = 0; e < sizeof est / sizeof *est; e++)
+      for (unsigned k = 0; k < sizeof enf / sizeof *enf; k++)
+        for (unsigned i = 0; i < sizeof it / sizeof *it; i++) {
+          txt_novo_quadro();
+          TxtLinha cheia = txt_linha_corta_enfase(est[e], it[i], 255, 255, 255, 255, 1e6f,
+                                                  TXT_FAMILIA_INTER, enf[k]);
+          TxtLinha justa = txt_linha_corta_enfase(est[e], it[i], 255, 255, 255, 255,
+                                                  (float)cheia.w, TXT_FAMILIA_INTER, enf[k]);
+          TxtLinha menos = txt_linha_corta_enfase(est[e], it[i], 255, 255, 255, 255,
+                                                  (float)cheia.w - 1.0f, TXT_FAMILIA_INTER, enf[k]);
+          if (cheia.w <= 0 || justa.w != cheia.w || menos.w >= cheia.w) {
+            printf("ITALICO DIVERGE est=%d enf=%d '%s': cheia %d, justa %d, menos %d\n",
+                   est[e], enf[k], it[i], cheia.w, justa.w, menos.w);
+            return 1;
+          }
+          ni++;
+        }
+    printf("italico inclinado: medida = desenho em %d combinacoes\n", ni);
+  }
+  txt_teste_italico_proprio(0);
+
   const char *sin = "Quando uma familia comum descobre um segredo antigo escondido no porao da casa, "
     "todos precisam decidir entre a verdade e a seguranca, enquanto lá fora alguem observa cada "
     "movimento e espera o momento certo para agir contra eles e contra tudo o que construiram juntos.";

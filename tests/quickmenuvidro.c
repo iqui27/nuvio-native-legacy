@@ -8,11 +8,15 @@ static void focusFrost(GfxRect r, float radius, float alpha);
 #include "ajustes_ux.h"
 #include <SDL2/SDL_image.h>
 #include <assert.h>
+#include <math.h>
+
+// A largura do botao sai da folha (CC_W: 640 desde o Fluxo 11), nao de um numero fixo.
+#define TILE_W ((CC_W - 2.0f * CC_PAD - (CC_COLS - 1) * CC_GAP) / CC_COLS)
 
 static int failures;
 static void focusFrost(GfxRect r, float radius, float alpha) {
   frostCalls++;
-  assert(r.w == 144 && r.h == CC_BOTAO_H);
+  assert(fabsf(r.w - TILE_W) < 0.01f && r.h == CC_BOTAO_H);
   assert(radius == CC_BOTAO_R / r.h && alpha > 0);
   gfx_vidro_folha(r, radius, alpha);
 }
@@ -100,7 +104,7 @@ int main(int argc, char **argv) {
     corpo(panel, 1, NULL);
     save(argv[1], glass, "teal-active-focused");
     // Also exercise active focus directly, independent of toggle defaults.
-    GfxRect tile = {1340, 120, 144, CC_BOTAO_H};
+    GfxRect tile = {1340, 120, TILE_W, CC_BOTAO_H};
     frostCalls = 0;
     botao(tile, "aj_sparkles", "Dolby Vision", "", 1, 1, 1, 1);
     check(frostCalls == 1, "active focused tile draws frost beneath accent");

@@ -2,6 +2,8 @@
 #include "vistoep.h"
 #include "progresso.h"
 #include "catalogo.h"
+#include "idbase.h"
+#include "idcanal.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "perfisessao.h"
@@ -16,8 +18,15 @@
 #include <string.h>
 #include <time.h>
 
+// Alguns harnesses ligam syncprog.c sem a tabela real; no build do app a
+// definicao forte de idcanal.c vence esta copia pass-through.
+__attribute__((weak)) const char *idcanal_longo(const char *id, char *dst, size_t n) {
+  if (!dst || !n) return dst;
+  snprintf(dst, n, "%s", id ? id : "");
+  return dst;
+}
+
 #define SP_MAX 240
-#define PREFIXO_EPISODIO "__nuvio_episode__:"
 // O web nao sincroniza titulo com menos de um minuto (MIN_PROGRESS_SYNC_DURATION_MS).
 #define DUR_MINIMA_SEG 60.0
 
@@ -30,6 +39,25 @@ static int ok2xx(const char *r, int st) { return r && st >= 200 && st < 300; }
 static char *contaRpc(const SyncProgRemocao *, const char *, const char *, int *);
 static int pedidoContaAtual(const SyncProgRemocao *);
 
+
+// O catalogo pode devolver o apelido interno de um id longo. Para a conta so
+// vale o id externo inteiro; se a tabela da sessao nao expandir (ou o externo
+// nao couber no campo temporario do push), devolve vazio para o fallback
+// serie+temporada+episodio em vez de vazar "~c:" como identidade publica.
+static void videoIdCatalogoExterno(const char *contentId, int temporada, int episodio,
+                                   char *video, size_t cap) {
+  char longo[IDCANAL_LONGO_MAX + 1];
+  video[0] = 0;
+  if (!cat_id_stream_por_id(contentId, temporada, episodio, video, (unsigned)cap) || !video[0])
+    return;
+  if (strncmp(video, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1)) return;
+  idcanal_longo(video, longo, sizeof longo);
+  if (!strncmp(longo, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1) || strlen(longo) >= cap) {
+    video[0] = 0;
+    return;
+  }
+  snprintf(video, cap, "%s", longo);
+}
 
 // updated_at ganha de last_watched, como em rowFreshness do web. Numero pode
 // vir em segundos ou em ms (mapProgressRow trata os dois); texto e ISO.
@@ -101,7 +129,7 @@ int syncprog_puxar_sessao(int perfil, uint64_t sessao) {
     const char *f = js_fim(p);
     ProgRegistro *d = &novo[k];
     double pos, dur;
-    char id[40];
+    char id[48];
     if (!js_texto(p, f, "content_id", id, sizeof id) || !id[0]) continue;
     // O web aceita position_ms/duration_ms e position/duration; os primeiros
     // ganham quando existem, porque os segundos ja vem em milissegundos nesta
@@ -133,6 +161,7 @@ int syncprog_puxar_sessao(int perfil, uint64_t sessao) {
     d->posSeg = pos < 0 ? 0 : pos;
     d->durSeg = dur;
     d->lastWatchedMs = lerInstanteMs(p, f);
+    if (d->episodio > 0) js_texto(p, f, "video_id", d->videoId, sizeof d->videoId);
     d->pendente = 0;
     k++;
   }
@@ -174,11 +203,24 @@ int syncprog_empurrar_sessao(int perfil, uint64_t sessao) {
   jsw_arr_ini(&w);
   for (i = 0; i < n; i++) {
     const ProgRegistro *p = &pend[i];
-    char video[64];
+    char video[IDCANAL_LONGO_MAX + 1], base[sizeof p->contentId];
     if (p->perfil != dono.perfil) continue;
     if (p->durSeg < DUR_MINIMA_SEG) continue;   // ruido: o web tambem nao manda
-    if (p->episodio > 0) snprintf(video, sizeof video, PREFIXO_EPISODIO "%d:%d", p->temporada, p->episodio);
-    else                 snprintf(video, sizeof video, "%s", p->contentId);
+    if (p->episodio > 0) {
+      if (p->videoId[0]) snprintf(video, sizeof video, "%s", p->videoId);
+      else {
+        videoIdCatalogoExterno(p->contentId, p->temporada, p->episodio,
+                               video, sizeof video);
+        if (!video[0]) {
+          if (idbase_e_imdb(p->contentId)) {
+            snprintf(video, sizeof video, "%s:%d:%d", p->contentId, p->temporada, p->episodio);
+          } else {
+            idbase_copiar(p->contentId, base, sizeof base);
+            snprintf(video, sizeof video, "%s:%d", base, p->episodio);
+          }
+        }
+      }
+    } else snprintf(video, sizeof video, "%s", p->contentId);
     jsw_obj_ini(&w);
     jsw_cs(&w, "content_id", p->contentId);
     jsw_cs(&w, "content_type", p->tipo);
@@ -316,6 +358,7 @@ int syncprog_empurrar(void) {
 
 int syncprog_aplicar(int *casaram) {
   int i, aceitos = 0, noCatalogo = 0, perfil = perfis_ativo();
+  CatProgressoAplicacao aplicacoes[SP_MAX];
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (casaram) *casaram = 0;
   if (!nv_perfil_sessao_travar(sessao)) return 0;
@@ -326,14 +369,16 @@ int syncprog_aplicar(int *casaram) {
     // mudar enquanto a RPC esta em voo ou antes deste consumo no fio principal.
     if (caixa[i].perfil != perfil) continue;
     if (!prog_aplicar_remoto(&caixa[i])) continue;
+    aplicacoes[aceitos].imdb = caixa[i].contentId;
+    aplicacoes[aceitos].tipo = caixa[i].tipo;
+    aplicacoes[aceitos].posSeg = caixa[i].posSeg;
+    aplicacoes[aceitos].durSeg = caixa[i].durSeg;
+    aplicacoes[aceitos].temporada = caixa[i].temporada;
+    aplicacoes[aceitos].episodio = caixa[i].episodio;
+    aplicacoes[aceitos].quandoMs = caixa[i].lastWatchedMs;
     aceitos++;
-    { int idx = cat_indice_por_imdb(caixa[i].contentId);
-      if (idx >= 0) {
-        cat_aplicar_progresso(idx, caixa[i].posSeg, caixa[i].durSeg,
-                              caixa[i].temporada, caixa[i].episodio);
-        noCatalogo++;
-      } }
   }
+  if (aceitos) noCatalogo = cat_aplicar_progresso_lote(aplicacoes, aceitos);
   if (nCaixa)
     printf("[sync] progresso: %d linhas, %d aceitas, %d no catalogo\n", nCaixa, aceitos, noCatalogo);
   nCaixa = 0;

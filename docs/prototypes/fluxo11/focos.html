@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nuvio · Foco nos menus</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f3f2ef;background:#0c0d10;font:500 clamp(13px,1.12vw,25px)/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;height:100dvh;display:flex;flex-direction:column}
+main{flex:1;min-height:0;display:flex;gap:3px}
+section{position:relative;overflow:hidden;flex:1;display:flex;align-items:center;justify-content:center}
+iframe{pointer-events:none;border:none;flex-shrink:0;width:100%;height:100%;position:absolute}
+b{position:absolute;bottom:4%;left:4%;font-weight:600;text-shadow:0 2px 7px #0008;font-size:1.15em}
+footer{background:#17181c;padding:.7em;display:flex;gap:1em;justify-content:center;flex-wrap:wrap;align-items:center}
+nav,aside{display:flex;gap:.2em;flex-wrap:wrap;justify-content:center}
+button{font:inherit;color:#dadbe1;background:transparent;border:none;border-radius:2em;padding:.55em .83em;cursor:pointer}
+button:hover{background:#ffffff12}button:focus-visible{outline:2px solid #96c2ed}
+button[aria-pressed=true]{color:#141517;background:linear-gradient(#fcfcfb,#d1d1d4);font-weight:600}
+kbd{margin-left:.55em;font:inherit;font-size:.83em;opacity:.65}
+aside button{background:#ffffff0c}
+</style>
+<main>
+<section><iframe title="Claro" tabindex="-1" src="index.html?tv&amp;view=mais&amp;compare"></iframe><b>Claro</b></section>
+<section><iframe title="Discreto" tabindex="-1" src="index.html?tv&amp;view=mais&amp;discreto&amp;compare"></iframe><b>Discreto</b></section>
+</main>
+<footer>
+<nav aria-label="Escolha o menu"></nav>
+<aside>
+<button id="size">Tela cheia <kbd>T</kbd></button>
+<button id="focusMode" hidden></button>
+<button id="material">Vidro <kbd>G</kbd></button>
+</aside>
+</footer>
+<script>
+'use strict';
+const menus={menus:'Índice',movimento:'Movimento',mais:'Mais',opcoes:'Opções',fontes:'Fontes',audio:'Áudio',legendas:'Legendas',estilo:'Estilo',elenco:'Elenco',episodios:'Episódios',marcas:'Cenas',outra:'Outra versão',detalhes:'Esta fonte',avaliar:'Avaliar'};
+const frames=[...document.querySelectorAll('iframe')];
+const nav=document.querySelector('nav');
+const size=document.getElementById('size');
+const mode=document.getElementById('focusMode');
+const material=document.getElementById('material');
+let current='mais',wide=false,second=false,solid=false,fitSheet=false;
+const origin=location.protocol==='file:'?'*':location.origin;
+function send(message){for(const frame of frames) frame.contentWindow.postMessage(message,origin)}
+function draw(){
+  const main=document.querySelector('main');
+  const width=main.clientWidth/(wide?1:2),height=main.clientHeight;
+  for(const [k,frame] of frames.entries()){
+    const hidden=wide&&k!==Number(second);
+    frame.parentElement.style.display=hidden?'none':'flex';
+    // No comparativo, centralize as duas folhas na mesma escala.
+    const fit=wide||fitSheet;
+    const w=fit?Math.min(width,height*16/9):Math.min(width*2.15,height*16/9);
+    frame.style.width=w+'px';
+    const offset=Math.max(0,Math.min(w*.277,(w-width)/2));
+    frame.style.transform=fit?'none':'translateX(-'+offset+'px)';
+  }
+  for(const button of nav.children)button.setAttribute('aria-pressed',button.dataset.view===current);
+  size.innerHTML=(wide?'Lado a lado':'Tela cheia')+' <kbd>T</kbd>';
+  mode.hidden=!wide;
+  mode.innerHTML=(second?'Discreto':'Claro')+' <kbd>Q</kbd>';
+  material.innerHTML=(solid?'Sólido':'Vidro')+' <kbd>G</kbd>';
+}
+for(const [view,label] of Object.entries(menus)){
+  const button=document.createElement('button');
+  button.textContent=label;
+  button.dataset.view=view;
+  button.onclick=()=>{current=view;send({type:'view',view});draw();button.blur()};
+  nav.append(button);
+}
+size.onclick=()=>{wide=!wide;draw();size.blur()};
+mode.onclick=()=>{second=!second;draw();mode.blur()};
+material.onclick=()=>{solid=!solid;send({type:'material',solid});draw();material.blur()};
+for(const type of ['keydown','keyup'])addEventListener(type,event=>{
+  if(event.metaKey||event.ctrlKey||event.altKey)return;
+  const key=event.key.length===1?event.key.toLowerCase():event.key;
+  if(event.target.tagName==='BUTTON'&&key==='Enter')return;
+  if(type==='keydown'&&!event.repeat){
+    if(key==='t')return size.click();
+    if(key==='q'&&wide)return mode.click();
+    if(key==='g')return material.click();
+  }
+  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Backspace','i','m','k','v'].includes(key))return;
+  event.preventDefault();send({type,key,repeat:event.repeat});
+});
+// O ajuste de escala acompanha a folha aberta pelo controle, inclusive dentro dos submenus.
+addEventListener('message',event=>{
+  if(event.source!==frames[0].contentWindow||(origin!=='*'&&event.origin!==origin))return;
+  const msg=event.data;
+  if(msg?.type!=='layout'||typeof msg.fit!=='boolean'||fitSheet===msg.fit)return;
+  fitSheet=msg.fit;
+  draw();
+});
+addEventListener('resize',draw);
+draw();
+</script>
+</html>

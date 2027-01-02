@@ -18,6 +18,8 @@ extern int cat_episodio_tvdb(int, const char *, int, int) NV_PERFIL_OPCIONAL;
 extern unsigned cat_versao_episodios(void) NV_PERFIL_OPCIONAL;
 extern int simkl_destino_capturar(SimklDestino *) NV_PERFIL_OPCIONAL;
 extern int simkl_episodios_marcar_destino(const SimklDestino *, const char *, const VistoPar *, int, int) NV_PERFIL_OPCIONAL;
+extern int simkl_episodios_desmarcar_destino(const SimklDestino *, const char *, const VistoPar *, const VistoOrigem *, int) NV_PERFIL_OPCIONAL;
+extern int contapend_origem(const char *, int, int, VistoOrigem *) NV_PERFIL_OPCIONAL;
 extern int simkl_titulo_marcar_destino(const SimklDestino *, const char *, const char *, const int *, int, int) NV_PERFIL_OPCIONAL;
 
 // Teto do lote: o mesmo do Simkl, que e o menor dos tres (Trakt aceita 256
@@ -25,12 +27,26 @@ extern int simkl_titulo_marcar_destino(const SimklDestino *, const char *, const
 #define VT_LOTE SMK_LOTE_MAX
 #define VT_TEMPS 64
 
+static void avisar(const char *imdb, const char *tipo, const VistoPar *pares,
+                   int n, int visto);
+
 int visto_destinos(void) {
   return (trakt_ativo() ? VISTO_TRAKT : 0) |
          (simkl_ativo() ? VISTO_SIMKL : 0) |
          // "Enviar histórico para a conta Nuvio" (por perfil): desligado, o visto
          // deste perfil so vai para o Trakt e o Simkl que ele tiver vinculados.
          (sessao_logada() && ajustes_hist_conta() ? VISTO_CONTA : 0);
+}
+
+// "Not watched" goes to Simkl with the episode the mark came from: the page's
+// number can be another episode's there. The gesture is in the journal by now.
+static int simklEpisodios(const SimklDestino *d, const char *imdb, const VistoPar *pares, int n, int visto) {
+  VistoOrigem o[VT_LOTE] = {{0}};
+  if (visto || !simkl_episodios_desmarcar_destino)
+    return simkl_episodios_marcar_destino(d, imdb, pares, n, visto);
+  for (int i = 0; i < n && i < VT_LOTE && contapend_origem; i++)
+    contapend_origem(imdb, pares[i].temporada, pares[i].episodio, &o[i]);
+  return simkl_episodios_desmarcar_destino(d, imdb, pares, o, n);
 }
 
 // Retry uses the same synchronous service writers as the first attempt.
@@ -65,7 +81,7 @@ int visto_reenviar(const char *imdb, const char *tipo, const VistoPar *pares, in
   if (destinos & VISTO_SIMKL) {
     SimklDestino d;
     if (simkl_destino_capturar && simkl_destino_capturar(&d) &&
-        (n ? simkl_episodios_marcar_destino(&d, imdb, pares, n, visto)
+        (n ? simklEpisodios(&d, imdb, pares, n, visto)
            : simkl_titulo_marcar_destino(&d, imdb, tipo, temps, nt, visto))) ok |= VISTO_SIMKL;
   }
   return ok;
@@ -103,6 +119,7 @@ int visto_titulo_ja(const char *imdb, const char *tipo, const int *temporadas,
   if (!imdb || !imdb[0]) return 0;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (!nv_perfil_sessao_travar(sessao)) return 0;
+  avisar(imdb, tipo, NULL, 0, visto);
   long long ms = contapend_gesto(imdb, tipo, NULL, 0, visto, destinos, temporadas, nt);
   int trackers = destinos & (VISTO_TRAKT | VISTO_SIMKL);
   int enviados = visto_reenviar(imdb, tipo, NULL, 0, visto, trackers,
@@ -169,7 +186,7 @@ static void *fio(void *u) {
       ok = simkl_titulo_marcar_destino ? simkl_titulo_marcar_destino(&e->simkl, e->imdb, e->tipo, e->temps, e->nt, e->visto)
            : simkl_titulo_marcar(e->imdb, e->tipo, e->temps, e->nt, e->visto);
     else
-      ok = simkl_episodios_marcar_destino ? simkl_episodios_marcar_destino(&e->simkl, e->imdb, e->pares, e->n, e->visto)
+      ok = simkl_episodios_marcar_destino ? simklEpisodios(&e->simkl, e->imdb, e->pares, e->n, e->visto)
            : simkl_episodios_marcar(e->imdb, e->pares, e->n, e->visto);
     if (ok) enviados |= VISTO_SIMKL;
   }
@@ -189,13 +206,25 @@ static int lancar(Envio *e) {
   return 1;
 }
 
+static VistoOuvinte ouvintes[8];
+void visto_ao_marcar(VistoOuvinte fn) {
+  int i;
+  for (i = 0; i < 8; i++) if (ouvintes[i] == fn) return;
+  for (i = 0; i < 8; i++) if (!ouvintes[i]) { ouvintes[i] = fn; return; }
+}
+static void avisar(const char *imdb, const char *tipo, const VistoPar *pares,
+                   int n, int visto) {
+  int i;
+  for (i = 0; i < 8; i++) if (ouvintes[i]) ouvintes[i](imdb, tipo, pares, n, visto);
+}
+
 static void capturarDestinos(Envio *e) { // caller holds the profile opening gate
   if ((e->destinos & VISTO_TRAKT) && trakt_destino_capturar && !trakt_destino_capturar(&e->trakt)) e->destinos &= ~VISTO_TRAKT;
   if ((e->destinos & VISTO_SIMKL) && simkl_destino_capturar && !simkl_destino_capturar(&e->simkl)) e->destinos &= ~VISTO_SIMKL;
 }
-static int episodiosEnviar(int indice, const char *imdb, const char *tipo,
+static int episodiosMandar(int indice, const char *imdb, const char *tipo,
                            const VistoPar *pares, int n, int visto, int destinos) {
-  if (!imdb || !imdb[0] || !pares || n < 1) return 0;
+  if (!destinos) return 1;   // so local: nao ha o que mandar
   if (n > VT_LOTE) n = VT_LOTE;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (!nv_perfil_sessao_travar(sessao)) return 0;
@@ -238,6 +267,29 @@ static int episodiosEnviar(int indice, const char *imdb, const char *tipo,
   int ok = lancar(e);
   nv_perfil_sessao_destravar(); return ok;
 }
+static int episodiosEnviar(int indice, const char *imdb, const char *tipo,
+                           const VistoPar *pares, int n, int visto, int destinos) {
+  if (!imdb || !imdb[0] || !pares || n < 1) return 0;
+  // O GESTO, antes de qualquer destino (inclusive sem nenhum): a trava de
+  // serie anda a posicao do perfil e, no modo Juntos, marca para os outros;
+  // o Farol converte em sinal de gosto (farolsinal.c).
+  avisar(imdb, tipo, pares, n, visto);
+  return episodiosMandar(indice, imdb, tipo, pares, n, visto, destinos);
+}
+int visto_episodios_item_simkl(int indice, const char *imdb, const char *tipo,
+                               const VistoPar *pares, const unsigned char *tem,
+                               int n, int visto, int destinos) {
+  VistoPar parte[2][VT_LOTE];
+  int k[2] = {0, 0}, ok = 1;
+  if (!imdb || !imdb[0] || !pares || !tem || n < 1) return 0;
+  // Once, with all of them: "Undo" in Watch Together keeps only the last gesture.
+  avisar(imdb, tipo, pares, n, visto);
+  if (n > VT_LOTE) n = VT_LOTE;
+  for (int i = 0; i < n; i++) { int q = tem[i] != 0; parte[q][k[q]++] = pares[i]; }
+  if (k[0]) ok &= episodiosMandar(indice, imdb, tipo, parte[0], k[0], visto, destinos);
+  if (k[1]) ok &= episodiosMandar(indice, imdb, tipo, parte[1], k[1], visto, destinos & ~VISTO_SIMKL);
+  return ok;
+}
 int visto_episodios(const char *imdb, const char *tipo, const VistoPar *pares,
                     int n, int visto, int destinos) {
   return episodiosEnviar(-1, imdb, tipo, pares, n, visto, destinos);
@@ -252,6 +304,9 @@ int visto_titulo(const char *imdb, const char *tipo, const int *temporadas,
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (!nv_perfil_sessao_travar(sessao)) return 0;
   vistoep_titulo_gesto(imdb, visto);
+  // O gesto de TITULO tambem chega aos ouvintes (n == 0): o Farol precisa do
+  // desmarcar para desfazer o que a vez somou (farolsinal.c).
+  avisar(imdb, tipo, NULL, 0, visto);
   long long ms = contapend_gesto(imdb, tipo, NULL, 0, visto, destinos, temporadas, nt);
   Envio *e = calloc(1, sizeof *e);
   if (!e) { nv_perfil_sessao_destravar(); return 0; }

@@ -1,0 +1,44 @@
+src/biblioteca.c:6946 [loose-rgb-floats] gfx_cor(..., .95f, .95f, .95f, ...) -> use NV_* de src/nv_tokens.h
+src/biblioteca.c:6948 [loose-rgb-floats] gfx_cor(..., .95f, .95f, .95f, ...) -> use NV_* de src/nv_tokens.h
+src/busca.c:1973 [loose-rgb-floats] gfx_cor(..., 0.24f, 0.80f, 0.45f, ...) -> use NV_* de src/nv_tokens.h
+src/busca.c:2188 [loose-rgb-floats] gfx_cor(..., 0.24f, 0.80f, 0.45f, ...) -> use NV_* de src/nv_tokens.h
+src/central.c:711 [loose-rgb-floats] gfx_cor(..., 0.24f, 0.80f, 0.45f, ...) -> use NV_* de src/nv_tokens.h
+src/comecar.c:1268 [loose-rgb-floats] gfx_cor(..., 0.051f, 0.051f, 0.051f, ...) -> use NV_* de src/nv_tokens.h
+src/comecar_legado.inc:242 [loose-rgb-floats] gfx_cor(..., .73f, .73f, .73f, ...) -> use NV_* de src/nv_tokens.h
+src/dicascontrole.c:418 [loose-rgb-floats] gfx_cor(..., .30f, .12f, .12f, ...) -> use NV_* de src/nv_tokens.h
+src/dicascontrole.c:419 [loose-rgb-floats] gfx_cor(..., .20f, .21f, .24f, ...) -> use NV_* de src/nv_tokens.h
+src/dicascontrole.c:445 [loose-rgb-floats] gfx_cor(..., .30f, .12f, .12f, ...) -> use NV_* de src/nv_tokens.h
+src/dicascontrole.c:446 [loose-rgb-floats] gfx_cor(..., .20f, .21f, .24f, ...) -> use NV_* de src/nv_tokens.h
+src/dicascontrole.c:496 [loose-rgb-floats] gfx_cor(..., .82f, .83f, .85f, ...) -> use NV_* de src/nv_tokens.h
+src/dicascontrole.c:497 [loose-rgb-floats] gfx_cor(..., .82f, .83f, .85f, ...) -> use NV_* de src/nv_tokens.h
+src/episodios.c:840 [loose-rgb-floats] gfx_cor(..., 0.051f, 0.059f, 0.075f, ...) -> use NV_* de src/nv_tokens.h
+src/episodios.c:1428 [loose-rgb-floats] gfx_cor(..., 0.04f, 0.045f, 0.06f, ...) -> use NV_* de src/nv_tokens.h
+src/episodios.c:1432 [loose-rgb-floats] gfx_cor(..., 0.082f, 0.086f, 0.102f, ...) -> use NV_* de src/nv_tokens.h
+src/farolachaui.c:1929 [loose-rgb-floats] gfx_cor(..., 0.07f, 0.95f, 1.00f, ...) -> use NV_* de src/nv_tokens.h
+src/farolachaui.c:1962 [loose-rgb-floats] gfx_cor(..., 0.071f, 0.949f, 1.0f, ...) -> use NV_* de src/nv_tokens.h
+src/farolachaui.c:1963 [loose-rgb-floats] gfx_anel(..., 0.071f, 0.949f, 1.0f, ...) -> use NV_* de src/nv_tokens.h
+src/faroldetalhe.c:1677 [loose-rgb-floats] gfx_cor(..., 0.07f, 0.95f, 1.00f, ...) -> use NV_* de src/nv_tokens.h
+src/gfx.c:5906 [hex-div-255] 0x12 / 255.0f -> gfx_cor(r, raio, 0x12 / 255.0f, 0x13 / 255.0f, 0x16 / 255.0f, 0.96f * a);
+src/gfx.c:5906 [hex-div-255] 0x13 / 255.0f -> gfx_cor(r, raio, 0x12 / 255.0f, 0x13 / 255.0f, 0x16 / 255.0f, 0.96f * a);
+src/gfx.c:5906 [hex-div-255] 0x16 / 255.0f -> gfx_cor(r, raio, 0x12 / 255.0f, 0x13 / 255.0f, 0x16 / 255.0f, 0.96f * a);
+src/gfx.c:6121 [hex-div-255] 0x12 / 255.0f -> 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 0.90f * al,
+src/gfx.c:6121 [hex-div-255] 0x14 / 255.0f -> 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 0.90f * al,
+src/gfx.c:6121 [hex-div-255] 0x18 / 255.0f -> 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 0.90f * al,
+src/gfx.c:6122 [hex-div-255] 0x12 / 255.0f -> 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 1.06f * al,
+src/gfx.c:6122 [hex-div-255] 0x14 / 255.0f -> 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 1.06f * al,
+src/gfx.c:6122 [hex-div-255] 0x18 / 255.0f -> 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 1.06f * al,
+src/gfx.c:5906 [loose-rgb-floats] gfx_cor(..., 0x12 / 255.0f, 0x13 / 255.0f, 0x16 / 255.0f, ...) -> use NV_* de src/nv_tokens.h
+src/gfx.c:6470 [loose-rgb-floats] gfx_cor(..., 0.169f, 0.176f, 0.204f, ...) -> use NV_* de src/nv_tokens.h
+src/gfx.c:6473 [loose-rgb-floats] gfx_cor(..., 0.169f, 0.176f, 0.204f, ...) -> use NV_* de src/nv_tokens.h
+src/grupoui.c:222 [loose-rgb-floats] gfx_cor(..., 0.08f, 0.085f, 0.11f, ...) -> use NV_* de src/nv_tokens.h
+src/grupoui.c:286 [loose-rgb-floats] gfx_cor(..., 0.032f, 0.034f, 0.044f, ...) -> use NV_* de src/nv_tokens.h
+src/login.c:45 [raw-hex] 0xC63AA5FFu -> #define LG_ACCENT_SECUNDARIO 0xC63AA5FFu
+src/plrui.c:42 [loose-rgb-floats] gfx_cor(..., 0.082f, 0.086f, 0.102f, ...) -> use NV_* de src/nv_tokens.h
+src/resolver.c:1852 [loose-rgb-floats] gfx_cor(..., 0.07f, 0.95f, 1.00f, ...) -> use NV_* de src/nv_tokens.h
+src/sinopse.c:378 [loose-rgb-floats] gfx_cor(..., 0.082f, 0.094f, 0.118f, ...) -> use NV_* de src/nv_tokens.h
+src/sinopse.c:479 [loose-rgb-floats] gfx_cor(..., 0.075f, 0.086f, 0.11f, ...) -> use NV_* de src/nv_tokens.h
+src/sinopse.c:501 [loose-rgb-floats] gfx_cor(..., 0.051f, 0.059f, 0.075f, ...) -> use NV_* de src/nv_tokens.h
+src/streams.c:9740 [loose-rgb-floats] gfx_cor(..., .113f, .118f, .137f, ...) -> use NV_* de src/nv_tokens.h
+src/teclado.c:2870 [loose-rgb-floats] gfx_cor(..., 0.082f, 0.086f, 0.102f, ...) -> use NV_* de src/nv_tokens.h
+src/vertudo.c:3930 [loose-rgb-floats] gfx_cor(..., .071f, .075f, .086f, ...) -> use NV_* de src/nv_tokens.h
+check-diff-cores: FAIL (43 violacao(oes) em linhas adicionadas; use tokens NV_* de src/nv_tokens.h; base=86d59fe21)

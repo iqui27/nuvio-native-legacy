@@ -229,6 +229,23 @@ int main(void) {
     CONFERE(nEntregues == 6 && entregues[4].key.keysym.sym == SDLK_RIGHT, "rodinha lateral"); }
   CONFERE(ponteiro_ativo(), "rodinha nao esconde o cursor");
 
+  // #658: rolar pela rodinha por mais de quatro segundos e atividade. O cursor
+  // nao pode dormir no meio do gesto nem continuar apagado ao receber o dente.
+  relogio += 5000;
+  quadro(home);
+  CONFERE(!ponteiro_ativo(), "cursor dorme depois de parado");
+  { SDL_Event e; SDL_zero(e);
+    e.type = SDL_MOUSEWHEEL; e.wheel.y = -1;
+    ponteiro_evento(&e, entregar);
+    CONFERE(ponteiro_ativo(), "rodinha acorda o cursor"); }
+  relogio += 3999;
+  quadro(home);
+  CONFERE(ponteiro_ativo(), "rodinha reinicia o sono do cursor");
+  relogio += 2;
+  quadro(home);
+  CONFERE(!ponteiro_ativo(), "cursor volta a dormir sem nova atividade");
+  mover(110, 110);
+
   // --- seta esconde; 484/485 sao do ponteiro ------------------------------
   CONFERE(tecla(SDL_KEYDOWN, SDLK_DOWN, 0) == 0, "a seta segue para a tela");
   CONFERE(!ponteiro_ativo(), "seta esconde o cursor");
@@ -280,6 +297,12 @@ int main(void) {
   relogio += 5000;
   quadro(home);
   CONFERE(!ponteiro_ativo(), "parado 5 s, dorme");
+
+  // --- esconder ao trocar de tela -----------------------------------------
+  mover(120, 120);
+  CONFERE(ponteiro_ativo(), "movimento acorda antes da troca de tela");
+  ponteiro_ocultar();
+  CONFERE(!ponteiro_ativo(), "ponteiro_ocultar esconde o cursor na troca");
 
   // --- conversao janela -> logico -----------------------------------------
   ponteiro_teste_janela(960, 540);

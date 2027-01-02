@@ -23,9 +23,13 @@ export class Sala extends DurableObject {
   }
 
   async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === "/anfitriao") {
+      const s = this.l.serializar();
+      return Response.json({ sala: s?.sala || "", anfitriao: s?.anf || "" }, { headers: { "cache-control": "no-store" } });
+    }
     if ((req.headers.get("upgrade") || "").toLowerCase() !== "websocket")
       return new Response("websocket", { status: 426 });
-    const url = new URL(req.url);
     const agoraS = Math.floor(Date.now() / 1000);
     let b = null;
     let chaveCelular = "";

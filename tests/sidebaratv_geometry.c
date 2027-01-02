@@ -51,3 +51,10 @@ int main(void) {
   puts("PASS: Apple TV sidebar panel, chip and focus pill match the reference");
   return 0;
 }
+
+// Escala da tela (gfx.c): neste teste a interface fica em 100%.
+float gfx_escala(void) { return 1.0f; }
+void gfx_escala_sair(float anterior) { (void)anterior; }
+float gfx_escala_txt(void) { return 1.0f; }
+float gfx_escala_txt_entrar(void) { return 1.0f; }
+float gfx_escala_ui_base(void) { return 1.0f; }

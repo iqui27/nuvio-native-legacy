@@ -69,9 +69,12 @@ static void toqueHomeRetomarFoco(void) { }
 
 static int addonFoco, addonSair, addonPedido, addonMexeu, addonN;
 static int addonAlternados;
+static int folhaAberta, rodapeCol;
 static int addons_n(void) { return addonN; }
 static int addons_alternar(int i) { (void)i; addonAlternados++; return 1; }
-static void sincronizar(void) { abort(); }
+static void folhaEvento(SDL_Keycode k, int repeat) { (void)k; (void)repeat; }
+static int addonsuiMoverH(int dx) { (void)dx; return 0; }
+static void addonsuiAtivar(void) {}
 #define foco addonFoco
 #define sair addonSair
 #define pediuRelogio addonPedido

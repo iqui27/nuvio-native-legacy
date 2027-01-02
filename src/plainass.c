@@ -92,7 +92,6 @@ static void append(char *dst, size_t *n, const char *s, size_t len) {
   *n += len;
 }
 
-int plainass_arabic_bold;   /* set by assrender when NotoNaskhArabic-Bold is loaded */
 static size_t escape_text(char *dst, const char *src) {
   size_t n = 0; int arabicFont = 0, lineStart = 1;
   const char *dialogueMarker = NULL;
@@ -129,11 +128,13 @@ static size_t escape_text(char *dst, const char *src) {
      * size setting. Scale both axes to preserve letter proportions.
      * The SDK disables system font providers, so select the face explicitly.
      * Whole-event layout still shapes/BiDi-processes across these tags. */
+    /* Sem peso na tag: a troca de fonte nao toca no \b. O peso herda o
+     * estado corrente — o negrito do estilo (a configuracao da pessoa) ou
+     * o \b1 explicito do cue — em qualquer roteiro, inclusive em linha
+     * mista (#637: o ajuste passa a valer para o arabe como para o latim). */
     if (!control && arabic != arabicFont) {
-      const char *tag = arabic ? (plainass_arabic_bold ? "{\\fnNoto Naskh Arabic\\b1\\fscx150\\fscy150}"
-                                                       : "{\\fnNoto Naskh Arabic\\fscx150\\fscy150}")
-                               : (plainass_arabic_bold ? "{\\fn\\b\\fscx100\\fscy100}"
-                                                       : "{\\fn\\fscx100\\fscy100}");
+      const char *tag = arabic ? "{\\fnNoto Naskh Arabic\\fscx150\\fscy150}"
+                               : "{\\fn\\fscx100\\fscy100}";
       append(dst, &n, tag, strlen(tag)); arabicFont = arabic;
     }
     if (cp == '\r') { src++; continue; }
@@ -145,7 +146,7 @@ static size_t escape_text(char *dst, const char *src) {
     src += len;
   }
   if (arabicFont) {
-    const char *reset = plainass_arabic_bold ? "{\\fn\\b\\fscx100\\fscy100}" : "{\\fn\\fscx100\\fscy100}";
+    const char *reset = "{\\fn\\fscx100\\fscy100}";
     append(dst, &n, reset, strlen(reset));
   }
   return n;
@@ -185,6 +186,13 @@ char *plainass_document(const LegendaCue *cues, int count) {
         cues[i].fim > 36000000.0) continue;
     timestamp(start, cues[i].inicio); timestamp(end, cues[i].fim);
     out += sprintf(out, "Dialogue: 0,%s,%s,Default,,0,0,0,,", start, end);
+    /* O <b>/\b do original vira flag no cue (legenda.c, a granularidade do
+     * renderizador de fallback); no documento ele volta como \b1 inline — o
+     * estilo explicito vive inclusive nas linhas mistas. */
+    if (cues[i].negrito) {
+      static const char bt[] = "{\\b1}";
+      memcpy(out, bt, sizeof bt - 1); out += sizeof bt - 1;
+    }
     out += escape_text(out, cues[i].texto); *out++ = '\n';
   }
   *out = 0;

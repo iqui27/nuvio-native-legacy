@@ -1,0 +1,21 @@
+{
+  "fluxo": "fluxo05",
+  "lote": "lote-1s-guia-recovery",
+  "captureSource": "IBM harness / approved Pencil export",
+  "entries": [
+    {"code":"J-24","state":"channel-actions-source-picker","pencilRef":"fluxo05.pen#J-24","expectedFocusKey":"guide.channel.actions.source","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.channel.sheet","observed":{}},
+    {"code":"J-25","state":"channel-actions-favorite","pencilRef":"fluxo05.pen#J-25","expectedFocusKey":"guide.channel.actions.favorite","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.channel.sheet","observed":{}},
+    {"code":"J-26","state":"channel-actions-protection","pencilRef":"fluxo05.pen#J-26","expectedFocusKey":"guide.channel.actions.protection","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.channel.sheet","observed":{}},
+    {"code":"J-27","state":"channel-actions-pin","pencilRef":"fluxo05.pen#J-27","expectedFocusKey":"guide.channel.actions.pin","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.channel.sheet","observed":{}},
+    {"code":"J-28","state":"source-file-choice","pencilRef":"fluxo05.pen#J-28","expectedFocusKey":"setup.source.file","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"source.setup","observed":{}},
+    {"code":"J-29","state":"source-import-stopped","pencilRef":"fluxo05.pen#J-29","expectedFocusKey":"setup.source.retry","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"source.recovery","observed":{}},
+    {"code":"J-30","state":"source-invalid-format","pencilRef":"fluxo05.pen#J-30","expectedFocusKey":"setup.source.choose-again","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"source.recovery","observed":{}},
+    {"code":"J-31","state":"source-replace-or-remove","pencilRef":"fluxo05.pen#J-31","expectedFocusKey":"setup.source.remove","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"source.recovery","observed":{}},
+    {"code":"J-32","state":"guide-saved-grid-recovery","pencilRef":"fluxo05.pen#J-32","expectedFocusKey":"guide.recovery.retry","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.error.banner","observed":{}},
+    {"code":"J-33","state":"guide-no-program","pencilRef":"fluxo05.pen#J-33","expectedFocusKey":"guide.channel.no-epg","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.channel.row","observed":{}},
+    {"code":"J-34","state":"guide-channel-walkthrough-open","pencilRef":"fluxo05.pen#J-34","expectedFocusKey":"guide.channel.actions.source","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.channel.sheet","observed":{}},
+    {"code":"J-35","state":"guide-channel-walkthrough-source","pencilRef":"fluxo05.pen#J-35","expectedFocusKey":"guide.channel.source.0","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.source.sheet","observed":{}},
+    {"code":"J-36","state":"guide-channel-walkthrough-return","pencilRef":"fluxo05.pen#J-36","expectedFocusKey":"guide.channel.actions.source","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.channel.sheet","observed":{}},
+    {"code":"J-37","state":"guide-settings-return","pencilRef":"fluxo05.pen#J-37","expectedFocusKey":"guide.options.settings","materialRequested":"vidro","solidPose":"same geometry, solid material","effectsLevel":"standard","artIds":[],"checkRegion":"guide.settings.route","observed":{}}
+  ]
+}

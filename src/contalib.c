@@ -24,18 +24,28 @@ __attribute__((weak)) void salvos_remover_remoto(const char *id) { (void)id; }
 // Nao esta em catalogo.h — ctxmenu.c e trakt.c ja a declaram assim. Repetir a
 // declaracao em vez de mexer no cabecalho mantem a mudanca dentro dos arquivos
 // deste conserto; o lugar certo dela e catalogo.h, e isso esta no relatorio.
-extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
+extern void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms);
+
+// O TIPO DAS COPIAS DO TITULO NO CATALOGO (catalogo.c), para a linha de
+// titulo sem content_type: fraco porque os testes deste modulo nao linkam o
+// catalogo (sem ele, nenhuma copia conhecida).
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int cat_tipos_do_id(const char *id) { (void)id; return 0; }
+#endif
 
 static int (*listaOculta)(const char *id, long long ms);
-static int (*vistoOculto)(const char *id, int t, int e, long long ms);
+static int (*vistoOculto)(const char *id, const char *tipo, int t, int e, long long ms);
 void contalib_filtros(int (*lista)(const char *id, long long ms),
-                      int (*visto)(const char *id, int t, int e, long long ms)) {
+                      int (*visto)(const char *id, const char *tipo, int t, int e, long long ms)) {
   listaOculta = lista;
   vistoOculto = visto;
 }
 
 static ContaLibItem *itens;
 static int nItens;
+// Previously marked IDs outside the selected vector remain tracked for removal.
+static char (*retidos)[24];
+static int nRetidos;
 static ContaVisto *vistos;
 static int nVistos;
 // So a TROCA do vetor de vistos e a copia das sementes (fio da descoberta)
@@ -60,12 +70,136 @@ static const char *tipoBase(const char *t) {
     return "series";
   return "movie";
 }
+// O tipo da LINHA DE VISTO: so o que a conta disse. Sem content_type (registro
+// legado) ou com um valor que nao e filme nem serie, fica VAZIO — nunca vira
+// "movie" por omissao: e isso que deixava a linha do filme homonimo julgar (e
+// reescrever) a entrada da serie no jornal, e vice-versa.
+static const char *tipoVistoLinha(const char *t) {
+  if (!t) return "";
+  if (!strcmp(t, "movie")) return "movie";
+  if (!strcmp(t, "series") || !strcmp(t, "show") || !strcmp(t, "tv")) return "series";
+  return "";
+}
 
 static int contarLinhas(const char *json) {
   const char *p;
   int k = 0;
   for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) k++;
   return k;
+}
+
+// Conjunto transitorio dos content_id de UM snapshot. O sync baixa no maximo
+// CONTALIB_PAGINA * CONTALIB_PAGINAS linhas; dentro desse teto a tabela custa
+// no maximo ~310 KiB de heap (10000 ids de 24 bytes + 32768 slots de 2 bytes;
+// indice + 1 ainda cabe em unsigned short) e evita
+// reler o corpo inteiro para cada titulo ja guardado. Fora dele, ou sem
+// memoria, o chamador cai no percurso linear com a mesma resposta.
+#define CLB_IDS_LINHAS_MAX (CONTALIB_PAGINA * CONTALIB_PAGINAS)
+typedef struct {
+  char (*id)[24];
+  unsigned char *dentro;   // 1 = o id entrou no recorte de CONTALIB_MAX
+  unsigned short *slot;
+  int cap;
+} ClbIds;
+
+static unsigned clbHashId(const char *s) {
+  unsigned h = 2166136261u;
+  while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+  return h;
+}
+
+static int clbIdsMontar(ClbIds *s, const char *json) {
+  const char *p;
+  int total, n = 0, cap = 16;
+  memset(s, 0, sizeof *s);
+  total = contarLinhas(json);
+  if (total < 1 || total > CLB_IDS_LINHAS_MAX) return 0;
+  while (cap < total * 2) cap *= 2;
+  s->id = (char (*)[24])malloc(sizeof *s->id * (size_t)total);
+  s->dentro = (unsigned char *)calloc((size_t)total, 1);
+  s->slot = (unsigned short *)malloc(sizeof *s->slot * (size_t)cap);
+  if (!s->id || !s->dentro || !s->slot) {
+    free(s->id);
+    free(s->dentro);
+    free(s->slot);
+    memset(s, 0, sizeof *s);
+    return 0;
+  }
+  memset(s->slot, 0, sizeof *s->slot * (size_t)cap);
+  s->cap = cap;
+  for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+    char id[24];
+    unsigned h;
+    if (!js_texto(p, js_fim(p), "content_id", id, sizeof id)) continue;
+    h = clbHashId(id) & (unsigned)(cap - 1);
+    while (s->slot[h]) {
+      if (!strcmp(s->id[s->slot[h] - 1], id)) break;
+      h = (h + 1) & (unsigned)(cap - 1);
+    }
+    if (s->slot[h]) continue;
+    snprintf(s->id[n], sizeof s->id[n], "%s", id);
+    s->slot[h] = (unsigned short)(n + 1);
+    n++;
+  }
+  return 1;
+}
+
+// Posicao do id no conjunto, ou -1.
+static int clbIdsAchar(const ClbIds *s, const char *id) {
+  unsigned h;
+  if (!s->slot || !id) return -1;
+  h = clbHashId(id) & (unsigned)(s->cap - 1);
+  while (s->slot[h]) {
+    if (!strcmp(s->id[s->slot[h] - 1], id)) return s->slot[h] - 1;
+    h = (h + 1) & (unsigned)(s->cap - 1);
+  }
+  return -1;
+}
+
+static void clbIdsLibertar(ClbIds *s) {
+  free(s->id);
+  free(s->dentro);
+  free(s->slot);
+  memset(s, 0, sizeof *s);
+}
+
+// O percurso anterior, mantido como referencia exata e fallback: para cada
+// titulo guardado, reler o array do snapshot ate achar o mesmo content_id.
+static int mantidosLinear(const char *json, int before) {
+  int kept = 0;
+  for (int i = 0; i < before; i++) {
+    const ContaLibItem *old = contalib_item(i);
+    for (const char *p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+      char id[24];
+      if (js_texto(p, js_fim(p), "content_id", id, sizeof id) && old &&
+          !strcmp(old->id, id)) {
+        kept++;
+        break;
+      }
+    }
+  }
+  return kept;
+}
+
+// Quantos itens ja guardados continuam presentes no snapshot cru. O resultado
+// alimenta apenas os contadores added/removed/kept do registro de sync; nao
+// altera a decisao de aceitar a resposta.
+static int mantidosNoConjunto(const ClbIds *ids, int before) {
+  int kept = 0;
+  for (int i = 0; i < before; i++) {
+    const ContaLibItem *old = contalib_item(i);
+    if (old && clbIdsAchar(ids, old->id) >= 0) kept++;
+  }
+  return kept;
+}
+int contalib_mantidos_contar(const char *json) {
+  ClbIds ids;
+  int before = contalib_n(), kept;
+  if (!json || before < 1) return 0;
+  if (!clbIdsMontar(&ids, json)) return mantidosLinear(json, before);
+  kept = mantidosNoConjunto(&ids, before);
+  clbIdsLibertar(&ids);
+  return kept;
 }
 
 // `added_at` chega das duas formas. O web faz `Number(row.added_at)` e cai em
@@ -98,20 +232,15 @@ static long long instante(const char *ini, const char *fim, const char *chave) {
 // vive em descoberta.c, e depender dele arrastaria a descoberta inteira para
 // dentro deste modulo e do teste. Quem desenha a linha (o detalhe) ja recebe
 // texto pronto de varias fontes em ingles.
-static void comporGenero(char *dst, size_t tam, const char *tipo,
-                         const char *ini, const char *fim) {
+//
+// EM DOIS TEMPOS: a leitura guarda so " · Drama · Crime" e o rotulo do tipo
+// entra em rotularGenero, na adocao. i18n le o idioma e escreve no cache dela:
+// chamada do fio do sync seria corrida com o desenho, e o rotulo sairia no
+// idioma de quando a resposta chegou.
+static void listarGeneros(char *dst, size_t tam, const char *ini, const char *fim) {
   char cru[600];
   const char *p;
-  int k;
-  // PASSA POR i18n() COMO TODO ROTULO DE TIPO. Este campo vai direto para a
-  // tela (CatItem.genero, a linha "Programa de TV · Drama"), e a traducao que
-  // existe em catalogo.c so roda no catalogo do PACOTE, na leitura do extra.txt
-  // — item vindo da CONTA nao passa por la. Com o app em ingles a linha saia
-  // "TV Show" nos titulos do pacote e "Programa de TV" nos da conta, na mesma
-  // home. E a metade do #23 que a correcao da 1.0.28 nao alcancou.
-  k = snprintf(dst, tam, "%s",
-               i18n(strcmp(tipo, "series") ? "Filme" : "Programa de TV"));
-  if (k < 0 || (size_t)k + 1 >= tam) return;
+  int k = 0;
   if (!js_bruto(ini, fim, "genres", cru, sizeof cru)) return;
   for (p = cru; *p;) {
     const char *a;
@@ -127,6 +256,23 @@ static void comporGenero(char *dst, size_t tam, const char *tipo,
     }
     if (*p) p++;
   }
+}
+
+static void rotularGenero(ContaLibItem *d) {
+  char g[sizeof d->genero];
+  int k;
+  memset(g, 0, sizeof g);
+  // PASSA POR i18n() COMO TODO ROTULO DE TIPO. Este campo vai direto para a
+  // tela (CatItem.genero, a linha "Programa de TV · Drama"), e a traducao que
+  // existe em catalogo.c so roda no catalogo do PACOTE, na leitura do extra.txt
+  // — item vindo da CONTA nao passa por la. Com o app em ingles a linha saia
+  // "TV Show" nos titulos do pacote e "Programa de TV" nos da conta, na mesma
+  // home. E a metade do #23 que a correcao da 1.0.28 nao alcancou.
+  k = snprintf(g, sizeof g, "%s",
+               i18n(strcmp(d->tipo, "series") ? "Filme" : "Programa de TV"));
+  if (k >= 0 && (size_t)k + 1 < sizeof g)
+    snprintf(g + k, sizeof g - (size_t)k, "%s", d->genero);
+  memcpy(d->genero, g, sizeof g);
 }
 
 // Onde a linha `v` entra num vetor que ja tem `k` de `cap` vagas: -2 quando o
@@ -169,19 +315,37 @@ static void urlInteira(const char *p, const char *f, const char *chave,
   memcpy(dst, v, n + 1);
 }
 
-int contalib_ler_biblioteca(const char *json) {
+struct ContaBibPronta {
+  int total, k, fora;    // linhas da resposta; guardadas; alem do teto
+  ContaLibItem *itens;   // ja na ordem final, sem o rotulo de tipo no genero
+  ClbIds ids;            // todos os content_id (slot NULL: percorrer o corpo)
+};
+struct ContaVistosPronta {
+  int total, k;
+  ContaVisto *vistos;
+};
+
+void contalib_soltar_biblioteca(ContaBibPronta *b) {
+  if (!b) return;
+  free(b->itens);
+  clbIdsLibertar(&b->ids);
+  free(b);
+}
+
+// LEITURA PURA: nada do estado do modulo entra ou sai daqui. No fio de desenho
+// ela custava ~80 ms de um quadro na TCL (38 itens e 153 vistos); o sync a faz
+// no fio dele. Aceitar ou recusar e com contalib_adotar_biblioteca.
+ContaBibPronta *contalib_preparar_biblioteca(const char *json) {
+  ContaBibPronta *b = (ContaBibPronta *)calloc(1, sizeof *b);
   ContaLibItem *novo;
   ContaLibItem linha;
   const char *p;
   int *seq;
   int total, cap, k = 0, lidas = 0, fora = 0, i, j;
 
-  total = contarLinhas(json);
-  // A REGRA 1 DA SECAO 1.6, e ela e a razao de esta funcao devolver -1 em vez
-  // de 0. Resposta vazia com lista guardada NAO substitui nada: pode ser perfil
-  // errado, 401 mal tratado ou o servidor fora do ar, e trocar uma lista boa
-  // por nada e a unica falha desta area que a pessoa nao consegue desfazer.
-  if (total < 1) return nItens > 0 ? -1 : 0;
+  if (!b) return NULL;
+  b->total = total = contarLinhas(json);
+  if (total < 1) return b;
   // LE TODAS AS LINHAS e guarda as CONTALIB_MAX mais recentes. O vetor tem o
   // tamanho do teto, nao o da resposta: a memoria continua limitada por
   // CONTALIB_MAX, e a resposta inteira ja esta no corpo que sync.c baixou
@@ -189,7 +353,7 @@ int contalib_ler_biblioteca(const char *json) {
   cap = total > CONTALIB_MAX ? CONTALIB_MAX : total;
   novo = (ContaLibItem *)calloc((size_t)cap, sizeof *novo);
   seq = (int *)calloc((size_t)cap, sizeof *seq);
-  if (!novo || !seq) { free(novo); free(seq); return -1; }
+  if (!novo || !seq) { free(novo); free(seq); free(b); return NULL; }
 
   for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
@@ -209,7 +373,7 @@ int contalib_ler_biblioteca(const char *json) {
     urlInteira(p, f, "poster", d->poster, sizeof d->poster, d->id);
     urlInteira(p, f, "background", d->backdrop, sizeof d->backdrop, d->id);
     js_texto(p, f, "release_info", d->meta, sizeof d->meta);
-    comporGenero(d->genero, sizeof d->genero, d->tipo, p, f);
+    listarGeneros(d->genero, sizeof d->genero, p, f);
     // imdb_rating vem 0..10 (e as vezes como string; js_num aceita as duas).
     // CatItem.nota e porcentagem, que e o que o selo do detalhe desenha.
     d->nota = (int)(js_num(p, f, "imdb_rating", 0.0) * 10.0 + 0.5);
@@ -228,10 +392,7 @@ int contalib_ler_biblioteca(const char *json) {
     seq[vaga] = lidas;
     if (vaga == k) k++;
   }
-  if (k < 1) { free(novo); free(seq); return nItens > 0 ? -1 : 0; }
-  if (fora > 0)
-    printf("[contalib] biblioteca da conta tem %d itens; guardando os %d mais "
-           "recentes (teto %d)\n", k + fora, k, CONTALIB_MAX);
+  if (k < 1) { free(novo); free(seq); return b; }
 
   // Ordem por `added_at` decrescente. O seletor "Ordenar" da biblioteca tem
   // "Ordem da lista" como padrao, e sem isto essa ordem seria a que o servidor
@@ -263,21 +424,94 @@ int contalib_ler_biblioteca(const char *json) {
     free(ordenado);
   }
   free(seq);
-
-  // A complete replacement removes only titles previously supplied by this
-  // account snapshot. Local-only saves and unrelated provider bits survive.
-  if (ajustes_fonte_traz_conta(ajustes_fonte_biblioteca()))
-    for (i = 0; i < nItens; i++) {
-      for (j = 0; j < k; j++) if (!strcmp(itens[i].id, novo[j].id)) break;
-      if (j == k) {
-        // Um '+' de lista PENDENTE nesta TV vence a remocao do espelho local
-        // ate subir: sem isto o snapshot apagava um salvo feito aqui.
-        if (contapend_lista_pendente && contapend_lista_pendente(itens[i].id)) continue;
-        int idx = cat_indice_por_imdb(itens[i].id);
-        if (idx >= 0) cat_definir_na_lista(idx, 0);
-        if (salvos_remover_remoto) salvos_remover_remoto(itens[i].id);
-      }
+  b->itens = novo;
+  b->k = k;
+  b->fora = fora;
+  if (clbIdsMontar(&b->ids, json))
+    for (i = 0; i < k; i++) {
+      j = clbIdsAchar(&b->ids, novo[i].id);
+      if (j >= 0) b->ids.dentro[j] = 1;
     }
+  return b;
+}
+
+int contalib_mantidos_prontos(const ContaBibPronta *b, const char *json) {
+  int before = contalib_n();
+  if (!json || before < 1) return 0;
+  return b && b->ids.slot ? mantidosNoConjunto(&b->ids, before)
+                          : contalib_mantidos_contar(json);
+}
+
+int contalib_adotar_biblioteca(ContaBibPronta *b, const char *json) {
+  char (*proximosRetidos)[24] = NULL;
+  ContaLibItem *novo;
+  const char *p;
+  int nProximosRetidos = 0, i, j, k, fora;
+
+  if (!b) return -1;
+  // A REGRA 1 DA SECAO 1.6, e ela e a razao de esta funcao devolver -1 em vez
+  // de 0. Resposta vazia com lista guardada NAO substitui nada: pode ser perfil
+  // errado, 401 mal tratado ou o servidor fora do ar, e trocar uma lista boa
+  // por nada e a unica falha desta area que a pessoa nao consegue desfazer.
+  if (b->total < 1 || b->k < 1) {
+    contalib_soltar_biblioteca(b);
+    return nItens > 0 ? -1 : 0;
+  }
+  k = b->k;
+  fora = b->fora;
+  novo = b->itens;
+  if (fora > 0)
+    printf("[contalib] biblioteca da conta tem %d itens; guardando os %d mais "
+           "recentes (teto %d)\n", k + fora, k, CONTALIB_MAX);
+
+  // Keep tracking previously marked IDs excluded by the display cap or guarded
+  // by the journal, so a later complete snapshot can remove them.
+  if (nItens + nRetidos) {
+    proximosRetidos = calloc((size_t)(nItens + nRetidos), sizeof *proximosRetidos);
+    if (!proximosRetidos) { contalib_soltar_biblioteca(b); return -1; }
+  }
+  {
+    // Sem este conjunto, cada antigo fora do recorte relia o corpo inteiro do
+    // snapshot para saber se ainda existia fora do teto. Com 500 antigos e
+    // quatro paginas isso chega a 1 milhao de relances por ciclo. O conjunto
+    // tem o mesmo teto de CLB_IDS_LINHAS_MAX; fora dele, ou sem memoria, o
+    // percurso linear original abaixo continua sendo a resposta.
+    int temIds = b->ids.slot != NULL;
+    for (i = 0; i < nItens + nRetidos; i++) {
+      const char *antigo = i < nItens ? itens[i].id : retidos[i - nItens];
+      int presenteForaDoTeto = 0;
+      if (temIds) {
+        j = clbIdsAchar(&b->ids, antigo);
+        if (j >= 0 && b->ids.dentro[j]) continue;
+        presenteForaDoTeto = fora > 0 && j >= 0;
+      } else {
+        for (j = 0; j < k; j++) if (!strcmp(antigo, novo[j].id)) break;
+        if (j < k) continue;
+        if (fora > 0) {
+          for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+            char id[24];
+            if (js_texto(p, js_fim(p), "content_id", id, sizeof id) &&
+                !strcmp(id, antigo)) {
+              presenteForaDoTeto = 1;
+              break;
+            }
+          }
+        }
+      }
+      if (presenteForaDoTeto || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
+        snprintf(proximosRetidos[nProximosRetidos++], 24, "%s", antigo);
+        continue;
+      }
+      cat_remover_conta(antigo);
+      if (salvos_remover_remoto) salvos_remover_remoto(antigo);
+    }
+  }
+  for (i = 0; i < k; i++) rotularGenero(&novo[i]);
+  b->itens = NULL;   // passa a ser do modulo
+  contalib_soltar_biblioteca(b);
+  free(retidos);
+  retidos = proximosRetidos;
+  nRetidos = nProximosRetidos;
   free(itens);
   itens = novo;
   nItens = k;
@@ -291,16 +525,28 @@ int contalib_ler_biblioteca(const char *json) {
   return k;
 }
 
-int contalib_ler_vistos(const char *json) {
+int contalib_ler_biblioteca(const char *json) {
+  return contalib_adotar_biblioteca(contalib_preparar_biblioteca(json), json);
+}
+
+void contalib_soltar_vistos(ContaVistosPronta *v) {
+  if (!v) return;
+  free(v->vistos);
+  free(v);
+}
+
+ContaVistosPronta *contalib_preparar_vistos(const char *json) {
+  ContaVistosPronta *v = (ContaVistosPronta *)calloc(1, sizeof *v);
   ContaVisto *novo;
   const char *p;
   int total, k = 0;
 
-  total = contarLinhas(json);
-  if (total < 1) return nVistos > 0 ? -1 : 0;
+  if (!v) return NULL;
+  v->total = total = contarLinhas(json);
+  if (total < 1) return v;
   if (total > CONTALIB_VISTO_MAX) total = CONTALIB_VISTO_MAX;
   novo = (ContaVisto *)calloc((size_t)total, sizeof *novo);
-  if (!novo) return -1;
+  if (!novo) { free(v); return NULL; }
 
   for (p = js_raiz_array(json); p && k < total; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
@@ -309,13 +555,29 @@ int contalib_ler_vistos(const char *json) {
     memset(d, 0, sizeof *d);   // mesma razao da leitura de biblioteca
     if (!js_texto(p, f, "content_id", d->id, sizeof d->id)) continue;
     snprintf(d->tipo, sizeof d->tipo, "%s",
-             tipoBase(js_texto(p, f, "content_type", t, sizeof t) ? t : NULL));
-    d->temporada = (int)js_num(p, f, "season", 0.0);
-    d->episodio  = (int)js_num(p, f, "episode", 0.0);
+             tipoVistoLinha(js_texto(p, f, "content_type", t, sizeof t) ? t : NULL));
+    d->temporada = js_int(p, f, "season", 0.0);
+    d->episodio  = js_int(p, f, "episode", 0.0);
     d->vistoMs   = instante(p, f, "watched_at");
     k++;
   }
-  if (k < 1) { free(novo); return nVistos > 0 ? -1 : 0; }
+  v->vistos = novo;
+  v->k = k;
+  return v;
+}
+
+int contalib_adotar_vistos(ContaVistosPronta *v) {
+  ContaVisto *novo;
+  int k;
+  if (!v) return -1;
+  novo = v->vistos;
+  k = v->k;
+  if (v->total < 1 || k < 1) {
+    contalib_soltar_vistos(v);
+    return nVistos > 0 ? -1 : 0;
+  }
+  v->vistos = NULL;
+  contalib_soltar_vistos(v);
   pthread_mutex_lock(&vistosTrava);
   if (k != nVistos || !vistos || memcmp(novo, vistos, sizeof *novo * (size_t)k))
     vistosRev++;
@@ -326,6 +588,10 @@ int contalib_ler_vistos(const char *json) {
   pthread_mutex_unlock(&vistosTrava);
   printf("[contalib] vistos da conta: %d linhas\n", k);
   return k;
+}
+
+int contalib_ler_vistos(const char *json) {
+  return contalib_adotar_vistos(contalib_preparar_vistos(json));
 }
 
 int contalib_n(void) { return nItens; }
@@ -352,6 +618,7 @@ static void montarItem(CatItem *d, const ContaLibItem *s) {
   snprintf(d->meta, sizeof d->meta, "%s", s->meta);
   d->nota = s->nota;
   d->naLista = 1;
+  d->fontes = CAT_FONTE_NUVIO;
   d->listaFontes = 1u << AJ_SALVOS_LOCAL;
   if (s->poster[0]) snprintf(d->poster, sizeof d->poster, "%s", s->poster);
   if (s->backdrop[0]) snprintf(d->backdrop, sizeof d->backdrop, "%s", s->backdrop);
@@ -391,14 +658,43 @@ int contalib_aplicar_catalogo(void) {
   if (cat_n() < 1) return 0;
 
   memset(faltam, 0, sizeof faltam);
-  for (i = 0; i < nItens && i < CONTALIB_MAX; i++) {
-    int k;
-    // TIRADO NESTA TV e ainda nao refletido na conta (contapend.h): a linha
-    // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
-    if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
-    k = cat_indice_por_imdb(itens[i].id);
-    if (k >= 0) { cat_definir_na_lista(k, 1); marcados++; ultimo = k; }
-    else { faltam[i] = 1; nFaltam++; }
+  // O indice do lote percorre o catalogo inteiro; com poucos itens a
+  // busca linear antiga pode parar cedo e sai mais barata.
+  {
+    int qtd = nItens < CONTALIB_MAX ? nItens : CONTALIB_MAX;
+    const char **ids = qtd >= 8 ? malloc((size_t)qtd * sizeof *ids) : NULL;
+    int *primeiros = qtd >= 8 ? malloc((size_t)qtd * sizeof *primeiros) : NULL;
+    int *origem = qtd >= 8 ? malloc((size_t)qtd * sizeof *origem) : NULL;
+    if (ids && primeiros && origem) {
+      int nVisiveis = 0;
+      for (i = 0; i < qtd; i++) {
+        // Tirado nesta TV e ainda nao refletido na conta: a linha remota nao
+        // re-marca, senao o titulo voltava no ciclo seguinte.
+        if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
+        ids[nVisiveis] = itens[i].id;
+        origem[nVisiveis] = i;
+        nVisiveis++;
+      }
+      cat_marcar_fonte_lote(ids, nVisiveis, CAT_FONTE_NUVIO, primeiros);
+      for (i = 0; i < nVisiveis; i++) {
+        int k = primeiros[i];
+        if (k >= 0) { marcados++; ultimo = k; }
+        else { faltam[origem[i]] = 1; nFaltam++; }
+      }
+    } else {
+      for (i = 0; i < nItens && i < CONTALIB_MAX; i++) {
+        int k;
+        // TIRADO NESTA TV e ainda nao refletido na conta (contapend.h): a linha
+        // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
+        if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
+        k = cat_indice_por_imdb(itens[i].id);
+        if (k >= 0) { cat_marcar_fonte(k, CAT_FONTE_NUVIO); marcados++; ultimo = k; }
+        else { faltam[i] = 1; nFaltam++; }
+      }
+    }
+    free(ids);
+    free(primeiros);
+    free(origem);
   }
 
   if (nFaltam > 0) {
@@ -442,7 +738,8 @@ void contalib_reconciliar(void) {
   // os acrescentados ficam no fim do vetor.
   if (marcaIdx < 0 || marcaIdx >= cat_n()) return;
   c = cat_item(marcaIdx);
-  if (c && !strcmp(c->imdb, marcaId) && (c->listaFontes & (1u << AJ_SALVOS_LOCAL))) return;
+  if (c && !strcmp(c->imdb, marcaId) && c->naLista &&
+      (c->fontes & CAT_FONTE_NUVIO) && (c->listaFontes & (1u << AJ_SALVOS_LOCAL))) return;
   contalib_aplicar_catalogo();
 }
 
@@ -465,15 +762,36 @@ int contalib_vistos_do_titulo(const char *id, int *desmarcados) {
 // resto entra so no total: e log de diagnostico, nao relatorio.
 #define CL_BARRADOS_LOG 6
 
+// O TIPO EFETIVO DE UMA LINHA DE TITULO. Com content_type: ele. Sem (registro
+// legado): o filme de sempre, MAS so quando nao ha ambiguidade — nenhuma copia
+// do id no catalogo e serie ou de tipo incerto ("anime", vazio). Com uma
+// delas, a linha pode ser da serie: nao se infere filme, e ela nao marca nada
+// (devolve NULL). Episodio e sempre serie.
+const char *contalib_tipo_linha(const ContaVisto *v) {
+  if (!v) return NULL;
+  if (v->temporada > 0 || v->episodio > 0) return "series";
+  if (v->tipo[0]) return v->tipo;
+  return (cat_tipos_do_id(v->id) & CONTALIB_TIPO_OUTRO) ? NULL : "movie";
+}
+
 int contalib_aplicar_vistos(void) {
   struct { char id[24]; VistoFonte f; } barrado[CL_BARRADOS_LOG];
   VistoFonte total;
-  int i, j, k = 0, ke = 0, nBarrado = 0, jornal = 0;
+  int i, j, k = 0, ke = 0, nBarrado = 0, jornal = 0, ambiguos = 0;
   memset(&total, 0, sizeof total);
   for (i = 0; i < nVistos; i++) {
+    const char *tipo;
     if (!vistos[i].id[0]) continue;
+    // O TIPO DA LINHA vai junto ao filtro, a aplicacao e o jornal: a linha do
+    // filme nunca julga (nem reescreve) a entrada da serie de mesmo id.
+    if (!(tipo = contalib_tipo_linha(&vistos[i]))) {
+      if (ambiguos++ < 4)
+        printf("[visto] conta: %s sem content_type e com serie/tipo incerto no catalogo: linha ignorada (ambigua)\n",
+               vistos[i].id);
+      continue;
+    }
     // DESMARCADO NESTA TV depois desta linha: ela nao re-marca (contapend.h).
-    if (vistoOculto && vistoOculto(vistos[i].id, vistos[i].temporada,
+    if (vistoOculto && vistoOculto(vistos[i].id, tipo, vistos[i].temporada,
                                    vistos[i].episodio, vistos[i].vistoMs)) {
       jornal++;
       continue;
@@ -491,7 +809,7 @@ int contalib_aplicar_vistos(void) {
       VistoFonte um;
       memset(&um, 0, sizeof um);
       int estado = contapend_estado ?
-          contapend_estado(vistos[i].id, vistos[i].tipo, vistos[i].temporada, vistos[i].episodio,
+          contapend_estado(vistos[i].id, tipo, vistos[i].temporada, vistos[i].episodio,
                            vistos[i].vistoMs, -1) : 1;
       if (estado < 0) estado = 1;
       vistoep_fonte(vistos[i].id, vistos[i].temporada, vistos[i].episodio,
@@ -517,9 +835,12 @@ int contalib_aplicar_vistos(void) {
       ke++;
       continue;
     }
-    cat_historico_definir_id(vistos[i].id, vistos[i].tipo, 1);
+    // A data da conta viaja junto: sem ela a coluna "Assistido em" da Biblioteca
+    // mostrava o dia da importacao (hoje) em toda linha.
+    cat_historico_definir_tempo(vistos[i].id, tipo, 1, vistos[i].vistoMs > 0 ? vistos[i].vistoMs : -1);
     k++;
   }
+  if (ambiguos > 4) printf("[visto] conta: %d linhas de titulo ambiguas ignoradas\n", ambiguos);
   if (k) printf("[visto] marcado por conta-importacao pos=0 dur=0 assistido=0s n=%d titulos (sem reproducao local)\n", k);
   if (ke) printf("[visto] marcado por conta-importacao pos=0 dur=0 assistido=0s n=%d episodios (sem reproducao local)\n", ke);
   // O LOG POR FONTE (vistoep.h). A conta fala de TODOS os titulos num pull so,
@@ -551,6 +872,9 @@ void contalib_esquecer(void) {
   free(itens);
   itens = NULL;
   nItens = 0;
+  free(retidos);
+  retidos = NULL;
+  nRetidos = 0;
   pthread_mutex_lock(&vistosTrava);
   free(vistos);
   vistos = NULL;

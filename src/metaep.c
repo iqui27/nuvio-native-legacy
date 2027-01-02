@@ -5,7 +5,7 @@
 #include <string.h>
 
 int metaep_temporada(const char *video, const char *fim) {
-  int t = (int)js_num(video, fim, "season", -1);
+  int t = js_int(video, fim, "season", -1);
   if (t < 0 && js_num(video, fim, "episode", -1) > 0) t = 1;
   return t;
 }
@@ -73,7 +73,7 @@ int metaep_buscar(const char *corpo, int t, int e, MetaEpInfo *out) {
   while (p) {
     const char *f = js_fim(p);
     int tv = metaep_temporada(p, f);
-    int ev = (int)js_num(p, f, "episode", 0);
+    int ev = js_int(p, f, "episode", 0);
     if (tv == t && ev == e) {
       MetaEpInfo atual;
       memset(&atual, 0, sizeof atual);
@@ -113,7 +113,7 @@ int metaep_buscar_tvdb(const char *corpo, int tvdb, MetaEpInfo *out) {
       MetaEpInfo atual;
       memset(&atual, 0, sizeof atual);
       atual.temporada = metaep_temporada(p, f);
-      atual.episodio = (int)js_num(p, f, "episode", 0);
+      atual.episodio = js_int(p, f, "episode", 0);
       if (atual.temporada < 0 || atual.episodio <= 0) return 0;
       ids_do_video(p, f, &atual);
       if (encontrou && (achado.temporada != atual.temporada ||
@@ -143,7 +143,7 @@ static const char *video_por_se(const char *corpo, int t, int e,
   while (p) {
     const char *f = js_fim(p);
     int tv = metaep_temporada(p, f);
-    int ev = (int)js_num(p, f, "episode", 0);
+    int ev = js_int(p, f, "episode", 0);
     if (tv == t && ev == e) {
       if (fim) *fim = f;
       return p;
@@ -182,7 +182,7 @@ int metaep_proximo(const char *corpo, int t, int e, MetaEpInfo *out) {
   while (p) {
     const char *f = js_fim(p);
     int tv = metaep_temporada(p, f);
-    int ev = (int)js_num(p, f, "episode", 0);
+    int ev = js_int(p, f, "episode", 0);
     if (tv < 0 || ev <= 0) { p = js_prox(f); continue; }
     if (tv < t || (tv == t && ev <= e)) { p = js_prox(f); continue; }
     if (!melhorE || tv < melhorT || (tv == melhorT && ev < melhorE)) {

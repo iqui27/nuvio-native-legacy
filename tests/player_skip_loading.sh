@@ -19,6 +19,8 @@ def function(signature):
 parts = []
 if 'static int skipDisponivel(void) {' in s:
     parts.append(function('static int skipDisponivel(void) {'))
+parts.insert(0, 'enum { INTRO_ABERTURA=1, INTRO_RESUMO=2, INTRO_CREDITOS=3, INTRO_PREVIA=4, INTRO_POS_CREDITOS=5 };')
+parts.insert(1, function('static int skipBotaoPermitido(int tipo) {'))
 parts.append(function('static int trechoPulavel(double *fim) {'))
 # Execute the actual renderer's marker decision, before any graphics calls.
 a = s.index('static void desenharAcoesEpisodioCorpo(void){')

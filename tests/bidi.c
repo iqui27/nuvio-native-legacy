@@ -96,6 +96,13 @@ int main(void) {
   // Hebrew + Latin
   ESP("hebrew-mixed", "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d ok", 1, 'o', 'k', ' ', 0x05DD, 0x05D5, 0x05DC, 0x05E9);
 
+  // Caret navigation order uses original logical indexes, without lam-alef merging.
+  { int ord[16], niv[16], n = bidi_ordem_visual_utf8("ab \xd8\xa7\xd8\xa8\xd8\xaa", ord, niv, 16);
+    static const int eo[] = { 0, 1, 2, 5, 4, 3 }, en[] = { 0, 0, 0, 1, 1, 1 };
+    CHECK(n == 6 && !memcmp(ord, eo, sizeof eo) && !memcmp(niv, en, sizeof en));
+    CHECK(bidi_ordem_visual_utf8("abc", ord, niv, 16) == 0);
+    CHECK(bidi_ordem_visual_utf8("ab \xd8\xa7", ord, niv, 2) == -1); }
+
   // --- font coverage callback ---
   // Font without presentation forms: base U+06xx codepoints, still visual order.
   { static const unsigned e1[] = { 0x0645, 0x0627, 0x0644, 0x0633 };            // "سلام" reordered, unshaped

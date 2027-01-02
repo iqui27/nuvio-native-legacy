@@ -4,7 +4,8 @@
 #define NV_DTS_MEDIA_H
 #include <stddef.h>
 #include <stdint.h>
-#define DTS_TRACK_MAX 64
+#define DTS_TRACK_MAX 192
+#define DTS_TRACK_AUDIO_RESERVE 16
 enum { DTS_VIDEO = 1, DTS_AUDIO = 2, DTS_SUBTITLE = 3 };
 typedef struct {
   int stream_index, stream_id, kind, channels, forced;

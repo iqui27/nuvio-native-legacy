@@ -62,7 +62,10 @@ checa "e nenhum titulo sai" 0 "$(tem "$r" 'Sonho')"
 
 # --- ordem por atividade recente ------------------------------------------------
 api h POST /v1/perfil '{"apelido":"Helena Tv","recentes":1}' > /dev/null
-sql "UPDATE perfil SET atualizado = atualizado - 5000 WHERE pessoa IN ('nuvio:fff','nuvio:hhh');"
+# Sem atividade publica, um empate no segundo de publicacao desempata pelo pub aleatorio.
+# Deixe F mais recente que H, mas ambas antes da proxima atividade de H.
+sql "UPDATE perfil SET atualizado = strftime('%s','now') - CASE pessoa WHEN 'nuvio:fff' THEN 5000 ELSE 6000 END
+     WHERE pessoa IN ('nuvio:fff','nuvio:hhh');" || exit 2
 checa "mais recente primeiro (sem atividade: data do perfil)" "fabi cine" "$(com g | jq -r '.pessoas[0].apelido')"
 api h POST /v1/atividade '{"imdb":"tt0068646","titulo":"O Poderoso Chefao","agora":0}' > /dev/null
 checa "visto recente publico sobe a pessoa" "helena tv" "$(com g | jq -r '.pessoas[0].apelido')"

@@ -79,6 +79,7 @@
 #define NV_SOCIAL_V2 1
 #endif
 #include <stddef.h>
+#include <string.h>
 
 #define SV_AMIGOS_MAX   16
 #define SV_TIT_MAX       3    // cartoes que abrem ao lado do rosto
@@ -86,7 +87,7 @@
 #define SV_FILA_MAX      8    // fileiras do perfil
 
 enum { SV_AGORA = 0, SV_INICIO, SV_FIM, SV_REACAO, SV_SALVO, SV_ABANDONO,
-       SV_AVALIOU, SV_MANDOU, SV_ATIVIDADE };
+       SV_AVALIOU, SV_MANDOU, SV_ATIVIDADE, SV_JUNTO };
 enum { SV_REAC_NADA = -2, SV_REAC_NAO = -1, SV_REAC_MEIO = 0, SV_REAC_GOSTOU = 1 };
 enum { SV_FONTE_NUVIO = 0, SV_FONTE_TRAKT, SV_FONTE_SIMKL, SV_FONTE_LETTERBOXD };
 // Estado de uma recomendacao que EU mandei.
@@ -107,6 +108,7 @@ typedef struct {
   long long quando;     // epoch s; 0 = nao se sabe
   int  sobreMinhaRec;
   int  nota;            // so SV_AVALIOU: nota do tracker 0..100; 0 = nao se sabe
+  char com[96];         // so SV_JUNTO: com quem assistiu ("Rafa, Fabi")
   // SV_FIM de serie agrupado: quantos episodios distintos a pessoa terminou
   // (o servidor ja manda agrupado; o feed do Trakt e agrupado aqui). 0/1 = um.
   int  eps;
@@ -164,11 +166,23 @@ void socialvis_cmp_texto(int qual, const SvCmp *c, char *dst, size_t tam, int *o
 const char *socialvis_cmp_rotulo(int qual);
 
 typedef struct {
+  char chave[88], nome[96];
+  int  nivel, vistos, total;
+  long long quando;
+} SvConquista;
+
+typedef struct {
+  char pessoaId[96], pessoaNome[64], pessoaAvatar[256], imdb[24], midia[8], texto[512];
+  int  nota10, tags, spoiler;
+  long long atualizado;
+} SvResenha;
+
+typedef struct {
   SvAmigo a;
   int estado;          // SV_PERFIL_*; refreshing keeps the cached first frame
   int compartilha;     // -1 unknown, 0 private, 1 shared with this viewer
   long long desde;      // 0 = nao se sabe
-  int  porOnde;         // SV_FONTE_* (NUVIO = pelo codigo)
+  int  porOnde;         // SV_FONTE_* (NUVIO inclui pedido, sugestão e código)
   int  gostoTotal;                          // number of paired shared reactions
   int  gostoPct, emComum;                    // -1 = sem dado
   int  minutosMes, filmesMes, seriesCurso;   // -1 = sem dado
@@ -178,7 +192,20 @@ typedef struct {
   SvEvento gostou[SV_FILA_MAX];
   SvEnviada mandou[SV_FILA_MAX];
   SvCmp cmp[SV_CMP_N];
+  int  nConquistas;
+  SvConquista conquistas[6];
+  int  nResenhas;
+  int  viaCodigo;       // somente quando a origem declarada é "codigo"
+  SvResenha resenhas[6];
+  char generosComum[96];
 } SvPerfil;
+
+// Mantém separadas a fonte dos dados e a origem da amizade.
+static inline void socialvis_perfil_origem(SvPerfil *p, const char *origem) {
+  if (!p) return;
+  p->porOnde = origem && !strcmp(origem, "trakt") ? SV_FONTE_TRAKT : SV_FONTE_NUVIO;
+  p->viaCodigo = origem && !strcmp(origem, "codigo");
+}
 
 // Por quadro. Barato (ver o topo).
 void socialvis_atualizar(void);
@@ -201,6 +228,9 @@ const SvEvento *socialvis_evento(int i);
 // Os eventos CRUS (antes da limpeza), mais novo primeiro, com o que me
 // mandaram (SV_MANDOU). E de onde amigostitulo.c tira progresso e reacoes.
 int  socialvis_n_brutos(void);
+// Sobe quando os eventos brutos mudam, mesmo que o feed limpo e as pessoas
+// fiquem iguais (ai socialvis_revisao nao anda).
+unsigned socialvis_revisao_brutos(void);
 const SvEvento *socialvis_bruto(int i);
 // A limpeza do feed, pura (para o teste). `ev` ja ordenado (agora na frente,
 // mais novo primeiro). Devolve quantos foram para `saida`.
@@ -243,11 +273,18 @@ void socialvis_quando(long long quando, char *dst, size_t tam);
 void socialvis_ep(const SvEvento *ev, char *dst, size_t tam);
 //   o verbo do evento: "está vendo", "terminou", "gostou de"...
 const char *socialvis_verbo(const SvEvento *ev);
+const char *socialvis_verbo_curto(const SvEvento *ev);
 //   "Trakt", "Simkl", "Letterboxd", "Nuvio"
 const char *socialvis_fonte_nome(int fonte);
 //   grupo de dia do feed: 0 Agora, 1 Hoje, 2 Ontem, 3 data, 4 Recentes (sem
 //   hora); `rot` recebe o rotulo traduzido.
 int  socialvis_dia(const SvEvento *ev, char *rot, size_t tam);
+// Nome curto seguro para UTF-8: > 15 codepoints trunca em 10 + "..." (\xe2\x80\xa6).
+void socialvis_nome_curto(const char *nome, char *dst, size_t tam);
+// Rotulo traduzido de um bit da mascara de tags de reacao/resenha (0..14).
+const char *socialvis_tag_nome(int bit);
+// Nota 1..10 formatada como "★ 4,5 / 5" respeitando separador decimal do idioma.
+void socialvis_nota_texto(int nota10, char *dst, size_t tam);
 
 // O CAMINHO DO socialsrv: substitui o feed inteiro de uma vez (ver o topo).
 // Hoje so os testes chamam; o socialsrv pode chamar daqui ou de svDoServidor.
@@ -258,6 +295,7 @@ void socialvis_definir_perfil_extra(const char *id, const SvPerfil *extra);
 // DADOS DE EXEMPLO, so para as capturas (*_shot). 0 = ninguem, 1 = um amigo,
 // 3 = tres amigos, 4 = tres com um assistindo agora e novidade.
 void socialvis_demo(int cenario);
+extern int socialvis_demo_local;
 #endif
 
 #endif

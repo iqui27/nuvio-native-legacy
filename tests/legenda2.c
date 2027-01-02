@@ -20,6 +20,10 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) { (void)p; memset(r, 0, siz
 void rede_resposta_limpar(RedeResposta *r) { (void)r; }
 char *rede_baixar_bin(const char *u, int s, long *n) { (void)u; (void)s; (void)n; abort(); }
 const char *i18n(const char *s) { return s; }
+// Traducao experimental fora do escopo deste teste: a 2a faixa e exercitada direto.
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 
 static const char *SRT_A =
   "1\n00:00:10,000 --> 00:00:12,000\nsegunda A\n\n"

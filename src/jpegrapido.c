@@ -2,6 +2,41 @@
 #include "sdlcompat.h"
 #include <stdio.h>
 #include <string.h>
+#include "coricc.h"
+
+// NUVIO_OPT_OFF=icc: a arte sai com os numeros crus do arquivo, como antes.
+static int iccLigado(void) {
+  static int ligado = -1;
+  if (ligado < 0) {
+    const char *e = getenv("NUVIO_OPT_OFF"), *p = e;
+    int v = 1;
+    while (v && p && (p = strstr(p, "icc")) != NULL) {
+      if ((p == e || strchr(" ,;:", p[-1])) && (!p[3] || strchr(" ,;:", p[3]))) v = 0;
+      p += 3;
+    }
+    ligado = v;
+  }
+  return ligado;
+}
+int arte_srgb_mem(SDL_Surface *s, const unsigned char *dados, size_t n) {
+  CiFonte a = { dados, n, NULL };
+  return s && dados && iccLigado() && ciConverter(s, &a);
+}
+static int srgbDeFILE(SDL_Surface *s, FILE *f) {
+  CiFonte a = { NULL, 0, f };
+  long n;
+  if (!s || !iccLigado() || fseek(f, 0, SEEK_END) || (n = ftell(f)) < 0) return 0;
+  a.n = (size_t)n;
+  return ciConverter(s, &a);
+}
+int arte_srgb_arquivo(SDL_Surface *s, const char *caminho) {
+  FILE *f = s && caminho && iccLigado() ? fopen(caminho, "rb") : NULL;
+  int fez;
+  if (!f) return 0;
+  fez = srgbDeFILE(s, f);
+  fclose(f);
+  return fez;
+}
 
 #ifdef __EMSCRIPTEN__
 // ---------------------------------------------------------------- Tizen ----
@@ -79,6 +114,13 @@ static SDL_Surface *jpegEscalado(const unsigned char *dados, size_t n, int largM
   cinfo.out_color_space = JCS_RGB;
   if (cinfo.scale_denom > 1) { cinfo.dct_method = JDCT_IFAST; cinfo.do_fancy_upsampling = FALSE; }
   jpeg_calc_output_dimensions(&cinfo);
+  // Teto da saida (RGBA, depois da reducao): o cabecalho vem da rede e declara
+  // ate 65500x65500 em poucos KB. 64 MiB cobre um 4K inteiro (33 MB) com folga.
+  if ((unsigned long long)cinfo.output_width * (unsigned long long)cinfo.output_height * 4ull >
+      64ull * 1024ull * 1024ull) {
+    jpeg_destroy_decompress(&cinfo);
+    return NULL;
+  }
   s = nv_superficie(0, (int)cinfo.output_width, (int)cinfo.output_height, 32, SDL_PIXELFORMAT_ABGR8888);
   linha = malloc((size_t)cinfo.output_width * 3);
   if (!s || !linha) { jpeg_destroy_decompress(&cinfo); free(linha); if (s) SDL_FreeSurface(s); return NULL; }
@@ -97,6 +139,7 @@ static SDL_Surface *jpegEscalado(const unsigned char *dados, size_t n, int largM
   jpeg_finish_decompress(&cinfo);
   jpeg_destroy_decompress(&cinfo);
   free(linha);
+  arte_srgb_mem(s, dados, n);
   return s;
 }
 
@@ -143,6 +186,7 @@ SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int 
         SDL_RWops *rw = SDL_RWFromConstMem(dados, (int)n);
         s = rw ? IMG_Load_RW(rw, 1) : NULL;
         if (s) { if (larguraOriginal) *larguraOriginal = s->w; if (alturaOriginal) *alturaOriginal = s->h; }
+        arte_srgb_mem(s, dados, n);   // o canvas ja converte; o libpng nao
         return s;
       }
     }
@@ -153,6 +197,7 @@ SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int 
     { SDL_RWops *rw = SDL_RWFromConstMem(dados, (int)n);
       s = rw ? IMG_Load_RW(rw, 1) : NULL;
       if (s) { if (larguraOriginal) *larguraOriginal = s->w; if (alturaOriginal) *alturaOriginal = s->h; }
+      arte_srgb_mem(s, dados, n);
       return s; }
   }
   if (!memcmp(dados, "RIFF", 4) && !memcmp(dados + 8, "WEBP", 4))
@@ -184,6 +229,17 @@ SDL_Surface *jpeg_rapido_carregar(const char *caminho, int largMax,
   s = jpeg_rapido_carregar_mem(dados, (size_t)n, largMax, larguraOriginal, alturaOriginal);
   free(dados);
   return s;
+}
+#elif defined(NV_IOS) || defined(_WIN32)
+// iOS: no libjpeg in the SDK and nothing to dlopen. NULL sends every JPEG to
+// IMG_Load (stb) at full size, as the Mac does when the brew libjpeg is absent.
+// A downscaled decoder (ImageIO with kCGImageSourceThumbnailMaxPixelSize)
+// is milestone-2 work in ios.m.
+SDL_Surface *jpeg_rapido_carregar(const char *caminho, int largMax, int *ow, int *oh) {
+  (void)caminho; (void)largMax; (void)ow; (void)oh; return NULL;
+}
+SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int largMax, int *ow, int *oh) {
+  (void)dados; (void)n; (void)largMax; (void)ow; (void)oh; return NULL;
 }
 #elif defined(NV_ANDROID)
 // BitmapFactory inSampleSize works without the optional libjpeg shared library.
@@ -228,6 +284,8 @@ SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int 
       memcpy((char *)s->pixels + (size_t)y * s->pitch,
              (char *)pixels + (size_t)y * info.stride, (size_t)info.width * 4);
     AndroidBitmap_unlockPixels(env, bitmap);
+    // Da API 26 em diante o decodeArtwork ja pede sRGB ao BitmapFactory.
+    if (SDL_GetAndroidSDKVersion() < 26) arte_srgb_mem(s, dados, n);
   }
   if (bitmap) {
     jclass bc = (*env)->GetObjectClass(env, bitmap);
@@ -388,6 +446,12 @@ static SDL_Surface *carregarDeFILE(FILE *f, int largMax,
   // 1:1 (o heroi de 1920) fica o decode de sempre, pixel por pixel.
   if (cinfo.scale_denom > 1) { cinfo.dct_method = JDCT_IFAST; cinfo.do_fancy_upsampling = FALSE; }
   lib.calc(&cinfo);
+  // Teto da saida (RGBA, depois da reducao): o cabecalho vem da rede e declara
+  // ate 65500x65500 em poucos KB. 64 MiB cobre um 4K inteiro (33 MB) com folga.
+  if ((unsigned long long)cinfo.output_width * (unsigned long long)cinfo.output_height * 4ull >
+      64ull * 1024ull * 1024ull) {
+    lib.destroy(&cinfo); fclose(f); return NULL;
+  }
 
   s = nv_superficie(0, (int)cinfo.output_width, (int)cinfo.output_height, 32,
                     SDL_PIXELFORMAT_ABGR8888);
@@ -402,6 +466,7 @@ static SDL_Surface *carregarDeFILE(FILE *f, int largMax,
   }
   lib.finish(&cinfo);
   lib.destroy(&cinfo);
+  srgbDeFILE(s, f);
   fclose(f);
   return s;
 }

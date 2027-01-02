@@ -41,12 +41,18 @@ unsigned catordem_revisao(void);
 
 int         catordem_tem_ordem(void);
 int         catordem_n(void);
-const char *catordem_chave(int i);        // "" fora da faixa
+// Copia valida ate a proxima consulta do mesmo indice no mesmo fio ou o
+// fim do fio. Consultas distintas podem ver revisoes diferentes.
+const char *catordem_chave(int i);        // "" fora da faixa ou sem memoria
 
 // 1 quando a conta desligou esta fileira. Confere as DUAS chaves como o web:
 // a curta (<addonId>_<tipo>_<catalogoId>) e a de desativar, que carrega a URL
 // base e o nome do catalogo.
 int catordem_oculta(const char *chave, const char *chaveDesativar);
+// As duas perguntas da reconciliacao para uma lista inteira, numa trava so:
+// `ocultas[i]` = catordem_oculta(chaves[i], chaves[i]); `naOrdem[i]` = a chave
+// esta na ordem da conta.
+void catordem_situacao(const char *const *chaves, int n, int *ocultas, char *naOrdem);
 
 // A REGRA, num lugar so. Recebe as chaves locais na ordem em que ja estavam e
 // escreve em `saida` os INDICES delas na ordem final: primeiro as que o remoto
@@ -56,6 +62,32 @@ int catordem_oculta(const char *chave, const char *chaveDesativar);
 //
 // Devolve quantos indices escreveu. Sem ordem remota, e a identidade.
 int catordem_unir(const char *const *locais, int nLocais, int *saida, int max);
+
+// Foto de um perfil. A instalacao e uma identidade estavel nesse perfil,
+// nunca o nome ou o addon_id compartilhado por duas configuracoes.
+typedef struct {
+  const char *instalacao, *chave;
+  int oculta;  // resultado efetivo das escolhas locais e da conta
+  int fixada, manual;  // ancoras explicitas por linha, nao fil_tem_ordem()
+  int nova;  // descoberta depois da base salva, ja incluida pela uniao
+} CatordemLinha;
+
+typedef struct {
+  int perfil;
+  const char *instalacao;
+  const char *const *chaves;
+  int n;
+} CatordemManifesto;
+
+// manual[0..n) e a permutacao de indices de linhas apos catordem_unir /
+// fil_unir. Escreve em saida (separada, capacidade n) os indices visiveis,
+// primeira ocorrencia por instalacao e chave. Sem manifesto do perfil ou
+// com seguir=NULL, restaura essa base. So troca posicoes livres presentes
+// no manifesto, com as novas no fim dessas posicoes. Nao consulta a conta.
+// Retorna a contagem ou -1 se faltar memoria ou a entrada for invalida.
+int catordem_projetar(const CatordemLinha *linhas, const int *manual, int n,
+                      int perfil, const char *seguir, const CatordemManifesto *manifesto,
+                      int *saida);
 
 // Os dois booleanos do blob. `tem_*` responde se a chave EXISTIA: ausente nao e
 // `false`, e "mantem o que esta na TV".

@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: nv <noreply@anthropic.com>
+Date: Mon, 15 Dec 2026 09:00:00 +0100
+Subject: [PATCH 4/4] libass: nv_sign, the per-event Signs & Songs
+ classification the fade honours
+
+The app classifies every event itself (src/assrender.c,
+ass_marcar_sinais_locked, through the src/asssinais.c engine) as a sign
+(nv_sign = 1), known dialogue (-1) or pending re-check (a mark <= -2).
+This patch is the piece the integration missed: the field in ASS_Event
+and the dialogue fade honouring it. The classification stays entirely
+in the app; libass only reads what the app wrote:
+
+  - nv_sign == 1 (sign): never fades, even without positioning tags —
+    a billboard line in a Signs & Songs track has no \pos but is still
+    a sign, not dialogue;
+  - nv_sign == -1 (dialogue): fades even WITH \pos or a drawing — the
+    partner track proved it is speech; the tags do not make it a sign;
+  - everything else (0 = unclassified, <= -2 = pending): the previous
+    rule (!state->explicit), unchanged.
+
+The field is zero-initialised by ass_alloc_event's memset, so content
+the app never classifies — including plain text the app converts —
+behaves exactly as before.
+
+Out of scope, on purpose: this patch does NOT define ASS_NV_SPLIT. The
+split pass (ass_nv_set_split / ass_nv_image_key) is compile-time-off in
+the consumer as integrated and stays off. ass_nv_armv7_engine belongs
+to the ASS_NV_HYBRID variant, also outside this series.
+
+diff --git a/libass/ass_render.c b/libass/ass_render.c
+index 3b24a68..d911e7d 100644
+--- a/libass/ass_render.c
++++ b/libass/ass_render.c
+@@ -3009,10 +3009,13 @@ ass_render_event(RenderContext *state, ASS_Event *event,
+     if (state->border_style == 4)
+         add_background(state, event_images);
+ 
+-    /* Nuvio: the app's subtitle opacity for dialogue only. Lines with \pos,
+-     * \move, \clip, \org or a drawing (the signs and typesetting) keep the
+-     * author's alpha. */
+-    if (render_priv->nv_dialogue_fade && !state->explicit) {
++    /* Nuvio: the app's subtitle opacity for dialogue only. The app's
++     * Signs & Songs classification decides first (libass-nv 0004): a sign
++     * never fades; a known dialogue line fades even with \pos, \move,
++     * \clip, \org or a drawing. Unclassified lines keep the tag rule. */
++    if (render_priv->nv_dialogue_fade &&
++        (event->nv_sign == -1 ||
++         (event->nv_sign != 1 && !state->explicit))) {
+         unsigned keep = 255u - (unsigned) render_priv->nv_dialogue_fade;
+         for (ASS_Image *im = event_images->imgs; im; im = im->next) {
+             unsigned a = im->color & 0xFF;   // 0 = opaque, 255 = transparent
+diff --git a/libass/ass_types.h b/libass/ass_types.h
+index 4d9e0ec..9680154 100644
+--- a/libass/ass_types.h
++++ b/libass/ass_types.h
+@@ -151,6 +151,11 @@ typedef struct ass_event {
+     char *Effect;
+     char *Text;
+ 
++    /* Nuvio: per-event Signs & Songs classification written by the app
++     * (1 = sign, -1 = known dialogue, <= -2 = pending, 0 = unclassified).
++     * Zero-initialised by ass_alloc_event's memset. Read by the dialogue
++     * fade in ass_render_event; libass itself never assigns it. */
++    int nv_sign;
+     ASS_RenderPriv *render_priv;
+ } ASS_Event;
+ 

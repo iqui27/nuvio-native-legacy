@@ -71,7 +71,8 @@ static char dirDados[PATH_MAX];
 static const char *fixtureDono = "dono";
 const char *sessao_usuario(void)  { return __atomic_load_n(&fixtureDono, __ATOMIC_ACQUIRE); }
 #ifndef MONTAGEM_PERFIS_REAIS
-int         perfis_ativo(void)    { return 1; }
+static int fixturePerfil = 1;
+int perfis_ativo(void) { return __atomic_load_n(&fixturePerfil, __ATOMIC_ACQUIRE); }
 #endif
 const char *dados_dir(void)       { return dirDados; }
 char *dados_caminho(char *dst, unsigned size, const char *name) {
@@ -145,6 +146,12 @@ int addons_travar_lista(unsigned versao, int perfil) { (void)versao; (void)perfi
 void addons_destravar_lista(void) {}
 const char *addons_base_por_id(const char *id) { return id && !strcmp(id, AID) ? baseAtual() : ""; }
 void  addons_manifesto_lido(int i, const char *c) { (void)i; (void)c; }
+void ws_destino(const char *b, const char *u, int p, char out[20]) {
+  (void)b; (void)u; (void)p; strcpy(out, "fixture");
+}
+void addons_manifesto_lido_base(int i, const char *b, const char *d, unsigned v, const char *c) {
+  (void)b; (void)d; (void)v; addons_manifesto_lido(i, c);
+}
 int addons_identidade_recebida(const char *base, unsigned versao, NvPerfilSessao sessao,
                               const char *corpo) {
   (void)corpo;

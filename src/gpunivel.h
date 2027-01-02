@@ -39,6 +39,9 @@
 // decide o nivel inicial e marca a GPU fraca no perfil (perfiltv.h).
 // `w`,`h` = drawable da janela.
 void gpun_iniciar(int w, int h);
+// Initialize with the startup target resolution already applied so persisted
+// vetoes load and age against the real render height (e.g. 720p on a 2160p panel).
+void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial);
 // Query with the current GL context; Mali-4xx/no fragment highp use bilinear.
 int gpun_upscale_suportado(void);
 // Output choice, independent of drawable size and internal resolution/effects.
@@ -58,8 +61,9 @@ void gpun_redimensionar(int w, int h);
 void gpun_log_perfil(long memMB, int texMb, int fios, int heroi);
 
 // Automatic ladder (only raw Automatic settings participate; forced values skip):
-// 0 full glass, frost on, full animations; 1 glass Performance; 2 frost off;
-// 3 reduced animations; 4 glass off. Each trial needs >=10% AND >=3 FPS gain
+// 0 full glass, two-pass blur, full budget; 1 one-pass blur (still frosted);
+// 2 frost off; 3 gfx light budget (dither, decorative highlights; motion stays,
+// ajustes_animacoes_reduzidas is manual only); 4 glass off. Each trial needs >=10% AND >=3 FPS gain
 // for three clean report windows, otherwise revert and skip it this boot. Only
 // accepted effects remain active. Step 2 persists foscoVetado in gpu-nivel.txt
 // under the existing GPU/driver/firmware/surface key after proven gain.
@@ -72,16 +76,27 @@ void gpun_log_perfil(long memMB, int texMb, int fios, int heroi);
 // player/screen changes and texture work require 3 seconds to settle. Any
 // ineligible frame invalidates its report and cancels a pending trial.
 // Failed recovery delays retries for 100 eligible reports (~5min); no permanent
-// floor. Startup restores full recoverable quality; persisted frost stays off.
+// floor. Startup restores full recoverable quality; persisted frost stays off
+// for GPUN_VETO_ARRANQUES launches, then is proven again. Manual effects ignore
+// the mark without erasing it.
 // The gfx light budget engages only at step 3 with Automatic animations.
 // Global minimal is manual-only: its flat-glass/outline shortcuts override
 // forced frost/outline settings, so Automatic never enables it.
+#define GPUN_VETO_ARRANQUES 20
 int  gpun_degrau(void);
+// Would gpun_relatar accept this ~3 s window? Replaces *fps with the clean-frame
+// FPS and consumes nothing: call it before gpun_relatar in the same report.
+int  gpun_janela_elegivel(double *fps, double pior, int cena, int cheia);
+// One trial at a time: the 4K verdict skips windows of a pending effects trial,
+// and while the probe is pending the ladder holds without building a streak.
+int  gpun_em_teste(void);
+void gpun_resolucao_em_prova(int ativa);
 int  gpun_efeito_ativo(int passo);
 void gpun_fosco_reiniciar(void);
 int  gpun_fosco_vetado(void);
+int  gpun_vidro_vetado(void);
 int  gpun_nivel(void);
-// Efeitos reduzidos pelo automatico, para a ajuda dos Ajustes.
+// Any automatic reduction in effect (any rung or the frost mark), for Settings help.
 int  gpun_efeitos_automaticos(void);
 // Troca o nivel na hora, sem medir nem gravar (captura de teste).
 void gpun_definir_nivel(int n);
@@ -116,4 +131,21 @@ void gpun_relatar(double fps, double pior, double periodo, int cena, int cheia);
 // Descarta a COR do alvo ligado agora, que vai ser sobrescrito inteiro.
 // `padrao` = 1 se o ligado e a janela (FBO 0). No-op sem ES3/extensao.
 void gpun_descartar_cor(int padrao);
+// Chave runtime de B2 (ordem dos FBOs, descarte de anexos e cache do vidro):
+// ligada por padrao; desliga se NUVIO_OPT_OFF ou /tmp/nuvio-opt-off contiver
+// "b2" ou "all".
+int  gpun_opt_b2(void);
+void gpun_opt_b2_atualizar(void);
+int  gpun_descarte_ativo(void);
+extern int gpun_n_descartes;
+// O arquivo de bancada que desliga otimizacoes por nome (NUVIO_OPT_OFF). Varios
+// pontos o abrem uma vez por QUADRO; o Android nao tem /tmp, entao la e sempre NULL.
+#include <stdio.h>
+static inline FILE *nv_opt_arquivo(void) {
+#ifdef NV_ANDROID
+  return NULL;
+#else
+  return fopen("/tmp/nuvio-opt-off", "r");
+#endif
+}
 #endif

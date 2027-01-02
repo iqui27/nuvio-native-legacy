@@ -14,7 +14,19 @@
 #ifndef NV_ILHA_VOO_H
 #define NV_ILHA_VOO_H
 #include "gfx.h"
+#include "nv_tokens.h"
 #include <math.h>
+
+// Em movimento reduzido, a geometria salta para o destino e a opacidade
+// chega em 120 ms pelo relógio, inclusive quando um quadro é atrasado.
+typedef struct { unsigned desde; float origem; int alvo; } IlhaFade;
+
+static inline float ilha_fade_passo(IlhaFade *f, unsigned agora, int alvo) {
+  float t = (float)(agora - f->desde) / NV_MOTION_FADE_REDUCED_MS;
+  float a = t >= 1.0f ? (float)f->alvo : f->origem + ((float)f->alvo - f->origem) * t;
+  if (alvo != f->alvo) { f->desde = agora; f->origem = a; f->alvo = alvo; }
+  return a;
+}
 
 #define NV_ILHA_VOO_MS 560u
 #define NV_ILHA_VOO_W  11.0f    // rad/s; 2*pi/11 = resposta de ~0,57 s

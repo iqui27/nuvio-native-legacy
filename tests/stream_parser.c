@@ -165,6 +165,35 @@ int main(int argc, char **argv) {
   for (int i = 3; i < 9; i++) assert(!v[i].notWebReady);
   assert(!strcmp(v[8].url, "https://example.invalid/media.mp4"));
   free(v);
+  // #805: YouTube-only entries enter the parser through the canonical watch
+  // URL. A direct media URL or torrent still wins; invalid ids and arbitrary
+  // externalUrl cards stay hidden.
+  count=stream_extrair("{\"streams\":["
+    "{\"ytId\":\"YyIvdYbJEhg\",\"name\":\"YouTube only\",\"description\":\"1080p\"},"
+    "{\"externalUrl\":\"https://www.youtube.com/watch?v=aqz-KE-bpKQ\",\"name\":\"YouTube external\"},"
+    "{\"externalUrl\":\"https://youtu.be/dQw4w9WgXcQ\",\"name\":\"YouTube short\"},"
+    "{\"externalUrl\":\"https://example.invalid/watch?v=YyIvdYbJEhg\"},"
+    "{\"ytId\":\"bad space\"},"
+    "{\"ytId\":\"YyIvdYbJEhg\",\"url\":\"https://example.invalid/direct.mp4\"},"
+    "{\"ytId\":\"YyIvdYbJEhg\",\"infoHash\":\"abc\"}]}","fixture",&v);
+  assert(count==5);
+  assert(!strcmp(v[0].url,"https://www.youtube.com/watch?v=YyIvdYbJEhg"));
+  assert(!strcmp(v[1].url,"https://www.youtube.com/watch?v=aqz-KE-bpKQ"));
+  assert(!strcmp(v[2].url,"https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+  assert(!strcmp(v[3].url,"https://example.invalid/direct.mp4"));
+  assert(!strcmp(v[4].infoHash,"abc") && !v[4].url[0]);
+  free(v);
+  assert(stream_youtube_url("https://www.youtube.com/watch?v=YyIvdYbJEhg"));
+  assert(stream_youtube_url("https://youtu.be/dQw4w9WgXcQ"));
+  assert(stream_youtube_url("https://www.youtube.com/shorts/aqz-KE-bpKQ"));
+  assert(stream_youtube_url("https://www.youtube-nocookie.com/embed/YyIvdYbJEhg"));
+  assert(!stream_youtube_url("https://example.invalid/watch?v=YyIvdYbJEhg"));
+  assert(!stream_youtube_url("https://www.youtube.com/watch?v=bad space"));
+  assert(!stream_youtube_url("https://www.youtube.com/"));
+  { char canon[128];
+    assert(stream_youtube_canon("https://youtu.be/dQw4w9WgXcQ?si=abc%27", canon, sizeof canon));
+    assert(!strcmp(canon, "https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    assert(!stream_youtube_canon("https://example.invalid/watch?v=YyIvdYbJEhg", canon, sizeof canon)); }
   // #205: as buscas por stream nao podem varrer a resposta inteira. Com os
   // strstr soltos, 3000 fontes mistas custavam ~750 ms aqui (quadratico);
   // limitadas ao proprio objeto caem para ~100 ms. O teto de 500 ms passa com
@@ -189,5 +218,5 @@ int main(int argc, char **argv) {
     fprintf(stderr,"3000 streams: %lums\n",ms);
     assert(ms<500);
   }
-  puts("PASS: parser isolado, cache explicito, notWebReady ancorado e externalUrl sem midia oculto.");
+  puts("PASS: parser isolado, cache explicito, notWebReady ancorado, YouTube por ytId/externalUrl e externalUrl sem midia oculto.");
 }

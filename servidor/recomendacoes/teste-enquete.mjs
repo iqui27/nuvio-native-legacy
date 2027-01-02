@@ -198,10 +198,15 @@ test("opt-out: guardado na conta, enquete some, voltar a receber apaga a linha",
 });
 
 test("perfis da mesma conta votam separado (cada perfil e uma pessoa)", async (t) => {
-  const { sqlite, api } = cenario(t, { nuvio: { "sb-a": "aaa" }, perfis: { "sb-a": [1, 2] } });
+  // Token em forma de JWT com exp futuro: desde c0e39534c o worker descarta
+  // token opaco sem sessao em cache ANTES de verificar no emissor (jwtExp=0),
+  // e os tokens reais do Supabase sao sempre JWT — o cenario de verificacao
+  // ao vivo que este teste quer exercitar passa por esse formato.
+  const tokA = "h." + Buffer.from(JSON.stringify({ exp: T + 3600 })).toString("base64url") + ".s";
+  const { sqlite, api } = cenario(t, { nuvio: { [tokA]: "aaa" }, perfis: { [tokA]: [1, 2] } });
   semear(sqlite);
-  assert.equal((await api("nuvio", "sb-a", "POST", "/v1/enquete/voto", { id: "logo", opcao: 1 })).status, 200);
-  const p2 = await api("nuvio", "sb-a", "GET", "/v1/enquete", null, 2);
+  assert.equal((await api("nuvio", tokA, "POST", "/v1/enquete/voto", { id: "logo", opcao: 1 })).status, 200);
+  const p2 = await api("nuvio", tokA, "GET", "/v1/enquete", null, 2);
   assert.equal(p2.status, 200);
   assert.equal(p2.body.enquete.voto, 0);
 });

@@ -70,6 +70,7 @@ int dados_apagar(const char *n) { (void)n; free(disco); disco = NULL; return 1; 
 char *contacache_ler(const char *s, int p, const char *u, long *q) {
   (void)s; (void)p; (void)u; (void)q; return NULL; }
 void cat_historico_definir_id(const char *i, const char *t, int v) { (void)i; (void)t; (void)v; }
+void cat_historico_definir_tempo(const char *i, const char *t, int v, long long ms) { (void)ms; cat_historico_definir_id(i, t, v); }
 static long long relogio(void) { return 1759000000000LL; }
 
 static char subiu[4096];
@@ -259,11 +260,45 @@ static int testar(size_t alvo) {
 }
 #endif
 
+#ifndef PUL_PEND
+// O still de um episodio: chega inteiro a rede, sem aumentar CatEp.
+static void testarEpisodio(size_t alvo, int cabe) {
+  char url[4096], json[9000], real[NV_ARTE_URL_MAX], caminho[800];
+  int foiRede = 0;
+  static CatEp ep[2], base;
+  size_t n = (size_t)snprintf(url, sizeof url, "https://addon.example/still/%zu?d=", alvo);
+  while (n < alvo) url[n++] = 'x';
+  url[n] = 0;
+  printf("\nStill de episodio de %zu bytes\n", alvo);
+  snprintf(json, sizeof json, "{\"meta\":{\"videos\":[{\"id\":\"tt1:1:1\",\"season\":1,\"episode\":1,"
+           "\"name\":\"Um\",\"thumbnail\":\"%s\"}]}}", url);
+  desc_definir_arte_longa(NULL);
+  assert(parsearEpisodios(json, ep, 2) == 1);
+  CONFERE("episodio: sem o apelido, inteiro ou vazio, nunca um prefixo", inteiraOuVazia(ep[0].thumb, url));
+  desc_definir_arte_longa(arte_longa_apelido);
+  assert(parsearEpisodios(json, ep, 2) == 1);
+  memset(&base, 0, sizeof base); base.temporada = base.episodio = 1;
+  mesclarEpisodiosJson(&base, 1, json, 0);
+  CONFERE("episodio: a mescla com a outra lista da o mesmo still", !strcmp(base.thumb, ep[0].thumb));
+  if (!cabe) { CONFERE("episodio: acima do teto de arte fica vazio", !ep[0].thumb[0]); return; }
+  if (alvo < sizeof ep[0].thumb) CONFERE("episodio: o que cabe fica como veio", !strcmp(ep[0].thumb, url));
+  else CONFERE("episodio: o apelido devolve o endereco inteiro",
+               arte_fonte_resolvida(ep[0].thumb, real, sizeof real) == 1 && !strcmp(real, url));
+  redePediu[0] = 0;
+  CONFERE("episodio: a rede recebe o endereco inteiro",
+          garantirLocal(ep[0].thumb, caminho, sizeof caminho, &foiRede, NULL) && !strcmp(redePediu, url));
+}
+#endif
+
 int main(void) {
   const size_t tamanhos[] = {600, 1173, 2000};
   for (size_t i = 0; i < sizeof tamanhos / sizeof tamanhos[0]; i++) {
     printf("\nURL de %zu bytes\n", tamanhos[i]);
     testar(tamanhos[i]);
   }
+#ifndef PUL_PEND
+  testarEpisodio(300, 1); testarEpisodio(511, 1); testarEpisodio(512, 1);
+  testarEpisodio(792, 1); testarEpisodio(2047, 1); testarEpisodio(2048, 0); testarEpisodio(3000, 0);
+#endif
   return falhas ? 1 : 0;
 }

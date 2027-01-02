@@ -12,3 +12,6 @@ RUN sed -i 's#deb.debian.org#archive.debian.org#g; /security/d' /etc/apt/sources
       ca-certificates && rm -rf /var/lib/apt/lists/*
 ENV CFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" \
     CXXFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon"
+
+COPY pulse-sdk.sh /tmp/nuvio-pulse-sdk.sh
+RUN sh /tmp/nuvio-pulse-sdk.sh armel

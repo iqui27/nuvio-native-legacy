@@ -114,13 +114,17 @@ const nomeDeVerdade = (s) => (typeof s === "string" && !/^Amigo #\d+$/.test(s) ?
 // Contador por (acao, pessoa) numa janela fixa. Um UPSERT so, atomico no D1: a
 // virada de janela zera o contador na mesma instrucao que incrementa, entao
 // duas requisicoes simultaneas nao passam do teto por corrida.
+// A janela SO AVANCA: um pedido atrasado (o instante foi capturado na hora
+// anterior e o processamento cruzou a virada) conta na janela VIGENTE — nunca
+// a faz voltar nem zera a contagem dela, ou um POST atrasado reabriria a cota.
 async function limitar(env, chave, max, janela, t) {
   const j = Math.floor(t / janela);
   const r = await env.DB.prepare(
     "INSERT INTO limite (chave, janela, n, expira) VALUES (?, ?, 1, ?) " +
     "ON CONFLICT(chave) DO UPDATE SET " +
-    "n = CASE WHEN limite.janela = excluded.janela THEN limite.n + 1 ELSE 1 END, " +
-    "janela = excluded.janela, expira = excluded.expira RETURNING n"
+    "n = CASE WHEN limite.janela >= excluded.janela THEN limite.n + 1 ELSE 1 END, " +
+    "janela = MAX(limite.janela, excluded.janela), " +
+    "expira = MAX(limite.expira, excluded.expira) RETURNING n"
   ).bind(chave, j, (j + 1) * janela).first();
   return (r?.n || 1) <= max;
 }
@@ -356,6 +360,10 @@ async function rotaVer(env, quem, corpo, h) {
   // pedido) — um handle solto nao abre nada.
   if (!publicado(x) && !rel) return h.erro("perfil nao encontrado", 404);
   const c = cartao(x, rel, env);
+  // O mesmo id já entregue por GET /v1/contatos. Só o titular do
+  // vínculo confirmado recebe o atalho para o perfil do amigo.
+  if (rel === "amigo" && await env.DB.prepare("SELECT 1 FROM contato WHERE a = ? AND b = ?")
+    .bind(x.id, quem.id).first()) c.contatoId = x.id;
   c.recentes = [];
   if (publicado(x) && x.recentes) {
     const r = await env.DB.prepare(
@@ -638,7 +646,7 @@ async function rotaDesbloquear(env, quem, corpo, h) {
 
 async function rotaBloqueados(env, quem, h) {
   const r = await env.DB.prepare(
-    "SELECT f.pub AS pub, COALESCE(NULLIF(f.apelido, ''), p.nome) AS nome FROM bloqueio b " +
+    "SELECT f.pub AS pub, COALESCE(NULLIF(f.apelido, ''), p.nome) AS nome, b.criado AS criado FROM bloqueio b " +
     "JOIN perfil f ON f.pessoa = b.alvo JOIN pessoa p ON p.id = b.alvo WHERE b.quem = ? " +
     "ORDER BY b.criado DESC LIMIT 50"
   ).bind(quem.id).all();

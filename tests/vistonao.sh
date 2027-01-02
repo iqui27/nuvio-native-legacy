@@ -14,7 +14,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-vistonao-XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 extra=()
 if [ -f src/vistonao.c ]; then extra=(-DTEM_VISTONAO src/vistonao.c); fi
-cc -O1 -g -Wall -Wextra -Isrc -Wno-deprecated-declarations -Wno-macro-redefined \
+cc -O1 -g -Wall -Wextra -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-deprecated-declarations -Wno-macro-redefined \
   ${extra[@]+"${extra[@]}"} src/vistoep.c src/contapend.c src/contalib.c \
   src/js.c src/jsw.c tests/vistonao.c -o "$tmp/vistonao" -lpthread
 # Diagnostico separado: falhas conhecidas de reconciliacao, sem fingir que
@@ -42,8 +42,8 @@ exige '^\[vistoep\] tt14688458: trakt \+25 \(bloqueados 3: T2E8 T2E9 T2E10; remo
 exige '^\[vistoep\] conta: \+1 episodios \(bloqueados 0; remoto mais novo 0\) \| 1 seguros pelo jornal \(intencao de visto preservada\)$'
 
 # NENHUMA FONTE ESCREVE "VISTO" NO MAPA SEM PASSAR PELO JUIZ. vistoep_definir e
-# do gesto local (player, tela); leitor de rede usa vistoep_fonte. O Simkl nao
-# le episodio nenhum para o mapa — se um dia ler, e por vistoep_fonte.
+# do gesto local (player, tela); leitor de rede usa vistoep_fonte. O Simkl
+# usa vistoep_simkl, que consulta o mesmo juiz (tests/vistoep.c).
 echo
 echo "fontes passam pelo juiz:"
 for f in src/extras.c src/contalib.c src/contapend.c src/simkl.c src/trakt.c; do

@@ -5,24 +5,49 @@
 void bibfonte_repeat(void) {}
 #include "../src/contalib.h"
 #include "../src/agenda.h"
+#include <stdint.h>
 int test_simkl_write(const char *, const char *, int);
+int test_simkl_na_plantowatch(const char *);
+int test_simkl_plantowatch_conclusivo(void);
+int test_simkl_plantowatch_remocao_provada(const char *);
+int test_trakt_write(const char *, const char *, int);
+int test_trakt_write_autoria(const char *, const char *, int, uint64_t);
 #define trakt_watchlist_tipo test_trakt_write
+#define trakt_watchlist_tipo_autoria test_trakt_write_autoria
 #define simkl_lista_tipo test_simkl_write
+#define simkl_na_plantowatch test_simkl_na_plantowatch
+#define simkl_plantowatch_conclusivo test_simkl_plantowatch_conclusivo
+#define simkl_plantowatch_remocao_provada test_simkl_plantowatch_remocao_provada
 #include "../src/ilhasalvar.c"
 #undef trakt_watchlist_tipo
+#undef trakt_watchlist_tipo_autoria
 #undef simkl_lista_tipo
+#undef simkl_na_plantowatch
+#undef simkl_plantowatch_conclusivo
+#undef simkl_plantowatch_remocao_provada
 #include "nvtmp.h"
 #include <assert.h>
 #include <unistd.h>
 
-static int traktWrites, simklWrites, failures;
+static int traktWrites, simklWrites, simklPtw, failures;
 int test_trakt_write(const char *id, const char *type, int add) {
   assert(!strcmp(id, "tt1234567") && !strcmp(type, "series"));
   traktWrites += add ? 1 : -1; return 1;
 }
+int test_trakt_write_autoria(const char *id, const char *type, int add, uint64_t autoria) {
+  (void)autoria;
+  return test_trakt_write(id, type, add);
+}
 int test_simkl_write(const char *id, const char *type, int add) {
   assert(!strcmp(id, "tt1234567") && !strcmp(type, "series"));
-  simklWrites += add ? 1 : -1; return 1;
+  simklWrites += add ? 1 : -1; simklPtw = !!add; return 1;
+}
+int test_simkl_na_plantowatch(const char *id) {
+  assert(!strcmp(id, "tt1234567")); return simklPtw;
+}
+int test_simkl_plantowatch_conclusivo(void) { return 1; }
+int test_simkl_plantowatch_remocao_provada(const char *id) {
+  assert(!strcmp(id, "tt1234567")); return simklPtw;
 }
 int bibfonte_library_count(void);
 int bibfonte_library_frame(int count, const char *id, const char *expectedBadge);
@@ -120,6 +145,7 @@ int main(int argc, char **argv) {
   // Merge must preserve membership even when the shared mark was already set.
   CatItem shared = *cat_item(1);
   shared.listaFontes = (1u << AJ_SALVOS_TRAKT) | (1u << AJ_SALVOS_SIMKL);
+  shared.fontes = CAT_FONTE_TRAKT | CAT_FONTE_SIMKL;
   cat_mesclar_listas(&shared, 1);
   ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
   CHECK("merge retains overlapping sources", bibfonte_library_count() == 2);
@@ -153,6 +179,7 @@ int main(int argc, char **argv) {
   // Discovery marks only the first catalog copy with Simkl membership.
   CatItem duplicates[2] = {remote, remote};
   duplicates[0].listaFontes |= 1u << AJ_SALVOS_SIMKL;
+  simklPtw = 1;
   cat_definir_tudo(duplicates, 2, NULL, 0);
   CHECK("duplicate title appears once in Simkl Library", bibfonte_library_count() == 1);
   CHECK("Detail sees Simkl membership on every copy", biblioteca_na_lista(0) && biblioteca_na_lista(1));
@@ -277,6 +304,19 @@ int main(int argc, char **argv) {
   CHECK("remote account removal clears every duplicate", !cat_imdb_na_lista_na_fonte(ci.imdb, AJ_SALVOS_LOCAL));
   CHECK("remote account removal preserves Trakt membership", cat_imdb_na_lista_na_fonte(ci.imdb, AJ_SALVOS_TRAKT));
   CHECK("remote account replacement stays removed after reconciliation", (contalib_reconciliar(), !cat_imdb_na_lista_na_fonte(ci.imdb, AJ_SALVOS_LOCAL)));
+  for (int source = AJ_SALVOS_TRAKT; source <= AJ_SALVOS_SIMKL; source++) {
+    ajustes_definir_salvos_destino(AJ_SALVOS_LOCAL);
+    accountCopies[0].listaFontes = accountCopies[1].listaFontes = 7u;
+    cat_definir_tudo(accountCopies, 2, NULL, 0);
+    assert(contalib_ler_biblioteca("[{\"content_id\":\"tt1234567\"}]") == 1);
+    contalib_aplicar_catalogo();
+    salvos_definir(&ci, 1);
+    ajustes_definir_salvos_destino(source);
+    assert(contalib_ler_biblioteca("[{\"content_id\":\"tt7654321\"}]") == 1);
+    CHECK("account replacement clears account mark while another provider selected", !cat_imdb_na_lista_na_fonte(ci.imdb, AJ_SALVOS_LOCAL));
+    CHECK("account replacement preserves both other providers", cat_imdb_na_lista_na_fonte(ci.imdb, AJ_SALVOS_TRAKT) && cat_imdb_na_lista_na_fonte(ci.imdb, AJ_SALVOS_SIMKL));
+    CHECK("account replacement clears local mirror regardless of selection", !salvos_tem(ci.imdb));
+  }
   // Source transitions must update the open grid without an explicit rebuild.
   valor[AJ_IDIOMA] = IDIOMA_EN + 1;
   CatItem sources[3] = {ci, ci, ci};

@@ -30,6 +30,7 @@
 //   bash tests/catcachecorrida.sh [publicacoes]   (ASan ligado por padrao)
 //   NV_SO_CORRIDA=1 bash tests/catcachecorrida.sh  (so a parte 2)
 #include "../src/catalogo.h"
+int ajustes_cw_concluido(void) { return 80; }
 #include "../src/colecoes.h"
 #include "../src/contalib.h"
 #include "../src/progresso.h"
@@ -56,6 +57,9 @@ const char *addons_base_por_id(const char *id) { (void)id; return "https://addon
 int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+}
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
 }
 
 // --- DADOS REALISTAS ---------------------------------------------------------

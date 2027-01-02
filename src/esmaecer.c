@@ -25,6 +25,7 @@ void esmaecer_protetor_publicador(void (*publicar)(void)) {
   protetorPublicar();
 }
 static unsigned ultimaEntrada;
+static unsigned entradaGeracao;
 static int   temEntrada;
 static unsigned acordouEm;
 static int   acordou;
@@ -104,6 +105,8 @@ void esmaecer_quadro(unsigned agora, float dt, int reproduzindo) {
   else if (veu > alvo) { veu = alvo; }   // acordar e instantaneo
 }
 
+void esmaecer_entrada_acao(void) { entradaGeracao++; }
+unsigned esmaecer_entrada_geracao(void) { return entradaGeracao; }
 int   esmaecer_estagio(void) { return estagio; }
 float esmaecer_veu(void) { return veu; }
 int   esmaecer_apagado(void) {

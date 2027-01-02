@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Nuvio · Player de TV · Fluxo 11</title>
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="menus.css">
+</head>
+<body>
+<main id="demo">
+  <section id="tv" tabindex="0" aria-label="Player de TV. Navegue pelas setas, confirme com Enter e volte com Escape.">
+    <div id="scene"></div>
+    <div id="shade"></div>
+    <div id="details"></div>
+    <div id="osd">
+      <div id="brand"></div>
+      <div id="rail">
+        <time id="elapsed"></time>
+        <button id="track" data-do="track" aria-label="Barra de reprodução">
+          <i id="buffer"></i><i id="progress"></i><i id="chapters"></i><b id="head"></b>
+        </button>
+        <time id="leftTime"></time>
+      </div>
+      <button id="chapterLabel" data-do="chapterLabel" hidden></button>
+      <div id="buttons"></div>
+      <div id="readout"></div>
+      <div id="seek"></div>
+    </div>
+    <div id="skip"></div>
+    <div id="pause"></div>
+    <div id="credits"></div>
+    <div id="subtitle"></div>
+    <div id="stats"></div>
+    <div id="veil"></div>
+    <div id="panel"><div id="page"></div></div>
+    <div id="island"></div>
+    <div id="notice"></div>
+    <div id="accessible" class="sr" aria-live="polite"></div>
+  </section>
+</main>
+<nav id="lab" aria-label="Teste do player">
+  <div class="label"><b>Fluxo 11</b><small>TV · Simulação local</small></div>
+  <div id="scenes">
+    <button data-view="menus" title="Índice do estudo · V">Menus</button>
+    <button data-view="barra">Barra</button>
+    <button data-view="atalhos">Botões</button>
+    <button data-view="legendas">Legendas</button>
+    <button data-view="audio">Áudio</button>
+    <button data-view="opcoes">Opções</button>
+    <button data-view="pausa">Pausa</button>
+    <button data-view="creditos">Créditos</button>
+  </div>
+  <select id="scenario" aria-label="Outros testes">
+    <option value="">Outros testes</option>
+    <optgroup label="Estudo dos menus">
+      <option value="menus">Índice do estudo</option>
+      <option value="movimento">Movimento dos menus</option>
+      <option value="sincronia">Sincronia automática</option>
+      <option value="procurar">Buscar legendas</option>
+      <option value="outra">Áudio de outra versão</option>
+      <option value="detalhes">Ações da fonte</option>
+      <option value="ocultas">Fontes ocultas</option>
+      <option value="onde">Onde assistir</option>
+      <option value="sala">Sala de TV</option>
+      <option value="marcas">Cenas marcadas</option>
+      <option value="elenco">Elenco</option>
+      <option value="mais">Mais controles</option>
+      <option value="avaliar">Avaliar nos créditos</option>
+    </optgroup>
+    <optgroup label="Continuidade">
+      <option value="rapida">Troca em 650 ms</option>
+      <option value="retomando">Troca com aviso na Ilha</option>
+      <option value="falha">Esgotar as tentativas</option>
+      <option value="fontes">Escolher fonte</option>
+    </optgroup>
+    <optgroup label="Reprodução">
+      <option value="inicio">Pular abertura</option>
+      <option value="capitulos">Capítulos</option>
+      <option value="episodios">Episódios</option>
+      <option value="fim">Fim de temporada</option>
+      <option value="filme">Filme</option>
+      <option value="estilo">Estilo das legendas</option>
+      <option value="proporcao">Proporção</option>
+      <option value="ajustes">Personalizar o player</option>
+    </optgroup>
+  </select>
+  <div class="aux">
+    <button id="prefs" aria-label="Preferências" title="Preferências · P"></button>
+    <button id="tips" aria-label="Como testar" title="Teclas · ?">?</button>
+    <button id="full" aria-label="Tela cheia" title="Tela cheia"></button>
+  </div>
+</nav>
+<script src="controls.js"></script>
+<script src="sources.js"></script>
+<script src="study.js"></script>
+<script src="menus.js"></script>
+<script src="player.js"></script>
+</body>
+</html>

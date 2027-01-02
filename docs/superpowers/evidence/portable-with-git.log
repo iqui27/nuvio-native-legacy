@@ -1,0 +1,2 @@
+$ wsl TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1
+SUMMARY: PASS=26 WARN=1 SKIP=0 FAIL=0

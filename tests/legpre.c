@@ -6,6 +6,9 @@
 #include "rede.h"
 #include <pthread.h>
 #include <unistd.h>
+#ifdef NDEBUG
+#error "legpre requer assert para esperar pelos eventos"
+#endif
 #ifdef LEG_PRE_ANTES
 static void legendaPreDownload(void) {}
 void legenda_pre_reiniciar(void) {}
@@ -14,9 +17,29 @@ void legenda_pre_descartar(const char *m) { (void)m; }
 // Executa a definicao de fonte real com os demais efeitos do player falsos.
 static int aberto = 1, mini, comVideo, durFonteAvisada, pedProximaFonte;
 static int durFonteEsperadaOk, duracaoReal, durCurtaAvisado;
-static int durPassouAvisado, esperandoFonte, erroFonte;
+static int durPassouAvisado, esperandoFonte, erroFonte, durTrocaNova;
 static Uint32 toastAte, durFonteAcaoAte;
 static double retomarPct;
+// O caminho testado abre uma mídia direta na mesma sessão, sem retomada,
+// sala, intro, confirmação de duração ou entrega ao app do YouTube.
+static int epT, epE, retomarPerguntado, saindo, pediuSair;
+static int durFonteCurta, durFonteForaCache, durFonteManter;
+static int durDivDialogo, durDivBotao, durDivAvaliada;
+static void outroCorteZerar(void) {}
+static Uint32 durFonteSkipEm;
+static struct { int ativo, t, e; } retomarTroca;
+static void farolTentativaIniciar(void) {}
+static void erroTextoZerar(void) {}
+static int travaFonte(const char *url) { return url && *url; }
+static int retomarMesmaObra(void) { return 1; }
+static void perdiResetarSessao(void) {}
+static void fonteAcaoInvalidar(void) {}
+void intro_trocar_fonte(void) {}
+int juntos_no_player(void) { return 0; }
+int stream_youtube_canon(const char *url, char *dst, unsigned tam) {
+  (void)url; (void)dst; (void)tam; return 0;
+}
+int extras_youtube_abrir_url(const char *url) { (void)url; abort(); }
 static void dvTelaFonte(const char *url) { (void)url; }
 static void tocarFonte(const char *url) { (void)url; comVideo = 1; }
 static int prebuscaCabe(const char *url) { (void)url; return 0; }
@@ -24,6 +47,9 @@ static int escolherLegendaPrebusca(const char *const *idi, int n) { (void)idi; (
 int mkvass_prebuscar(const char *url, MkvassEscolher escolher, double frac) {
   (void)url; (void)escolher; (void)frac; return 0;
 }
+static char pfUrl[1];   // ponto pela legenda: desligado aqui
+static void pfSair(void) {}
+static void pfEntrar(const char *url) { (void)url; }
 #include "fonte.h"
 static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -60,7 +86,9 @@ static void abrirPre(void) {
   legenda_desligar(); legenda_pre_reiniciar();
   comVideo = 0; esperandoFonte = 1;
   videoPronto = 0; legAuto = 1; legAutoDesde = 0;
-  legExterna = -1; ativa = -1; aberta = 0;
+  // Como abrir() em legmemoria.c. A identidade do addon tem precedência
+  // sobre o índice e não pode sobreviver ao reinício simulado do player.
+  legExterna = -1; legExternaId[0] = 0; ativa = -1; aberta = 0;
   pthread_mutex_lock(&m); portao = 0; pthread_mutex_unlock(&m);
   legendaPreDownload();
 }
@@ -103,7 +131,7 @@ int main(void) {
   soltar(); esperar(&terminou, 6); usleep(20000);
   legenda_carregar_com("fake-a", pronto, NULL); esperar(&callbacks, 4);
   assert(chamadas == 7 && vigente);
-  legenda_desligar();
+  legenda_desligar(); legenda_pre_reiniciar();
   for (int i = 0; i < 4; i++) free(discoDado[i]);
   puts("legpre: antes do video, corpo/fio adotados, callback, titulo/fonte e escolha diferente ok");
   return 0;

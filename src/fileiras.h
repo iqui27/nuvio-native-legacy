@@ -21,6 +21,9 @@
 // por uma perda de dados silenciosa nos outros aparelhos.
 #ifndef NV_FILEIRAS_H
 #define NV_FILEIRAS_H
+#include "dados.h"
+#include <stddef.h>
+#include <stdint.h>
 
 // 64 como o PREF_MAX de descoberta.c e o CATORD_MAX de catordem.c. O Xperience
 // sozinho declara 605 catalogos: a tela de Ajustes lista os 64 PRIMEIROS na
@@ -132,6 +135,9 @@ typedef enum {
   // no fim, como os 4:3 maiores, para o numero gravado nao mudar.
   FIL_TIPO_POSTER_GRANDE_P, // FILEIRA_POSTER_GRANDE x0,8  — menor, uma linha de sinopse
   FIL_TIPO_POSTER_GRANDE_G, // FILEIRA_POSTER_GRANDE x1,25 — maior, tres linhas de sinopse
+  // Fluxo 01 · M6 (29/11/2026): o cartao Rico dos layouts de hero fixo. No fim
+  // pelo mesmo motivo; a escolha pelo painel Row style entra no Lote 3.
+  FIL_TIPO_RICO,            // FILEIRA_RICO — arte no topo, meta e sinopse na base
   FIL_TIPO_N
 } FilTipo;
 
@@ -165,6 +171,7 @@ typedef enum {
   FIL_ORIGEM_APP = 0,   // Continuar assistindo, Entre amigos, Retomar agora
   FIL_ORIGEM_COLECAO,   // grupo de colecoes (chave collection_<id>)
   FIL_ORIGEM_CATALOGO,  // catalogo declarado por um addon
+  FIL_ORIGEM_SERVIDOR,  // personal server, outside the addon quota
   FIL_ORIGEM_N
 } FilOrigem;
 
@@ -234,16 +241,31 @@ void fil_colecoes_reconciliar(const char *const *chaves,
                               const char *const *titulos,
                               const int *ocultas, int n, int autoritativo);
 int fil_copiar_chaves(char (*saida)[FIL_CHAVE], int max);
+// INDICE POR HASH de uma tabela com ate FIL_MAX chaves (a primeira em `base`, as
+// outras a cada `passo` bytes). A igualdade continua sendo strcmp: a tabela so
+// escolhe candidatos. Vale enquanto a tabela nao mudar.
+#define FIL_IDX_BALDES 2048
+typedef struct { uint16_t cab[FIL_IDX_BALDES], prox[FIL_MAX]; } FilIndice;
+void fil_indice_montar(FilIndice *x, const char *base, size_t passo, int n);
+// Menor posicao com a chave (ant = -1) ou a proxima igual depois de `ant`; -1 fim.
+int fil_indice_achar(const FilIndice *x, const char *base, size_t passo,
+                     const char *chave, int ant);
+// Impressao digital de tudo o que colfileiras_sincronizar le ou muda aqui
+// (fileiras, dono, perfil e lista de addons da conta). 0 = nao da para confiar
+// (arquivo ainda nao lido).
+uint64_t fil_assinatura(void);
 // Complete known-row projection of account order/visibility. Personal local
 // order and preferences survive; remote flags are kept only in memory.
 void fil_conta_reconciliar(const char *const *chaves, const int *ocultas,
                            const int *emColecao, int n);
 void fil_colecao_catalogo_removido(const char *chave);
-void fil_colecao_catalogo_restaurado(const char *chave);
+// A volta de varias de uma vez: uma trava e um indice para a lista inteira.
+void fil_colecao_catalogos_restaurados(const char *const *chaves, int n);
 // Scope only account-derived automatic flags; does not clear personal settings.
 int fil_conta_dono(const char *usuario);
 int  fil_linha_sem_addon(int i); // #327: nenhum addon ligado declara mais este catalogo
 int  fil_adicionada_na_tv(const char *chave); // #327: adicionada a mao, vence a colecao
+void fil_adicionadas_na_tv(const char *const *chaves, int n, char *saida); // a mesma, em lista
 int  fil_estado_chave(const char *chave);   // -1 = desconhecida
 int  fil_n_na_home(void);
 int  fil_n_fila(void);
@@ -252,7 +274,26 @@ int  fil_n_capacidade(void); // catalogue slots used, excluding app/collections
 // escreve em `estado` onde ela caiu — NA_HOME quando coube, NA_FILA quando a
 // home estava cheia. Quem chama mostra "home cheia" nesse caso.
 int  fil_adicionar(int i, int *estado);
-void fil_remover(int i);
+int  fil_remover(int i);   // 1 se a ocultacao foi persistida
+void fil_mostrar(const char *chave); // reativa a fileira oculta ao refixar a pasta
+typedef struct {
+  const char *prefixo;
+  const char *const *antes;
+  const char *const *depois;
+  int n;
+} FilRemapeamento;
+
+// A trava de fileiras vem antes da de fixacoes e da de dados.
+int fil_lote_executar(int (*fn)(void *), void *contexto);
+int fil_perfil_trancado(int perfil);
+void fil_kit_carregado(int perfil, const char *json, size_t tam);
+// Comparacao e reconciliacao sob as travas do lote. Registros sem par saem.
+int fil_kit_corresponde(int perfil, const char *json, size_t tam);
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
+                             DadosPersistir persistir, void *contexto);
+// Renomeia no lugar sob as mesmas travas, preservando a linha de destino se existir.
+int fil_renomear_chaves(const char *const *antes, const char *const *depois, int n,
+                        DadosPersistir persistir, void *contexto);
 // Ligada alem do limite que NAO foi posta na fila pela pessoa vira "fora".
 // Chamar ao abrir a folha. Ver a definicao para a protecao da vaga garantida.
 void fil_normalizar(void);
@@ -457,6 +498,12 @@ const char *fil_linha_tipo_rotulo(int i);
 // Grava a forma da fileira. 0 quando a chave nao e conhecida, e fixa, ou o
 // tipo nao vale para ela.
 int  fil_definir_tipo(const char *chave, int t);
+int  fil_tamanho(const char *chave);
+void fil_previa_estilo(const char *chave, int tipo, int tamanho, int salvar);
+// Server content: 0 preserves server order, 1 sorts titles; watched hiding is opt-in.
+int fil_definir_servidor(const char *chave, int ordem, int ocultarVistos);
+int fil_servidor_ordem(const char *chave);
+int fil_servidor_ocultar_vistos(const char *chave);
 void fil_ciclar_tam(int i);
 // Troca a linha com a vizinha e devolve o novo indice dela (o mesmo, se nao deu
 // para mover). E o gesto de "pegar e mover" da tela de reordenar.
@@ -471,10 +518,24 @@ void fil_ciclar_tam(int i);
 void fil_espelhar_ordem(const char *const *chaves,
                         const char *const *titulos, int n);
 int  fil_mover(int i, int direcao);
+// SUA HOME DO SEU JEITO: leva a linha `chave` para logo depois de `depois` (ou para o topo, se
+// `depois` nao existe), numa gravacao so. E repoe uma ordem inteira guardada por
+// fil_copiar_chaves; quem nao esta nela fica no fim. 1 = mudou.
+int  fil_mover_apos(const char *chave, const char *depois);
+// `local` 0 = volta a seguir a ordem da conta, como antes.
+int  fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local);
 // Move o BLOCO inteiro de um addon para cima ou para baixo, trocando com o
 // bloco vizinho inteiro. Devolve o novo indice da linha `i`, ou `i` se nao
 // deu para mover.
 int  fil_mover_grupo(int i, int direcao);
+// A folha de Ajustes tem uma unica previa. Os indices continuam apontando
+// para as linhas originais ate a confirmacao. Uma nova captura substitui a anterior.
+int fil_previa_iniciar(int indice);
+int fil_previa_mover(int direcao, int grupo);
+// Preenche ate FIL_MAX indices visiveis. -1 se a lista mudou desde a captura.
+int fil_previa_lista(int *indices, int *fila);
+// Devolve o novo indice se gravou, ou -1 se obsoleta, sem mudanca ou com erro.
+int fil_previa_terminar(int confirmar);
 // Reordena a lista inteira por addon: fixas do app, colecoes, depois catalogos
 // agrupados pelo nome do addon. Marca ordemLocal — a ordenacao e escolha da
 // pessoa.
@@ -483,6 +544,12 @@ void fil_ordenar_por_addon(void);
 // --- consulta por chave (descoberta.c e home.c) ------------------------------
 int   fil_oculta(const char *chave);
 int   fil_tipo(const char *chave);    // FIL_TIPO_AUTO quando nao foi escolhido
+// FUNDO DO PALCO POR FILEIRA (#659). -1 = o global de Ajustes
+// (ajustes_palco_fundo); 0..PALCO_N-1 = o modo PALCO_* que so esta fileira
+// pede. Gravado como linha opcional "palco <chave> <modo>", o mesmo truque
+// de "ordemfileira": o formato posicional da linha `linha` nao muda.
+int   fil_palco(const char *chave);
+int   fil_definir_palco(const char *chave, int modo);   // 0 quando a fileira nao existe
 float fil_escala(const char *chave);  // 1.0 quando nao foi escolhido
 // O fator que a fileira teria COM a forma `t`: o Tamanho dela vezes o fator da
 // forma (fil_tipo_fator). E o que a previa do modal precisa — a forma em foco

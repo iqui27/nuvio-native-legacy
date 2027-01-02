@@ -84,13 +84,15 @@ const char *dados_cliente_id(void) { return "tv-teste"; }
 // Mesma semantica de perfis.c: `ativo` nasce do perfil.txt, `escolhido` e de
 // sessao, a pergunta vale enquanto nao houver escolha nesta sessao.
 
-static int ativo = 1, escolhido;
+static int ativo = 1, escolhido, principal = 1;
 int  perfis_ativo(void)          { return ativo; }
 int  perfis_ativo_addons(void)   { return ativo; }
+int  perfis_principal(void)      { return principal; }
+void perfis_principal_teste(int indice) { principal = indice; }
 int  perfis_n(void)              { return 2; }
 int  perfis_precisa_escolher(void) { return !escolhido; }
 const char *perfis_dono(void)    { return "dono-a"; }
-void perfis_esquecer(void)       { ativo = 1; escolhido = 0; }
+void perfis_esquecer(void)       { ativo = 1; escolhido = 0; principal = 1; }
 // Sem lista de verdade: sync_trocar_perfil cai no perfil 1 como principal.
 const ContaPerfil *perfis_item(int i) { (void)i; return NULL; }
 // Ajustes por perfil (ajustes.c) e a arte escolhida (arteescolha.c) nao entram
@@ -266,6 +268,7 @@ void ajustes_idiomas_da_conta(const char *b) {
 }
 void ajustes_definir_ocultar_nao_lancados(int l) { (void)l; }
 int  ajustes_mesclar_blob(const char *b, char **s) { (void)b; *s = NULL; return 0; }
+int  ajustes_limpar_segredos(const char *b, char **s) { (void)b; *s = NULL; return 0; }
 void ajustes_tmdb_idioma_relatar(const char *b) { (void)b; }
 void buscasrec_esquecer(void) {}
 void cachearte_limpar_referencias(void) {}
@@ -280,6 +283,9 @@ unsigned col_revisao(void) { return 0; }
 int col_resposta_valida(const char *j) { return j && *j; }
 void colfileiras_sincronizar(void) {}
 int colfileiras_receber(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_semente(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }
@@ -306,6 +312,9 @@ int sessao_token_copiar(char *j, size_t nj) { snprintf(j, nj, "tok"); return 1; 
 uint64_t perfis_sessao_geracao(void) { return 0; }
 int perfis_sessao_atual(uint64_t g) { return !g; }
 int perfis_sessao_travar(uint64_t g) { return !g; }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
+int contalib_mantidos_contar(const char *json) { (void)json; return 0; }
+void introcontrib_definir_introdb_conta(const char *txt) { (void)txt; }
 void perfis_sessao_destravar(void) {}
 void perfis_invalidar_sessao(void) {}
 int perfis_puxar_sessao(uint64_t s, const char *u, const char *t) { (void)s;(void)u;(void)t; return perfis_puxar(); }
@@ -339,6 +348,22 @@ TraEstado traktauth_estado(void) { return TRA_LIGADO; }
 void vistoep_esquecer(void) {}
 void xtream_esquecer(void) {}
 void servidores_esquecer_todos(void) {}
+// sync.c 2.1 neighbours: no local edit, rewatch or lock state in this fixture.
+int  ajustes_edicao_perfil(void) { return 0; }
+void ajustes_edicao_encerrar(void) {}
+int  ajustes_migrar_escopo(void) { return 0; }
+void diario_dono(const char *c) { (void)c; }
+void diario_esquecer(void) {}
+void perfil_infantil_esquecer(void) {}
+void g5ui_forget(void) {}
+void trava_definir_conta(const char *c) { (void)c; }
+void trava_esquecer(void) {}
+int  rewatch_sujo(void) { return 0; }
+void rewatch_sujar(void) {}
+int  rewatch_blob_ler(const char *b) { (void)b; return 0; }
+char *rewatch_blob_costurar(const char *b) { return b ? strdup(b) : NULL; }
+void rewatch_esquecer(void) {}
+void segfontes_animeskip_id_conta(const char *id) { (void)id; }
 
 // ------------------------------------------------------------ roteiro
 
@@ -420,9 +445,13 @@ int main(int argc, char **argv) {
     // Revisao P2: troca de perfil solta o blob (sync_reaplicar_ajustes) e o
     // do perfil novo, do MESMO tamanho, tende a cair no mesmo endereco. A
     // deteccao de "blob novo" pelo ponteiro pulava os idiomas dele.
-    { sync_reaplicar_ajustes();
+    // Real lifecycle (948c6db82: protect is a no-op while a restore is open):
+    // an admin copy left profile 2 pending (ajustes.c), then the switch frees
+    // the blob and re-protects 2 with no cycle in between (sync_trocar_perfil).
+    { sync_marcar_ajustes_pendentes_perfil(2);
+      escolher(2);
+      sync_trocar_perfil(1);
       confere("troca de perfil limpa os idiomas da conta", idiomasChamadas >= 2 && !idiomasConta[0]);
-      sync_proteger_ajustes_locais();
       legContaValor = "pt";
       ciclo();
       confere("blob do perfil novo entrega os idiomas dele",
@@ -463,6 +492,11 @@ int main(int argc, char **argv) {
     // biblioteca, Trakt e 103 linhas de progresso do 1 dentro do 2).
     printf("-- sessao: no perfil 1, troca para o 2 com o ciclo do 1 no ar\n");
     escolher(1);
+    // First restore of profile 1 completes (empty account blob = new account):
+    // edits made during a pending first restore defer to the account (#205).
+    // Its profile-1 collections are legitimate here; count only what follows.
+    ciclo();
+    colDoOutro = 0;
     segurarCol = 1;
     sync_iniciar();
     pthread_mutex_lock(&trava);
@@ -543,3 +577,7 @@ int main(int argc, char **argv) {
 void psparede_esquecer(void) {}
 
 __attribute__((weak)) int addons_perfil_da_lista(void) { return 0; }
+
+// sync.c chama no arranque da sessao desde a ponte MDBList (#720/#762); o
+// harness nao liga a ponte real, como faz com os demais subsistemas de conta.
+void mdbponte_iniciar(void) {}

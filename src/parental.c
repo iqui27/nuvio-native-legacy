@@ -129,7 +129,7 @@ static void *buscar(void *arg) {
   // O ALVO MUDOU ENQUANTO EU BUSCAVA? Entao ha um pedido pendente que ninguem
   // mais vai atender: `parental_pedir` nao cria fio quando ja existe um.
   pthread_mutex_lock(&trava);
-  if (strcmp(idPedido, id)) {
+  if (idPedido[0] && strcmp(idPedido, id)) {
     snprintf(idEmCurso, sizeof idEmCurso, "%s", idPedido);
     pthread_mutex_unlock(&trava);
     continue;
@@ -140,13 +140,16 @@ static void *buscar(void *arg) {
   }
 }
 
+// Sem id do IMDb (canal ao vivo, titulo so com id de outro catalogo) o pedido
+// LIMPA: voltar sem mexer deixava as linhas do filme anterior valendo para a
+// sessao seguinte, e a guia dele subia sobre cada canal aberto.
 void parental_pedir(const char *imdb) {
-  if (!imdb || imdb[0] != 't') return;
+  if (!imdb || imdb[0] != 't') imdb = "";
   pthread_mutex_lock(&trava);
   if (!strcmp(idPedido, imdb)) { pthread_mutex_unlock(&trava); return; }
   snprintf(idPedido, sizeof idPedido, "%s", imdb);
   nLinhas = 0;
-  if (fioVivo) { pthread_mutex_unlock(&trava); return; }
+  if (!imdb[0] || fioVivo) { pthread_mutex_unlock(&trava); return; }
   snprintf(idEmCurso, sizeof idEmCurso, "%s", imdb);
   fioVivo = 1;
   pthread_mutex_unlock(&trava);

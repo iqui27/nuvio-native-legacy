@@ -34,5 +34,16 @@ int main(void) {
   /* troca real de cadencia 60 -> 30 Hz ainda e seguida */
   roda(&j, 33.3, 40, &t);
   CHECK(swapint_limite_jank(&j) > 55.0, "troca para 30 Hz nao seguida: limite %.2f", swapint_limite_jank(&j));
+  RitmoUi ui = {0};
+  ritmo_ui_medir(&ui, 0, 60);     // retomada
+  ritmo_ui_medir(&ui, 33.3, 0);   // sem taxa anunciada
+  ritmo_ui_medir(&ui, 33.3, 30);
+  ritmo_ui_medir(&ui, 33.3, 60);
+  ritmo_ui_medir(&ui, 20, 50);
+  ritmo_ui_medir(&ui, 16.7, 120);
+  ritmo_ui_medir(&ui, 50, 60);
+  ritmo_ui_medir(&ui, 287, 60);
+  CHECK(ui.n == 6 && ui.atrasados == 3 && ui.pausas == 1, "cadencia da UI independente da EMA");
+  CHECK(fabs(ui.ms - 440.3) < .01, "tempo da UI: %.1f", ui.ms);
   return falhas ? 1 : 0;
 }

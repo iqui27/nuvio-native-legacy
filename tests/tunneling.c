@@ -18,7 +18,11 @@ int main(void) {
     if (TELA[i].op == AJ_TUNNELING) row = i;
     if (TELA[i].op == AJ_DTS_AC3) decoder = i;
   }
-  assert(row == decoder + 1);
+  // Mesma secao "Som e video desta TV", depois do decoder: a adjacencia exata
+  // quebrou quando MODO_NOITE/AFR/BARRAS_PRETAS entraram no grupo — o contrato
+  // que importa e o agrupamento, nao a vizinhanca.
+  assert(row > decoder);
+  for (int i = decoder + 1; i <= row; i++) assert(TELA[i].tipo != IT_ROT);
 #else
   assert(!ajustes_tunneling());
   assert(foraDestaPlataforma(AJ_TUNNELING));

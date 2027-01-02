@@ -1,0 +1,33 @@
+espera 8000
+tecla OK
+espera 13000
+semrede
+espera 2000
+tecla CIMA
+espera 1200
+tecla OK
+espera 1600
+texto crie uma fileira de comédias curtas
+espera 400
+tecla OK
+espera 4000
+foto i107-resposta
+tecla VOLTAR
+espera 2500
+tecla VOLTAR
+espera 1500
+foto i107-feito
+tecla DIR
+espera 400
+foto i107-dir
+tecla VOLTAR
+espera 700
+tecla CIMA
+espera 500
+foto i107-ilha
+tecla OK
+espera 1200
+foto i107-desfeito
+espera 9000
+foto i107-depois
+sair

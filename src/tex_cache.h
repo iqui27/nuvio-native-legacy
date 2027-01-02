@@ -42,6 +42,9 @@ GLuint tex_obter(const char *caminho);
 // home, backdrop do detalhe, arte do player). Com o teto comum de 960 essas
 // tres eram decodificadas com metade da resolucao e ampliadas na tela.
 GLuint tex_obter_hero(const char *caminho);
+// Copia o horizonte medido no decode (horizonte.h, HORIZ_N bytes). 0 = a arte
+// nao tem ceu com horizonte claro, ou ainda nao chegou.
+int tex_horizonte(const char *caminho, unsigned char *out);
 // Stage backgrounds: fixed 1280px ceiling, independent of quality/buffer scale.
 GLuint tex_obter_palco(const char *caminho);
 // Idem, sem furar a fila (vizinho do carrossel; ver tex_cache.c).
@@ -154,6 +157,9 @@ int  tex_marca_escura(const char *caminho);
 // forma do alfa (GFX_MARCA) sem virar um bloco chapado.
 #define NV_LOGO_TOM_UNICO_DESVIO 28
 int  tex_logo_tom_unico(const char *caminho);
+#include "logomedida.h"
+// Onde a marca esta dentro do arquivo (medida no decode); 0 enquanto nao carregou.
+int  tex_logo_medida(const char *caminho, LogoMedida *out);
 
 // Identificador estável derivado do caminho, usado apenas no trace de uma
 // sessão. Não imprime nem armazena a URL original.
@@ -165,6 +171,11 @@ unsigned long tex_hash_public(const char *caminho);
 // usa o proprio azulejo); 0 enquanto a textura nao carregou. Para o guia
 // pintar o cartao em foco com a cor por tras do logo do canal.
 int  tex_cor_fundo(const char *caminho, float *r, float *g, float *b);
+// 1 quando menos de NV_ARTE_VAZADA_OPACO % da arte e opaca: e um logo recortado
+// mesmo que a borda seja opaca (marca que enche a propria caixa, caso em que
+// tex_cor_fundo devolve 1). Azulejo de cantos redondos fica acima de 90%.
+#define NV_ARTE_VAZADA_OPACO 70
+int  tex_vazada(const char *caminho);
 // Luminancia media dos pixels opacos, 0..255; -1 enquanto nao carregou. E a
 // mesma medida de tex_marca_escura, exposta crua: o guia a usa para escolher
 // um azulejo ESCURO sob logo claro (o Paramount+ branco sumia no claro).
@@ -172,6 +183,8 @@ int  tex_luminancia(const char *caminho);
 // 1 se a textura carregada tem alfa 255 em TODO pixel (conferido no decode);
 // 0 se tem transparencia, nao carregou ou nao se sabe.
 int  tex_opaca(const char *caminho);
+// Decoded w/h of a ready cache texture by GL name (opt-in draw probe only).
+int  tex_dims_gl(unsigned t, int *w, int *h);
 
 // Chamar uma vez por quadro, na thread de desenho: sobe para a GPU o que a
 // thread de decode terminou. Devolve quantas subiu.
@@ -188,6 +201,8 @@ int tex_lookahead_parado(TexLookahead *s, float scroll);
 // por chamador, para aquecer o proximo cartao da borda que entra.
 int tex_lookahead_mover(TexLookahead *s);
 int tex_lookahead_pedir(const char *caminho, float largura);
+// Permite nova tentativa apos o recuo de uma falha transitoria.
+int tex_poster_tmdb_pedir(const char *caminho, float largura);
 
 // RECUSA NO PONTO DO PEDIDO (item 4 da pesquisa plx). A grade declara uma vez
 // por quadro se esta em movimento (`tex_grade_movendo`), a direcao dela em
@@ -298,6 +313,15 @@ int  tex_esquecer(const char *caminho);
 // Devolve quantas escreveu (ate `max`, no maximo 120).
 int  tex_historico(long *saida, int max);
 long tex_orcamento_bytes(void);
+
+int  tex_c3_ativo(void);
+extern long tex_c3_pool_hits;
+extern long tex_c3_pool_misses;
+extern long tex_c3_subuploads;
+extern long tex_c3_teximage_calls;
+extern int  tex_c3_pool_itens;
+extern long tex_c3_pool_bytes;
+extern long tex_c3_budget_defer;
 
 #endif
 

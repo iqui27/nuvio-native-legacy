@@ -127,8 +127,9 @@ typedef struct {
   int tempIdx;              // indice dela em `notas` (mapa de episodios); -1
   int sel;                  // episodio em foco (indice na temporada)
   int selEp;                // numero dele
-  int aberto;               // a audiencia desta temporada ja foi pedida
+  int aberto;               // 1: pedido; 0: ainda não pedido; -1: sem fonte
   const NotasSecao *notas;  // notas por episodio de todas as temporadas
+  float cabX, cabW;        // cabeçalho ao lado do logo na rolagem única, 0 usa o padrão
 } SaBloco;
 // Altura FIXA do bloco: os dados chegam sem mexer no empilhamento.
 float serieaud_bloco_altura(void);

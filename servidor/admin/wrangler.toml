@@ -1,0 +1,24 @@
+# nuvio-admin: site do painel administrativo. A API e os dados continuam no
+# nuvio-recomendacoes; este Worker nao tem banco nem segredo.
+#
+# PUBLIQUE SO POR tools/admin-publicar.sh: ele monta build/admin-site a partir
+# de servidor/recomendacoes/admin-web e recusa site incompleto. O wrangler troca
+# os assets inteiros a cada deploy (mesma licao da issue #135).
+name = "nuvio-admin"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+# Sem enderecos extras: versao antiga do painel nao fica acessivel por fora.
+preview_urls = false
+
+[assets]
+directory = "../../build/admin-site"
+binding = "ASSETS"
+html_handling = "none"
+# O Worker entra em todo pedido: e ele que poe os cabecalhos de seguranca.
+run_worker_first = true
+
+# /admin/api/* na mesma origem do site: o cookie da sessao e SameSite=Strict.
+[[services]]
+binding = "REC"
+service = "nuvio-recomendacoes"

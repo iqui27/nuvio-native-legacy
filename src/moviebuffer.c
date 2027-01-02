@@ -3,6 +3,7 @@
 #include <string.h>
 #if !defined(NV_DTS_FFMPEG) || defined(__EMSCRIPTEN__) || defined(NV_ANDROID)
 int moviebuffer_url(const char *s,const char *h,int m,char *o,size_t n) { (void)s;(void)h;(void)m;(void)o;(void)n;return 0; }
+int moviebuffer_url_inicio(const char *s,const char *h,int m,char *o,size_t n,int d) { (void)s;(void)h;(void)m;(void)o;(void)n;(void)d;return 0; }
 void moviebuffer_stop(void) {}
 int moviebuffer_info(DtsBufferInfo *i) { if(i) memset(i,0,sizeof *i);return 0; }
 #else
@@ -17,6 +18,7 @@ int moviebuffer_info(DtsBufferInfo *i) { if(i) memset(i,0,sizeof *i);return 0; }
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -29,11 +31,26 @@ struct MovieBuffer {
   pthread_mutex_t clients_lock;
   pthread_t threads[MB_CLIENTS];
   Client clients[MB_CLIENTS];
-  int fd, sockets[MB_CLIENTS], threads_n, stop, fallback, probe_done, probe_ok, preemptible;
+  int fd, sockets[MB_CLIENTS], threads_n, stop, fallback, probe_done, probe_ok, probe_bytes, preemptible, direct_start;
   pthread_cond_t probe_wake;
   char source[8192], path[96], mime[40];
 };
 static MovieBuffer *current;
+/* Startup runs on the player thread. The worker publishes its byte count
+ * separately, read only after join, including when cancellation won. */
+typedef struct {
+  int64_t start, wait_us, cancel_us, join_us, discard_us;
+  int bytes;
+} ProbeTiming;
+static int64_t monotonic_us(void) {
+  struct timespec t;
+  if(clock_gettime(CLOCK_MONOTONIC,&t)) return -1;
+  return (int64_t)t.tv_sec*1000000+t.tv_nsec/1000;
+}
+static int64_t elapsed_us(int64_t start) {
+  int64_t end=monotonic_us();
+  return start<0 || end<start ? -1 : end-start;
+}
 static int stopped(MovieBuffer *s) { return __atomic_load_n(&s->stop,__ATOMIC_RELAXED); }
 static int send_all(MovieBuffer *s,int fd,const void *data,size_t n) {
   const char *p=data;
@@ -77,6 +94,7 @@ static int probe_source(MovieBuffer *s) {
       got+=part;
     }
     if(got>0) {
+      if(s->direct_start) dts_engine_source_reset_stream(s->input);
       total=dts_engine_source_total(s->input);
       if(got>=4 && !memcmp(probe,"\x1a\x45\xdf\xa3",4))
         snprintf(s->mime,sizeof s->mime,"video/x-matroska");
@@ -88,6 +106,7 @@ static int probe_source(MovieBuffer *s) {
       if(!strncmp(text,"#EXTM3U",7) || !strncmp(text,"<?xml",5) || !strncmp(text,"<MPD",4))
         __atomic_store_n(&s->fallback,1,__ATOMIC_RELAXED);
     }
+    s->probe_bytes=got;
     printf("[movie-buffer] probe: bytes=%d total=%"PRId64" type=%s\n",got,total,s->mime);fflush(stdout);
   }
   return total>0 && !s->fallback;
@@ -192,17 +211,39 @@ static void *worker(void *opaque) {
   }
   return NULL;
 }
-void moviebuffer_stop(void) {
+static void stop_buffer(ProbeTiming *timing) {
   MovieBuffer *s=current;if(!s)return;current=NULL;
+  int64_t start=timing?monotonic_us():0;
   __atomic_store_n(&s->stop,1,__ATOMIC_RELAXED);
-  dts_engine_cancel(s->input);shutdown(s->fd,SHUT_RDWR);
+  dts_engine_cancel(s->input);
+  if(timing)timing->cancel_us=elapsed_us(start);
+  shutdown(s->fd,SHUT_RDWR);
   pthread_mutex_lock(&s->clients_lock);
   for(int i=0;i<MB_CLIENTS;i++)if(s->sockets[i]>=0)shutdown(s->sockets[i],SHUT_RDWR);
   pthread_mutex_unlock(&s->clients_lock);
+  int64_t joining=timing?monotonic_us():0;
   for(int i=0;i<s->threads_n;i++)pthread_join(s->threads[i],NULL);
+  if(timing) {
+    if(s->threads_n)timing->join_us=elapsed_us(joining);
+    timing->bytes=s->probe_bytes;
+  }
   close(s->fd);dts_engine_destroy(s->input);
   pthread_cond_destroy(&s->probe_wake);
   pthread_mutex_destroy(&s->clients_lock);free(s);
+  if(timing)timing->discard_us=elapsed_us(start);
+}
+void moviebuffer_stop(void) { stop_buffer(NULL); }
+/* discard_us includes cancellation, joining and destruction. total_us also
+ * includes releasing the previous cache and setting up this one. Keep the
+ * result a fixed category, never an origin, header or error string. */
+static int startup_result(ProbeTiming *timing,int enabled,const char *result) {
+  if(!enabled)stop_buffer(timing);
+  printf("[movie-buffer] startup result=%s probe_bytes=%d wait_us=%"PRId64
+         " cancel_us=%"PRId64" join_us=%"PRId64" discard_us=%"PRId64" total_us=%"PRId64"\n",
+         result,timing->bytes,timing->wait_us,timing->cancel_us,timing->join_us,
+         timing->discard_us,elapsed_us(timing->start));
+  fflush(stdout);
+  return enabled;
 }
 int moviebuffer_info(DtsBufferInfo *info) {
   if(info) memset(info,0,sizeof *info);
@@ -211,33 +252,38 @@ int moviebuffer_info(DtsBufferInfo *info) {
   dts_engine_buffer_info(current->input,info);return 1;
 }
 int moviebuffer_url(const char *source,const char *headers,int mib,char *out,size_t n) {
+  return moviebuffer_url_inicio(source,headers,mib,out,n,0);
+}
+int moviebuffer_url_inicio(const char *source,const char *headers,int mib,char *out,size_t n,int direct_start) {
+  ProbeTiming timing={.start=monotonic_us()};
   moviebuffer_stop();
   if(mib!=64&&mib!=128&&mib!=256)return 0;
   if(!source || (strncmp(source,"http://",7)&&strncmp(source,"https://",8)) || strlen(source)>=8192 || strpbrk(source,"\r\n"))return 0;
   size_t path_n=strcspn(source,"?#");
   if((path_n>=5&&!strncasecmp(source+path_n-5,".m3u8",5)) || (path_n>=4&&!strncasecmp(source+path_n-4,".mpd",4)) || strstr(source,"127.0.0.1"))return 0;
-  MovieBuffer *s=calloc(1,sizeof *s);if(!s)return 0;
-  s->fd=-1;for(int i=0;i<MB_CLIENTS;i++)s->sockets[i]=-1;
+  MovieBuffer *s=calloc(1,sizeof *s);if(!s)return startup_result(&timing,0,"allocation");
+  s->fd=-1;s->direct_start=!!direct_start;for(int i=0;i<MB_CLIENTS;i++)s->sockets[i]=-1;
   pthread_mutex_init(&s->clients_lock,NULL);
   pthread_cond_init(&s->probe_wake,NULL);
   s->input=dts_engine_source_create(source,headers,mib);
   s->fd=socket(AF_INET,SOCK_STREAM,0);current=s;
-  if(!s->input||s->fd<0) { moviebuffer_stop();return 0; }
+  if(!s->input||s->fd<0)return startup_result(&timing,0,"setup");
   struct sockaddr_in addr;memset(&addr,0,sizeof addr);addr.sin_family=AF_INET;addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
-  if(bind(s->fd,(struct sockaddr *)&addr,sizeof addr)||listen(s->fd,8)) {moviebuffer_stop();return 0;}
+  if(bind(s->fd,(struct sockaddr *)&addr,sizeof addr)||listen(s->fd,8))return startup_result(&timing,0,"listener");
   socklen_t len=sizeof addr;
-  if(getsockname(s->fd,(struct sockaddr *)&addr,&len)) {moviebuffer_stop();return 0;}
+  if(getsockname(s->fd,(struct sockaddr *)&addr,&len))return startup_result(&timing,0,"listener");
   unsigned char nonce[16];FILE *random=fopen("/dev/urandom","rb");
   int random_ok=random && fread(nonce,1,sizeof nonce,random)==sizeof nonce;if(random)fclose(random);
-  if(!random_ok) {moviebuffer_stop();return 0;}
+  if(!random_ok)return startup_result(&timing,0,"setup");
   char token[33];for(int i=0;i<16;i++)snprintf(token+i*2,3,"%02x",nonce[i]);
   const char *ext="";
   if(path_n>=4&&!strncasecmp(source+path_n-4,".mkv",4))ext="mkv";
   else if(path_n>=4&&!strncasecmp(source+path_n-4,".mp4",4))ext="mp4";
   snprintf(s->mime,sizeof s->mime,"%s",!strcmp(ext,"mkv")?"video/x-matroska":!strcmp(ext,"mp4")?"video/mp4":"application/octet-stream");
   /* Origin I/O stays off the UI thread; abandon cache startup after 500 ms. */
-  if(pthread_create(&s->threads[0],NULL,probe_worker,s)) {moviebuffer_stop();return 0;}
+  if(pthread_create(&s->threads[0],NULL,probe_worker,s))return startup_result(&timing,0,"probe_thread");
   s->threads_n=1;
+  int64_t waiting=monotonic_us();
   struct timespec until;clock_gettime(CLOCK_REALTIME,&until);
   until.tv_nsec+=500000000;
   if(until.tv_nsec>=1000000000) {until.tv_sec++;until.tv_nsec-=1000000000;}
@@ -246,15 +292,20 @@ int moviebuffer_url(const char *source,const char *headers,int mib,char *out,siz
     if(pthread_cond_timedwait(&s->probe_wake,&s->clients_lock,&until)==ETIMEDOUT)break;
   }
   int ready=s->probe_done && s->probe_ok;
+  int timeout=!s->probe_done;
   pthread_mutex_unlock(&s->clients_lock);
-  if(!ready) {moviebuffer_stop();return 0;}
+  timing.wait_us=elapsed_us(waiting);
+  if(!ready)return startup_result(&timing,0,timeout?"timeout":s->fallback?"playlist":"unavailable");
+  int64_t joining=monotonic_us();
   pthread_join(s->threads[0],NULL);s->threads_n=0;
+  timing.join_us=elapsed_us(joining);
+  timing.bytes=s->probe_bytes;
   snprintf(s->source,sizeof s->source,"%s",source);snprintf(s->path,sizeof s->path,"/%s/movie%s%s",token,*ext?".":"",ext);
   int count=snprintf(out,n,"http://127.0.0.1:%u%s",ntohs(addr.sin_port),s->path);
-  if(count<0||(size_t)count>=n) {moviebuffer_stop();return 0;}
+  if(count<0||(size_t)count>=n)return startup_result(&timing,0,"output");
   for(int i=0;i<MB_CLIENTS;i++) {s->clients[i]=(Client){s,i};if(pthread_create(&s->threads[i],NULL,worker,&s->clients[i]))break;s->threads_n++;}
-  if(!s->threads_n) {moviebuffer_stop();return 0;}
+  if(!s->threads_n)return startup_result(&timing,0,"serve_thread");
   printf("[movie-buffer] single-connection native URI cache enabled: %d MiB\n",mib);fflush(stdout);
-  return 1;
+  return startup_result(&timing,1,"ready");
 }
 #endif

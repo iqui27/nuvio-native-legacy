@@ -1,4 +1,5 @@
 import { conquistasDe } from "./conquista.js";
+import { resenhasDe } from "./resenha.js";
 // Redesenho do Social (02/10/2026): pessoa por perfil, nome de exibicao,
 // nivel de atividade, eventos do player, feed, perfil do amigo.
 // Contrato com a TV: docs/social-contrato.md. Tabelas: migracao-006-social.sql.
@@ -115,6 +116,11 @@ export async function rotaAlcance(env, quem, corpo, h) {
     env.DB.prepare("DELETE FROM agregado_titulo WHERE pessoa = ?").bind(quem.id),
   );
   await env.DB.batch(cmds);
+  if (n === 0) {
+    try {
+      await env.DB.prepare("UPDATE resenha SET visivel = 0 WHERE pessoa = ?").bind(quem.id).run();
+    } catch {}
+  }
   return h.json({ ok: 1, alcance: n });
 }
 
@@ -389,6 +395,11 @@ export async function rotaAmigo(env, quem, url, h, garantirPerfil) {
     saida.agora = a || null;
     // Ate 6 conquistas visiveis (conquista.js confere o alcance do dono).
     saida.conquistas = await conquistasDe(env, alvo);
+    // Ate 6 resenhas visiveis (resenha.js confere o alcance do dono).
+    const resenhas = await resenhasDe(env, alvo);
+    saida.resenhas = grau === 1
+      ? resenhas
+      : resenhas.map((x) => ({ ...x, pessoaId: saida.id, pessoaAvatar: "" }));
     const g = await env.DB.prepare(
       "SELECT imdb, midia, titulo, poster, temporada, episodio, criado FROM evento " +
       "WHERE id IN (SELECT MAX(id) FROM evento WHERE pessoa = ?1 AND ev = 'reacao' " +
@@ -427,12 +438,34 @@ export async function rotaAmigo(env, quem, url, h, garantirPerfil) {
         `ON a.imdb = b.imdb AND a.midia = b.midia GROUP BY a.midia`).bind(quem.id, alvo, t - RETENCAO).all();
       const comum = { filmes: 0, series: 0 };
       for (const x of cm.results || []) comum[x.midia === "series" ? "series" : "filmes"] += x.n || 0;
+      let generos = null;
+      if (comum.filmes + comum.series > 0) {
+        try {
+          const gm = await env.DB.prepare(
+            `SELECT tm.generos AS generos FROM (${FIM("?1")}) a JOIN (${FIM("?2")}) b ` +
+            "ON a.imdb = b.imdb AND a.midia = b.midia " +
+            "JOIN titulo_meta tm ON tm.imdb = a.imdb WHERE tm.generos <> ''"
+          ).bind(quem.id, alvo, t - RETENCAO).all();
+          const contagem = new Map();
+          for (const row of gm.results || []) {
+            for (const raw of String(row.generos || "").split(/[,;|]/)) {
+              const g = raw.trim();
+              if (g) contagem.set(g, (contagem.get(g) || 0) + 1);
+            }
+          }
+          if (contagem.size > 0) {
+            generos = [...contagem.entries()]
+              .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+              .slice(0, 2)
+              .map(([g]) => g);
+          }
+        } catch {}
+      }
       saida.gosto = {
         total, iguais, pct: total ? Math.round((100 * iguais) / total) : 0,
         filmes: por.movie, series: por.series, comum,
         cobertura: { eu: nDe(quem.id), ele: nDe(alvo) },
-        // Generos nao existem nos eventos: a TV mostra "sem dados", nunca um chute.
-        generos: null,
+        generos,
       };
     }
   }

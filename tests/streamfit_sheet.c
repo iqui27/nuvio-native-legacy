@@ -25,6 +25,10 @@ void partes_aquecer(void) {}
 int partes_airlock_estado(int *l,char *d,unsigned n) { (void)l;(void)d;(void)n;return -2; }
 void partes_airlock_pedir(int u,int i,int l) { (void)u;(void)i;(void)l; }
 int debrid_tb_disponivel(void) { return 0; }
+void debrid_dica_fonte(const char *hash, int indice, const char *arquivo, const char *fontes) {
+  (void)hash; (void)indice; (void)arquivo; (void)fontes;
+}
+void vtregenvio_resultado(int resultado, int trocou) { (void)resultado; (void)trocou; }
 void partes_cancelar(void) {}
 void ctxhold_cancelar(CtxHold *h) { memset(h,0,sizeof *h); }
 int ctxhold_passo(CtxHold *h,Uint32 t,int f) { (void)h;(void)t;(void)f;return 0; }
@@ -36,8 +40,23 @@ static int streamfitpassiva_test_ok(int v) { return v; }
 
 Uint32 SDL_GetTicks(void) { return (Uint32)fakeNow; }
 float gfx_escala_ui(void) { return 1; }
+float gfx_escala_txt(void) { return 1.0f; }
 const char *i18n(const char *s) { return s; }
+int addons_n(void){return 0;}
+AddEstado addons_estado(void){return ADD_PRONTO;}
+unsigned addons_parcial_rev(void){return 0;}
+int addons_parcial_abas(AddonAba *out,int max){(void)out;(void)max;return 0;}
+int aioui_detectar(int addon){(void)addon;return 0;}
+unsigned fontepref_revisao(void){return 0;}
 int debrid_ativo(void) { return 0; }
+// list cache check (streams.c cacheLoteConferir): no service answers here
+int debrid_servico_disponivel(int q) { (void)q; return 0; }
+void debrid_contexto_capturar(DebridContexto *c) { (void)c; }
+void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
+void debrid_contexto_sair(void) {}
+int debrid_cache_lote(int q, const char (*h)[48], int n, signed char *r, unsigned t) {
+  (void)q; (void)h; (void)t; for (int i = 0; i < n; i++) r[i] = -1; return -1;
+}
 int p2p_ativo(void) { return 0; }
 int selospacote_ativo(void) { return -1; }
 unsigned selospacote_versao(void) { return 1; }
@@ -65,6 +84,11 @@ int ajustes_dv_mkv(void) { return 0; }
 int ajustes_fonte_escopo(void) { return 0; }
 int ajustes_fonte_hdr(void) { return 0; }
 int ajustes_fonte_manual(void) { return 0; }
+int fonteregra_no_escopo(const FonteRegraCfg *c, int plugin)
+  { (void)c; (void)plugin; return 1; }
+// This sheet fixture has no persisted source preference.
+int fontepref_escolher(const char *id) { (void)id; return -1; }
+int fontepref_escolher_manual(const char *id) { (void)id; return -1; }
 int ajustes_fonte_ordem_addon(void) { return 0; }
 int ajustes_fonte_prioridade(void) { return prioridadeTeste; }
 int ajustes_fonte_regex_modo(void) { return 0; }
@@ -72,6 +96,32 @@ int ajustes_fonte_usar_outros(void) { return 0; }
 int ajustes_fonte_primeira(void) { return prioridadeTeste == 3; }
 int ajustes_fonte_ordem_uso(void) { return 0; }
 int ajustes_fonte_idioma_audio(void) { return 0; }
+/* Channel sheet is out of scope for the TV-incompatible hide rules; no source
+   list filtering is exercised here. */
+int ajustes_fonte_ocultar(int regra) { (void)regra; return 0; }
+/* Audio-from-another-version (audioext.c) and its settings are out of scope:
+   no marked audio exists in an isolated sheet fixture. */
+int ajustes_audio_externo(void) { return 0; }
+int ajustes_audio_externo_ocultar_fora_cache(void) { return 0; }
+int ajustes_dts_desligado(void) { return 0; }
+void audioext_alvo(const char *alvo) { (void)alvo; }
+int audioext_alternar(const char *url, const char *cabecalhos, const char *nome) {
+  (void)url; (void)cabecalhos; (void)nome; return -1;
+}
+void audioext_lembrar_serie(const AudioExtIdent *id) { (void)id; }
+int audioext_serie_procura(const char *alvo, AudioExtIdent *id) { (void)alvo; (void)id; return 0; }
+void audioext_serie_achou(const char *url, const char *cabecalhos, const char *nome) {
+  (void)url; (void)cabecalhos; (void)nome;
+}
+int audioext_marcada(const char *url) { (void)url; return 0; }
+/* Text measurement is a font-module boundary; the sheet never draws. */
+TxtFamilia txt_fonte_interface(void) { return TXT_FAMILIA_INTER; }
+void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
+  (void)estilo; if (corpo) *corpo = 20; if (peso) *peso = 400;
+}
+int txt_largura(TxtEstilo estilo, const char *s) {
+  (void)estilo; return s ? (int)(8 * strlen(s)) : 0;
+}
 int fonteregra_ordem_rank(const char *nome) { (void)nome; return 0; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_tamanho_max_gb(void) { return 0; }
@@ -85,7 +135,26 @@ int video_pode_forcar_sdr(void) { return 0; }
 void video_forcar_sdr(void) {}
 // No persisted failed sources in this sheet fixture (24185059).
 long fontesmortas_idade(const Stream *s) { (void)s; return -1; }
-int player_aberto(void) { return 0; }
+static int fakePlayerAberto;
+int player_aberto(void) { return fakePlayerAberto; }
+void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
+void aioui_inspecionar(const char *a, const char *b) { (void)a; (void)b; }
+void aioui_abrir(int addon) { (void)addon; }
+void audioext_lembrar_faixa_serie(const AudioExtFaixa *f) { (void)f; }
+void audioext_definir_faixa(int stream) { (void)stream; }
+unsigned audioext_sondar(const char *u, const char *c) { (void)u; (void)c; return 0; }
+int audioext_sonda_resultado(unsigned g, AudioExtFaixa *o, int m) { (void)g; (void)o; (void)m; return -1; }
+void audioext_sonda_cancelar(void) {}
+void audioext_dopasuj_pedir(void) {}
+const char *audioext_idioma_principal(void) { return ""; }
+int audioext_pedido(const char *u) { (void)u; return 0; }
+void audioext_escolher(const char *u, const char *c, const char *n, const char *i) { (void)u; (void)c; (void)n; (void)i; }
+const char *video_url_atual(void) { return ""; }
+int ajustes_folha_classica(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
+int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t n) { (void)codec; (void)canais; (void)atmos; if (n) out[0] = 0; return 0; }
+const char *audioinfo_canais(int canais) { (void)canais; return ""; }
 int ajustes_relogio_ligado(void) { return 0; }
 int ilha_rect(float *x, float *y, float *w, float *h) {
   (void)x; (void)y; (void)w; (void)h;
@@ -121,7 +190,7 @@ static Stream source(int id,long mb,uint64_t exact,int h) {
 }
 static uint64_t sizeAt(int kbps) { return (uint64_t)kbps*1000*7200/8; }
 static void expect(const int *expected,int count) {
-  assert(nOrdem==count);for(int i=0;i<count;i++) assert(ordem[i]==expected[i]);
+  assert(nOrdem==count);for(int i=0;i<count;i++) { if(ordem[i]!=expected[i]) fprintf(stderr,"order mismatch slot %d actual %d expected %d now %llu\n",i,ordem[i],expected[i],(unsigned long long)fakeNow); assert(ordem[i]==expected[i]); }
 }
 static void sourceKey(Uint32 type, SDL_Keycode key, int repeat) {
   SDL_Event event = {0};
@@ -297,17 +366,17 @@ int main(void) {
   // #205: uma carta "fora do cache" fica no FIM do proprio grupo de qualidade,
   // nao despejada depois de todos os grupos. E a carta em foco que acaba de
   // virar fora-do-cache leva o foco junto (foraCacheFoco, como verificarUma faz).
-  lista[2].foraCache=1;
+  lista[2].foraCache=1; atomic_fetch_add(&folhaRevisao,1);
   { const int regra[]={3,1,0,5,2,4};montar(automaticaDaFolha());expect(regra,6); }
   // O foco segue a carta: a virada chega como chega de verdade — o fio marca
   // foraCache e o indice, sem montar no meio — e a atualizacao prende o foco
   // pelo indice com o Y do layout de ANTES.
-  lista[2].foraCache=0;montar(automaticaDaFolha());expect(incremental,6);
-  lista[2].foraCache=1;
+  lista[2].foraCache=0; atomic_fetch_add(&folhaRevisao,1);montar(automaticaDaFolha());expect(incremental,6);
+  lista[2].foraCache=1; atomic_fetch_add(&folhaRevisao,1);
   atomic_store(&foraCacheFoco,2);
   stream_folha_atualizar(.016f,0);
   assert(filtrado(foco)==2); // o foco seguiu a carta para o lugar novo
-  lista[2].foraCache=0;montar(automaticaDaFolha());expect(incremental,6);
+  lista[2].foraCache=0; atomic_fetch_add(&folhaRevisao,1);montar(automaticaDaFolha());expect(incremental,6);
   foco=linhaDe(2); // a secao seguinte parte do foco na carta 2, como antes
   stream_atualizar_lista(sources,5);assert(filtrado(foco)==focused);
   { const int reaberta[]={3,1,2,0,4};expect(reaberta,5); } // o melhor (3) volta como primeira linha
@@ -319,8 +388,8 @@ int main(void) {
   stream_fit_duracao("tt2:1:1",NAN,SF_DUR_MEDIA);stream_folha_abrir();assert(fitFotoSeg==0);
   streamfit_rede(2);stream_folha_abrir();assert(stream_fit_folha_estado(0,NULL)==SF_DESCONHECIDA);
   // --- F03 runtime provenance per exact target ------------------------------
-  streamfit_rede(3);int pspeed[8]={8000,8000,8000,8000,8000,8000,8000,8000};
-  assert(streamfitpassiva_test_ok(streamfit_passiva(3,"https://media.invalid",pspeed,8,fakeNow)==8));
+  streamfit_rede(3);int pspeed[10]={8000,8000,8000,8000,8000,8000,8000,8000,8000,8000};
+  assert(streamfitpassiva_test_ok(streamfit_passiva(3,"https://media.invalid",pspeed,10,fakeNow)==10));
   stream_fit_fonte_metadados(catalogRuntime);
   // Catalog lookup is asked for the EXACT target and only when nothing was pushed.
   lookupValue=7200;stream_definir_alvo("tt3");stream_definir_lista(sources,5);stream_folha_abrir();
@@ -356,8 +425,8 @@ int main(void) {
   { int seen0=linhaDe(0),seen1=linhaDe(1),seen2=linhaDe(2); assert(seen0>=0 && seen2>=0 && seen1>seen0 && seen1>seen2); }
   // The focused row opens the connection line even when there is no file name.
   { int r=linhaDe(2); lista[2].arquivo[0]=0; assert(!arquivoDa(&lista[2])[0]);
-    foco=r; grupo=1; abreFoco=1; nOrdem=r; float h=alturaLinha(2,-1);
-    assert(h>=FOLHA_LINHA_H+FOLHA_FIT_H-.01f); nOrdem=r+1; float o=alturaLinha(2,-1);
+    foco=r; grupo=1; abreFoco=1; nOrdem=r; float h=alturaLinha(2,-1,1.0f);
+    assert(h>=FOLHA_LINHA_H+FOLHA_FIT_H-.01f); nOrdem=r+1; float o=alturaLinha(2,-1,0.0f);
     assert(o<FOLHA_LINHA_H+FOLHA_MARCA_H+.01f); montar(automaticaDaFolha()); }
   stream_fit_duracao("tt3",0,SF_DUR_DESCONHECIDA);stream_folha_abrir();
   assert(fitTexto(0,txt,sizeof txt)==SF_DESCONHECIDA && !strcmp(txt,"Conexão: duração do título desconhecida"));
@@ -374,6 +443,35 @@ int main(void) {
   playbackActions();
   addonOrder();
   threeSourceExample();
+  /* Opening normal movie Sources resets the independent channel chooser. */
+  stream_folha_canais_abrir("Sports event");assert(canaisFolha && fontescanais_estado()->ativo);
+  stream_folha_abrir();assert(!canaisFolha && !fontescanais_estado()->ativo);
+  /* F11-13..16: VOD player Sources uses 760px / 680px polished geometry, T1:E4 label, Voltar para Fontes. */
+  {
+    char nome[96], ep[64];
+    Stream s = source(99, 1800, 1800000000ULL, 1080);
+    snprintf(s.arquivo, sizeof s.arquivo, "Severance.S01E04.1080p.Remux.mkv");
+    fakePlayerAberto = 1;
+    stream_definir_alvo("tt11280740:1:4");
+    stream_folha_nome("Severance");
+    stream_definir_lista(&s, 1);
+    stream_folha_abrir();
+    assert(modoFolhaVod() && modoFolhaPolida() && !modoSalaF10());
+    assert(fabsf(FOLHA_W - 760.0f) < 0.5f);
+    tituloConteudo(&lista[0], nome, sizeof nome, ep, sizeof ep);
+    assert(!strcmp(nome, "Severance") && !strcmp(ep, "T1:E4"));
+    assert(strstr(lista[0].arquivo, "S01E04") != NULL);
+    detMontarTransparencia(0, &lista[0]);
+    assert(detNAcoes >= 1 && !strcmp(detAcoes[0].rot, "Voltar para Fontes"));
+    /* Codex P2-3 (UBSan): S..E.. overflow guard never triggers signed overflow. */
+    { int ot = 0, oe = 0;
+      assert(extrairEpDeTexto("Show.S2147483648E1.1080p.mkv", &ot, &oe) == 0);
+      assert(extrairEpDeTexto("Show.S1E2147483648.1080p.mkv", &ot, &oe) == 0);
+      assert(extrairEpDeTexto("Show.S01E04.1080p.mkv", &ot, &oe) == 1 && ot == 1 && oe == 4); }
+    fakePlayerAberto = 0;
+  }
   stream_definir_lista(NULL,0);free(ordem);free(linhaY);free(linhaH);free(grupoTmp);free(grupoFitTmp);free(fitResultados);free(fitClasses);
   puts("streamfit sheet: PASS (stable groups, raw identities, freeze, incremental/focus, OndeVer, first-source)");return 0;
 }
+
+unsigned fontesmortas_versao(void) { return 0; }

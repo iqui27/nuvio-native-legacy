@@ -15,6 +15,25 @@
 //   7. #287: audio no idioma da ultima escolha -> so a forcada;
 //   8. a memoria e do PERFIL e sobrevive a releitura do arquivo.
 // Na e5b54bc4 (antes do conserto) o passo 1 ja falha: nada e ligado.
+
+// ---- stubs de bancada: IA do worker (modulo #1115) — fora do escopo deste harness
+#include "../src/ialegenda.h"
+int ialegenda_ativo(void) { return 0; }
+int ialegenda_desempate_pedir_midia(const char *c, const char *i, const IaLegCandidata *v, int n, int t, int e) {
+  (void)c; (void)i; (void)v; (void)n; (void)t; (void)e; return 0;
+}
+void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
+int ialegenda_desempate_estado(unsigned *g) { if (g) *g = 0; return IALEG_DESOCUPADO; }
+int ialegenda_desempate_resultado(unsigned g, char out[][24], int max) {
+  (void)g; (void)out; (void)max; return 0;
+}
+void ialegenda_desempate_cancelar(void) {}
+int farolconsent_llm_ativo(void) { return 0; }
+void ialegtrad_quadro(double posSeg) { (void)posSeg; }
+void ialegtrad_encerrar(void) {}
+void ialegtrad_invalidar(void) {}
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
+double video_pos(void) { return 0; }   // posicao parada: o driver de traducao nem arma
 #include "../src/faixas.c"
 #if __has_include("../src/legmemoria.c")
 #include "../src/legmemoria.c"
@@ -36,7 +55,9 @@ const VideoFaixa *video_audio(int i) { return i == 0 ? &aud[0] : NULL; }
 int video_audio_atual(void) { return 0; }
 int video_legenda_atual(void) { return ativa; }
 void video_escolher_legenda(int i) { ativa = i; }
-int video_mkv_sondado(void) { return 2; }      // Android: "nao ha sonda"
+// 2 sem sonda, 1 concluída. Pendente e rodando ainda devolvem 0 à UI.
+static int estadoSondaLegMem = 2, pedidosSondaLegMem;
+int video_mkv_sondado(void) { return estadoSondaLegMem == 3 ? 0 : estadoSondaLegMem; }
 int video_legenda_ordinal_mkv(int i) { (void)i; return -1; }
 const char *video_url_atual(void) { return "http://x/The.Grand.Tour.mkv"; }
 void video_escolher_audio(int i) { (void)i; }
@@ -44,14 +65,22 @@ int mkvass_estado(void) { return 0; }
 int mkvass_varredura(void) { return 0; }
 void mkvass_parar(void) {}
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
+int xtream_url_limitada(const char *url) { (void)url; return 0; }
 #ifndef LEG_PRE_REAL
+const char *legenda_idioma(const char *idioma, const char *arquivo) { (void)arquivo; return idioma; }
 void legenda_desligar(void) {}
+unsigned legenda_carregar_idioma(const char *u, const char *i, LegendaBaixada p, void *ctx) {
+  (void)u; (void)i; (void)p; (void)ctx; return 1;
+}
 #endif
 const char *i18n(const char *s) { return s; }
 
 Uint32 SDL_GetTicks(void) { return 0; }
 int faixasmkv_overlay(const char *c, int t) { (void)c; (void)t; return 0; }
-void video_sondar_mkv_agora(void) {}
+void video_sondar_mkv_agora(void) {
+  // webOS/TPK recebem o gatilho a cada quadro, sem reiniciar uma sonda viva.
+  if (!estadoSondaLegMem) { estadoSondaLegMem = 3; pedidosSondaLegMem++; }
+}
 uint64_t legsync_hash_url(const char *u) { uint64_t h = 1469598103934665603ull; while (*u) h = (h ^ (unsigned char)*u++) * 1099511628211ull; return h; }
 // Mesma identidade de legendasui.c: provedor + url.
 void legendasui_id_addon(const Legenda *l, char out[24]) {
@@ -68,13 +97,16 @@ int player_com_video(void) { return videoPronto; }
 const char *player_id_canal(void) { return ""; }
 static int forcadaAuto;
 int ajustes_legenda_forcada_auto(void) { return forcadaAuto; }
+int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste teste
 
 // --- addons falsos ----------------------------------------------------------------
 static Legenda adds[2];
 static int nAdds;
 int addons_n_legendas(void) { return nAdds; }
+void addons_legendas_manual(const Legenda *l) { (void)l; }
 const Legenda *addons_legenda(int i) { return i >= 0 && i < nAdds ? &adds[i] : NULL; }
 int addons_legendas_prontas(void) { return 1; }
+int addons_legendas_para_auto(int prazo, int *prontas) { (void)prazo; *prontas = 1; return nAdds; }
 int addons_legendas_copiar(Legenda *v, int max, unsigned *a, int *b) {
   int i; (void)a; (void)b;
   for (i = 0; i < nAdds && i < max; i++) v[i] = adds[i];

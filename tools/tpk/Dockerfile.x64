@@ -8,3 +8,6 @@ RUN printf '%s\n' 'deb http://archive.debian.org/debian buster main' \
       gcc g++ make pkg-config file libgles2-mesa-dev libegl1-mesa-dev zlib1g-dev \
       ca-certificates && rm -rf /var/lib/apt/lists/*
 ENV CFLAGS="-O2 -fPIC" CXXFLAGS="-O2 -fPIC"
+
+COPY pulse-sdk.sh /tmp/nuvio-pulse-sdk.sh
+RUN sh /tmp/nuvio-pulse-sdk.sh amd64

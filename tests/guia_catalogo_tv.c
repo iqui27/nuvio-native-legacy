@@ -44,6 +44,7 @@ uint64_t perfis_sessao_geracao(void) { return 0; }
 int perfis_sessao_atual(uint64_t geracao) { return geracao == 0; }
 int perfis_sessao_travar(uint64_t geracao) { (void)geracao; return 1; }
 void perfis_sessao_destravar(void) {}
+int perfis_ativo(void) { return 0; }
 int addons_base_desligada(const char *base) { (void)base; return 0; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
 int dados_gravar(const char *n, const char *v) { (void)n; (void)v; return 1; }
@@ -72,8 +73,9 @@ int main(void) {
     assert(!strcmp(sCanais[k].tipo, "tv"));   // tipo declarado, do item ou do catalogo
   }
   // Tipo que o item vai pedir ao /stream/: o declarado pelo catalogo.
+  // canalParaItem le a grade publicada; aqui a publicacao e o staging.
   { CatItem it;
-    cats = sCats; canalParaItem(&sCanais[0], &it);
+    canais = sCanais; nCanais = sNCanais; cats = sCats; canalParaItem(&sCanais[0], &it);
     assert(!strcmp(it.tipo, "tv")); }        // "tv" declarado vira o tipo do card
   // ---- manifesto MISTO estilo M3U Mux: catalogo "channel" entre movie/series
   memset(&f, 0, sizeof f);
@@ -88,7 +90,7 @@ int main(void) {
   assert(!strcmp(sCanais[3].id, "m3u-live-2") && !strcmp(sCanais[3].tipo, "channel")); // do catalogo
   assert(!strcmp(sCanais[4].id, "m3u-live-3") && !strcmp(sCanais[4].tipo, "tv"));      // do item
   { CatItem it;
-    cats = sCats; canalParaItem(&sCanais[2], &it);
+    canais = sCanais; nCanais = sNCanais; cats = sCats; canalParaItem(&sCanais[2], &it);
     assert(!strcmp(it.tipo, "channel")); }   // canal declarado continua canal no card
   puts("PASS: guia aceita catalogo tv sem genre, ids m3u:/ec:, poster landscape");
   puts("PASS: canal de manifesto misto guarda o tipo declarado do catalogo/item");
