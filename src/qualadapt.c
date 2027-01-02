@@ -13,6 +13,7 @@
 #include <strings.h>
 
 #define QA_ESPERA_FALHA_MS 20000u   // (a): o provedor nao respondeu
+#define QA_ESPERA_OUTRA_MS 5000u    // (a) com uma ainda menor no ar: depois disto vale a pronta
 #define QA_ESPERA_LENTA_MS 45000u   // rede lenta: depois disto vale outra fonte
 #define QA_MENORES 2                // quantas vezes pede uma ainda menor no mesmo filme
 #define QA_FOLGA_S 4.0              // a troca cai antes de a reserva acabar
@@ -129,12 +130,12 @@ static void pedir(void) {
   const char *r = recusar();
   if (r) { recusou = 1; qualRegistrar("sem versao menor: %s", r); return; }
   ped.manter = qm_estado(NULL) == QM_PRONTA;
-  if (ped.manter) menores++;
   ped.altura = bom.altura; ped.dur = bom.dur; ped.audio = bom.audio; ped.nAudio = bom.nAudio; ped.canais = bom.canais;
   ped.vazaoKbps = qp.vazao > 0 ? (int)qp.vazao : 0;
   snprintf(ped.idioma, sizeof ped.idioma, "%s", bom.idioma);
   qualRegistrar("procurando uma versao %smenor no %s", ped.manter ? "ainda " : "", ped.servico == DEBRID_TB ? "TorBox" : ped.servico == DEBRID_RD ? "Real-Debrid" : "provedor do link");
-  if (!qm_pedir(&ped) && !ped.manter) recusou = 1;
+  if (!qm_pedir(&ped)) { if (!ped.manter) recusou = 1; }
+  else if (ped.manter) menores++;
 }
 
 // Add-on sem servico: descobre o provedor assim que toca, nao no aperto.
@@ -160,24 +161,30 @@ static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, i
   prep = PREP_NAO; prepPronto = 0; relogioPediu = 0; falhaDesde = 0;
   segurando = 0;   // a carga segurada morre com o player antigo
   zerarConversao();
+  if (paraMenor) qm_outra_usar(0);   // a que esta em cena nao muda por baixo
   trocas++;
   player_inicio_qualidade(qp_causa_motivo(c));
   host.abrir(ms, alvo, preparado, audio, legenda);
 }
 
-// O estado de agora, para a decisao. O candidato ja vem com a regra do 5.1.
+// O estado de agora, para a decisao. O candidato ja vem com a regra do 5.1 e com
+// o que impede a troca so por enquanto (legenda embutida ligada): passa, e a
+// versao pronta volta a valer.
 static QpAmostra amostra(void) {
   QpAmostra a;
   memset(&a, 0, sizeof a);
   a.agoraMs = vis.agoraMs; a.tocando = vis.tocando && vis.permitido; a.esperando = vis.esperando;
   a.vazaoKbps = prep ? -1 : vis.vazaoKbps; a.reservaMs = vis.reservaMs; a.internet = vis.internet;
+  a.buscaMenor = !ativa && qm_outra_procurando();   // antes de usar: a resposta pode chegar entre as duas
+  if (!ativa && !prep && !falhaDesde) qm_outra_usar(1);
   a.kbps = ped.kbps; a.candidato = candidato();
+  if (!ativa && (bom.legenda >= 0 || (a.candidato == QM_PRONTA && recusar()))) a.candidato = QM_RECUSADA;
   if (!ativa && a.candidato == QM_PRONTA && perdeSurround()) {
     a.candidato = QM_RECUSADA;
     if (!avisouSurround) { avisouSurround = 1; qualRegistrar("sem troca preventiva: %d canais viram %d", bom.canais, ver.canais); }
   }
   a.kbpsMenor = a.candidato == QM_PRONTA ? ver.kbps : 0;
-  a.podeMenor = a.candidato == QM_PRONTA && menores < QA_MENORES && qp.vazao > 0 &&
+  a.podeMenor = a.candidato == QM_PRONTA && !a.buscaMenor && menores < QA_MENORES && qp.vazao > 0 &&
                 (!ped.vazaoKbps || qp.vazao < ped.vazaoKbps * 0.9);
   a.demoraMs = a.candidato == QM_PRONTA && ver.deslocavel ? QA_DEMORA_CONVERSAO_MS : 0;
   a.reservaTetoMs = ver.deslocavel ? QA_RESERVA_SOLTA_MS : 0;
@@ -294,8 +301,16 @@ int qa_falha_real(int travadoMs, int mesmaQualidade) {
   largar();
   if (qp.fase == QP_DESCENDO) qp.fase = QP_ORIGINAL;
   memset(&f, 0, sizeof f);
-  if (!falhaDesde) { falhaDesde = vis.agoraMs ? vis.agoraMs : 1; prepAlvo = falhaPos = vis.pos; relogioPediu = 0; }
+  if (!falhaDesde) {
+    falhaDesde = vis.agoraMs ? vis.agoraMs : 1; prepAlvo = falhaPos = vis.pos; relogioPediu = 0;
+  }
+  // So se pergunta de novo quando a pronta nao cabe: vale esperar um pouco.
+  if (!relogioPediu) {
+    if (!mesmaQualidade && vis.internet != 0 && qm_outra_procurando() && vis.agoraMs - falhaDesde < QA_ESPERA_OUTRA_MS) return 1;
+    qm_outra_usar(1);
+  }
   cand = candidato();
+  if (cand == QM_PRONTA && recusar()) cand = QM_RECUSADA;   // a mesma regra de quando se pergunta
   if (cand == QM_PRONTA) {
     double p, corr; int e;
     if (!relogioPediu) { relogioPediu = 1; if (!qm_relogio(prepAlvo)) cand = QM_RECUSADA; }
@@ -371,7 +386,7 @@ static int reancorar(double alvo) {
 // O original mudou de ponto com uma troca em curso: a direta segue de la (a
 // decisao ja foi tomada); a aquecida e a espera da falha recomecam.
 static void mudarPonto(double alvo) {
-  vis.pos = alvo; falhaDesde = 0;
+  vis.pos = alvo; falhaDesde = lentaVista = 0;   // e o prazo da rede lenta
   if (prep == PREP_FRIA) comecarFria(alvo); else largarPreparo();
 }
 
@@ -392,7 +407,7 @@ int qa_buscou(double alvo) {
 }
 
 void qa_reconectar(double alvo) {
-  if (!ativa) { mudarPonto(alvo > 0 ? alvo : vis.pos); return; }
+  if (!ativa) return;
   largarPreparo();
   if (ver.deslocavel) (void)reancorar(alvo);
   else if (alvo > 0) relogioPediu = qm_relogio(alvo);
