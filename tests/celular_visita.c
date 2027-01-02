@@ -78,9 +78,15 @@ static void quadro(void) {
   celb_desenhar();
   SDL_GL_SwapWindow(janela);
 }
+// Cada quadro vale no maximo 50 ms do prazo: um quadro lento (texturas, fontes; 1 a 2 s
+// numa maquina carregada) nao come a espera e a ilha chega a ser desenhada.
 static void espera(Uint32 ms) {
-  Uint32 t = SDL_GetTicks(); int n = (int)(ms * 60 / 1000);
-  while (SDL_GetTicks() - t < ms || n > 0) { quadro(); n--; if (SDL_GetTicks() - t < ms) SDL_Delay(4); }
+  Uint32 feito = 0; int n = (int)(ms * 60 / 1000);
+  while (feito < ms || n > 0) {
+    Uint32 t = SDL_GetTicks(), d;
+    quadro(); n--; SDL_Delay(4);
+    d = SDL_GetTicks() - t; feito += d < 50 ? d : 50;
+  }
 }
 static void foto(const char *n) {
   char arq[600]; unsigned char *p; SDL_Surface *s;

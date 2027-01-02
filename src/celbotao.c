@@ -462,7 +462,8 @@ static void celb_desenharCorpo_(void) {
     const float raio = 28.0f / h;
     gfx_rect((GfxRect){ x - 18.0f, y - 8.0f, w + 36.0f, h + 40.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, 0.42f * a);
-    if (vid) gfx_vidro_material(cartao, raio, GFX_VIDRO_DENS, a);
+    // Sobre o teclado de vidro o cartao cairia no modo chapado, sem desfoque.
+    if (vid) { gfx_vidro_cobrir(); gfx_vidro_material(cartao, raio, GFX_VIDRO_DENS, a); }
     else gfx_cor(cartao, raio, .098f, .102f, .118f, .99f * a);
     if (!vid) gfx_luz_canto(cartao, raio, w * .25f, -h * .25f, w * .9f, ar, ag, ab, .08f * a); }
 
