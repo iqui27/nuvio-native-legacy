@@ -9002,6 +9002,8 @@ static void desfazerPasso(Uint32 agora) {
   // Os controles que a primeira imagem acorda saem: a oferta fica sozinha.
   if (visivel) esconderControles();
   desfazer.estado = 2; desfazer.nao = 1;
+  // Cursor que ja andava no video: sem isto ele nunca mais o refocaria.
+  ponteiro_esquecer_foco();
   desfazer.ate = agora + DESFAZER_MS;
 }
 

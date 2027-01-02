@@ -1,8 +1,16 @@
 // DESFAZER A RETOMADA com o cursor: com a oferta no ar o movimento nao acorda
 // os controles; depois dela o proximo movimento acorda. Player real, desenho
 // real e SDL_MOUSEMOTION/clique passando por ponteiro_evento.
+// O video e de mentira so no que decide a entrada da oferta.
+#include "../src/video.h"
+static int simPronto = 1;
+static double simPos = 1122;
+#define video_pronto() (simPronto)
+#define video_pos() (simPos)
+#define video_bufferando_ms() 0
 #include "../src/player.c"
 #include <assert.h>
+#include <unistd.h>
 
 static Uint32 relogioPont = 1000;
 static Uint32 relogio(void) { return relogioPont; }
@@ -79,7 +87,36 @@ int main(void) {
     assert(tocando != antes && visivel); }
   puts("clique no video: PASS");
 
-  SDL_Quit();
+  // O cursor ja andava no video durante o carregamento: a oferta entra por
+  // desfazerPasso de verdade e, depois dela, o movimento volta a acordar.
+  ponteiro_abrir_sessao();
+  visivel = 0; desfazer.estado = desfazer.nao = 0;
+  comVideo = 1; simPronto = 0; tocando = 0; retomadaAplicada = 0;
+  desfazerArmar(1122, 3600);
+  quadros(3);
+  for (int i = 0; i < 3; i++) mover(600 + i * 40);
+  assert(player_carregando() && visivel);   // o hover ja focou o video
+  desfazerPasso(SDL_GetTicks());
+  assert(desfazer.estado == 1);             // sem imagem, nao entra
+  simPronto = 1; tocando = 1; retomadaAplicada = 1;
+  quadros(1);
+  desfazerPasso(SDL_GetTicks());
+  assert(desfazerNoAr(SDL_GetTicks()) && !visivel);
+  quadros(2);
+  for (int i = 0; i < 3; i++) {
+    mover(760 + i * 40);
+    assert(!visivel && desfazerNoAr(SDL_GetTicks()));
+  }
+  desfazer.ate = SDL_GetTicks();            // os 8 s acabam
+  desfazerPasso(SDL_GetTicks());
+  assert(!desfazer.estado);
+  quadros(2);
+  mover(900);
+  assert(visivel);
+  puts("cursor em movimento desde o carregamento: PASS");
+
+  // Sem SDL_Quit: ele as vezes nao volta com o contexto GL vivo.
   puts("player_desfazer_ponteiro: ok");
-  return 0;
+  fflush(stdout);
+  _exit(0);
 }
