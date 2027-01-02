@@ -11,7 +11,7 @@ static struct {
   char pessoa[128];                                                 // foto escolhida na pausa
   float cobrePausa;
   int quadros;                                                      // pediu quadros ao Seekr: soltar ao fechar
-  float marca, dt; Uint32 t;
+  float marca, dt; AnimRelogio t;
 } mtv = { .l = { .fechada = 60.0f, .aberta = 188.0f, .vao = 4.0f } };
 static int mtvLigado(void) { return osdNovo(); }
 static int mtvAberta(void) {
@@ -33,10 +33,7 @@ static int mtvAlvos(GfxRect c, float a) {
 }
 
 static void mtvPasso(void) {
-  Uint32 t = SDL_GetTicks();
-  mtv.dt = mtv.t && t - mtv.t < 200 ? (float)(t - mtv.t) / 1000.0f : 0.016f;
-  if (mtv.dt > 0.05f) mtv.dt = 0.05f;
-  mtv.t = t;
+  mtv.dt = anim_passo_peca(&mtv.t, SDL_GetTicks(), 200, 0.016f, 0.05f);
 }
 // O quadro do video naquele segundo, quando o Seekr tem um perto dele. Nunca o de outra cena.
 static GLuint mtvQuadro(double seg) {
@@ -361,7 +358,7 @@ static void mtvAbriu(void) {
   snprintf(mtv.pessoa, sizeof mtv.pessoa, "%s",
            nesteAberto && pausao_visivel() ? pausao_pessoa_focada() : "");
   pes1.on = 0; mtv.marca = -1.0f; mtv.sel = mtv.pes_ = 0;
-  mtv.rol = mtv.vrol = 0.0f; mtv.doId = 0; mtv.l.t = 0;
+  mtv.rol = mtv.vrol = 0.0f; mtv.doId = 0; mtv.l.t.ms = 0;
   memset(mtv.pes, 0, sizeof mtv.pes); memset(mtv.ac, 0, sizeof mtv.ac);
   mtv.luz = mtv.fim = (FtvMola){ 0, 0 };
 }

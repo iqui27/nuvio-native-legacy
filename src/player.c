@@ -2002,10 +2002,11 @@ static int (*avVarResolverTeste)(const char *id, char *url, size_t n);
 // que faz o conteudo cruzar junto com o crescimento do cartao.
 static int abrindoExp;
 static float abrindoT;
-static Uint32 abrindoDesde, abrindoAgora, abrindoUlt;
+static Uint32 abrindoDesde, abrindoAgora;
+static AnimRelogio abrindoUlt;
 static int abrindoViva;   // o quadro anterior estava abrindo
 static float abrindoFundo;   // o preto da abertura, que sai junto com o cartao
-static Uint32 abrindoFundoUlt;
+static AnimRelogio abrindoFundoUlt;
 // A TELA CINEMA da abertura (#205, abrecine.h): no lugar do cartao, por padrao.
 static AbreCine cine;
 static int aberturaPagina;   // aberto por cima de uma pagina: M10 reduzido cruza dela
@@ -11458,15 +11459,13 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
 
 // THE CHAPTER ROW. Drawn while capAnim > 0 (UP on the bar, scrubbing or not).
 static void desenharFileiraCap(Uint32 agora, float bx, float bw, float frac, float yBarra, float a) {
-  static Uint32 capT;
+  static AnimRelogio capT;
   MkvCap c[MKV_MAX_CAPS];
-  float dt = capT ? (float)(agora - capT) / 1000.0f : 0.0f;
+  float dt = anim_passo_peca(&capT, agora, 0, 0.0f, 0.1f);
   int n = duracaoSeg > 1.0f ? capitulosDoArquivo(c, MKV_MAX_CAPS) : 0, i, idx[13], ni = 0, base;
   GLuint tex[13] = { 0 };
   char buf[32];
   float cx, top, up, pont;
-  capT = agora;
-  if (dt > 0.1f) dt = 0.1f;
   // Another file with fewer chapters while the row is open: the focus comes
   // back inside the new list and the row jumps there instead of sliding.
   if (n >= 2 && capSel >= n) capSel = n - 1;
@@ -12457,9 +12456,8 @@ static float alturaCarregando(void) {
 }
 // A mola que cruza o compacto e o expandido (chamada por quadro, fora do corpo).
 static void abrindoAtualizar(Uint32 agora) {
-  float dt = abrindoUlt ? (float)(agora - abrindoUlt) / 1000.0f : 1.0f / 60.0f;
-  abrindoUlt = agora; abrindoAgora = agora;
-  if (dt > 0.1f) dt = 0.1f;
+  float dt = anim_passo_peca(&abrindoUlt, agora, 0, 1.0f / 60.0f, 0.1f);
+  abrindoAgora = agora;
   if (playerAnimReduzida()) abrindoT = passoFadeReduzido(abrindoT, abrindoExp ? 1.0f : 0.0f, dt);
   else abrindoT = anim_mola(abrindoT, abrindoExp ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
 }
@@ -13355,10 +13353,9 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
 // HOLD THE LANDING PICTURE (seguraTile): until the video plays 0.3 s past
 // its target, the landing thumbnail fills the video hole. At most 8 s.
 static void capaPouso(GfxRect furo, Uint32 agora) {
-  static float a; static Uint32 ult; static int usou;
-  float dt = ult && agora - ult < 100u ? (float)(agora - ult) / 1000.0f : 1.0f / 60.0f;
+  static float a; static AnimRelogio ult; static int usou;
+  float dt = anim_passo_peca(&ult, agora, 100, 1.0f / 60.0f, 0.1f);
   int on = seguraTile >= 0.0;
-  ult = agora;
   if (on) {
     double p = video_pos();
     int pronto = 0;
@@ -13408,12 +13405,11 @@ int video_tpk_capa(void);   // video_tpk.c
 // escurecida, com o anel de buffer por cima (video_bufferando_ms). Some em
 // 250 ms quando o quadro chega. So o convertido chama isto (o resto: 0).
 static void capaReabertura(GfxRect furo, const CatItem *c, Uint32 agora) {
-  static float a; static Uint32 ult; static int usouSeekr;
-  float dt = ult && agora - ult < 100u ? (float)(agora - ult) / 1000.0f : 1.0f / 60.0f;
+  static float a; static AnimRelogio ult; static int usouSeekr;
+  float dt = anim_passo_peca(&ult, agora, 100, 1.0f / 60.0f, 0.1f);
   GLuint tex = 0;
   const char *arte = NULL;
   int on = video_tpk_capa() && !ehCanal();
-  ult = agora;
   a += (on ? dt : -dt) / 0.25f;
   if (a > 1.0f) a = 1.0f;
   if (a <= 0.0f) { a = 0.0f; if (usouSeekr) { seekr_ocioso(); usouSeekr = 0; } return; }
@@ -13560,14 +13556,13 @@ void player_desenhar(Uint32 agora) {
   // O QUADRO REAL da tela cinema (#205): furo aberto E video andando. No LG o
   // `pronto` sobe no loadCompleted e o quadro pode vir segundos depois; no
   // .tpk o furo acima ja espera a posicao. abrecine.h tem o teto.
-  { static Uint32 cineUlt;
+  { static AnimRelogio cineUlt;
     int imagem = furar && (video_tocando() || video_pos() >= 0.25);
-    float dtc = cineUlt && agora - cineUlt < 100u ? (float)(agora - cineUlt) / 1000.0f : 1.0f / 60.0f;
+    float dtc = anim_passo_peca(&cineUlt, agora, 100, 1.0f / 60.0f, 0.1f);
 #ifdef NV_SHOT_HOOKS
     if (shotSemFuro) imagem = player_com_video() && !esperandoFonte && (video_tocando() || video_pos() >= 0.25);
 #endif
     if (!player_com_video()) imagem = 1;
-    cineUlt = agora;
     // The DV screen keeps the opening alive: it only falls with the real frame, DV or not.
     abrecine_passo(&cine, ((player_carregando() && !retomandoFundo() && !recuperando) || dvtela_ativa()) && !ehCanal() && !outroCorteDialogo, imagem, ajustes_abertura_detalhada(),
                    agora, dtc, ajustes_animacoes_reduzidas());
@@ -13723,9 +13718,7 @@ void player_desenhar(Uint32 agora) {
   // no mesmo quadro e o cartao encolhia sobre um corte seco; agora o preto
   // esvai com a mesma taxa (12) com que a ilha do relogio apaga a atividade, por
   // cima da imagem ja entrando. Animacoes reduzidas: corta, como as outras.
-  { float dtf = abrindoFundoUlt ? (float)(agora - abrindoFundoUlt) / 1000.0f : 1.0f / 60.0f;
-    abrindoFundoUlt = agora;
-    if (dtf > 0.1f) dtf = 0.1f;
+  { float dtf = anim_passo_peca(&abrindoFundoUlt, agora, 0, 1.0f / 60.0f, 0.1f);
     // A CINEMA tem o proprio crossfade (o veu dela), que espera o quadro real.
     // F11-23 (M11b): no REBUFFER (a imagem ja apareceu) nao ha preto da abertura —
     // zero veus sobre o video, so o anel de 56 px.
@@ -15490,13 +15483,11 @@ static void barraPausa(float x, float y, float w, float a) {
 }
 
 static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, float a, float ac) {
-  static Uint32 capT;
+  static AnimRelogio capT;
   MkvCap c[MKV_MAX_CAPS];
-  float dt = capT ? (float)(agora - capT) / 1000.0f : 0.0f, ticks[MKV_MAX_CAPS];
+  float dt = anim_passo_peca(&capT, agora, 0, 0.0f, 0.1f), ticks[MKV_MAX_CAPS];
   int n = duracaoSeg > 1.0f ? capitulosDoArquivo(c, MKV_MAX_CAPS) : 0, nt = 0, atual, pont;
   char buf[32];
-  capT = agora;
-  if (dt > 0.1f) dt = 0.1f;
   if (n < 2) capFoco = 0;
   // A lista pode ter encolhido com a fileira aberta (capmkv publica de outro
   // fio): o indice nunca passa do fim — w[capSel] abaixo seria lixo.

@@ -23,7 +23,7 @@ static struct {
   uint64_t doadora;
   HubAudioId faixas[NV_FAIXA_MAX];
   FtvViva lista;
-  FtvMola f[HI_N]; float reg, rol; Uint32 t;
+  FtvMola f[HI_N]; float reg, rol; AnimRelogio t;
 } hub = { .opcao = -1, .lista = { .fechada = 60, .aberta = 148, .vao = 4 } };
 
 static int hubLinha(int id) { return id == HI_TRAD || id == HI_BUSCA || id == HI_TODAS || id == HI_ESTILO || id == HI_IRAUDIO || id == HI_TFAIXAS || id == HI_IRLEG; }
@@ -243,7 +243,7 @@ static void hubAbrirOpcoes(int passo) {
     }
     hub.nAudio = n;
     hub.chaveAudio = hub.chaveAudio == INT_MAX ? 1 : hub.chaveAudio + 1;
-    hub.lista.t = 0; hub.lista.rol = 0;
+    hub.lista.t.ms = 0; hub.lista.rol = 0;
     hubFocarAudio((i + passo + n) % n);
   }
 }
@@ -524,7 +524,7 @@ static float hubRolar(GfxRect foco, float h, float jan, float dt) {
 static void hubCorpo(GfxRect c, float a) {
   HubCel cel[HB_MAX]; float h, yF, X = c.x + c.w - HB_W, dt; int n, sel;
   Uint32 t = SDL_GetTicks();
-  dt = hub.t && t - hub.t < 200 ? (float)(t - hub.t) / 1000.0f : .016f; hub.t = t; if (dt > .05f) dt = .05f;
+  dt = anim_passo_peca(&hub.t, t, 200, .016f, .05f);
   if (hub.regua) { hubRegua(c, a, dt); return; }
   if (hub.opcao >= 0 && hubAudioValido()) { hubAudioLista(c, a); return; }
   n = hubMontar(cel, &h, &yF);
