@@ -5269,6 +5269,8 @@ static void spainel_evento_interno(const SDL_Event *e) {
       okDesde = SDL_GetTicks();
       if (!okDesde) okDesde = 1;
     }
+    // "Ligar o Simkl" nao e titulo: nao tem OK longo, entao decide na descida.
+    if (simklCartao() && foco == simklIdx()) { if (!e->key.repeat) abrirLinha(); return; }
     if (aba == SP_ABA_SALVOS && nLinhas == 0 && !filtroVazio() && foco == 0 && !e->key.repeat) abrirLinha();
     return;
   }
