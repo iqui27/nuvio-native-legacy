@@ -243,6 +243,19 @@ static void cicloCompleto(void) {
   cat_definir_tudo(lote, nc + 2, filsMontadas, 2);
 }
 
+// ADIAR (progresso.h): o que a home desenha da fileira (sincronizarFileiras).
+static int naTela(const char *imdb) {
+  const CatFileira *f = fileiraPorChave("continue_watching");
+  int i, pos = 0;
+  for (i = 0; f && i < f->n; i++) {
+    const CatItem *c = cat_item(f->ini + i);
+    if (prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) continue;
+    if (!strcmp(c->imdb, imdb)) return pos;
+    pos++;
+  }
+  return -1;
+}
+
 int main(void) {
   unsigned rev;
   prog_definir_relogio(relogioTeste);
@@ -362,6 +375,44 @@ int main(void) {
     assert(nContinuar() == 3 && !naContinuar("tt4"));
     conferirLista(); }
   puts("ok  refacao feita no meio da montagem nao e coberta pela publicacao do fim");
+
+  // 7. ADIAR POR 7 DIAS: o card some da TELA e fica no catalogo, com o ponto;
+  //    refacao e publicacao nao mudam isso, e Desfazer ou o prazo o devolvem no
+  //    MESMO lugar.
+  { int volta;
+    for (volta = 0; volta < 2; volta++) {
+      CatItem antes;
+      agora = 1004000;
+      fioContinuar(NULL);
+      assert(nContinuar() == 3);
+      antes = *cat_item(fileiraPorChave("continue_watching")->ini + 1);
+      assert(naTela(antes.imdb) == 1);
+      assert(prog_adiar_continuar(antes.imdb, antes.tipo, antes.retomadoMs) == agora + PROG_ADIAR_MS);
+      assert(naTela(antes.imdb) < 0 && nContinuar() == 3);
+      fioContinuar(NULL);
+      cicloCompleto();
+      assert(naTela(antes.imdb) < 0 && nContinuar() == 3 && naContinuar(antes.imdb));
+      conferirLista();
+      if (volta) agora += PROG_ADIAR_MS; else prog_adiar_desfazer(antes.imdb, antes.tipo);
+      assert(naTela(antes.imdb) == 1);
+      { const CatItem *c = cat_item(fileiraPorChave("continue_watching")->ini + 1);
+        assert(c->progresso == antes.progresso && c->retomadoMs == antes.retomadoMs); }
+    } }
+  puts("ok  adiar so esconde: refacao mantem, desfazer e prazo devolvem no lugar");
+
+  // 8. MARCAR COMO ASSISTIDO (pagina do titulo, tocou -1): o card adiado nao
+  //    reaparece com 100%. Assistir de verdade traz de volta.
+  { CatItem antes;
+    agora += 60000;
+    fioContinuar(NULL);
+    antes = *cat_item(fileiraPorChave("continue_watching")->ini + 1);
+    assert(prog_adiar_continuar(antes.imdb, antes.tipo, antes.retomadoMs));
+    agora += 1000;
+    assert(cat_salvar_progresso_id(antes.imdb, antes.tipo, 3600.0, 3600.0, 0, 0, -1));
+    assert(naTela(antes.imdb) < 0);
+    assert(cat_salvar_progresso_id(antes.imdb, antes.tipo, 900.0, 3600.0, 0, 0, 1));
+    assert(naTela(antes.imdb) >= 0); }
+  puts("ok  marcar nao traz o adiado de volta; assistir traz");
 
   puts("cwremover: tudo ok");
   return 0;

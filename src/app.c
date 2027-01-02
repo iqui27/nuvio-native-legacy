@@ -1903,6 +1903,12 @@ static void abrirDaFolha(void) {
     return;
   }
   int k = cat_indice_por_imdb(alvo);
+  // Adiado: o tipo decide, o mesmo id do TMDB pode ser filme e serie.
+  const char *tipo = ctx_adiado_tipo(alvo);
+  for (int i = 0; tipo && i < cat_n(); i++) {
+    const CatItem *c = cat_item(i);
+    if (c && !strcmp(c->imdb, alvo) && !strcmp(c->tipo, tipo)) { k = i; break; }
+  }
   if (detail_aberto()) detail_fechar_seco();
   if (k >= 0) abrirPorIndice(k);
   else desc_pedir_titulo(alvo);
@@ -6854,6 +6860,7 @@ static int mnMontar(MnFonte *f) {
     snprintf(e.id, sizeof e.id, "%s", c->imdb);
     snprintf(e.tipo, sizeof e.tipo, "%s", c->tipo);
     snprintf(e.titulo, sizeof e.titulo, "%.*s", (int)(sizeof e.titulo - 1), c->titulo);
+    if (prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso)) continue;
     if (c->progresso > 0 && c->progresso < lim) {
       e.origem = MN_CONTINUAR;
       if (serie) { e.temporada = c->temporada; e.episodio = c->episodio; }
@@ -7301,8 +7308,27 @@ static void cwRetidoSincronizar(void) {
     return;
   if (antes[0] && !cw_retido_exclui(antes)) {
     int i = cat_indice_por_imdb(antes);
-    if (i >= 0) desc_continuar_otimista(i);
+    const CatItem *c = i >= 0 ? cat_item(i) : NULL;
+    // Adiado: continua onde estava, para o Desfazer o devolver no mesmo lugar.
+    if (c && !prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso)) desc_continuar_otimista(i);
   }
+}
+
+// "Adiar por 7 dias" (ctxmenu.c): o titulo nao volta pela faixa "Retomar agora"
+// nem pelo cartao da ilha. Descartar a sessao suspensa pode regravar o ponto, o
+// que soltaria o adiamento: por isso ele e gravado de novo depois.
+static void cwAdiadoSoltar(void) {
+  CtxAdiado t;
+  char a[64], v[64], r[64];
+  if (!ctx_pediu_adiado(&t)) return;
+  idbase_copiar(t.imdb, a, sizeof a);
+  idbase_copiar(ilhacart_vivo_imdb(), v, sizeof v);
+  idbase_copiar(home_retomar_imdb(), r, sizeof r);
+  if (strcmp(a, v) && strcmp(a, r)) return;
+  player_descartar_retido();
+  if (!strcmp(a, v)) ilhacart_dispensar(ILHA_VIVO);
+  if (!strcmp(a, r)) home_retomar_dispensar();
+  prog_adiar_continuar(t.imdb, t.tipo, t.vistoMs);
 }
 
 static void guiaComCanalNoAr(void) {
@@ -9468,6 +9494,7 @@ static void marcarAssistidoSeSolicitado(void) {
     // do historico por id + tipo (cat_visto le ele), as chaves de episodio
     // ficam como estao.
     if (!serie) cat_salvar_progresso_id(id, tipo, marcar ? dur : 0.0, dur, 0, 0, -1);
+    else prog_adiar_marcou(id, "series");
     // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado, pelo id +
     // tipo da copia do pedido. O historico do titulo — o que o menu do
     // cartaz le para dizer "Desmarcar" — e escrito NA HORA, com ou sem Trakt
@@ -15146,6 +15173,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 
+  cwAdiadoSoltar();
   cwRetidoSincronizar();
   ilha_vivo_retida_definir(player_retido() && !player_retido_so_voo());
 #ifdef NV_TOUCH_UI

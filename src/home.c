@@ -1548,6 +1548,10 @@ static int nAcervoHero(void) { int n = cat_n(); if (n) return n; return nBd ? nB
 // intervalo sobreviveria a nenhum dos tres.
 static int heroSet[HERO_LISTA_MAX];
 static int heroSetN;
+// O que nao vira destaque: filme visto oculto e titulo adiado (progresso.h).
+static int foraDoDestaque(const CatItem *it) {
+  return filmeVistoOculto(it) || (it && prog_adiado_vence_em(it->imdb, it->tipo, it->retomadoMs, it->progresso));
+}
 // Assinatura do que a lista depende. Refazer a lista a cada quadro custaria o
 // strcmp da preferencia e uma varredura das fileiras; refazer so quando algo
 // mudou custa tres comparacoes de inteiro.
@@ -1576,7 +1580,7 @@ static void heroMontarSet(void) {
     unsigned x = heroSemente ? heroSemente : (heroSemente = (unsigned)SDL_GetTicks() | 1u);
     int candidatos = 0;
     for (i = 0; i < m; i++)
-      if (!filmeVistoOculto(cat_item(i))) baralho[candidatos++] = i;
+      if (!foraDoDestaque(cat_item(i))) baralho[candidatos++] = i;
     m = candidatos;
     if (n > m) n = m;
     for (i = 0; i < n && i < m; i++) {
@@ -1611,14 +1615,14 @@ static void heroMontarSet(void) {
         if (!cf || strcmp(cf->chave, fonte)) continue;
         for (k = 0; k < cf->n && heroSetN < heroListaN(); k++)
           if (cf->ini + k >= 0 && cf->ini + k < cat_n() &&
-              !filmeVistoOculto(cat_item(cf->ini + k))) heroSet[heroSetN++] = cf->ini + k;
+              !foraDoDestaque(cat_item(cf->ini + k))) heroSet[heroSetN++] = cf->ini + k;
         break;
       }
     }
     if (heroSetN) return;
   }
   for (i = 0; i < total && heroSetN < heroListaN(); i++)
-    if (!filmeVistoOculto(cat_item(i))) heroSet[heroSetN++] = i;
+    if (!foraDoDestaque(cat_item(i))) heroSet[heroSetN++] = i;
 }
 
 static void heroSetGarantir(void) {
@@ -4192,7 +4196,7 @@ static void sincronizarFileiras(void) {
   // direto (cat_revisao); cat_revisao e bumpado em cat_definir_tudo,
   // cat_trocar_continuar E cat_republicar_fileiras, cobrindo todo caminho
   // que troca fils[].
-  static unsigned ultCatRev, ultFilRev, ultColRev, ultFilLim, ultCwoRev, ultOrdemRev, ultRetRev, ultCfRev, ultOvRev, ultItensRev, ultCurRev, ultDicaRev, ultCenaGer = ~0u, ultTravaGer = ~0u, ultTravaIdent = ~0u, ultEpGer = ~0u;
+  static unsigned ultCatRev, ultFilRev, ultColRev, ultFilLim, ultCwoRev, ultOrdemRev, ultRetRev, ultAdiRev, ultCfRev, ultOvRev, ultItensRev, ultCurRev, ultDicaRev, ultCenaGer = ~0u, ultTravaGer = ~0u, ultTravaIdent = ~0u, ultEpGer = ~0u;
   static int ultDicaDia = -1, ultOculta = -1;
   unsigned catRev = cat_revisao(), filRev = fil_revisao();
   unsigned itensRev = cat_revisao_conteudo();
@@ -4213,11 +4217,13 @@ static void sincronizarFileiras(void) {
   // cwo_revisao tambem: o conjunto de futuros pode mudar sem o catalogo mudar
   // (a mesma lista publicada, so a divisao outra), e o hash abaixo ja o pesa.
   unsigned cwoRev = cwo_revisao();
+  // "Adiar por 7 dias" (progresso.h): muda ao adiar, desfazer e vencer.
+  unsigned adiRev = prog_adiado_rev();
   if (nCat == filsAplicadas && assin == prefsAplicadas &&
       catRev == ultCatRev && itensRev == ultItensRev && filRev == ultFilRev &&
       colRev == ultColRev && ordemRev == ultOrdemRev &&
       filLim == ultFilLim && cwoRev == ultCwoRev &&
-      retomarAplicada == retomarRev && cw_retido_rev() == ultRetRev &&
+      retomarAplicada == retomarRev && cw_retido_rev() == ultRetRev && adiRev == ultAdiRev &&
       cf_revisao() == ultCfRev && ov_revisao() == ultOvRev &&
       curRev == ultCurRev && assistiuRev == ultAssistiuRev &&
       dicaRev == ultDicaRev && dicaDia == ultDicaDia &&
@@ -4242,6 +4248,7 @@ static void sincronizarFileiras(void) {
   ultCwoRev = cwoRev;
   ultOrdemRev = ordemRev;
   ultRetRev = cw_retido_rev();
+  ultAdiRev = adiRev;
   ultCurRev = curRev;
   ultAssistiuRev = assistiuRev;
   ultDicaRev = dicaRev;
@@ -4289,6 +4296,7 @@ static void sincronizarFileiras(void) {
   revisao = (revisao ^ cwo_revisao()) * 16777619u;
   // O titulo retido pelo cartao/faixa (cwretido.h) muda a fileira desenhada.
   revisao = (revisao ^ cw_retido_rev()) * 16777619u;
+  revisao = (revisao ^ adiRev) * 16777619u;
   // A curadoria também pesa no hash: ela muda sem o catálogo mudar.
   revisao = (revisao ^ curRev) * 16777619u;
   revisao = (revisao ^ assistiuRev) * 16777619u;
@@ -4415,14 +4423,17 @@ static void sincronizarFileiras(void) {
     // catalogo continua com o item. Passa pela janela INTEIRA (cf->n), nao so
     // pelo teto ja cortado, para a fileira nao encolher um card a toa.
     if (!strcmp(cf->chave, "continue_watching") &&
-        (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0])) {
+        (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0] || adiRev)) {
       Fileira *cw = &fileiras[destino];
-      int c, nm = 0, tirou = 0, teto = cw->n;
+      int c, nm = 0, tirou = 0, adiou = 0, teto = cw->n;
       // Future cards follow the main row; scan them even when it is full.
       for (c = 0; c < cf->n; c++) {
         int idx = cf->ini + c;
         const CatItem *it = cat_item(idx);
         if (it && cw_retido_exclui(it->imdb)) { tirou = 1; continue; }
+        if (it && prog_adiado_vence_em(it->imdb, it->tipo, it->retomadoMs, it->progresso)) {
+          tirou = adiou = 1; continue;
+        }
         if (it && ajustes_cw_ordem() == CWO_SEPARAR && cwo_e_futuro(it->imdb)) {
           if (nProxHome < MAX_CARDS) proxHome[nProxHome++] = idx;
           continue;
@@ -4430,6 +4441,8 @@ static void sincronizarFileiras(void) {
         if (nm < teto && nm < MAX_CARDS) cw->itens[nm++] = idx;
       }
       if (nProxHome || tirou) { cw->usaItens = 1; cw->n = nm; }
+      // Adiou o ultimo: a fileira some, como no "Tirar" (catalogo.c a apaga).
+      if (adiou && !nm && !nProxHome) continue;
     }
     if (!strcmp(cf->chave, "continue_watching") && fileiras[destino].n > 1) {
       Fileira *cw = &fileiras[destino];
@@ -5596,6 +5609,17 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // aconteceu, senao ela dispararia depois sem ninguem ter pedido.
       if (heroPendente == heroAtual || (heroModernoFixo(layoutHome()) && heroDesejado != alvo))
         heroDesejado = -1;
+    }
+    // Adiado por 7 dias e sem cartao que o mostre: o titulo segue no catalogo, entao
+    // o indice nao muda sozinho como no "Tirar". Vai ao primeiro do conjunto.
+    if (alvo < 0 && prog_adiado_rev() && heroNLista() > 0 && heroPosDe(heroAtual) < 0 &&
+        (heroDesejado < 0 || heroDesejado == heroAtual) && cat_item(heroAtual) &&
+        prog_adiado_vence_em(cat_item(heroAtual)->imdb, cat_item(heroAtual)->tipo,
+                             cat_item(heroAtual)->retomadoMs, cat_item(heroAtual)->progresso)) {
+      heroPendente = heroDesejado = heroIdxEm(0);
+      heroPendenteEm = heroDesejadoEm = agora;
+      heroDirDesejado = 0;
+      heroTempoInicio(heroPendente);
     }
     // M6 (hero fixo): com o foco nas fileiras o hero e o do titulo delas. No
     // See all e nas pastas (alvo < 0) ele fica no ultimo titulo em repouso

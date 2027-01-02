@@ -1,5 +1,6 @@
 // Ver descanso.h.
 #include "horafmt.h"
+#include "progresso.h"
 #include "descanso.h"
 #include "esmaecer.h"
 #include <math.h>
@@ -67,10 +68,14 @@ static char  proxLinha[256];       // "Proxima estreia" do relogio, montada ao e
 
 static unsigned sorteio(unsigned *e) { *e = *e * 1664525u + 1013904223u; return *e >> 8; }
 
+// Adiado (progresso.h) nao conta como "Continuar assistindo".
+static int emCurso(const CatItem *c) {
+  return prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso) ? 0 : c->progresso;
+}
 static int itemServe(int i, int fonte) {
   const CatItem *c = cat_item(i);
   return c && descanso_item_serve(c->backdrop[0] != 0, c->titulo[0] != 0, c->naLista,
-                                  c->progresso, fonte);
+                                  emCurso(c), fonte);
 }
 
 // Sorteia a ordem da sessao. "Minha lista e Continuar" com menos de tres
@@ -359,7 +364,7 @@ static void desenharVitrine(unsigned agora, float a) {
     metaDe(c, meta, sizeof meta);
     primeiraFrase(c->sinopse, sin, sizeof sin);
     lFonte = txt_linha(TXT_CAPTION2, c->naLista ? i18n("Na sua lista")
-                                     : c->progresso > 0 ? i18n("Continuar assistindo")
+                                     : emCurso(c) > 0 ? i18n("Continuar assistindo")
                                      : i18n("No seu catálogo"), 190, 194, 204, 255);
     lMeta = txt_linha_corta(TXT_HERO_META, meta, 226, 228, 234, 255, DESC_TEXTO_W);
     lSin = sin[0] ? txt_linha_corta(sinopse_estilo(TXT_HERO_SIN), sin, 200, 204, 212, 255, DESC_TEXTO_W)

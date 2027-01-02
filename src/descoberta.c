@@ -188,16 +188,36 @@ static void descCwoEstreia(const char *id, long long ms) {
 
 #define TMDB     "https://api.themoviedb.org/3"
 
+static const char *const MES[12] = {
+  "janeiro", "fevereiro", "mar\xc3\xa7o", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
+};
+
+void desc_adiado_volta(long long voltaMs, char *dst, size_t tam) {
+  time_t t = (time_t)(voltaMs / 1000);
+  struct tm l;
+  const char *fmt;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!localtime_r(&t, &l)) return;
+  switch (l.tm_wday) {
+    case 0: fmt = i18n("Volta no domingo, %d de %s"); break;
+    case 1: fmt = i18n("Volta na segunda, %d de %s"); break;
+    case 2: fmt = i18n("Volta na ter\xc3\xa7" "a, %d de %s"); break;
+    case 3: fmt = i18n("Volta na quarta, %d de %s"); break;
+    case 4: fmt = i18n("Volta na quinta, %d de %s"); break;
+    case 5: fmt = i18n("Volta na sexta, %d de %s"); break;
+    default: fmt = i18n("Volta no s\xc3\xa1" "bado, %d de %s"); break;
+  }
+  snprintf(dst, tam, fmt, l.tm_mday, idioma_mes_data(l.tm_mon + 1, MES[l.tm_mon]));
+}
+
 // "2026-07-29" -> "29 de julho de 2026". Formato do web, que usa
 // `toLocaleDateString(undefined, {month:"long", day:"numeric", year:"numeric"})`
 // (metaDetailsScreen.js:1387); o formato numerico que estava aqui antes era
 // invencao do port. Entrada que nao casa o padrao ISO sai como veio, e nao
 // vazia: melhor mostrar a data crua que engolir o dado.
 void desc_data_extenso(const char *iso, char *dst, size_t tam) {
-  static const char *MES[12] = {
-    "janeiro", "fevereiro", "mar\xc3\xa7o", "abril", "maio", "junho",
-    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
-  };
   if (!iso || !dst || tam == 0) { if (dst && tam) dst[0] = 0; return; }
   if (strlen(iso) >= 10 && iso[4] == '-') {
     int mes = (iso[5] - '0') * 10 + (iso[6] - '0');

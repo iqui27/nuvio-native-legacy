@@ -153,6 +153,33 @@ int  prog_oculto_vence(const char *imdb, long long instanteMs);
 // registro e devolve 1: quem chama desfaz tambem o oculto do Trakt.
 int  prog_oculto_soltar(const char *imdb, long long instanteMs);
 
+// "ADIAR POR 7 DIAS": um filtro de EXIBICAO da fileira Continuar assistindo,
+// nesta TV e neste perfil (cwadiado.txt: obra, tipo, instante). O item segue no
+// catalogo com o ponto dele, fonte das outras copias; quem desenha ou oferece a
+// fileira pula o que prog_adiado_vence responde 1. Nada vai as contas nem ao
+// Farol. Volta ao vencer o prazo, ao assistir aqui ou com progresso mais novo;
+// episodio que so estreou nao traz. `vistoMs` e o instante do ponto do cartao
+// (retomadoMs; 0 = sem). Devolve o instante da volta, ou 0 se nao gravou.
+#define PROG_ADIAR_MS (7LL * 24 * 60 * 60 * 1000)
+long long prog_adiar_continuar(const char *imdb, const char *tipo, long long vistoMs);
+void prog_adiar_desfazer(const char *imdb, const char *tipo);
+// Marcar como assistido/nao assistido sem tocar: o adiamento continua, e o
+// instante da marcacao (que volta das contas) nao conta como progresso novo.
+void prog_adiar_marcou(const char *imdb, const char *tipo);
+// Ponto gravado por marcacao: posicao nao alcancada, no fim ou no zero.
+static inline int prog_marca_manual(double posSeg, double durSeg, int tocou) {
+  return tocou < 0 && (posSeg <= 0 || posSeg >= durSeg);
+}
+// Temporada nova do Simkl: 1 = serie adiada para quem a viu ate vistoMs.
+int  prog_adiado_serie(const char *imdb, long long vistoMs);
+// 1 = esta obra, com um ponto deste instante, esta adiada agora.
+int  prog_adiado_vence(const char *imdb, const char *tipo, long long instanteMs);
+// Idem, para um cartao com a porcentagem: no meio do video nao ha folga de eco.
+int  prog_adiado_vence_em(const char *imdb, const char *tipo, long long instanteMs, int pct);
+// Muda quando o conjunto adiado muda, inclusive ao vencer; 0 = nada adiado.
+// So no fio de desenho.
+unsigned prog_adiado_rev(void);
+
 // QUEM QUER SABER quando a pessoa tira algo do Continuar (prog_marcar_
 // removido ou prog_ocultar_continuar), chamado no fio de quem gesturou, fora
 // do mutex — o Farol le como recusa leve (farolsinal.c). `imdb` pode ser

@@ -4,6 +4,7 @@
 #include "farolacha.h"
 #include "cacavisto.h"
 #include "faroltexto.h"
+#include "progresso.h"
 #include "sensepolitica.h"
 #include <ctype.h>
 #include <stdint.h>
@@ -160,6 +161,12 @@ static int mesmaObra(const CatItem *a, const CatItem *b) {
     return (!aa || !ab || aa == ab);
   }
   return 0;
+}
+
+// FRACO: os testes leves ligam farolacha.c sem progresso.c.
+__attribute__((weak)) int prog_adiado_vence_em(const char *imdb, const char *tipo, long long instanteMs,
+                                               int pct) {
+  (void)imdb; (void)tipo; (void)instanteMs; (void)pct; return 0;
 }
 
 int farolacha_mesma_obra(const CatItem *a, const CatItem *b) {
@@ -702,7 +709,7 @@ int farolacha_listar_genero(FarolAchaTipo t, int maxMin, const char *genero,
       } else if (t == FA_RETOMAR) {
         int pode = c->rewatch ? (c->progresso > 0 && c->progresso < 100)
                               : (!vistoFinal && (c->progresso > 0 || c->retomadoMs > 0));
-        if (!pode) continue;
+        if (!pode || prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso)) continue;
         if (c->restanteMin > 0) {
           minutos = c->restanteMin;
         } else if (durMeta > 0 && c->progresso > 0 && c->progresso < 100) {

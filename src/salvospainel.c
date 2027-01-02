@@ -1372,6 +1372,7 @@ static void senseCompor(int outra) {
           const CatItem *ci = cat_item(i);
           int rs = ci ? (ci->restanteSeg > 0 ? ci->restanteSeg : ci->restanteMin * 60) : 0;
           if (!ci || !ci->imdb[0] || ci->progresso <= 0 || ci->progresso >= 100 || rs <= 0) continue;
+          if (prog_adiado_vence_em(ci->imdb, ci->tipo, ci->retomadoMs, ci->progresso)) continue;
           /* gMBJy: dois EPISODIOS de series diferentes; filme nao entra */
           if (strcmp(ci->tipo, "series") || ci->temporada <= 0 || ci->episodio <= 0) continue;
           if (rs > jan) continue;   /* 35 min: 2100 s cabe, 2101 s nao */
@@ -2005,7 +2006,7 @@ static int ehSerie(const char *tipo, int nTemporadas) {
 // reconstrucao andava pelo catalogo inteiro. Com as revisoes a pergunta por
 // quadro e comparar dois inteiros, e a reconstrucao so acontece quando ha o
 // que mostrar de diferente (tests/salvospainel.sh conta quantas vezes).
-static unsigned marcaRevCat, marcaRevSalvos, marcaRevOrg, marcaRevRet;
+static unsigned marcaRevCat, marcaRevSalvos, marcaRevOrg, marcaRevRet, marcaRevAdi;
 static int reconstrucoes, fundosPintados, marcaFonte = -1;
 int spainel_n_reconstrucoes(void) { return reconstrucoes; }
 int spainel_n_fundos(void) { return fundosPintados; }
@@ -2013,7 +2014,7 @@ static int listaVelha(void) {
   sorg_carregar();   // troca de perfil sobe a revisao da organizacao
   return marcaFonte != ajustes_fonte_biblioteca() || marcaCatN < 0 || sorg_revisao() != marcaRevOrg || cat_revisao_itens() != marcaRevCat ||
          salvos_revisao() != marcaRevSalvos || cat_n() != marcaCatN ||
-         cw_retido_rev() != marcaRevRet;
+         cw_retido_rev() != marcaRevRet || prog_adiado_rev() != marcaRevAdi;
 }
 
 // Monta a lista visivel. A uniao (lista local + catalogo) vem de salvos_uniao,
@@ -2069,6 +2070,7 @@ static void vistosAgora(void) {
       // UM LUGAR SO (cwretido.h): o que o cartao da ilha / a faixa "Retomar
       // agora" segura so vira linha daqui quando sair de la.
       if (cw_retido_exclui(c->imdb)) continue;
+      if (prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso)) continue;
       for (j = 0; j < nLinhas && achou < 0; j++)
         if (salvos_mesmo_titulo(linhas[j].id, c->imdb)) achou = j;
       if (achou >= 0) {
@@ -2155,6 +2157,7 @@ static void reconstruir(void) {
   marcaRevSalvos = revSalvos;
   marcaFonte = ajustes_fonte_biblioteca();
   marcaRevRet = cw_retido_rev();
+  marcaRevAdi = prog_adiado_rev();
   // O FOCO DAS ABAS (-1) NAO E UM FOCO FORA DA FAIXA. Sem esta guarda, uma
   // reconstrucao com a lista vazia jogaria o foco de volta para a linha 0, que
   // nao existe, e a linha de abas perderia o anel debaixo do dedo.
@@ -8159,7 +8162,7 @@ static float folhaH;
 static int folhaTelaW, folhaTelaH;
 static unsigned folhaCtx;
 static unsigned folhaRev, folhaTecla;
-static unsigned folhaRevSalvos, folhaRevCatItens, folhaRevOrg, folhaRevRet, folhaAgendaVer;
+static unsigned folhaRevSalvos, folhaRevCatItens, folhaRevOrg, folhaRevRet, folhaRevAdi, folhaAgendaVer;
 static int folhaCatN, folhaFonte;
 // A parte central da chave: a ASSINATURA do conteudo montado (spAssinatura,
 // mais abaixo). Idioma, tema/destaque e aparencia do vidro entram separados
@@ -10184,7 +10187,7 @@ static int folhaMesma(void) {
          folhaFoco == foco && fabsf(folhaScroll - scrollY) < 0.01f &&
          folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f &&
          folhaRevSalvos == salvos_revisao() && folhaRevCatItens == cat_revisao_itens() &&
-         folhaRevOrg == sorg_revisao() && folhaRevRet == cw_retido_rev() &&
+         folhaRevOrg == sorg_revisao() && folhaRevRet == cw_retido_rev() && folhaRevAdi == prog_adiado_rev() &&
          folhaCatN == cat_n() && folhaFonte == ajustes_fonte_biblioteca() &&
          folhaAgendaVer == agenda_versao() &&
          folhaAss == spAssinatura() &&
@@ -10289,7 +10292,7 @@ static void folhaPreparar(Uint32 agora, int vid) {
   gfx_tamanho_tela(&folhaTelaW, &folhaTelaH);
   folhaRev = spFundoRev; folhaFoco = foco; folhaScroll = scrollY;
   folhaRevSalvos = salvos_revisao(); folhaRevCatItens = cat_revisao_itens();
-  folhaRevOrg = sorg_revisao(); folhaRevRet = cw_retido_rev();
+  folhaRevOrg = sorg_revisao(); folhaRevRet = cw_retido_rev(); folhaRevAdi = prog_adiado_rev();
   folhaCatN = cat_n(); folhaFonte = ajustes_fonte_biblioteca();
   folhaAgendaVer = agenda_versao();
   folhaAss = spAssinatura();

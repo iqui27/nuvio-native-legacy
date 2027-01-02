@@ -56,7 +56,7 @@ fi
 # Os que guardam o que a 2.0.3 quebrou: Continuar, Salvos, perfil, episodios do
 # detalhe, proximo episodio, marcadores. Rapidos por padrao (o dono: "menos
 # teste, mais rapido"); --completo poe os de ~1 min.
-TESTES="cwordem cwlocal cwretido cwfrente cwoculto detail_eps episodiosdup proximo credfonte intro perfilcont perfilsel salvos progresso syncprog"
+TESTES="cwordem cwlocal cwretido cwfrente cwoculto cwadiado detail_eps episodiosdup proximo credfonte intro perfilcont perfilsel salvos progresso syncprog"
 [ "$COMPLETO" = 1 ] && TESTES="$TESTES salvospainel cw_pedidos detail_remonta"
 echo; echo "=== 2/3 testes focados"
 tf=0

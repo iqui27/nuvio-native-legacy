@@ -40,6 +40,7 @@
 #include "perfis.h"
 #include "tex_cache.h"
 #include "ponteiro.h"
+#include "progresso.h"
 #include "salvos.h"
 #include "simkl.h"
 #include "simklauth.h"
@@ -304,8 +305,8 @@ static int cmVistos(void) {
   return vistos;
 }
 static int cmMini(CmMini *m, int max) {
-  static CatItem cw[4];
-  int n, i;
+  static CatItem cw[8];   // com folga para os adiados
+  int n, i, k = 0;
 #ifdef AJUSTES_TESTE
   if (cmTAtivo) {
     for (i = 0; i < cmT.miniN && i < max; i++)
@@ -314,11 +315,14 @@ static int cmMini(CmMini *m, int max) {
     return i;
   }
 #endif
-  n = cat_copiar_fileira("continue_watching", cw, max < 4 ? max : 4, NULL);
-  for (i = 0; i < n; i++)
-    m[i] = (CmMini){ cw[i].titulo, cw[i].backdrop[0] ? cw[i].backdrop : cw[i].poster, cw[i].meta,
+  n = cat_copiar_fileira("continue_watching", cw, 8, NULL);
+  if (max > 4) max = 4;
+  for (i = 0; i < n && k < max; i++) {
+    if (prog_adiado_vence_em(cw[i].imdb, cw[i].tipo, cw[i].retomadoMs, cw[i].progresso)) continue;
+    m[k++] = (CmMini){ cw[i].titulo, cw[i].backdrop[0] ? cw[i].backdrop : cw[i].poster, cw[i].meta,
                      cw[i].temporada, cw[i].episodio, cw[i].restanteMin };
-  return n < 0 ? 0 : n;
+  }
+  return k;
 }
 
 int comecar_aberto(void) { return aberto; }

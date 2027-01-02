@@ -2018,6 +2018,8 @@ int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, d
     if (!prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou,
                                  videoId[0] ? videoId : NULL)) return 0;
   }
+  if (prog_marca_manual(posSeg, durSeg, tocou)) prog_adiar_marcou(id, tipo);
+  else prog_adiar_desfazer(id, tipo);   // assistiu aqui (o servidor pessoal nao grava registro)
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   ok = aplicarPorIdTravado(id, tipo, posSeg, durSeg, temporada, episodio);
@@ -2527,6 +2529,8 @@ int cat_tirar_item_da_fileira(int indice) {
 __attribute__((weak)) int prog_removido_vence(const char *imdb, long long instanteMs) {
   (void)imdb; (void)instanteMs; return 0;
 }
+__attribute__((weak)) void prog_adiar_desfazer(const char *imdb, const char *tipo) { (void)imdb; (void)tipo; }
+__attribute__((weak)) void prog_adiar_marcou(const char *imdb, const char *tipo) { (void)imdb; (void)tipo; }
 __attribute__((weak)) int prog_tocou(const char *imdb) { (void)imdb; return -1; }
 
 static int fileiraContinuar(void) {
@@ -2623,11 +2627,17 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
   // server's own check-ins (jellyfin.c) are their authority, and an opaque
   // server id would sync to every device of the account. The card still
   // shows the new position in this session.
-  if (jfid_e(itens[indice].imdb)) { cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1; }
+  if (jfid_e(itens[indice].imdb)) {
+    if (prog_marca_manual(posSeg, durSeg, tocou)) prog_adiar_marcou(itens[indice].imdb, itens[indice].tipo);
+    else prog_adiar_desfazer(itens[indice].imdb, itens[indice].tipo);   // nao grava registro
+    cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1;
+  }
   if (episodio > 0) cat_id_stream(indice, temporada, episodio, videoId, sizeof videoId);
   if (!prog_gravar_local_video(itens[indice].imdb, temporada, episodio,
                                posSeg, durSeg, tocou,
                                videoId[0] ? videoId : NULL)) return 0;
+  if (prog_marca_manual(posSeg, durSeg, tocou)) prog_adiar_marcou(itens[indice].imdb, itens[indice].tipo);
+  else prog_adiar_desfazer(itens[indice].imdb, itens[indice].tipo);   // pelo tipo do item, que o registro so supoe
   cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio);
   return 1;
 }

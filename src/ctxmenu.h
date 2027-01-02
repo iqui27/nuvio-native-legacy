@@ -226,6 +226,11 @@ int  ctx_cobre_ilha(void);
 int  ctx_sob_relogio(void);
 float ctx_veu(void);
 int  ctx_pediu_reproduzir(int *indiceOut);
+// "Adiar por 7 dias" feito: o titulo, uma vez.
+typedef struct { int perfil; char imdb[64], tipo[16]; long long vistoMs; } CtxAdiado;
+int  ctx_pediu_adiado(CtxAdiado *a);
+// O tipo do titulo adiado por ultimo, se for este id; NULL = nao e.
+const char *ctx_adiado_tipo(const char *imdb);
 void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
 int  ctx_f06_ativo(void);
 int  ctx_f06_foco(void);
