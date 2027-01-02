@@ -1,4 +1,5 @@
 #include "arteurl.h"
+#include "avisodisp.h"
 // A ilha do relogio — ver ilha.h.
 //
 // CUSTO, porque a C9 e o teto: por quadro sao no maximo uma sombra do tamanho
@@ -60,6 +61,7 @@ typedef struct {
   int temModal, abrir;
   IlhaModal modal;
   char titulo[120], kicker[48], dica[64];   // o aviso v2 (ilha.h, IlhaAvisoEx)
+  char balao[96], balaoId[32];              // o balao do CH+ (ilha.h, IlhaAvisoEx)
   int acao;
   int ponto, dispensavel;       // presenca do Farol (ilha.h, IlhaAvisoEx)
   int comHora;                  // P-19 (ilha.h, IlhaAvisoEx)
@@ -411,6 +413,8 @@ static void avisarEx(const IlhaAvisoEx *e) {
   snprintf(a.titulo, sizeof a.titulo, "%s", e->titulo ? e->titulo : "");
   snprintf(a.kicker, sizeof a.kicker, "%s", e->kicker ? e->kicker : "");
   snprintf(a.dica, sizeof a.dica, "%s", e->dica ? e->dica : "");
+  snprintf(a.balao, sizeof a.balao, "%s", e->balao ? e->balao : "");
+  snprintf(a.balaoId, sizeof a.balaoId, "%s", e->balaoId ? e->balaoId : "");
   a.acao = e->acao;
   if (a.acao) a.tecla = 1;
   a.ponto = e->ponto; a.dispensavel = e->dispensavel; a.comHora = e->comHora;
@@ -905,6 +909,7 @@ int ilha_modal_abrir(void) {
 
 static void abrirModalAviso(const char *chave, const IlhaModal *modal);
 static int abrirDoAviso(void);
+static void balaoAprendido(void);
 int ilha_aviso_abrir(void) { return abrirDoAviso(); }
 
 // O AVISO NA TELA ABRE O SEU MODAL (AZUL/CH+ ou o clique): a pilula cresce
@@ -915,6 +920,7 @@ int ilha_aviso_abrir(void) { return abrirDoAviso(); }
 // a estreia).
 static int abrirDoAviso(void) {
   if (modalAberto || !temCur || !curAte) return 0;
+  balaoAprendido();
   modalAtividade = 0;
   if (cur.cartao > 0 && cur.cartao <= ILHA_N_CARTOES && temCartao[cur.cartao - 1]) {
     abrirCartao(cur.cartao - 1);
@@ -1001,6 +1007,7 @@ int ilha_ok_tem_acao(void) {
 }
 
 int ilha_ok_aviso(void) { return alvoOk() == OK_AVISO && avisoInterativo(); }
+int ilha_aviso_abre(void) { return alvoOk() == OK_AVISO; }
 
 void ilha_ok_armar(void) {
   ilha_ok_cancelar();
@@ -1536,20 +1543,10 @@ static void desenharLead(const Aviso *v, float x, float yc, float a) {
 #define V2_ATV_H  72.0f
 #define ATV_PONTO 10.0f
 #define V2_BARRA 180.0f
-// A TECLA "OK" do aviso (K8uny): selo de 41 x 24, raio 8, 16/600, sem aro.
-static float larguraTeclaAviso(const Aviso *v) {
-  if (!layout_tv_ativo() || (!v->temModal && !v->cartao && !v->acao)) return TECLA;
-  return (float)txt_largura(TXT_PAPEL_CAPTION_STRONG, i18n("OK")) + 2.0f * NV_SP_IN_BADGE;
-}
-static void desenharTeclaAviso(const Aviso *v, float x, float yc, float a) {
-  if (!layout_tv_ativo() || (!v->temModal && !v->cartao && !v->acao)) {
-    sintro_tecla_atalho(x, yc - TECLA * 0.5f, TECLA, a);
-    return;
-  }
-  TxtLinha ok = txt_linha(TXT_PAPEL_CAPTION_STRONG, i18n("OK"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-  GfxRect chip = { x, yc - NV_SP_BLOCKS * 0.5f, larguraTeclaAviso(v), NV_SP_BLOCKS };
-  gfx_cor(chip, 8.0f / chip.h, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
-  txt_desenhar_alpha(ok, x + (chip.w - ok.w) * 0.5f, yc - ok.h * 0.5f, a);
+// A TECLA do aviso so existe fora da TV: la a pilula e so a mensagem e quem
+// ensina o CH+ e o balao da primeira vez (balaoDesenhar).
+static void desenharTeclaAviso(float x, float yc, float a) {
+  sintro_tecla_atalho(x, yc - TECLA * 0.5f, TECLA, a);
 }
 static int avisoV2(const Aviso *v) { return v->titulo[0] || v->kicker[0]; }
 static float v2PadE(const Aviso *v) { return v->titulo[0] ? 16.0f : 22.0f; }
@@ -1576,10 +1573,6 @@ static float larguraAvisoV2TV(const Aviso *v, LinhasV2 *L) {
                           GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
   L->t2 = txt_linha_corta(TXT_PAPEL_CAPTION, v->texto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
   w = ICONE + VAO + (float)(L->t1.w > L->t2.w ? L->t1.w : L->t2.w);
-  if (v->tecla) {
-    L->dica = txt_linha(TXT_PAPEL_CAPTION, v->dica[0] ? v->dica : i18n("abre"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-    w += VAO + larguraTeclaAviso(v) + 6.0f + (float)L->dica.w;
-  }
   return w + avisoPadD() - PAD_D;
 }
 static void desenharAvisoV2TV(const Aviso *v, GfxRect r, float a) {
@@ -1591,11 +1584,6 @@ static void desenharAvisoV2TV(const Aviso *v, GfxRect r, float a) {
   x += ICONE + VAO;
   txt_desenhar_alpha(L.t1, x, yc - 10.0f - (float)L.t1.h * 0.5f, a);
   txt_desenhar_alpha(L.t2, x, yc + 15.0f - (float)L.t2.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
-  if (v->tecla) {
-    x += (float)(L.t1.w > L.t2.w ? L.t1.w : L.t2.w) + VAO;
-    desenharTeclaAviso(v, x, yc, a);
-    txt_desenhar_alpha(L.dica, x + larguraTeclaAviso(v) + 6.0f, yc - (float)L.dica.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
-  }
 }
 static float larguraAvisoV2(const Aviso *v, LinhasV2 *L) {
   float disco = v->titulo[0] ? 56.0f : 40.0f, vao = v->titulo[0] ? 18.0f : 16.0f, col, w;
@@ -1642,9 +1630,77 @@ static void desenharAvisoV2(const Aviso *v, GfxRect r, float a) {
   }
   if (v->tecla) {
     x += 22.0f;
-    desenharTeclaAviso(v, x, yc, a);
+    desenharTeclaAviso(x, yc, a);
     txt_desenhar_alpha(L.dica, x + TECLA + 10.0f, yc - (float)L.dica.h * 0.5f, a * 0.60f);
   }
+}
+
+// O BALAO DO CH+ (prancha Expansao 04): no primeiro aviso que abre, um balao
+// embaixo da pilula diz a tecla. Nao tem botao, nao pega o foco e sai com o
+// aviso. A licao so vai para o disco depois de BALAO_LIDO_MS na tela, ou quando a
+// pessoa abre o aviso: coberto antes disso, ele volta no proximo.
+#define BALAO_CHAVE   "dica:ilha-abre"
+#define BALAO_LIDO_MS 1200.0f
+#define BALAO_H       60.0f
+#define BALAO_PAD     20.0f
+#define BALAO_VAO     16.0f
+#define BALAO_BICO    18.0f    // lado do quadrado girado; a ponta sai ~12 px
+#define BALAO_BICO_X  147.0f   // da ponta direita ate o meio do bico
+#define BALAO_FOLGA   20.0f    // da pilula ao corpo, bico incluso
+static int balaoPode, balaoVivo;
+static float balaoA, balaoMs;
+static char balaoAviso[80], balaoTxt[96], balaoLicao[80];
+void ilha_balao_permitir(int pode) { balaoPode = pode; }
+static void balaoAprendido(void) {
+  if (!balaoVivo) return;
+  balaoVivo = 0;
+  if (!avisodisp_tem(balaoLicao)) avisodisp_por(balaoLicao);
+}
+static void balaoAndar(float dt) {
+  int quer = balaoPode && layout_tv_ativo() && ilha_aviso_abre(), red;
+  balaoPode = 0;
+  // Outro aviso (ou nenhum) na vez: a licao deste acabou.
+  if (balaoAviso[0] && (!temCur || strcmp(cur.chave, balaoAviso))) { balaoAviso[0] = 0; balaoVivo = 0; }
+  if (quer && !balaoAviso[0]) {
+    snprintf(balaoAviso, sizeof balaoAviso, "%s", cur.chave);
+    snprintf(balaoLicao, sizeof balaoLicao, "%s%s%s", BALAO_CHAVE, cur.balaoId[0] ? ":" : "", cur.balaoId);
+    balaoVivo = !avisodisp_tem(balaoLicao);
+    balaoMs = 0.0f;
+    if (balaoVivo) snprintf(balaoTxt, sizeof balaoTxt, "%s", cur.balao[0] ? cur.balao : i18n("Aperte para abrir o aviso"));
+  }
+  quer = quer && balaoVivo;
+  red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  balaoA = anim_clamp(balaoA + (quer ? dt : -dt) * 1000.0f / (red ? NV_MOTION_FADE_REDUCED_MS : 220.0f), 0.0f, 1.0f);
+  if (quer && balaoMs < BALAO_LIDO_MS && (balaoMs += dt * 1000.0f) >= BALAO_LIDO_MS && !avisodisp_tem(balaoLicao))
+    avisodisp_por(balaoLicao);
+}
+#ifdef NV_SHOT_HOOKS
+float ilha_shot_balao(void) { return balaoA; }
+#endif
+// `p` e a pilula; `dir`, ancorada a direita. O corpo e o bico sao opacos: vidro
+// sobre vidro marcaria a emenda dos dois.
+static void balaoDesenhar(GfxRect p, int dir, float a) {
+  float k = anim_suave(balaoA), sobe, w, tw, bx;
+  if (!layout_tv_ativo() || k <= 0.002f || a <= 0.002f) return;
+  a *= k;
+  sobe = anim_politica_reduzida || ajustes_animacoes_reduzidas() ? 0.0f : -8.0f * (1.0f - k);
+  TxtLinha t = txt_linha_corta(TXT_PAPEL_BODY_L, balaoTxt, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
+  TxtLinha ch = txt_linha(TXT_PAPEL_CAPTION_STRONG, "CH+", GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  tw = (float)ch.w + 20.0f;
+  w = BALAO_PAD * 2.0f + tw + BALAO_VAO + (float)t.w;
+  GfxRect b = { dir ? p.x + p.w - w : p.x, p.y + p.h + BALAO_FOLGA + sobe, w, BALAO_H };
+  bx = dir ? b.x + b.w - BALAO_BICO_X : b.x + BALAO_BICO_X;
+  gfx_rect((GfxRect){ b.x - 16.0f, b.y - 6.0f, b.w + 32.0f, b.h + 34.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.34f * a);
+  gfx_girar(0.78539816f, bx, b.y);
+  gfx_cor((GfxRect){ bx - BALAO_BICO * 0.5f, b.y - BALAO_BICO * 0.5f, BALAO_BICO, BALAO_BICO }, 3.0f / BALAO_BICO,
+          GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
+  gfx_sem_girar();
+  gfx_cor(b, 20.0f / b.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
+  GfxRect c = { b.x + BALAO_PAD, b.y + b.h * 0.5f - 15.0f, tw, 30.0f };
+  gfx_cor(c, 8.0f / c.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+  gfx_anel(c, 8.0f / c.h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+  txt_desenhar_alpha(ch, c.x + 10.0f, b.y + (b.h - (float)ch.h) * 0.5f, a);
+  txt_desenhar_alpha(t, c.x + c.w + BALAO_VAO, b.y + (b.h - (float)t.h) * 0.5f, a);
 }
 
 typedef struct { Frase f; TxtLinha meta, mais, abre, hora; int nMais; } LinhasAviso;
@@ -1673,17 +1729,13 @@ static float larguraAviso(const Aviso *v, int nMais, LinhasAviso *L) {
   fraseMontar(&L->f, v->texto, NV_ILHA_TEXTO_MAX);
   w += L->f.w;
   if (layout_tv_ativo()) {
-    // K8uny: frase, 12, tecla OK, 6, "abre", 12, "+N" (selo de 28).
+    // Frase, 12, "+N" (selo de 28). Sem tecla: o balao ensina o CH+.
     w += avisoPadE(v) - PAD_E + avisoPadD() - PAD_D;
     if (v->meta[0]) {
       L->meta = txt_linha(TXT_PAPEL_CAPTION, v->meta, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
       w += VAO + (float)L->meta.w;
     }
     if (v->vivo) w += VAO + PONTO_VIVO;
-    if (v->tecla) {
-      L->abre = txt_linha(TXT_PAPEL_CAPTION, v->dica[0] ? v->dica : i18n("abre"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      w += VAO + larguraTeclaAviso(v) + 6.0f + (float)L->abre.w;
-    }
     L->nMais = nMais >= 2 ? nMais : 0;
     if (L->nMais) {
       char b[12];
@@ -1740,13 +1792,6 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
       gfx_cor((GfxRect){ x + VAO, yc - PONTO_VIVO * 0.5f, PONTO_VIVO, PONTO_VIVO }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
       x += VAO + PONTO_VIVO;
     }
-    if (v->tecla) {
-      x += VAO;
-      desenharTeclaAviso(v, x, yc, a);
-      x += larguraTeclaAviso(v) + 6.0f;
-      txt_desenhar_alpha(L.abre, x, yc - (float)L.abre.h * 0.5f, apagado);
-      x += (float)L.abre.w;
-    }
     if (L.nMais) {
       GfxRect mais = { x + VAO, yc - 14.0f, (float)L.mais.w + 2.0f * NV_SP_FLOW00_CAPTION, 28.0f };
       gfx_cor(mais, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
@@ -1772,7 +1817,7 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
   }
   if (v->tecla) {
     x += 18.0f;
-    desenharTeclaAviso(v, x, yc, a);
+    desenharTeclaAviso(x, yc, a);
     txt_desenhar_alpha(L.abre, x + TECLA + 8.0f, yc - (float)L.abre.h * 0.5f, a);
     x += TECLA + 8.0f + (float)L.abre.w;
   }
@@ -1786,11 +1831,10 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
   }
 }
 
-// Largura do relogio e da atividade (sem o recuo), e as linhas deles. O
-// sufixo " · Details" da pilula de atividade e medido aqui e desenhado em
-// desenharConteudo — medida e desenho sempre no mesmo quadro.
-static TxtLinha atvDetLinha;
-static float atvDetalhesW;
+// Largura do relogio e da atividade (sem o recuo), e as linhas deles. A carga da
+// Home mantem a hora e o rosto do relogio na ponta direita, sem sufixo: medida
+// aqui e desenhada em desenharConteudo, sempre no mesmo quadro.
+static TxtLinha atvHora;
 // O PEDIDO DO SENSE NA PILULA (Fluxo 04 I1/I2): marca do Sense + o pedido
 // (pensando) ou o resumo com o chip OK (pronto), ou a nuvem cortada (erro),
 // antes da hora, com o divisor. A hora e o avatar ficam onde estavam.
@@ -1922,7 +1966,7 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   if (layout_tv_ativo()) {
     // Fluxo 09: 22/500 nas tres formas. Sem icone (BLP7i) so o texto; com icone
     // (yJuTi) 28 + texto + porcentagem 16/600 e o trilho de 180 x 6 sob o texto;
-    // a da Home (J7lfYx) leva o ponto branco e " · Detalhes" no mesmo corpo.
+    // a da Home leva o ponto branco, a frase, a hora e o rosto do relogio.
     w = avisoPadD() - PAD_D;
     *t1 = txt_linha_corta(TXT_PAPEL_BODY_L, atvTexto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
     if (atvIcone[0]) w += ICONE + VAO;
@@ -1934,13 +1978,10 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
       *t2 = txt_linha(TXT_PAPEL_CAPTION_STRONG, n, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       w += VAO + (float)t2->w;
     }
-    atvDetLinha.w = atvDetLinha.h = 0; atvDetalhesW = 0.0f;
-    if (!atvV2 && ilha_atividade_expansivel()) {
-      char det[48];
-      snprintf(det, sizeof det, "· %s", i18n("Detalhes"));
-      atvDetLinha = txt_linha(TXT_PAPEL_BODY_L, det, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      atvDetalhesW = VAO + (float)atvDetLinha.w;
-      w += atvDetalhesW;
+    atvHora.w = atvHora.h = 0;
+    if (!atvV2 && relogioQuer && ilha_atividade_expansivel()) {
+      atvHora = txt_linha(horaEstilo(), hora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      w += avisoHoraW(&atvHora);
     }
     return w;
   }
@@ -2084,8 +2125,7 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       txt_desenhar_alpha(t2, x + VAO, yc - (float)t2.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
       x += VAO + (float)t2.w;
     }
-    if (atvDetalhesW > 0.0f)
-      txt_desenhar_alpha(atvDetLinha, x + VAO, yc - (float)atvDetLinha.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    if (atvHora.w) avisoHoraDesenhar(&atvHora, x, yc, a);
     return;
   }
   if (atvV2) {
@@ -4316,6 +4356,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     }
     gfx_sem_recorte();
     if (diario) { salvarVoo(agora, x, y, dir); return; }
+    balaoAndar(dt);
+    if (repouso) balaoDesenhar(r, dir, camadaA);
     // Magic Remote: o clique na pilula com um cartao abre o modal.
     if (modalT <= 0.0f && corpoT <= 0.0f && (mostra == M_CARTAO || (mostra == M_ATIVIDADE && ilha_atividade_expansivel())) && camadaA > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pontPilula, 0, 0);
     if (modalT <= 0.0f && corpoT <= 0.0f && mostra == M_RELOGIO && relogioQuer && relogioCliquePermitido && camadaA > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pontRelogio, 0, 0);

@@ -166,7 +166,12 @@ typedef struct {
   // em 26/600 ("EM DIA"). NULL nos dois = o aviso de uma linha de sempre.
   const char *titulo;
   const char *kicker;
-  const char *dica;         // rotulo ao lado da tecla no lugar de "abre"
+  const char *dica;         // rotulo ao lado da tecla no lugar de "abre" (celular)
+  // NA TV A PILULA SO TEM A MENSAGEM (dono, 31/12/2026): quem ensina o CH+ e o
+  // balao embaixo dela, uma vez por perfil. `balao` e o texto dele quando o
+  // aviso abre algo proprio e `balaoId` o nome dessa licao em disco (sem
+  // espaco): cada id ensina uma vez. NULL nos dois = "Aperte para abrir o aviso".
+  const char *balao, *balaoId;
   // 1 = a tecla (AZUL/CH+, ou o clique) ENTREGA o aviso a quem o pos, sem
   // modal: ilha_aviso_pediu devolve 1 com a chave, e o aviso sai da fila.
   int acao;
@@ -193,6 +198,11 @@ void ilha_retirar_grupo(void);
 // 1 = o aviso na tela leva a tecla e ela e da CENTRAL (sem modal nem cartao):
 // e quando AZUL/CH+ abre a lista de avisos (avisos_evento).
 int  ilha_tecla_central(void);
+// 1 = o aviso desenhado agora abre alguma coisa (modal, cartao, acao ou central).
+int  ilha_aviso_abre(void);
+// O BALAO DO CH+: quem desenha a ilha diz, antes de cada ilha_desenhar, se o CH+
+// chega ao aviso nesta tela. Vale so para aquele quadro.
+void ilha_balao_permitir(int pode);
 // Botao escolhido num modal de AVISO, entregue uma vez: devolve 1..3 (o
 // indice + 1) e copia a chave do aviso em `chave`; 0 = nada. Voltar nao conta.
 int  ilha_aviso_pediu(char *chave, size_t tam);

@@ -546,6 +546,7 @@ static void farolProativo(void) {
   memset(&a, 0, sizeof a);
   a.chave = FAROL_CHAVE; a.tipo = ILHA_ERRO; a.prior = ILHA_P1;
   a.icone = "aj_sparkles"; a.texto = i18n(FT_PILULA_FALHA); a.dica = i18n(FT_ABRE_O_FAROL);
+  a.balao = i18n(FT_BALAO_FALHA); a.balaoId = "sense";
   a.ms = FAROLILHA_AVISO_MS; a.tecla = 1; a.acao = 1;
   a.ponto = 1; a.dispensavel = 1;
   ilha_avisar_ex(&a);
