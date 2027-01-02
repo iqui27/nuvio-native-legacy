@@ -841,7 +841,7 @@ static void dfDesenhar(float a, int ptr) {
   S.focoTravaPendente = 0;
   f07_social_fundo_hub(a);
   // Arte do filme so dentro da pagina do proprio filme (nota ou acoes).
-  int paginaFilme = (S.folhaVisivel == FOLHA_NOTA || S.folhaVisivel == FOLHA_ACOES) && v > .01f;
+  int paginaFilme = S.folha == FOLHA_NOTA || S.folha == FOLHA_ACOES;   // ao fechar, apaga junto
   f07_cena_desenhar(&D.cena, paginaFilme ? D.cenaUrl : "", 1.0f + .35f * v, D.dt, a);
   TXT_INI();
   if (resto > .002f) {

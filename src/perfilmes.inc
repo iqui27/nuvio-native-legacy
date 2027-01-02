@@ -35,7 +35,6 @@ static struct {
   NvMola ergue[FITA_MAX];                 // 0 na fita, 1 com a fita em foco
   NvMola chega;
   F07Cena cena;
-  char cenaUrl[NV_ARTE_URL_MAX], cenaId[64];
   int fam[3], nivel[3], nCristais;
   unsigned crGen;
   int crValido;
@@ -55,18 +54,7 @@ static void pmDados(void) {
     int era = PM.f.ano * 12 + PM.f.mes;
     PM.perfil = perfis_ativo(); PM.ger = g;
     fita_carregar(&PM.f, mesSelAno, mesSelMes);
-    PM.cenaId[0] = PM.cenaUrl[0] = 0;
     if (era != mesSelAno * 12 + mesSelMes) { PM.chega = nv_mola(0, NV_MV_CHEGAR); nv_mola_vai(&PM.chega, 1, NV_MV_CHEGAR); }
-  }
-  // A cena do mes: o que a pessoa mais viu, ou o ultimo cartaz da fita.
-  if (!PM.cenaId[0]) {
-    const char *id = temDados && dados.nDestaques > 0 ? dados.destaques[0].id : PM.f.n ? PM.f.v[PM.f.n - 1].e.id : "";
-    if (id[0]) {
-      snprintf(PM.cenaId, sizeof PM.cenaId, "%s", id);
-      f07_cena_achar(id, NULL, PM.cenaUrl, sizeof PM.cenaUrl, NULL, 0);
-      if (temDados && dados.nDestaques > 0 && dados.destaques[0].backdrop[0] && strcmp(dados.destaques[0].backdrop, dados.destaques[0].poster))
-        snprintf(PM.cenaUrl, sizeof PM.cenaUrl, "%s", dados.destaques[0].backdrop);
-    }
   }
   g = caca_revisao() ^ (g << 7);
   if (PM.crValido && PM.crGen == g) return;
@@ -318,7 +306,7 @@ static void pmFita(Uint32 agora, float a) {
   }
   w = fita_hub(&PM.f, p, riscos, &nr);
   pe = FITA_HUB_Y + FITA_HUB_PW * 1.5f;
-  if (hubComFoco() && f > .005f && !PM.cenaUrl[0]) {   // a luz atras da fita: ela inteira e um botao
+  if (hubComFoco() && f > .005f) {   // a luz atras da fita: ela inteira e um botao
     float ar, ag, ab;
     acento(&ar, &ag, &ab);
     gfx_luz_canto((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_TELA_W * .5f, pe - 70.0f, 900.0f, ar, ag, ab, .16f * f * a);
@@ -573,8 +561,10 @@ static void pmRosto(GfxRect r, int cor, const char *url, const char *nome, float
   gfx_rect(r, 0, GFX_DISCO, 0, 0, 0, 0, GFX_TOK_RGB(c), a);
   gfx_rect(r, 0, GFX_BRILHO_TOPO, 0, 1, 0, .5f, 1, 1, 1, .14f * a);
   if (t) {
-    gfx_tex_aspect_atual = tex_aspecto(url);
-    gfx_rect(r, t, GFX_AVATAR, 0, 0, 0, 0, 1, 1, 1, a);
+    float asp = tex_aspecto(url);
+    gfx_tex_aspect_atual = asp;
+    // retrato em pe: sobe a janela do recorte para o rosto
+    gfx_rect(r, t, GFX_AVATAR, 0, 0, asp > 0.0f && asp < 0.9f ? 0.09f : 0.0f, 0, 1, 1, 1, a);
     gfx_tex_aspect_atual = 0;
     return;
   }

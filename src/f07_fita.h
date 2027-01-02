@@ -248,11 +248,12 @@ static inline void f07_cena_desenhar(F07Cena *c, const char *url, float forca, f
   }
   nv_mola_anda(&c->k, dt, dt <= 0 || ajustes_animacoes_reduzidas());   // relogio parado: troca direta
   float k = fmaxf(0, fminf(1, c->k.x));
+  int sai = !c->url[c->vez][0];      // sem cena nova: a antiga apaga junto com os veus
   for (int i = 0; i < 2; i++) {
     const char *u = c->url[i ? c->vez : !c->vez];
-    float v = i ? k : k < 1 ? 1 : 0;
+    float v = i ? k : k < 1 ? sai ? 1 - k : 1 : 0;
     GLuint t = u[0] && v > .002f ? tex_obter_hero(u) : 0;
-    if (!t) { if (!i) continue; total *= 1 - k; continue; }
+    if (!t) { if (i && !sai) total *= 1 - k; continue; }
     gfx_tex_aspect_atual = tex_aspecto(u);
     gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, GFX_ARTE_M6, 0, 0, 0, 0, 1, 1, 1, a * v);
     gfx_tex_aspect_atual = 0;
