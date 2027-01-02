@@ -32,7 +32,7 @@ static void farolTentativaIniciar(void) {}
 static void erroTextoZerar(void) {}
 static int travaFonte(const char *url) { return url && *url; }
 static int retomarMesmaObra(void) { return 1; }
-static void perdiResetarSessao(void) {}
+static void perdiResetarSessao(void) {} static void desfazerLargar(void) {}
 static void fonteAcaoInvalidar(void) {}
 void intro_trocar_fonte(void) {}
 int juntos_no_player(void) { return 0; }
