@@ -256,10 +256,11 @@ static const char *feito_linha(int id, char *buf, size_t tam) {
                            *const CONTA[2] = { "Stremio", "AIOManager" };
   const char *const *nomes = id == I_SERVIDORES ? SRV : id == I_AOVIVO ? TV : CONTA;
   int m = id == I_SERVIDORES ? temServidor : id == I_AOVIVO ? temTv : id == I_CONTAS ? trouxe : 0, i;
+  int q = id == I_CONTAS ? 2 : 3;   // CONTA so tem 2: um bit a mais leria fora do array
   char lista[64] = "";
   buf[0] = 0;
   if (id == I_AOVIVO && semVaga) return buf;
-  for (i = 0; i < 3; i++)
+  for (i = 0; i < q; i++)
     if (m & (1 << i)) snprintf(lista + strlen(lista), sizeof lista - strlen(lista), "%s%s", lista[0] ? " · " : "", nomes[i]);
   if (lista[0]) snprintf(buf, tam, i18n("%s conectado"), lista);
   return buf;
