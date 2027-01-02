@@ -4991,6 +4991,8 @@ static const HubPeca *hubCenaFechado(const char *atras, int busca) {
   snprintf(p->t1, sizeof p->t1, "%s", atras); p->est = busca;
   return p;
 }
+// Sem a senha a configuracao responde 400 ou 401: falta entrar, a instancia nao falhou.
+static int saudeSemAcesso(int i) { return i == 2 && !snap.configurada && (snap.http[2] == 400 || snap.http[2] == 401 || snap.http[2] == 403); }
 static const HubPeca *hubCenaTempos(void) {
   const char *nm[] = {i18n("Manifesto"), i18n("Status da instância"), i18n("Configuração"), i18n("Consulta de fontes"), i18n("Legendas"), i18n("Inspeção do título")};
   HubPeca *p = hubPeca(HP_SAUDE);
@@ -4998,7 +5000,8 @@ static const HubPeca *hubCenaTempos(void) {
   snprintf(p->t1, sizeof p->t1, "%s · ms", hubFrase(i18n("TEMPO DE RESPOSTA")));
   for (int i = 0; i < 6; i++) {
     tem += snap.http[i] != 0;
-    hubPecaItem(p, nm[i], NULL, snap.http[i] ? (float)snap.ms[i] : 0.0f, !snap.http[i] ? 3 : snap.http[i] >= 400 ? 2 : snap.ms[i] >= 2000 ? 1 : 0);
+    int vazio = !snap.http[i] || saudeSemAcesso(i);
+    hubPecaItem(p, nm[i], NULL, vazio ? 0.0f : (float)snap.ms[i], vazio ? 3 : snap.http[i] >= 400 ? 2 : snap.ms[i] >= 2000 ? 1 : 0);
   }
   return tem ? p : NULL;
 }
@@ -5521,6 +5524,7 @@ static void secoes(void) {
     const char *names[] = {i18n("Manifesto"), i18n("Status da instância"), i18n("Configuração"), i18n("Consulta de fontes"), i18n("Legendas"), i18n("Inspeção do título")};
     int mx = 1, falhas = 0, lento = 0;
     for (int i = 0; i < 6; i++) {
+      if (saudeSemAcesso(i)) continue;
       if (snap.ms[i] > mx) mx = snap.ms[i];
       falhas += snap.http[i] >= 400;
       lento += snap.ms[i] >= 2000;
@@ -5528,10 +5532,11 @@ static void secoes(void) {
     for (int i = 0; i < 6; i++) {
       SecLinha *e = secAdd(-1, i18n("TEMPO DE RESPOSTA"), NULL, NULL, names[i], NULL);
       int ok = snap.http[i] >= 200 && snap.http[i] < 400;
-      e->ponto = !snap.http[i] ? 3 : (!ok || snap.ms[i] >= 2000) ? 2 : snap.ms[i] >= 500 ? 4 : 1;
+      int vazio = !snap.http[i] || saudeSemAcesso(i);
+      e->ponto = vazio ? 3 : (!ok || snap.ms[i] >= 2000) ? 2 : snap.ms[i] >= 500 ? 4 : 1;
       e->tipo = SV_BARRA; e->on = ok;
-      e->frac = snap.http[i] ? anim_clamp((float)snap.ms[i] / mx, 0, 1) : 0;
-      if (snap.http[i]) hubFormatMs(snap.ms[i], e->val, sizeof e->val);
+      e->frac = !vazio ? anim_clamp((float)snap.ms[i] / mx, 0, 1) : 0;
+      if (!vazio) hubFormatMs(snap.ms[i], e->val, sizeof e->val);
     }
     secAdd(2, i18n("INSPEÇÃO DO TÍTULO"), "aj_search", NULL, i18n("Buscar título"), buscaTermo[0] ? buscaTermo : i18n("Digite o nome do filme ou série"))->tipo = SV_SETA;
     secAdd(3, i18n("INSPEÇÃO DO TÍTULO"), "aj_funnel", NULL, i18n("Inspecionar título"), alvo[0] ? alvo : i18n("Escolha um título para consultar as fontes"))->tipo = SV_SETA;

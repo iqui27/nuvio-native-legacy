@@ -5885,7 +5885,7 @@ static void atualizarMotivoInicio(void) {
     case INI_VERIFICANDO:
       snprintf(txt, sizeof txt, "%s", i18n("Verificando a fonte…")); break;
     case INI_FALLBACK:
-      snprintf(txt, sizeof txt, "%s", i18n("Fonte falhou, tentando a próxima")); break;
+      snprintf(txt, sizeof txt, "%s", fonteLeve ? i18n("Rede lenta. Qualidade reduzida") : i18n("Fonte falhou, tentando a próxima")); break;
     case INI_ABRINDO_DEBRID: {
       char q[16];
       if (st && st->altura >= 2160) snprintf(q, sizeof q, "4K");
