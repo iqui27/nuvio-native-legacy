@@ -3213,7 +3213,11 @@ void aioui_atualizar(float dt,Uint32 agora) {
           rateCooldownSet(ep, k, (int)wait, agora);
           pendente = 0; // Stop spinner immediately on HTTP 429!
         }
-        if((configAuth[0] || authMode != AIO_AUTH_NONE) && snap.configAccess==AIO_RESTRICTED) {
+        if (snap.http[2] == 403 && editState.r0Json) {
+          /* Acesso que já abriu a configuração: 403 pode passar sozinho. Fica o login, o rascunho e o desfazer. */
+          snap.configAccess = AIO_FAILED;
+          snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), 403);
+        } else if((configAuth[0] || authMode != AIO_AUTH_NONE) && snap.configAccess==AIO_RESTRICTED) {
           clearAuthorization();
           editRefreshCache();
           snprintf(mensagem,sizeof mensagem,"%s",i18n("Acesso recusado. Confira UUID e senha."));

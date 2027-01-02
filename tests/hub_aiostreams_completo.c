@@ -46,7 +46,7 @@ static char capturedText[65536];
 static char mockServerRaw[24576], mockCookie[256];
 static int mockPuts;
 static int mockPutFalha = 0, mockPutSegura = 0;
-/* Como o servidor: Authorization vence o cookie. 1 recusa a senha; 2 recusa a sessão; 3 = 403 passageiro. */
+/* Como o servidor: Authorization vence o cookie. 1 recusa a senha; 2 recusa a sessão; 3 = 403 passageiro; 4 recusa as duas. */
 static int mockCredencial = 0, mockCredPuts = 0;
 static int mockPutConflict = 0, mockHealth429 = 0, mockHealthRetryAfter = 30;
 static int reqTotal, reqStatus, reqHealth, reqCommunity, reqPut, reqGetUser;
@@ -412,7 +412,7 @@ int rede_aio_sessao_cabecalho(const char *e, const char *u, char *dst, size_t n)
 void rede_aio_sessao_limpar(const char *e) { (void)e; mockCookie[0] = 0; }
 
 static int mockRecusa(const RedePedido *p) {
-  if (mockCredencial == 3) return 403;
+  if (mockCredencial >= 3) return mockCredencial == 3 ? 403 : 401;
   int escopo = 0;
   for (const char *const *h = (const char *const *)p->cabecalhos; h && *h; h++) {
     if (!strncmp(*h, "Authorization:", 14)) return mockCredencial == 1 ? 401 : 0;
@@ -1357,6 +1357,25 @@ static void testRedeFraca(int inst) {
   assert(mockCookie[0] && !strstr(mockServerRaw, LEVE_MARCA) && mensagem[0] && hub4AvisoErro(mensagem));
   assert(!hub4AvisoErro(i18n("Salvo e verificado · Desfazer disponível por 15 min")) && !hub4AvisoErro(i18n("Enviando…")));
   mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth); editDiscard();
+  /* Atualizar com 403: ficam o login, o rascunho e o desfazer. Com 401, sai tudo. */
+  for (int modo = 3; modo <= 4; modo++) {
+    leveCarregar(inst, "{\"excludeUncached\":false}"); leveConfirmar(); assert(editState.hasUndo);
+    mudar(FILTROS); foco = 0; acao(); assert(editPendingCount() == 1);
+    snprintf(configAuth, sizeof configAuth, "%s", "Authorization: Basic dTpw");
+    snprintf(configOrigin, sizeof configOrigin, "%s", host);
+    snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
+    authMode = AIO_AUTH_SESSION; snprintf(mockCookie, sizeof mockCookie, "%s", "hubsess");
+    mockCredencial = modo; atualizarRede(0); iniciarRede(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks()); mockCredencial = 0;
+    assert(snap.http[2] == (modo == 3 ? 403 : 401) && hub4AvisoErro(mensagem));
+    assert(!!mockCookie[0] == (modo == 3) && !!configAuth[0] == (modo == 3));
+    assert(editPendingCount() == (modo == 3) && !!editState.hasUndo == (modo == 3) && !!editState.r0Json == (modo == 3));
+    assert(authMode == (modo == 3 ? AIO_AUTH_SESSION : AIO_AUTH_NONE));
+    if (modo == 3) { /* Passou: a próxima leitura volta ao normal sem novo login. */
+      atualizarRede(0); iniciarRede(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+      assert(snap.http[2] == 200 && editState.r0Json && editPendingCount() == 1);
+    }
+    mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth); editDiscard();
+  }
   /* Serviços e limites herdados: a chave e o teto daqui não valem. */
   #define LEVE_FILHA(m) "{\"parentConfig\":{\"uuid\":\"u\",\"password\":\"p\",\"mergeStrategies\":{\"filters\":\"override\"" m "}}," \
     "\"resultLimits\":{\"global\":20},\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}}]}"
