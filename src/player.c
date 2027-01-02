@@ -2226,9 +2226,11 @@ int video_tpk_fundo(double alvoPlayer);
 int video_tpk_retomada_evento(void);
 void video_tpk_tela_publicar(int tela);
 void mkvfix_memoria_soltar(const char *porque);    // mkvfix.c
-int  mkvfix_video_mpeg4p2(void);                    // mkvfix.c (#315)
 void glem_aviso_curto(const char *texto);   // guialembrete.c
 #endif
+// mkvfix.c (#315) — existe em todo build (a metade leve devolve 0): o cartao
+// de erro nao e exclusivo do .tpk, so a sonda que o prova e.
+int  mkvfix_video_mpeg4p2(void);
 #ifdef NV_WEBOS
 // Saida e volta do app na LG (video.c): o pipeline e solto na saida e a mesma
 // fonte reabre no ponto, pausada, na volta; 1 = reabrindo, 2 = desistiu.
