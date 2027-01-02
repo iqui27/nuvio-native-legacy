@@ -3458,6 +3458,7 @@ static int relayTlsPode(void) {
          !strstr(hostUrl, "://127.0.0.1") && !strstr(hostUrl, "://localhost");
 }
 static void relayTlsIniciar(int paralelo) {
+  mkvfix_modo_ass(modoAssTpk());
   mf.relayTentou = 1; mf.sondou = 1; mf.esperando = mf.esperaFallback = 1; mf.esperaDesde = SDL_GetTicks();
   mf.esperaSilencio = paralelo; mf.silencioErro = 0;
   snprintf(mfEspUrl, sizeof mfEspUrl, "%s", hostUrl);
