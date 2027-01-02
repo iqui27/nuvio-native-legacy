@@ -231,6 +231,52 @@ static void folha(void) {
 #endif
 }
 
+// O miolo do cartao, sozinho sobre fundo branco e sobre fundo preto: a maior diferenca
+// entre os dois nas margens (sem texto nem QR) diz quanto do que esta atras aparece.
+static int vazado(void) {
+  GfxRect c = celb_cartao_rect();
+  float e = gfx_escala_ui();
+  unsigned char px[2][3][4];
+  int pior = 0;
+  assert(c.w > 0);
+  for (int f = 0; f < 2; f++) {
+    float v = f ? 0.0f : 1.0f;
+    gfx_vidro_sujar(); gfx_novo_quadro();
+    glClearColor(v, v, v, 1); glClear(GL_COLOR_BUFFER_BIT);
+    celb_desenhar();
+    for (int i = 0; i < 3; i++)
+      glReadPixels((int)((c.x + 16.0f) * e), 1079 - (int)((c.y + c.h * (0.35f + 0.25f * i)) * e),
+                   1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px[f][i]);
+  }
+  for (int i = 0; i < 3; i++)
+    for (int k = 0; k < 3; k++) { int d = abs(px[0][i][k] - px[1][i][k]); if (d > pior) pior = d; }
+  return pior;
+}
+// Sem desfoque (fosco desligado, efeitos minimos, qualidade sem frost) a placa e solida;
+// com desfoque continua vidro. Roda por ultimo: os ajustes de teste nao voltam.
+static void vidro(void) {
+  static const struct { const char *nome, *fosco, *qual; int minimos, desfoca; } m[] = {
+    { "desfoque", "1", "2", 0, 1 }, { "solido-fosco", "0", "2", 0, 0 },
+    { "solido-minimos", "1", "2", 1, 0 }, { "solido-desempenho", "1", "1", 0, 0 } };
+  // o teste de largura da folha deixa outro idioma: as capturas sao em portugues
+  for (int k = 0; k < IDIOMA_N && ajustes_idioma() != IDIOMA_PT; k++) ajustes_idioma_passo(1);
+  ABRIR(); espera(600);
+  digitarcel_visita(DONO, TITULO); assert(celb_aberto());
+  FOCAR(); espera(900);
+  for (int i = 0; i < 4; i++) {
+    int d;
+    setenv("NUVIO_SHOT_VIDRO_FOSCO", m[i].fosco, 1); setenv("NUVIO_SHOT_VIDRO_QUAL", m[i].qual, 1);
+    ajustes_teste_vidro_env(); gfx_definir_efeitos_minimos(m[i].minimos);
+    gfx_vidro_sujar(); espera(500); foto(m[i].nome);
+    assert(gfx_vidro_fosco_efetivo() == m[i].desfoca);
+    d = vazado();
+    printf("%s: diferenca no miolo do cartao %d\n", m[i].nome, d);
+    assert(m[i].desfoca ? d > 6 : d <= 4);
+  }
+  gfx_definir_efeitos_minimos(0);
+  celb_fechar(); SAIR(); espera(400);
+}
+
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   char casa[96], v1[96], v2[96], v3[96], chave[96], *disco;
@@ -317,5 +363,6 @@ int main(int argc, char **argv) {
   digitarcel_visita(DONO, TITULO); assert(celb_aberto()); assert(!casaNoDisco()); celb_fechar();
   celb_fechar(); SAIR(); espera(600);
   folha();
+  vidro();
   puts("PASS celular_visita " NOME); return 0;
 }
