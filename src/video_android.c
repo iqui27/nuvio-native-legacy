@@ -1754,11 +1754,12 @@ static double qaReabrindo = -1;  // o alvo, enquanto o player reabre
 static int abrirSessao(int inicioMs, int fracao) {
   unsigned preparado = preparoAdotar;
 #if NV_QUALIDADE_ADAPTAVEL
-  const char *menor = qa_url_player();
+  const char *menor;
   int faixasA = nAudio, faixasL = nLeg, faixaA = audioAtual, faixaL = legAtual, durArquivo = durMs;
   if (qaPlayerMs >= 0) inicioMs = qaPlayerMs;
-  else if (menor && inicioMs > 0) { qa_buscou(inicioMs / 1000.0); inicioMs = NV_PLAYER_MS(inicioMs); }
+  else if (qa_ativa()) { qa_reconectar(inicioMs / 1000.0); inicioMs = NV_PLAYER_MS(inicioMs); }
   qaPlayerMs = -1;
+  menor = qa_url_player();
 #endif
   preparoAdotar = 0;
   JNIEnv *env;
@@ -2268,7 +2269,7 @@ void video_buscar(double s) {
   // Kotlin tambem descarta os cues adiados, NvPlayer.buscar).
   if (travaLeg) { SDL_LockMutex(travaLeg); legTexto[0] = 0; legAte = 0; SDL_UnlockMutex(travaLeg); }
 #if NV_QUALIDADE_ADAPTAVEL
-  qa_buscou(posMs / 1000.0);
+  if (qa_buscou(posMs / 1000.0)) return;
 #endif
   kInt(mBuscar, NV_PLAYER_MS(posMs));
   terminou = 0;

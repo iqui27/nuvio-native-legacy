@@ -6454,9 +6454,12 @@ static void tentarProximaFonteVOD(void) {
   // qualidade, uma versao menor do MESMO arquivo vem antes de outra fonte. So
   // com o filme aberto, sem erro de decoder e sem saida de mesma qualidade (a
   // mesma fonte que ainda nao foi retentada tambem e uma).
-  if ((motivo == 1 || motivo == 3) && !aposRecuperacao && !video_erro_decoder_codigo() &&
+  if ((motivo == 1 || motivo == 3 || motivo == 4) && !aposRecuperacao && !video_erro_decoder_codigo() &&
       (video_fonte_tocou() || video_quadro_visto() || fonteVODRetentou)) {
-    int mesma = fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
+    // Rede lenta (4): a outra fonte viria pela mesma internet. Decisao do dono
+    // de 01/01/2027: a versao menor do mesmo arquivo vem antes.
+    int mesma = motivo == 4 ? 0
+              : fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
                            : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
                              (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
     if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) {
