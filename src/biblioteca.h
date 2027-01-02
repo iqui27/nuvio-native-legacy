@@ -8,6 +8,7 @@
 #define NV_BIBLIOTECA_H
 #include <SDL2/SDL.h>
 #include "catalogo.h"
+#include "simkltit.h"
 
 int  biblioteca_iniciar(void);
 void biblioteca_retomar(void);
@@ -49,6 +50,16 @@ typedef struct {
   void (*abrir)(long id, const char *nome);
 } BibSagas;
 void biblioteca_sagas(const BibSagas *fonte);
+// What Simkl says was watched (simkltit.h), next to Trakt's list. Without it the
+// tab has Trakt's alone. A title being watched again is in progress too.
+typedef struct {
+  SimklTitulo *(*lista)(int *n);   // by imdb and then films first; the caller frees
+  unsigned (*revisao)(void);
+  int (*revendo)(const CatItem *ci);
+  int (*proprio)(const char *imdb, const char *tipo);   // cat_historico_estado_proprio
+  void (*renovar)(void);   // the screen opens: what this app changed there, if anything
+} BibVistosSimkl;
+void biblioteca_vistos_simkl(const BibVistosSimkl *fonte);
 
 // OK pressionado sobre um poster: consome o pedido e devolve 1, escrevendo em
 // *indiceCatalogo o indice do item NO CATALOGO (nao a posicao na grade — a

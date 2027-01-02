@@ -511,16 +511,37 @@ int cat_historico_estado_id(const char *imdb, const char *tipo) {
   return cat_historico_estado_tempo(imdb, tipo, NULL);
 }
 
-int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms) {
+static int (*reserva)(const char *, const char *, int, long long *);
+void cat_historico_reserva(int (*f)(const char *, const char *, int, long long *)) { reserva = f; }
+void cat_historico_reserva_mudou(void) { mudou(); }
+
+// *soFoto: not watched, and only because a tracker's undated answer said so.
+static int historico_proprio(const char *imdb, const char *tipo, long long *ms, int *soFoto) {
   int p, estado;
-  if (ms) *ms = 0;
+  if (soFoto) *soFoto = 0;
+  *ms = 0;
   if (!imdb || !imdb[0]) return -1;
   pthread_mutex_lock(&histTrava);
   p = historico_pos(imdb, tipo ? tipo : "movie", 0);
   estado = p >= 0 && historico[p].conhecido ? historico[p].visto : -1;
-  if (ms && estado >= 0) *ms = historico[p].ms;
+  if (estado >= 0) *ms = historico[p].ms;
+  if (soFoto) *soFoto = !estado && historico[p].presumido == 2;
   pthread_mutex_unlock(&histTrava);
   return contapend_estado ? contapend_estado(imdb, tipo, 0, 0, 0, estado) : estado;
+}
+
+int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms) {
+  long long quando;
+  int foto, estado = historico_proprio(imdb, tipo, &quando, &foto);
+  if (reserva && imdb && imdb[0]) {
+    // The date of that answer is when it was read, not when something changed: it
+    // does not stand against a service that says watched.
+    foto = foto && !estado;
+    int r = reserva(imdb, tipo, foto ? -1 : estado, &quando);
+    if (r >= 0 || !foto) estado = r;
+  }
+  if (ms) *ms = quando;
+  return estado;
 }
 
 // A data que uma FONTE deu (ou o instante da marca feita aqui). 0 quando a marca
@@ -549,12 +570,15 @@ static void historico_definir(const char *imdb, const char *tipo, int visto, lon
   if (ms <= 0) {
     presumido = ms < 0 ? 2 : 1;
     // Snapshot repetido conserva a data; um jornal fornece a data original.
-    if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0)) return;
+    // Except what the person takes off here (ms 0) over a tracker's answer: it is theirs now.
+    if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) &&
+        (visto || ms < 0 || historico[p].presumido != 2)) return;
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ms = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
   }
-  if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) && historico[p].ms == ms) return;
+  if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) && historico[p].ms == ms &&
+      historico[p].presumido == presumido) return;
   historico[p].ms = ms;
   historico[p].presumido = presumido;
   historico[p].visto = visto ? 1 : 0;
@@ -592,10 +616,7 @@ int cat_historico_definir_se_geracao(const char *imdb, const char *tipo,
 // Ordem: historico conhecido (Trakt /sync/watched/movies, /sync/history, conta
 // Nuvio, a acao da pessoa) manda — inclusive o "nao visto" de quem desmarcou;
 // sem ele, o progresso de sempre (so filme). Leitura O(1): o hash acima.
-int cat_visto(const CatItem *c) {
-  int h;
-  if (!c) return 0;
-  h = c->imdb[0] ? cat_historico_estado_id(c->imdb, c->tipo) : -1;
+static int vistoCom(const CatItem *c, int h) {
   if (h >= 0) return h;
   // SERIE sem historico: nao visto. O progresso de um item de serie e de UM
   // episodio, nao da serie; quem decide a serie inteira e o historico, que
@@ -606,6 +627,17 @@ int cat_visto(const CatItem *c) {
   }
   // Posicao alcancada por seek (#205) nao e visto: o registro local diz.
   return c->progresso >= 90 && prog_tocou(c->imdb) != 0;
+}
+int cat_visto(const CatItem *c) {
+  return c ? vistoCom(c, c->imdb[0] ? cat_historico_estado_id(c->imdb, c->tipo) : -1) : 0;
+}
+int cat_historico_estado_proprio(const char *imdb, const char *tipo) {
+  long long ms;
+  return historico_proprio(imdb, tipo, &ms, NULL);
+}
+int cat_visto_proprio(const CatItem *c) {
+  long long ms;
+  return c ? vistoCom(c, historico_proprio(c->imdb, c->tipo, &ms, NULL)) : 0;
 }
 
 // Compatibilidade para chamadores antigos que so conhecem o IMDb. A serie e

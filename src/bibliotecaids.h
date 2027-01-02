@@ -2,7 +2,8 @@
 #ifndef NV_BIBLIOTECAIDS_H
 #define NV_BIBLIOTECAIDS_H
 #define BIB_ID_SLOTS (CAT_CAP_MAX * 4 + 1)
-static struct { char id[64]; unsigned seen, addons; } bibIds[BIB_ID_SLOTS];
+// `tipos` of its cards: 1 film, 2 series, 4 not certain ("anime").
+static struct { char id[64]; unsigned seen, addons, tipos; } bibIds[BIB_ID_SLOTS];
 static int bibSlot[CAT_CAP_MAX];
 static unsigned bibSeen;
 static unsigned bibIdSlot(const char *id) {
@@ -21,6 +22,7 @@ static void bibIdsMontar(int n) {
     if (!c || !c->imdb[0]) continue;
     unsigned slot = bibIdSlot(c->imdb);
     salvos_id_titulo(c->imdb, bibIds[slot].id, sizeof bibIds[slot].id);
+    bibIds[slot].tipos |= !strcmp(c->tipo, "movie") ? 1 : !strcmp(c->tipo, "series") || !strcmp(c->tipo, "show") ? 2 : 4;
     bibSlot[i] = (int)slot;
   }
 }

@@ -238,6 +238,9 @@ int simkl_titulo_marcar(const char *imdb, const char *tipo, const int *temporada
 void simkl_biblioteca_iniciar(void);
 // The same check for a show page: only when the last one is over 10 minutes old.
 void simkl_biblioteca_conferir(void);
+// The same for the Library screen: only when this app sent Simkl something since
+// the last check. Does not block.
+void simkl_biblioteca_renovar(void);
 // The watched episodes of a show (regular or anime; `titulo` is "tt1234567" or
 // "tmdb:1234", with no episode) in the library in memory,
 // with both of Simkl's numbers, and when each was watched. No network. Returns
@@ -290,5 +293,14 @@ typedef struct {
   int (*naoExibidos)(void);                             // 0 = the row leaves out what is not out yet
 } SimklNovas;
 void simkl_novas(const SimklNovas *f);
+
+// THE WATCHED TITLES (simkltit.h), given by main.c as above. `montar` builds the
+// list from the library and the next seasons known, off the drawing thread;
+// `publicar` takes it, NULL = the library was forgotten.
+typedef struct {
+  void *(*montar)(const char *lib, const SimklNova *prox, int nProx);
+  void (*publicar)(void *lista);
+} SimklTitulos;
+void simkl_titulos(const SimklTitulos *f);
 
 #endif
