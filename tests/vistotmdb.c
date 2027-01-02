@@ -71,6 +71,9 @@ static int histDe(const char *id, long long *ms) {
 }
 
 const char *i18n(const char *s) { return s; }
+int ajustes_fonte_biblioteca(void) { return 0; }
+void cat_remover_conta(const char *imdb) { (void)imdb; }
+int cat_marcar_fonte_lote(const char *const *ids, int q, int f, int *p) { (void)ids; (void)q; (void)f; (void)p; return 0; }
 char *contacache_ler(const char *s, int p, const char *u, long *q) {
   (void)s; (void)p; (void)u; (void)q; return NULL;
 }
