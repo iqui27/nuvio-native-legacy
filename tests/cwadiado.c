@@ -25,10 +25,8 @@ static long long relogio(void) { return agora; }
 static void sinal(const char *imdb) { (void)imdb; sinais++; }   // o Farol
 
 static int escondido(const char *id, long long ms) {
-  int a = prog_oculto_vence(id, ms);
-  assert(a == prog_adiado_vence(id, ms));
-  assert(!prog_removido_vence(id, ms));   // adiar nao e remover
-  return a;
+  assert(!prog_oculto_vence(id, ms) && !prog_removido_vence(id, ms));   // so a exibicao
+  return prog_adiado_vence(id, "series", ms);
 }
 
 int main(void) {
@@ -43,8 +41,8 @@ int main(void) {
   agora += 60000;
   assert(!escondido("tt100:1:3", visto));
   t0 = agora;
-  assert(prog_adiar_continuar("tt100:1:3", visto) == t0 + PROG_ADIAR_MS);
-  assert(prog_adiar_continuar("tt200", visto) == t0 + PROG_ADIAR_MS);
+  assert(prog_adiar_continuar("tt100:1:3", "series", visto) == t0 + PROG_ADIAR_MS);
+  assert(prog_adiar_continuar("tt200", "series", visto) == t0 + PROG_ADIAR_MS);
   assert(escondido("tt100:1:3", visto) && escondido("tt200", visto));
   // Episodio novo: o "a seguir" chega com o instante do ultimo visto (ou sem
   // nenhum) e continua fora.
@@ -60,12 +58,12 @@ int main(void) {
   prog_invalidar();
   assert(escondido("tt100", visto) && escondido("tt200", visto));
   // Desfazer.
-  prog_adiar_desfazer("tt200");
+  prog_adiar_desfazer("tt200", "movie");
   assert(!escondido("tt200", visto) && escondido("tt100", visto));
   prog_invalidar(); assert(!escondido("tt200", visto));
   // Progresso mais novo de outro aparelho: no cartao remoto ou no sync.
   assert(!escondido("tt100", t0 + 5000));
-  assert(prog_adiar_continuar("tt400", visto));
+  assert(prog_adiar_continuar("tt400", "series", visto));
   assert(escondido("tt400", 0));
   { ProgRegistro rem;
     memset(&rem, 0, sizeof rem);
@@ -74,17 +72,18 @@ int main(void) {
     assert(prog_aplicar_remoto(&rem));
     assert(!escondido("tt400", 0)); }
   // Relogio do servidor a frente do da TV: o proprio cartao adiado nao volta.
-  assert(prog_adiar_continuar("tt300", agora + 30000));
+  assert(prog_adiar_continuar("tt300", "series", agora + 30000));
   assert(escondido("tt300", agora + 30000));
   assert(!escondido("tt300", agora + 30001));
   // Assistir nesta TV devolve na hora, mesmo com o relogio dela atras.
-  assert(prog_adiar_continuar("tt300", agora + 30000));
+  assert(prog_adiar_continuar("tt300", "series", agora + 30000));
   assert(prog_gravar_local("tt300", 0, 0, 100.0, 5000.0, 1));
   assert(!escondido("tt300", 0));
-  // Titulo de servidor pessoal: nao grava ponto, mas solta.
-  assert(prog_adiar_continuar("jf:abc", 0));
+  // Titulo de servidor pessoal: nao grava registro; quem solta e o catalogo
+  // (cat_salvar_progresso_*, cobrado em cwremover.c).
+  assert(prog_adiar_continuar("jf:abc", "series", 0));
   assert(escondido("jf:abc", 0));
-  assert(!prog_gravar_local("jf:abc", 0, 0, 100.0, 5000.0, 1));
+  prog_adiar_desfazer("jf:abc", "movie");
   assert(!escondido("jf:abc", 0));
   // Prazo: 7 x 24 h exatas.
   agora = t0 + PROG_ADIAR_MS - 1; assert(escondido("tt100", visto));
@@ -96,7 +95,7 @@ int main(void) {
   agora = 0;                      assert(!escondido("tt100", visto));
   agora = t0;                     assert(escondido("tt100", visto));
   // Arquivo corrompido ou ausente: nada escondido, sem cair.
-  dados_gravar("cwadiado.txt", "lixo\n1\t\t\t\n\t\n1\ttt900\tx\n");
+  dados_gravar("cwadiado.txt", "lixo\n1\t\t\t\n\t\n1\t1\ttt900\tx\n");
   prog_invalidar();
   assert(!escondido("tt900", 0) && !escondido("tt100", visto));
   dados_apagar("cwadiado.txt"); prog_invalidar();
@@ -106,33 +105,64 @@ int main(void) {
     for (i = 0; i < 65; i++) {
       snprintf(id, sizeof id, "tt%d", 1000 + i);
       agora = t0 + i;
-      assert(prog_adiar_continuar(id, 0));
+      assert(prog_adiar_continuar(id, "series", 0));
     }
     assert(!escondido("tt1000", 0) && escondido("tt1001", 0) && escondido("tt1064", 0)); }
   // Id longo de addon: duas obras com o mesmo comeco nao se confundem.
   agora = t0;
-  assert(prog_adiar_continuar("catalogo:minha-serie-favorita-a", 0));
+  assert(prog_adiar_continuar("catalogo:minha-serie-favorita-a", "series", 0));
   assert(escondido("catalogo:minha-serie-favorita-a", 0));
   assert(!escondido("catalogo:minha-serie-favorita-b", 0));
   prog_invalidar(); assert(escondido("catalogo:minha-serie-favorita-a", 0));
   agora = t0 + 10;
-  assert(prog_gravar_local("catalogo:minha-serie-favorita-a", 0, 0, 100.0, 5000.0, 1));
+  assert(prog_gravar_local("catalogo:minha-serie-favorita-a", 1, 2, 100.0, 5000.0, 1));
   assert(!escondido("catalogo:minha-serie-favorita-a", 0));
-  // Adiar de novo sem instante (app.c soltando a faixa) nao perde o que foi
-  // visto do servidor adiantado, nem o ponto.
-  { ProgAdiado p;
-    assert(prog_adiar_continuar("tt500", agora + 30000));
-    memset(&p, 0, sizeof p);
-    p.pct = 40; p.restanteMin = 60; p.pontoMs = agora + 30000;
-    prog_adiar_guardar("tt500", &p);
-    assert(prog_adiar_continuar("tt500", 0));
-    assert(escondido("tt500", agora + 30000));
-    prog_invalidar();
-    assert(prog_adiar_ler("tt500", &p) && p.visto == agora + 30000 && p.pct == 40 &&
-           p.restanteMin == 60 && p.pontoMs == agora + 30000); }
+  // Filme e serie com o mesmo numero do TMDB: cada um com o seu.
+  assert(prog_adiar_continuar("tmdb:550", "movie", 0));
+  assert(prog_adiado_vence("tmdb:550", "movie", 0) && !prog_adiado_vence("tmdb:550:1:2", "series", 0));
+  assert(prog_adiar_continuar("tmdb:550:1:2", "series", 0));
+  prog_invalidar();
+  assert(prog_adiado_vence("tmdb:550", "movie", 0) && prog_adiado_vence("tmdb:550:1:3", "series", 0));
+  agora++;
+  assert(prog_gravar_local("tmdb:550", 1, 3, 100.0, 3000.0, 1));   // assistiu a serie
+  assert(prog_adiado_vence("tmdb:550", "movie", 0) && !prog_adiado_vence("tmdb:550", "series", 0));
+  prog_adiar_desfazer("tmdb:550", "series");
+  assert(prog_adiado_vence("tmdb:550", "movie", 0));
+  prog_adiar_desfazer("tmdb:550", "movie");
+  assert(!prog_adiado_vence("tmdb:550", "movie", 0));
+  // O arquivo so tem obra, tipo e instantes: nenhum ponto (pct, episodio).
+  { char *t; int campos = 0; const char *c;
+    dados_apagar("cwadiado.txt"); prog_invalidar();
+    assert(prog_adiar_continuar("tt500:2:7", "series", agora + 30000));
+    t = dados_ler("cwadiado.txt"); assert(t);
+    for (c = t; *c && *c != '\n'; c++) campos += *c == '\t';
+    assert(campos == 4 && !c[1]);
+    free(t); }
+  // A revisao que faz a home remontar: 0 sem nada, muda ao adiar, desfazer,
+  // vencer, trocar de perfil e chegar ponto novo; parada no resto.
+  { unsigned r1, r2; long long ini = agora;
+    r1 = prog_adiado_rev(); assert(r1 && r1 == prog_adiado_rev());
+    assert(prog_adiar_continuar("tt501", "movie", 0));
+    r2 = prog_adiado_rev(); assert(r2 && r2 != r1);
+    prog_adiar_desfazer("tt501", "movie"); assert(prog_adiado_rev() == r1);
+    perfil = 2; assert(!prog_adiado_rev()); perfil = 1; assert(prog_adiado_rev() == r1);
+    agora = ini + PROG_ADIAR_MS - 1; assert(prog_adiado_rev() == r1);
+    agora = ini + PROG_ADIAR_MS; assert(!prog_adiado_rev());
+    agora = ini - 2 * 3600000; assert(!prog_adiado_rev());
+    agora = ini; assert(prog_adiado_rev() == r1);
+    agora = ini + 31000;
+    assert(prog_gravar_local("tt500", 2, 7, 100.0, 3000.0, 1)); assert(!prog_adiado_rev()); }
+  // A escolha de perfil ("Continuar") tambem pula o adiado, no perfil dele.
+  { ProgRegistro p;
+    perfil = 3; agora += 1000;
+    assert(prog_gravar_local("tt700", 0, 0, 900.0, 6000.0, 1));
+    assert(prog_adiar_continuar("tt700", "movie", agora));
+    perfil = 1; assert(!prog_continuar_de_perfil(3, 90, &p));
+    perfil = 3; prog_adiar_desfazer("tt700", "movie");
+    perfil = 1; assert(prog_continuar_de_perfil(3, 90, &p) && !strcmp(p.contentId, "tt700")); }
   // Disco cheio: nada fica adiado nem na memoria.
   semDisco = 1;
-  assert(!prog_adiar_continuar("tt600", 0));
+  assert(!prog_adiar_continuar("tt600", "series", 0));
   assert(!escondido("tt600", 0));
   semDisco = 0;
   // Logout apaga tudo.

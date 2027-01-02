@@ -26,7 +26,8 @@ int tvhome_select(const ProgRegistro *records, int count, const CatItem *cards, 
           (records[j].lastWatchedMs > r->lastWatchedMs ||
            (records[j].lastWatchedMs == r->lastWatchedMs && strcmp(records[j].chave, r->chave) < 0))) newer = 1;
     if (newer || prog_removido_vence(r->contentId, r->lastWatchedMs) ||
-        prog_oculto_vence(r->contentId, r->lastWatchedMs)) continue;
+        prog_oculto_vence(r->contentId, r->lastWatchedMs) ||
+        prog_adiado_vence(r->contentId, r->tipo, r->lastWatchedMs)) continue;
     int next = r->posSeg * 100.0 >= r->durSeg * completed;
     if (next) {
       /* Home already resolved the next episode, including season boundaries. */

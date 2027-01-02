@@ -88,70 +88,51 @@ extern void diariofontes_marcar_manual(const char *id, const char *tipo,
                                        const char *poster) NV_PERFIL_OPCIONAL;
 extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 
-// "ADIAR POR 7 DIAS": sem confirmacao, o Desfazer da ilha devolve o card.
-typedef struct { int perfil, pos; CatItem item; } AdiadoCtx;
-static AdiadoCtx adiadoFeito;   // o card guardado: Desfazer e Detalhes
-const CatItem *ctx_adiado_item(const char *imdb) {
-  const AdiadoCtx *g = &adiadoFeito;
-  return imdb && g->item.titulo[0] && g->perfil == perfis_ativo() &&
-         !strcmp(g->item.imdb, imdb) ? &g->item : NULL;
-}
-static char adiadoPedido[64];   // para o app soltar a faixa e o cartao da ilha
-int ctx_pediu_adiado(char *imdb, size_t tam) {
-  if (!adiadoPedido[0]) return 0;
-  snprintf(imdb, tam, "%s", adiadoPedido);
-  adiadoPedido[0] = 0;
+// "ADIAR POR 7 DIAS": sem confirmacao, o Desfazer da ilha devolve o card. So a
+// exibicao muda (progresso.h): o item e o ponto ficam no catalogo.
+static CtxAdiado adiadoFeito;
+static int adiadoPediu;   // para o app soltar a faixa e o cartao da ilha
+int ctx_pediu_adiado(CtxAdiado *a) {
+  if (!adiadoPediu) return 0;
+  adiadoPediu = 0;
+  *a = adiadoFeito;
   return 1;
 }
+const char *ctx_adiado_tipo(const char *imdb) {
+  return imdb && imdb[0] && !strcmp(adiadoFeito.imdb, imdb) ? adiadoFeito.tipo : NULL;
+}
 static void desfazerAdiado(const void *p) {
-  const AdiadoCtx *c = p;
-  if (c->perfil != perfis_ativo()) return;
-  prog_adiar_desfazer(c->item.imdb);
-  desc_continuar_repor(&c->item, c->pos);
+  const CtxAdiado *c = p;
+  if (c->perfil == perfis_ativo()) prog_adiar_desfazer(c->imdb, c->tipo);
 }
 static void adiarContinuar(const CatItem *ci) {
-  AdiadoCtx c;
-  ProgAdiado ponto;
+  CtxAdiado c;
   IlhaAcao a;
-  char imdb[sizeof ci->imdb], tit[sizeof ci->titulo], capa[sizeof ci->poster];
   char linha[160] = "", volta[96], falta[48] = "";
-  long long voltaMs = 0;
-  // Copias antes: tirar o card desloca o bloco para onde `ci` aponta.
-  snprintf(imdb, sizeof imdb, "%s", ci->imdb);
-  snprintf(tit, sizeof tit, "%s", ci->titulo);
-  snprintf(capa, sizeof capa, "%s", ci->poster);
+  long long voltaMs;
+  memset(&c, 0, sizeof c);
+  c.perfil = perfis_ativo();
+  c.vistoMs = ci->retomadoMs;
+  snprintf(c.imdb, sizeof c.imdb, "%s", ci->imdb);
+  snprintf(c.tipo, sizeof c.tipo, "%s", ci->tipo);
+  voltaMs = prog_adiar_continuar(c.imdb, c.tipo, c.vistoMs);
+  if (!voltaMs) return;
+  adiadoFeito = c;
+  adiadoPediu = 1;
   if (ci->progresso <= 0) snprintf(falta, sizeof falta, "%s", i18n("A seguir"));
   else if (ci->restanteMin > 0) snprintf(falta, sizeof falta, i18n("faltam %d min"), ci->restanteMin);
   if (ci->temporada > 0 && ci->episodio > 0)
     snprintf(linha, sizeof linha, "S%d E%d%s%s", ci->temporada, ci->episodio, falta[0] ? " \xc2\xb7 " : "", falta);
   else if (ci->progresso > 0 && falta[0]) snprintf(linha, sizeof linha, "%s", falta);
   else ilhaobra_linha(ci, linha, sizeof linha);
-  memset(&c, 0, sizeof c);
-  c.perfil = perfis_ativo();
-  c.pos = desc_continuar_copiar(imdb, &c.item);
-  if (c.pos < 0) snprintf(c.item.imdb, sizeof c.item.imdb, "%s", imdb);
-  // Sem desc_tirar_continuar: o ponto fica, e nada vai as contas nem ao Farol.
-  voltaMs = prog_adiar_continuar(imdb, c.pos >= 0 ? c.item.retomadoMs : 0);
-  if (!voltaMs) return;
-  memset(&ponto, 0, sizeof ponto);
-  ponto.pontoMs = c.item.retomadoMs;
-  ponto.pct = c.item.progresso;
-  ponto.restanteMin = c.item.restanteMin;
-  ponto.restanteSeg = c.item.restanteSeg;
-  ponto.temporada = c.item.temporada;
-  ponto.episodio = c.item.episodio;
-  prog_adiar_guardar(imdb, &ponto);
-  adiadoFeito = c;
-  cat_tirar_continuar(imdb);
-  snprintf(adiadoPedido, sizeof adiadoPedido, "%s", imdb);
   desc_adiado_volta(voltaMs, volta, sizeof volta);
   memset(&a, 0, sizeof a);
   a.icone = "aj_calendar-clock";
   a.frase = i18n("Adiado por 7 dias");
-  a.titulo = tit;
-  if (layout_tv_ativo()) a.thumb = capa;
+  a.titulo = ci->titulo;
+  if (layout_tv_ativo()) a.thumb = ci->poster;
   a.linha = linha; a.onde = volta;
-  a.abre = ILHAACAO_ABRE_TITULO; a.alvo = imdb;
+  a.abre = ILHAACAO_ABRE_TITULO; a.alvo = c.imdb;
   a.tipo = ILHA_OK;
   a.desfazer = desfazerAdiado;
   a.ctx = &c;

@@ -2017,7 +2017,8 @@ int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, d
     }
     if (!prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou,
                                  videoId[0] ? videoId : NULL)) return 0;
-  } else prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou, NULL);   // nao grava; solta o adiado
+  }
+  prog_adiar_desfazer(id, tipo);   // assistiu aqui (o servidor pessoal nao grava registro)
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   ok = aplicarPorIdTravado(id, tipo, posSeg, durSeg, temporada, episodio);
@@ -2357,32 +2358,6 @@ static void espalharEm(CatItem *v, int m, const unsigned char *origem,
   free(ehFonte);
 }
 
-// O ponto de um titulo adiado (ver progresso.h): o cartao de Continuar nao esta
-// no lote para espalhar, entao as copias o herdam do que foi guardado.
-__attribute__((weak)) int prog_adiados_validos(ProgAdiado *saida, int max) {
-  (void)saida; (void)max; return 0;
-}
-static void aplicarAdiadosEm(CatItem *v, int m, const CatTituloIndice *ix) {
-  ProgAdiado *a = malloc(sizeof *a * 64);
-  int i, j, k = a ? prog_adiados_validos(a, 64) : 0;
-  for (i = 0; i < k; i++) {
-    CatTituloIter it;
-    tituloIterInicio(&it, v, m, ix, a[i].obra);
-    while ((j = tituloIterProximo(&it)) >= 0) {
-      if (!v[j].imdb[0] || !mesmoTitulo(v[j].imdb, a[i].obra)) continue;
-      if (v[j].retomadoMs > a[i].pontoMs ||
-          (v[j].progresso > 0 && v[j].retomadoMs >= a[i].pontoMs)) continue;
-      if (aSeguirAdiante(&v[j], a[i].temporada, a[i].episodio, a[i].pontoMs, a[i].pct)) continue;
-      v[j].progresso   = a[i].pct;
-      v[j].restanteMin = a[i].restanteMin;
-      v[j].restanteSeg = a[i].restanteSeg;
-      v[j].retomadoMs  = a[i].pontoMs;
-      apontarEm(v, j, a[i].temporada, a[i].episodio);
-    }
-  }
-  free(a);
-}
-
 // Fora de trava: prog_ler tem a dele. NULL com *k = 0 se nao ha nada (ou sem
 // memoria) — aplicarProgressoEm aceita e so espalha.
 static ProgRegistro *lerProgresso(int *k) {
@@ -2406,7 +2381,6 @@ static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k
   pix = tituloIndiceMontar(&ix, v, m) ? &ix : NULL;
   if (k < 1 || !regs) {
     espalharEm(v, m, NULL, pix);
-    aplicarAdiadosEm(v, m, pix);
     tituloIndiceLibertar(&ix);
     return 0;
   }
@@ -2457,7 +2431,6 @@ static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k
   }
   free(tocado);
   espalharEm(v, m, origem, pix);
-  aplicarAdiadosEm(v, m, pix);
   free(origem);
   tituloIndiceLibertar(&ix);
   return aplicados;
@@ -2555,9 +2528,7 @@ int cat_tirar_item_da_fileira(int indice) {
 __attribute__((weak)) int prog_removido_vence(const char *imdb, long long instanteMs) {
   (void)imdb; (void)instanteMs; return 0;
 }
-__attribute__((weak)) int prog_adiado_vence(const char *imdb, long long instanteMs) {
-  (void)imdb; (void)instanteMs; return 0;
-}
+__attribute__((weak)) void prog_adiar_desfazer(const char *imdb, const char *tipo) { (void)imdb; (void)tipo; }
 __attribute__((weak)) int prog_tocou(const char *imdb) { (void)imdb; return -1; }
 
 static int fileiraContinuar(void) {
@@ -2595,11 +2566,6 @@ static int mesmaObraQue(const CatItem *c, const void *u) {
 static int removidoVence(const CatItem *c, const void *u) {
   (void)u;
   return c->imdb[0] && prog_removido_vence(c->imdb, c->retomadoMs);
-}
-
-// Fora da fileira: removido, ou adiado (que nao deixa de ser fonte de ponto).
-static int foraDoContinuar(const CatItem *c, const void *u) {
-  return removidoVence(c, u) || (c->imdb[0] && prog_adiado_vence(c->imdb, c->retomadoMs));
 }
 
 // "TIRAR DE CONTINUAR ASSISTINDO", NA HORA E POR IDENTIDADE.
@@ -2660,13 +2626,14 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
   // server id would sync to every device of the account. The card still
   // shows the new position in this session.
   if (jfid_e(itens[indice].imdb)) {
-    prog_gravar_local_video(itens[indice].imdb, temporada, episodio, posSeg, durSeg, tocou, NULL);   // nao grava; solta o adiado
+    prog_adiar_desfazer(itens[indice].imdb, itens[indice].tipo);   // nao grava registro
     cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1;
   }
   if (episodio > 0) cat_id_stream(indice, temporada, episodio, videoId, sizeof videoId);
   if (!prog_gravar_local_video(itens[indice].imdb, temporada, episodio,
                                posSeg, durSeg, tocou,
                                videoId[0] ? videoId : NULL)) return 0;
+  prog_adiar_desfazer(itens[indice].imdb, itens[indice].tipo);   // pelo tipo do item, que o registro so supoe
   cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio);
   return 1;
 }
@@ -4269,7 +4236,7 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
     // manifestos): uma remocao feita nesse meio passaria. Ver a mesma poda em
     // cat_trocar_continuar. As faixas de episodio que ela desloca ja foram
     // zeradas acima.
-    podarContinuar(foraDoContinuar, NULL);
+    podarContinuar(removidoVence, NULL);
     revisaoSobe(); mudou();
     pthread_mutex_unlock(&pubTrava);
     tTrava = cat_relogio_ms() - tTrava;
@@ -4456,7 +4423,7 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   // mas um fio que montou ANTES da remocao e publica DEPOIS dela passaria o
   // item velho; sob a mesma trava de cat_tirar_continuar, ou a remocao ja
   // marcou (e a poda pega aqui) ou ela vem depois (e tira por imdb).
-  { int podados = podarContinuar(foraDoContinuar, NULL);
+  { int podados = podarContinuar(removidoVence, NULL);
     qtd -= podados; }
   revisaoSobe(); mudou();
   pthread_mutex_unlock(&pubTrava);

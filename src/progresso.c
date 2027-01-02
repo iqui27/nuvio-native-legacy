@@ -339,6 +339,7 @@ int prog_ler(ProgRegistro *saida, int max) {
 }
 
 static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs);
+static int adiadoVenceDe(int perfil, const char *imdb, const char *tipo, long long instanteMs);
 
 int prog_continuar_de_perfil(int perfil, int pctConcluido, ProgRegistro *saida) {
   return prog_continuar_de_perfil_min(perfil, 1, pctConcluido, saida);
@@ -355,7 +356,8 @@ int prog_continuar_de_perfil_min(int perfil, int pctMinimo, int pctConcluido, Pr
     if (r->perfil != perfil || r->durSeg < 60.0) continue;
     p = r->posSeg / r->durSeg;
     if (!prog_inicio_continuar(r, pctMinimo) || p * 100.0 >= pctConcluido) continue;
-    if (removidoVenceDe(perfil, r->contentId, r->lastWatchedMs)) continue;
+    if (removidoVenceDe(perfil, r->contentId, r->lastWatchedMs) ||
+        adiadoVenceDe(perfil, r->contentId, r->tipo, r->lastWatchedMs)) continue;
     if (melhor < 0 || maisNovoPrimeiro(r, &regs[melhor]) < 0) melhor = i;
   }
   if (melhor >= 0) *saida = regs[melhor];
@@ -399,8 +401,7 @@ static int videoIdExternoValido(const char *videoId, size_t cap) {
          strnlen(videoId, cap) < cap && !strpbrk(videoId, "\t\r\n");
 }
 
-static void adiadoTirar(int perfil, const char *obra);
-static int adiadoVence(const char *imdb, long long instanteMs);
+static void adiadoTirar(int perfil, const char *obra, int serie);
 
 static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
                                 double posSeg, double durSeg, int tocou,
@@ -408,8 +409,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   ProgRegistro r;
   int i, ok;
   if (!imdb || !*imdb || !temposValidos(posSeg, durSeg)) return 0;
-  // personal-server ids never sync to the account
-  if (jfid_e(imdb)) { prog_adiar_desfazer(imdb); return 0; }
+  if (jfid_e(imdb)) return 0;   // personal-server ids never sync to the account
   memset(&r, 0, sizeof r);
   { int tI = 0, eI = 0;
     prog_content_id(r.contentId, sizeof r.contentId, imdb, &tI, &eI);
@@ -429,7 +429,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   r.tocou = tocou;
   TRANCAR();
   carregar();
-  adiadoTirar(r.perfil, r.contentId);   // assistiu aqui: o adiamento acaba
+  adiadoTirar(r.perfil, r.contentId, r.episodio > 0);   // assistiu aqui: o adiamento acaba
   i = achar(r.perfil, r.chave);
   if (i >= 0) {
     if (!r.videoId[0] && videoIdExternoValido(regs[i].videoId, sizeof r.videoId))
@@ -730,7 +730,7 @@ int prog_oculto_vence(const char *imdb, long long instanteMs) {
   if (!obra[0]) return 0;
   TRANCAR();
   ocultosCarregar();
-  r = ocultoVence(perfis_ativo(), obra, instanteMs) || adiadoVence(imdb, instanteMs);
+  r = ocultoVence(perfis_ativo(), obra, instanteMs);
   DESTRANCAR();
   return r;
 }
@@ -755,9 +755,11 @@ int prog_oculto_soltar(const char *imdb, long long instanteMs) {
 
 // --- "ADIAR POR 7 DIAS" -------------------------------------------------------
 //
-// Lista propria, e nao a dos ocultos: aquela avisa o Farol e devolve a obra com
-// episodio novo. `ms` e quando adiou; `visto`, o instante mais novo que a obra
-// tinha ali (relogio do servidor pode estar a frente do da TV).
+// SO EXIBICAO, como cwretido.h: o item continua no catalogo com o ponto dele, e
+// quem desenha a fileira pergunta aqui. Nenhum ponto e guardado. Lista propria,
+// e nao a dos ocultos: aquela avisa o Farol e devolve a obra com episodio novo.
+// `ms` e quando adiou; `visto`, o instante do ponto na hora (o relogio do
+// servidor pode estar a frente do da TV).
 //
 // RELOGIO ERRADO: so esconde dentro de [ms - folga, ms + prazo). Fora disso a
 // obra aparece, entao data muito atras ou muito a frente nunca esconde para
@@ -765,7 +767,8 @@ int prog_oculto_soltar(const char *imdb, long long instanteMs) {
 #define ARQ_ADIADO "cwadiado.txt"
 #define ADIADOS_MAX 64
 #define ADIADO_FOLGA_MS (60LL * 60 * 1000)
-static struct { int perfil; long long ms; ProgAdiado a; } adiados[ADIADOS_MAX];
+typedef struct { int perfil, serie; char obra[48]; long long ms, visto; } Adiado;
+static Adiado adiados[ADIADOS_MAX];
 static int nAdiados, adiadosCarregado;
 
 static void adiadosCarregar(void) {
@@ -777,30 +780,23 @@ static void adiadosCarregar(void) {
   if (!buf) return;
   for (linha = strtok_r(buf, "\n", &ctx); linha && nAdiados < ADIADOS_MAX;
        linha = strtok_r(NULL, "\n", &ctx)) {
-    int perfil = 0; long long ms = 0; ProgAdiado a;
+    Adiado a;
     memset(&a, 0, sizeof a);
-    if (sscanf(linha, "%d\t%47[^\t]\t%lld\t%lld\t%lld\t%d\t%d\t%d\t%d\t%d", &perfil, a.obra, &ms,
-               &a.visto, &a.pontoMs, &a.pct, &a.restanteMin, &a.restanteSeg, &a.temporada,
-               &a.episodio) < 4 || ms <= 0) continue;
-    adiados[nAdiados].perfil = perfil;
-    adiados[nAdiados].ms = ms;
-    adiados[nAdiados].a = a;
-    nAdiados++;
+    if (sscanf(linha, "%d\t%d\t%47[^\t]\t%lld\t%lld", &a.perfil, &a.serie, a.obra, &a.ms,
+               &a.visto) < 5 || a.ms <= 0) continue;
+    adiados[nAdiados++] = a;
   }
   free(buf);
 }
 
 static int adiadosGravar(void) {
-  char *buf = (char *)malloc((size_t)nAdiados * 192 + 8), *p;
+  char *buf = (char *)malloc((size_t)nAdiados * 128 + 8), *p;
   int i, ok;
   if (!buf) return 0;
   p = buf; *p = 0;
-  for (i = 0; i < nAdiados; i++) {
-    const ProgAdiado *a = &adiados[i].a;
-    p += sprintf(p, "%d\t%s\t%lld\t%lld\t%lld\t%d\t%d\t%d\t%d\t%d\n", adiados[i].perfil, a->obra,
-                 adiados[i].ms, a->visto, a->pontoMs, a->pct, a->restanteMin, a->restanteSeg,
-                 a->temporada, a->episodio);
-  }
+  for (i = 0; i < nAdiados; i++)
+    p += sprintf(p, "%d\t%d\t%s\t%lld\t%lld\n", adiados[i].perfil, adiados[i].serie,
+                 adiados[i].obra, adiados[i].ms, adiados[i].visto);
   ok = dados_gravar(ARQ_ADIADO, buf);
   free(buf);
   return ok;
@@ -808,18 +804,26 @@ static int adiadosGravar(void) {
 
 static void adiadosEsquecerCache(void) { nAdiados = 0; adiadosCarregado = 0; }
 
-static int adiadoIndice(int perfil, const char *obra) {
+static int adiadoSerie(const char *tipo) { return !tipo || strcmp(tipo, "movie") != 0; }
+
+// "tmdb:550" e um filme E uma serie: fora dos ids unicos, o tipo faz parte.
+static int adiadoMesmoTipo(const char *obra, int a, int b) {
+  return a == b || idbase_e_imdb(obra) || jfid_e(obra);
+}
+
+static int adiadoIndice(int perfil, const char *obra, int serie) {
   int i;
   for (i = 0; i < nAdiados; i++)
-    if (adiados[i].perfil == perfil && !strcmp(adiados[i].a.obra, obra)) return i;
+    if (adiados[i].perfil == perfil && !strcmp(adiados[i].obra, obra) &&
+        adiadoMesmoTipo(obra, adiados[i].serie, serie)) return i;
   return -1;
 }
 
 // Com a trava tomada.
-static void adiadoTirar(int perfil, const char *obra) {
+static void adiadoTirar(int perfil, const char *obra, int serie) {
   int i;
   adiadosCarregar();
-  i = adiadoIndice(perfil, obra);
+  i = adiadoIndice(perfil, obra, serie);
   if (i < 0) return;
   adiados[i] = adiados[--nAdiados];
   subirRevisao();
@@ -827,128 +831,112 @@ static void adiadoTirar(int perfil, const char *obra) {
 }
 
 // Com a trava tomada. 1 = continua adiado para um item de instante `instanteMs`.
-static int adiadoVence(const char *imdb, long long instanteMs) {
-  char obra[48];
-  int i, k, perfil = perfis_ativo();
-  long long agora, base;
-  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
-  if (!obra[0]) return 0;
-  adiadosCarregar();
-  i = adiadoIndice(perfil, obra);
-  if (i < 0) return 0;
-  agora = prog_agora_ms();
-  if (agora < adiados[i].ms - ADIADO_FOLGA_MS || agora - adiados[i].ms >= PROG_ADIAR_MS) return 0;
-  base = adiados[i].a.visto > adiados[i].ms ? adiados[i].a.visto : adiados[i].ms;
+static int adiadoVence(const Adiado *a, long long instanteMs) {
+  long long agora = prog_agora_ms(), base = a->visto > a->ms ? a->visto : a->ms;
+  int k;
+  if (agora < a->ms - ADIADO_FOLGA_MS || agora - a->ms >= PROG_ADIAR_MS) return 0;
   if (instanteMs > base) return 0;
   // Progresso mais novo que chegou de outro aparelho (ou foi gravado aqui).
   carregar();
   for (k = 0; k < nRegs; k++)
-    if (regs[k].perfil == perfil && !strcmp(regs[k].contentId, obra) &&
-        regs[k].lastWatchedMs > base) return 0;
+    if (regs[k].perfil == a->perfil && regs[k].lastWatchedMs > base &&
+        !strcmp(regs[k].contentId, a->obra) &&
+        adiadoMesmoTipo(a->obra, a->serie, adiadoSerie(regs[k].tipo))) return 0;
   return 1;
 }
 
-int prog_adiado_vence(const char *imdb, long long instanteMs) {
+static int adiadoVenceDe(int perfil, const char *imdb, const char *tipo, long long instanteMs) {
+  char obra[48];
+  int i;
+  adiadosCarregar();
+  if (!nAdiados) return 0;
+  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  i = obra[0] ? adiadoIndice(perfil, obra, adiadoSerie(tipo)) : -1;
+  return i >= 0 && adiadoVence(&adiados[i], instanteMs);
+}
+
+int prog_adiado_vence(const char *imdb, const char *tipo, long long instanteMs) {
   int r;
   if (!imdb || !*imdb) return 0;
   TRANCAR();
-  r = adiadoVence(imdb, instanteMs);
+  r = adiadoVenceDe(perfis_ativo(), imdb, tipo, instanteMs);
   DESTRANCAR();
   return r;
 }
 
-long long prog_adiar_continuar(const char *imdb, long long vistoMs) {
-  char obra[48];
-  int i, k, ok, nAntes, perfil = perfis_ativo();
+unsigned prog_adiado_rev(void) {
+  // Fio de desenho: por quadro, so comparacoes; refaz quando os registros ou o
+  // perfil mudam, ou quando o relogio cruza o comeco ou o fim de um prazo.
+  static unsigned valor, vistaRev = ~0u;
+  static int vistoPerfil = -1;
+  static long long de, ate;
+  unsigned r = prog_revisao();
+  int i, perfil = perfis_ativo();
   long long agora = prog_agora_ms();
-  __typeof__(adiados[0]) antes;
-  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
-  if (!obra[0]) return 0;
+  if (r == vistaRev && perfil == vistoPerfil && agora >= de && agora < ate) return valor;
+  vistaRev = r; vistoPerfil = perfil;
+  de = LLONG_MIN; ate = LLONG_MAX; valor = 0;
+  TRANCAR();
+  adiadosCarregar();
+  for (i = 0; i < nAdiados; i++) {
+    const Adiado *a = &adiados[i];
+    long long lim[2] = { a->ms - ADIADO_FOLGA_MS, a->ms + PROG_ADIAR_MS };
+    const char *c;
+    int k;
+    if (a->perfil != perfil) continue;
+    for (k = 0; k < 2; k++) {
+      if (lim[k] <= agora) { if (lim[k] > de) de = lim[k]; }
+      else if (lim[k] < ate) ate = lim[k];
+    }
+    if (!adiadoVence(a, 0)) continue;
+    for (c = a->obra; *c; c++) valor = (valor ^ (unsigned char)*c) * 16777619u;
+    valor = (valor ^ (unsigned)a->serie) * 16777619u;
+    valor = (valor ^ (unsigned)a->ms) * 16777619u;
+    valor = ((valor ^ (unsigned)a->visto) * 16777619u) | 1u;
+  }
+  DESTRANCAR();
+  return valor;
+}
+
+long long prog_adiar_continuar(const char *imdb, const char *tipo, long long vistoMs) {
+  Adiado novo, antes;
+  int i, k, ok, nAntes;
+  memset(&novo, 0, sizeof novo);
+  prog_content_id(novo.obra, sizeof novo.obra, imdb, NULL, NULL);
+  if (!novo.obra[0]) return 0;
+  novo.perfil = perfis_ativo();
+  novo.serie = adiadoSerie(tipo);
+  novo.ms = prog_agora_ms();
+  novo.visto = vistoMs;
   TRANCAR();
   carregar();
   for (k = 0; k < nRegs; k++)
-    if (regs[k].perfil == perfil && !strcmp(regs[k].contentId, obra) &&
-        regs[k].lastWatchedMs > vistoMs) vistoMs = regs[k].lastWatchedMs;
+    if (regs[k].perfil == novo.perfil && regs[k].lastWatchedMs > novo.visto &&
+        !strcmp(regs[k].contentId, novo.obra) &&
+        adiadoMesmoTipo(novo.obra, novo.serie, adiadoSerie(regs[k].tipo)))
+      novo.visto = regs[k].lastWatchedMs;
   adiadosCarregar();
   nAntes = nAdiados;
-  i = adiadoIndice(perfil, obra);
-  if (i < 0) {
-    if (nAdiados < ADIADOS_MAX) i = nAdiados++;
-    else   // cheio: a vaga mais velha
-      for (i = 0, k = 1; k < nAdiados; k++) if (adiados[k].ms < adiados[i].ms) i = k;
-    antes = adiados[i];
-    memset(&adiados[i].a, 0, sizeof adiados[i].a);
-    snprintf(adiados[i].a.obra, sizeof adiados[i].a.obra, "%s", obra);
-  } else antes = adiados[i];   // de novo: o instante visto e o ponto ficam
-  adiados[i].perfil = perfil;
-  adiados[i].ms = agora;
-  if (vistoMs > adiados[i].a.visto) adiados[i].a.visto = vistoMs;
+  i = adiadoIndice(novo.perfil, novo.obra, novo.serie);
+  if (i < 0 && nAdiados < ADIADOS_MAX) i = nAdiados++;
+  if (i < 0)   // cheio: a vaga mais velha
+    for (i = 0, k = 1; k < nAdiados; k++) if (adiados[k].ms < adiados[i].ms) i = k;
+  antes = adiados[i];
+  adiados[i] = novo;
   ok = adiadosGravar();
   if (!ok) { adiados[i] = antes; nAdiados = nAntes; }   // sem disco: nada adiado
   else subirRevisao();
   DESTRANCAR();
-  return ok ? agora + PROG_ADIAR_MS : 0;
+  return ok ? novo.ms + PROG_ADIAR_MS : 0;
 }
 
-void prog_adiar_desfazer(const char *imdb) {
+void prog_adiar_desfazer(const char *imdb, const char *tipo) {
   char obra[48];
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
   if (!obra[0]) return;
   TRANCAR();
-  adiadoTirar(perfis_ativo(), obra);
+  adiadoTirar(perfis_ativo(), obra, adiadoSerie(tipo));
   DESTRANCAR();
-}
-
-int prog_adiar_ler(const char *imdb, ProgAdiado *saida) {
-  char obra[48];
-  int i;
-  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
-  if (!obra[0]) return 0;
-  TRANCAR();
-  adiadosCarregar();
-  i = adiadoIndice(perfis_ativo(), obra);
-  if (i >= 0) *saida = adiados[i].a;
-  DESTRANCAR();
-  return i >= 0;
-}
-
-void prog_adiar_guardar(const char *imdb, const ProgAdiado *ponto) {
-  char obra[48];
-  int i;
-  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
-  if (!obra[0]) return;
-  TRANCAR();
-  adiadosCarregar();
-  i = adiadoIndice(perfis_ativo(), obra);
-  if (i >= 0) {
-    ProgAdiado *a = &adiados[i].a;
-    if (ponto->visto > a->visto) a->visto = ponto->visto;
-    if (ponto->pct > 0) {
-      a->pontoMs = ponto->pontoMs;
-      a->pct = ponto->pct;
-      a->restanteMin = ponto->restanteMin;
-      a->restanteSeg = ponto->restanteSeg;
-      a->temporada = ponto->temporada;
-      a->episodio = ponto->episodio;
-    }
-    adiadosGravar();
-  }
-  DESTRANCAR();
-}
-
-int prog_adiados_validos(ProgAdiado *saida, int max) {
-  int i, n = 0, perfil = perfis_ativo();
-  TRANCAR();
-  adiadosCarregar();
-  for (i = 0; i < nAdiados && n < max; i++) {
-    const ProgAdiado *a = &adiados[i].a;
-    // "Tirar" ou marcar visto depois apagam o ponto: ele nao volta daqui.
-    if (adiados[i].perfil != perfil || a->pct <= 0 || !adiadoVence(a->obra, a->pontoMs) ||
-        removidoVenceDe(perfil, a->obra, a->pontoMs)) continue;
-    saida[n++] = *a;
-  }
-  DESTRANCAR();
-  return n;
 }
 
 void prog_esquecer_tudo(void) {

@@ -4763,52 +4763,6 @@ int desc_tirar_continuar(const char *imdb, int temporada, int episodio) {
   return cat_tirar_continuar(imdb);
 }
 
-// A mesma obra por id base: o card da serie leva "<id>:T:E".
-static int posNaFileira(const CatItem *v, int n, const char *imdb) {
-  CatItem alvo;
-  int i;
-  memset(&alvo, 0, sizeof alvo);
-  snprintf(alvo.imdb, sizeof alvo.imdb, "%s", imdb);
-  for (i = 0; i < n; i++)
-    if (mesmaObra(&v[i], &alvo)) return i;
-  return -1;
-}
-
-int desc_continuar_copiar(const char *imdb, CatItem *salvo) {
-  int n, pos;
-  if (!imdb || !imdb[0]) return -1;
-  CatItem *atual NV_TEMP = malloc(sizeof *atual * CONT_MAX);
-  if (!atual) return -1;
-  n = cat_copiar_fileira("continue_watching", atual, CONT_MAX, NULL);
-  pos = posNaFileira(atual, n, imdb);
-  if (pos >= 0) *salvo = atual[pos];
-  return pos;
-}
-
-void desc_continuar_repor(const CatItem *item, int pos) {
-  int n, travou;
-  if (!item || !item->imdb[0] || pos < 0) return;
-  CatItem *lotes NV_TEMP = malloc(sizeof *lotes * (CONT_MAX * 2 + 1));
-  if (!lotes) return;
-  CatItem *const atual = lotes, *const saida = lotes + CONT_MAX;
-  // Como desc_continuar_otimista: um montar() em curso reaplica esta janela.
-  travou = pthread_mutex_trylock(&cwPubTrava) == 0;
-  n = cat_copiar_fileira("continue_watching", atual, CONT_MAX, NULL);
-  if (posNaFileira(atual, n, item->imdb) < 0) {
-    if (pos > n) pos = n;
-    memcpy(saida, atual, sizeof *saida * (size_t)pos);
-    saida[pos] = *item;
-    memcpy(saida + pos + 1, atual + pos, sizeof *saida * (size_t)(n - pos));
-    cat_trocar_continuar(saida, n + 1 > CONT_MAX ? CONT_MAX : n + 1);
-    if (travou) cwGerNaTela = __atomic_add_fetch(&cwGer, 1u, __ATOMIC_RELAXED);
-  }
-  if (travou) pthread_mutex_unlock(&cwPubTrava);
-  // Um fio que montou com o titulo ainda adiado refaz depois.
-  pthread_mutex_lock(&cwFilaTrava);
-  if (cwVivo) cwDeNovo = 1;
-  pthread_mutex_unlock(&cwFilaTrava);
-}
-
 // A ORDEM DOS CANDIDATOS A FILEIRA, com as preferencias de AGORA.
 //
 // Saiu de dentro de montar() para servir a duas perguntas com a mesma regra:

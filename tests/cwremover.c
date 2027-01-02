@@ -243,13 +243,17 @@ static void cicloCompleto(void) {
   cat_definir_tudo(lote, nc + 2, filsMontadas, 2);
 }
 
-// Os tres passos de ctxmenu.c.
-static int adiar(const char *imdb, CatItem *salvo, long long *volta) {
-  int pos = desc_continuar_copiar(imdb, salvo);
-  *volta = prog_adiar_continuar(imdb, pos >= 0 ? salvo->retomadoMs : 0);
-  assert(*volta);
-  cat_tirar_continuar(imdb);
-  return pos;
+// ADIAR (progresso.h): o que a home desenha da fileira (sincronizarFileiras).
+static int naTela(const char *imdb) {
+  const CatFileira *f = fileiraPorChave("continue_watching");
+  int i, pos = 0;
+  for (i = 0; f && i < f->n; i++) {
+    const CatItem *c = cat_item(f->ini + i);
+    if (prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) continue;
+    if (!strcmp(c->imdb, imdb)) return pos;
+    pos++;
+  }
+  return -1;
 }
 
 int main(void) {
@@ -372,80 +376,29 @@ int main(void) {
     conferirLista(); }
   puts("ok  refacao feita no meio da montagem nao e coberta pela publicacao do fim");
 
-  // 7. ADIAR POR 7 DIAS: o card sai sem apagar o ponto, refacao e publicacao
-  //    velha nao o trazem, e o Desfazer o poe no MESMO lugar.
-  { CatItem salvo, lote[CONT_MAX + 2]; CatFileira fs[2];
-    long long volta; int pos, i, nc; char antes[3][64];
-    agora = 1004000;
-    fioContinuar(NULL);
-    assert(nContinuar() == 3);
-    for (i = 0; i < 3; i++)
-      snprintf(antes[i], sizeof antes[i], "%s", cat_item(fileiraPorChave("continue_watching")->ini + i)->imdb);
-    pos = adiar(antes[1], &salvo, &volta);
-    assert(pos == 1 && volta == agora + PROG_ADIAR_MS && !strcmp(salvo.imdb, antes[1]));
-    assert(!naContinuar(antes[1]) && nContinuar() == 2);
-    conferirLista();
-    fioContinuar(NULL);
-    assert(!naContinuar(antes[1]) && nContinuar() == 2);
-    // Publicacao que montou antes de adiar (ou o cache de arranque).
-    nc = cat_copiar_fileira("continue_watching", lote, CONT_MAX, NULL);
-    lote[nc] = salvo;
-    memset(&lote[nc + 1], 0, sizeof lote[0] * 2);
-    snprintf(lote[nc + 1].imdb, sizeof lote[0].imdb, "tt90");
-    snprintf(lote[nc + 2].imdb, sizeof lote[0].imdb, "tt91");
-    memset(fs, 0, sizeof fs);
-    snprintf(fs[0].chave, sizeof fs[0].chave, "continue_watching"); fs[0].n = nc + 1;
-    snprintf(fs[1].chave, sizeof fs[1].chave, "lista"); fs[1].ini = nc + 1; fs[1].n = 2;
-    cat_definir_tudo(lote, nc + 3, fs, 2);
-    assert(!naContinuar(antes[1]) && nContinuar() == 2);
-    conferirLista();
-    prog_adiar_desfazer(salvo.imdb);
-    desc_continuar_repor(&salvo, pos);
-    assert(nContinuar() == 3);
-    for (i = 0; i < 3; i++)
-      assert(!strcmp(cat_item(fileiraPorChave("continue_watching")->ini + i)->imdb, antes[i]));
-    assert(cat_item(fileiraPorChave("continue_watching")->ini + 1)->progresso == salvo.progresso);
-    conferirLista();
-    // O UNICO DA FILEIRA: ela some, e o Desfazer a recria.
-    for (i = 0; i < 3; i++) pos = adiar(antes[i], &salvo, &volta);
-    assert(!fileiraPorChave("continue_watching") && pos == 0);
-    prog_adiar_desfazer(salvo.imdb);
-    desc_continuar_repor(&salvo, pos);
-    assert(nContinuar() == 1 && naContinuar(antes[2]));
-    conferirLista(); }
-  puts("ok  adiar por 7 dias tira o card, segura a refacao e o desfazer repoe no lugar");
-
-  // 8. PONTO SO REMOTO: adiar nao apaga o "Retomar" da copia em outra fileira,
-  //    nem depois de um lote novo (reabrir o app).
-  { CatItem lote[2], salvo; CatFileira fs[2]; ProgAdiado p; long long volta; int volta2;
-    memset(lote, 0, sizeof lote); memset(fs, 0, sizeof fs);
-    for (volta2 = 0; volta2 < 2; volta2++) {
-      snprintf(lote[volta2].imdb, sizeof lote[0].imdb, "tt7777");
-      snprintf(lote[volta2].tipo, sizeof lote[0].tipo, "movie");
-    }
-    lote[0].progresso = 40; lote[0].restanteMin = 70; lote[0].retomadoMs = agora - 1000;
-    snprintf(fs[0].chave, sizeof fs[0].chave, "continue_watching"); fs[0].n = 1;
-    snprintf(fs[1].chave, sizeof fs[1].chave, "lista"); fs[1].ini = 1; fs[1].n = 1;
-    cat_definir_tudo(lote, 2, fs, 2);
-    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 40);
-    adiar("tt7777", &salvo, &volta);
-    memset(&p, 0, sizeof p);
-    p.pct = salvo.progresso; p.restanteMin = salvo.restanteMin; p.pontoMs = salvo.retomadoMs;
-    prog_adiar_guardar("tt7777", &p);   // a releitura do disco e do cwadiado.c
-    lote[0] = lote[1];
-    lote[0].progresso = 40; lote[0].restanteMin = 70; lote[0].retomadoMs = agora - 1000;
-    // O lote do arranque: com o card remoto ainda na fileira, e sem ele.
-    cat_definir_tudo(lote, 2, fs, 2);
-    assert(!naContinuar("tt7777"));
-    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 40);
-    cat_definir_tudo(&lote[1], 1, (fs[1].ini = 0, &fs[1]), 1);
-    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 40);
-    assert(cat_item(fileiraPorChave("lista")->ini)->restanteMin == 70);
-    // "Tirar" depois: o ponto guardado nao ressuscita.
-    prog_marcar_removido("tt7777");
-    cat_definir_tudo(&lote[1], 1, &fs[1], 1);
-    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 0); }
-  puts("ok  adiar ponto so remoto: a copia segue com o Retomar");
+  // 7. ADIAR POR 7 DIAS: o card some da TELA e fica no catalogo, com o ponto;
+  //    refacao e publicacao nao mudam isso, e Desfazer ou o prazo o devolvem no
+  //    MESMO lugar.
+  { int volta;
+    for (volta = 0; volta < 2; volta++) {
+      CatItem antes;
+      agora = 1004000;
+      fioContinuar(NULL);
+      assert(nContinuar() == 3);
+      antes = *cat_item(fileiraPorChave("continue_watching")->ini + 1);
+      assert(naTela(antes.imdb) == 1);
+      assert(prog_adiar_continuar(antes.imdb, antes.tipo, antes.retomadoMs) == agora + PROG_ADIAR_MS);
+      assert(naTela(antes.imdb) < 0 && nContinuar() == 3);
+      fioContinuar(NULL);
+      cicloCompleto();
+      assert(naTela(antes.imdb) < 0 && nContinuar() == 3 && naContinuar(antes.imdb));
+      conferirLista();
+      if (volta) agora += PROG_ADIAR_MS; else prog_adiar_desfazer(antes.imdb, antes.tipo);
+      assert(naTela(antes.imdb) == 1);
+      { const CatItem *c = cat_item(fileiraPorChave("continue_watching")->ini + 1);
+        assert(c->progresso == antes.progresso && c->retomadoMs == antes.retomadoMs); }
+    } }
+  puts("ok  adiar so esconde: refacao mantem, desfazer e prazo devolvem no lugar");
 
   puts("cwremover: tudo ok");
   return 0;

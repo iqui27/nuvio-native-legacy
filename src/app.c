@@ -1903,8 +1903,12 @@ static void abrirDaFolha(void) {
     return;
   }
   int k = cat_indice_por_imdb(alvo);
-  // Adiado: o card saiu do catalogo e o id pode nem ser IMDb.
-  if (k < 0) { const CatItem *g = ctx_adiado_item(alvo); if (g) k = cat_acrescentar(g); }
+  // Adiado: o tipo decide, o mesmo id do TMDB pode ser filme e serie.
+  const char *tipo = ctx_adiado_tipo(alvo);
+  for (int i = 0; tipo && i < cat_n(); i++) {
+    const CatItem *c = cat_item(i);
+    if (c && !strcmp(c->imdb, alvo) && !strcmp(c->tipo, tipo)) { k = i; break; }
+  }
   if (detail_aberto()) detail_fechar_seco();
   if (k >= 0) abrirPorIndice(k);
   else desc_pedir_titulo(alvo);
@@ -6853,6 +6857,7 @@ static int mnMontar(MnFonte *f) {
     snprintf(e.id, sizeof e.id, "%s", c->imdb);
     snprintf(e.tipo, sizeof e.tipo, "%s", c->tipo);
     snprintf(e.titulo, sizeof e.titulo, "%.*s", (int)(sizeof e.titulo - 1), c->titulo);
+    if (prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) continue;
     if (c->progresso > 0 && c->progresso < lim) {
       e.origem = MN_CONTINUAR;
       if (serie) { e.temporada = c->temporada; e.episodio = c->episodio; }
@@ -7300,7 +7305,9 @@ static void cwRetidoSincronizar(void) {
     return;
   if (antes[0] && !cw_retido_exclui(antes)) {
     int i = cat_indice_por_imdb(antes);
-    if (i >= 0) desc_continuar_otimista(i);
+    const CatItem *c = i >= 0 ? cat_item(i) : NULL;
+    // Adiado: continua onde estava, para o Desfazer o devolver no mesmo lugar.
+    if (c && !prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) desc_continuar_otimista(i);
   }
 }
 
@@ -7308,19 +7315,17 @@ static void cwRetidoSincronizar(void) {
 // nem pelo cartao da ilha. Descartar a sessao suspensa pode regravar o ponto, o
 // que soltaria o adiamento: por isso ele e gravado de novo depois.
 static void cwAdiadoSoltar(void) {
-  char id[64], a[64], v[64], r[64];
-  if (!ctx_pediu_adiado(id, sizeof id)) return;
-  idbase_copiar(id, a, sizeof a);
+  CtxAdiado t;
+  char a[64], v[64], r[64];
+  if (!ctx_pediu_adiado(&t)) return;
+  idbase_copiar(t.imdb, a, sizeof a);
   idbase_copiar(ilhacart_vivo_imdb(), v, sizeof v);
   idbase_copiar(home_retomar_imdb(), r, sizeof r);
   if (strcmp(a, v) && strcmp(a, r)) return;
-  ProgAdiado antes;
-  int tinha = prog_adiar_ler(id, &antes);
   player_descartar_retido();
   if (!strcmp(a, v)) ilhacart_dispensar(ILHA_VIVO);
   if (!strcmp(a, r)) home_retomar_dispensar();
-  prog_adiar_continuar(id, tinha ? antes.visto : 0);
-  if (tinha) prog_adiar_guardar(id, &antes);
+  prog_adiar_continuar(t.imdb, t.tipo, t.vistoMs);
 }
 
 static void guiaComCanalNoAr(void) {

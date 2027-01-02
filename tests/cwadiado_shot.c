@@ -116,17 +116,23 @@ static void naFolha(SDL_Keycode k) {
   quadros(40, NULL);
 }
 
-static long long relogio(void) { return 1798855740000LL; }   // sexta, 1/1/2027
+static long long relogio(void) { return 1798812540000LL; }   // sexta, 1/1/2027
 static const char *NOMES[] = { "Fallout", "From", "Widow's Bay", "3 Body Problem", "Extrapolations", "Duna" };
 static CatItem itens[20];
 static CatFileira fils[2];
 
+// O lugar na fileira da tela: o adiado fica no catalogo, fora dela.
 static int naFileira(const char *imdb) {
-  int i, r;
+  int i, r, k = 0;
   for (r = 0; r < cat_n_fileiras(); r++) {
     const CatFileira *f = cat_fileira(r);
     if (strcmp(f->chave, "continue_watching")) continue;
-    for (i = 0; i < f->n; i++) if (!strncmp(cat_item(f->ini + i)->imdb, imdb, strlen(imdb))) return i;
+    for (i = 0; i < f->n; i++) {
+      const CatItem *c = cat_item(f->ini + i);
+      if (prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) continue;
+      if (!strncmp(c->imdb, imdb, strlen(imdb))) return k;
+      k++;
+    }
   }
   return -1;
 }
@@ -229,6 +235,7 @@ int main(int argc, char **argv) {
 
   adiarPeloMenu("1-menu");
   assert(naFileira("tt9000000") < 0 && naFileira("tt9000001") == 0);
+  assert(home_fileira_n("continue_watching") == 5);
   quadros(90, NULL); quadros(1, "2-aviso");
   abrirFolha();
   quadros(1, "3-folha");
@@ -254,7 +261,7 @@ int main(int argc, char **argv) {
   semear(1);
   quadros(90, NULL);
   adiarPeloMenu("6-unico-menu");
-  assert(naFileira("tt9000000") < 0);
+  assert(naFileira("tt9000000") < 0 && home_fileira_n("continue_watching") < 0);
   quadros(90, NULL); quadros(1, "7-unico-aviso");
   abrirFolha();
   quadros(1, "8-unico-folha");
