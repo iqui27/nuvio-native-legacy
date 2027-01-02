@@ -103,6 +103,18 @@ int  prog_tocou(const char *imdb);
 // perfil ativo. Devolve 1 quando aplicou (o chamador entao atualiza o catalogo).
 int  prog_aplicar_remoto(const ProgRegistro *r);
 
+// O PONTO DAQUI QUE UM DE OUTRO APARELHO SUBSTITUIU (desfazer a retomada).
+// prog_aplicar_remoto guarda-o quando passa de 120 s e difere 60 s ou mais, num
+// arquivo proprio (retomaanterior.txt): nao muda progresso.txt nem vai a conta.
+// 1 = o registro atual da chave veio de fora e ha um ponto daqui. Some com
+// progresso local novo, remocao, visto ou novo pull ja concluido.
+int  prog_anterior(const char *chave, double *posSeg, double *durSeg);
+// Usado (a pessoa voltou a ele).
+void prog_anterior_esquecer(const char *chave);
+// A obra foi marcada ou desmarcada: nenhum ponto dela vale mais. visto.c chama
+// como opcional (ha testes que o ligam sem este modulo).
+void prog_anterior_esquecer_obra(const char *imdb);
+
 // Pendentes do perfil ativo, para o push. Devolve quantos.
 int  prog_pendentes(ProgRegistro *saida, int max);
 
