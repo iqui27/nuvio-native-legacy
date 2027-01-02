@@ -628,6 +628,9 @@ static void testarBuscaLonge(void) {
   assert(!falhas);
 }
 
+static const char *fake_load_recusado(LSMessage *m) {
+  (void)m;return "{\"returnValue\":false,\"errorCode\":7,\"errorText\":\"cannot open file:///media/usb/Filme.Secreto.mkv\"}";
+}
 int main(void) {
   /* Saved exact seconds go in the native load as milliseconds, inside the
    * measured transmission object and after the add-on headers. A plain open
@@ -1053,6 +1056,9 @@ int main(void) {
     FILE *cap=tmpfile();assert(cap);fflush(stdout);
     int antes=dup(1);assert(antes>=0 && dup2(fileno(cap),1)==1);
     eventoPayload("{\"error\":{\"errorText\":\"cannot open file:///media/usb/Filme.Secreto.mkv\",\"errorCode\":7}}",sessao);
+    lsPayload=fake_load_recusado;
+    aoCarregar(NULL,NULL,(void *)(uintptr_t)(sessao+1));   /* ja trocado */
+    aoCarregar(NULL,NULL,(void *)(uintptr_t)sessao);
     fflush(stdout);dup2(antes,1);close(antes);rewind(cap);
     while (fgets(linha,sizeof linha,cap)) { fputs(linha,stdout); assert(!strstr(linha,"Secreto")); }
     fclose(cap);
