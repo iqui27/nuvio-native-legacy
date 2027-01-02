@@ -23,9 +23,10 @@ __attribute__((weak)) const char *nota_decada(int ano) { (void)ano; return 0; }
 #define PF_PAGE_X    ANC(96.0f)
 #define PF_TOPO      (ANC(56.0f) - 56.0f)     // o topo fica no mesmo pixel real
 #define PM_TOPO_N     4
-#define PM_CARTAO_Y 640.0f
-#define PM_CARTAO_H 360.0f
+#define PM_CARTAO_Y 728.0f
+#define PM_CARTAO_H 292.0f
 #define PM_BTN_H     PN_ACAO_H
+#define PM_TOPO_H    PN_FINO_H
 
 static struct {
   Fita f;
@@ -91,6 +92,7 @@ static void pmDados(void) {
 // ------------------------------------------------------------------- controles
 static void pmBotao(GfxRect r, const char *rot, const char *ico, const char *num, float f, float a) { pn_pilula(r, rot, ico, num, NV_C_GLASS_FG, 0, 0, f, a); }
 static float pmBotaoW(const char *rot, const char *ico, const char *num) { return pn_pilula_w(rot, ico, num, 0); }
+static float pmTopoBotaoW(const char *rot, const char *ico, const char *num) { return pn_pilula_w(rot, ico, num, 1); }
 
 static void pmTopoRotulo(int i, const char **rot, const char **ico, char *num, size_t tam) {
   static const char *const R[PM_TOPO_N] = { "Sobre você", "Amigos", "Travas", "Celulares" };
@@ -218,20 +220,20 @@ static float pmChega(int ordem, float *dy) {
 static void pmCabecalho(float a) {
   const ContaPerfil *cp = perfis_item_ativo();
   const char *nm = cp && cp->nome[0] ? cp->nome : dados.nome[0] ? dados.nome : i18n("Perfil");
-  float x = PF_PAGE_X + 96.0f;
+  float x = PF_PAGE_X + 72.0f;
   char num[64];
-  desenharAvatarDisco((GfxRect){ PF_PAGE_X, 56.0f + PF_TOPO, 72.0f, 72.0f }, perfis_ativo(), cp && cp->avatarUrl[0] ? cp->avatarUrl : dados.avatar, nm, 1, a);
-  x += escreverTokBruta(papelDisplay(), nm, NV_C_GLASS_FG, x, 69.0f + PF_TOPO, 420.0f, a) + 44.0f;
+  desenharAvatarDisco((GfxRect){ PF_PAGE_X, 52.0f + PF_TOPO, 56.0f, 56.0f }, perfis_ativo(), cp && cp->avatarUrl[0] ? cp->avatarUrl : dados.avatar, nm, 1, a);
+  x += escreverTokBruta(papelTitle(), nm, NV_C_GLASS_FG, x, 64.0f + PF_TOPO, 420.0f, a) + 32.0f;
   int topo = focoZ1 == Z1_TOPO && hubComFoco() ? topoIdx : -1;
   for (int i = 0; i < PM_TOPO_N; i++) {
     const char *rot, *ico;
     pmTopoRotulo(i, &rot, &ico, num, sizeof num);
-    GfxRect r = { x, 64.0f + PF_TOPO, pmBotaoW(rot, ico, num), PM_BTN_H };
+    GfxRect r = { x, 58.0f + PF_TOPO, pmTopoBotaoW(rot, ico, num), PM_TOPO_H };
     r.x += pn_lado(&topoIdx, 0, PM_TOPO_N, i, topo);
     pmBotao(r, rot, ico, num, pn_vivo(&topoIdx, i, topo == i), a);
     r.x = x;
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmTopo, i, 0);
-    x += r.w + 12.0f;
+    x += r.w + 10.0f;
   }
 }
 
@@ -385,11 +387,14 @@ static void pmVeu(GfxRect r, int horizontal, int n, const float *p, const float 
 
 static GfxRect pmCartaoFundo(GfxRect r, float f, float a) {
   float k = pn_luz(f);
-  r = pn_maior(r, 6, 6, f);
-  if (k > .004f && !gfx_efeitos_minimos()) gfx_sombra_caixa_sob(r, PN_CARTAO_R, 0, 18, 44, NV_C_PN_SOMBRA_LARGA, a * k);
-  GfxRect fio = pn_maior(r, 1.5f, 1.5f, 1);
-  gfx_cor(fio, (PN_CARTAO_R + 1.5f) / fio.h, 1, 1, 1, a * (.09f + .47f * k));
+  r = pn_maior(r, 5, 5, f);
+  if (k > .004f && !gfx_efeitos_minimos()) gfx_sombra_caixa_sob(r, PN_CARTAO_R, 0, 16, 40, NV_C_PN_SOMBRA_LARGA, a * k);
+  if (k > .004f) {
+    GfxRect fio = pn_maior(r, 1.5f, 1.5f, 1);
+    gfx_cor(fio, (PN_CARTAO_R + 1.5f) / fio.h, 1, 1, 1, a * .22f * k);
+  }
   corTok(r, PN_CARTAO_R / r.h, pmCartaoCor(), a);
+  gfx_rect(r, 0, GFX_BRILHO_TOPO, 0, 1, 0, PN_CARTAO_R / r.h, 1, 1, 1, a * (.035f + .035f * k));
   return r;
 }
 
@@ -408,11 +413,11 @@ static void pmBloco(TxtEstilo e, const char *s, unsigned cor, float x, float y, 
 static void pmCartaoJornada(GfxRect r, const CacaInfo *ci, float f, float a) {
   static char cena[NV_ARTE_URL_MAX];
   static char cenaDe[16];
-  static const float P[] = { 0, .48f, 1 }, V[] = { .94f, .72f, 0 }, PP[] = { .30f, 1 }, PV[] = { 0, .82f };
+  static const float P[] = { 0, .48f, 1 }, V[] = { .95f, .76f, 0 }, PP[] = { .30f, 1 }, PV[] = { 0, .84f };
   char s[256];
   CacaFilme q;
   int prox = caca_proximo_filme(PM.jor, &q);
-  float k = pn_luz(f), x = r.x + 36, pe = r.y + r.h - 32, sobe = anim_clamp(f, 0, 1);
+  float k = pn_luz(f), x = r.x + 30, pe = r.y + r.h - 24, sobe = anim_clamp(f, 0, 1);
   r = pmCartaoFundo(r, f, a);
   const char *por = NULL;
   if (prox >= 0) {
@@ -420,65 +425,65 @@ static void pmCartaoJornada(GfxRect r, const CacaInfo *ci, float f, float a) {
     if (pmArte(r, PN_CARTAO_R, cena, a * (.80f + .20f * k))) { pmVeu(r, 1, 3, P, V, a); pmVeu(r, 0, 2, PP, PV, a); }
     else {                               // sem cena (ou ainda sem rede): o cartaz do proximo segura o lado
       char mh[96];
-      fita_cartaz((GfxRect){ r.x + r.w - 236, r.y + 38, 190, 285 }, pmPoster(&q, mh, sizeof mh), .8f + .2f * k, .5f, a);
+      fita_cartaz((GfxRect){ r.x + r.w - 192, r.y + 26, 160, 240 }, pmPoster(&q, mh, sizeof mh), .8f + .2f * k, .5f, a);
     }
     por = jortxt_porque(ci->lista, q.imdb);
     if (!por) por = nota_filme(q.imdb, NOTA_ANTES);
   }
   if (!por) por = jortxt_jornada(ci->tipo, ci->alvo, ci->lista);
-  // Texto de tres linhas sobe um pouco mais; alpha 0 so mede.
-  float mais = fmaxf(0, txt_bloco_corta_bruto(papelBodyL(), por, 255, 255, 255, x, 0, 540, 29, 0, 3) - 58);
-  float y = pe - 116 - (142 + mais) * sobe;
+  float y = pe - 92 - 152 * sobe;
   snprintf(s, sizeof s, i18n("%d de %d vistos"), ci->vistos, ci->total);
-  escreverTokBruta(papelBodyL(), s, pmAssina(), x, y, 500, a);
-  escreverTokBruta(papelDisplay(), i18n(ci->nome), NV_C_GLASS_FG, x, y + 28, r.w - 84, a);
+  escreverTokBruta(pn_estilo(18, 600), s, pmAssina(), x, y, 480, a);
+  escreverTokBruta(TXT_CB_28B, i18n(ci->nome), NV_C_GLASS_FG, x, y + 24, r.w - 72, a);
   if (prox >= 0) {
     snprintf(s, sizeof s, i18n("Próximo: %s"), q.titulo);
     const NotaFicha *c = nota_filme_ficha(q.imdb);
     if (c && c->minutos) { char d[32]; formatarDuracaoMeta(c->minutos, d, sizeof d); snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", d); }
-    escreverTokBruta(pn_estilo(22, 600), s, NV_C_GLASS_FG, x, y + 88, 560, a);
+    escreverTokBruta(pn_estilo(18, 600), s, NV_C_GLASS_FG, x, y + 64, 520, a);
   }
   if (k <= .004f) return;
-  pmBloco(papelBodyL(), por, NV_C_GLASS_FG_88, x, y + 118, 540, 29, 3, a * k);
+  pmBloco(pn_estilo(18, 500), por, NV_C_GLASS_FG_88, x, y + 92, 490, 24, 3, a * k);
   const char *rot = i18n(ci->vistos ? "Continuar a jornada" : "Começar jornada");
-  pn_botao((GfxRect){ x, y + 202 + mais, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, a * k);
+  pn_botao((GfxRect){ x, pe - PN_FINO_H, pn_fino_w(rot, "aj_play"), PN_FINO_H }, rot, "aj_play", f, a * k);
 }
 
 static void pmCartaoTexto(GfxRect r, const char *conta, const char *nome, const char *frase, float f, float a) {
-  float k = pn_luz(f), y = r.y + r.h - 70 - 100 * anim_clamp(f, 0, 1);
-  if (conta) escreverTokBruta(papelBodyL(), conta, pmAssina(), r.x + 32, y - 30, r.w - 64, a);
-  escreverTokBruta(TXT_CB_28B, nome, NV_C_GLASS_FG, r.x + 32, y, r.w - 64, a);
-  if (k > .004f) pmBloco(papelBodyL(), frase, NV_C_GLASS_FG_88, r.x + 32, y + 46, r.w - 60, 29, 3, a * k);
+  float k = pn_luz(f), y = r.y + r.h - 58 - 64 * anim_clamp(f, 0, 1);
+  if (conta) escreverTokBruta(pn_estilo(18, 600), conta, pmAssina(), r.x + 28, y - 24, r.w - 56, a);
+  escreverTokBruta(PN_TXT(SECTION), nome, NV_C_GLASS_FG, r.x + 28, y, r.w - 56, a);
+  if (k > .004f) pmBloco(pn_estilo(18, 500), frase, NV_C_GLASS_FG_88, r.x + 28, y + 34, r.w - 56, 23, 3, a * k);
 }
 
 static void pmCartaoCristais(GfxRect r, float f, float a) {
   char s[96];
   GfxRect g = pmCartaoFundo(r, f, a);
-  if (PM.nivel[0]) gfx_luz_canto(g, PN_CARTAO_R, 120, 90, 300, .96f, .73f, .24f, (.10f + .10f * pn_luz(f)) * a);
-  // So os ganhos; sem nenhum, um apagado mostra o que se ganha.
+  if (PM.nivel[0]) gfx_luz_canto(g, PN_CARTAO_R, g.w * .5f, 76, 320, .96f, .73f, .24f, (.13f + .10f * pn_luz(f)) * a);
+  // Cristais maiores para destaque; so os ganhos (sem nenhum, um apagado).
   for (int k = 0; k < 3 && (!k || PM.nivel[k]); k++)
-    conquistas_desenhar_cristal(r.x + 28 + 104 * (float)k, r.y + 28, 96, PM.nivel[k] ? PM.fam[k] : CQ_FAM_TRILHA, PM.nivel[k], a);
+    conquistas_desenhar_cristal(r.x + 22 + 130 * (float)k, r.y + 14, 124, PM.nivel[k] ? PM.fam[k] : CQ_FAM_TRILHA, PM.nivel[k], a);
   snprintf(s, sizeof s, i18n("%d de %d"), PM.nCristais, 18);
   pmCartaoTexto(r, s, i18n("Cristais"), i18n("Um para cada saga, diretor, década ou prêmio que você seguir. Nunca por horas vistas."), f, a);
 }
 
+static void pmRosto(GfxRect r, int cor, const char *url, const char *nome, float a);
+
 static void pmCartaoPessoa(GfxRect r, float f, float a) {
-  static const float LP[] = { .36f, .62f, .86f }, LV[] = { 1, .30f, 0 }, PP[] = { .30f, .62f }, PV[] = { 0, 1 };
   CacaInfo ci = {0};
   char s[160], foto[sizeof ci.foto + 4];
   GfxRect g = pmCartaoFundo(r, f, a);
   if (PM.pes >= 0 && caca_info(PM.pes, &ci)) {
     snprintf(foto, sizeof foto, "%s", ci.foto);
-    char *w = strstr(foto, "/w185/");      // o rosto aqui e grande: a foto do seletor borraria
+    char *w = strstr(foto, "/w185/");
     if (w) { char resto[sizeof foto]; snprintf(resto, sizeof resto, "%s", w + 6); snprintf(w, sizeof foto - (size_t)(w - foto), "/h632/%s", resto); }
-    pmArte((GfxRect){ g.x + g.w * .40f, g.y, g.w * .60f, g.h * .92f }, PN_CARTAO_R, foto, a * (.86f + .14f * pn_luz(f)));
-    pmVeu(g, 1, 3, LP, LV, a);
-    pmVeu(g, 0, 2, PP, PV, a);
+    gfx_luz_canto(g, PN_CARTAO_R, g.w * .5f, 72, 280, .35f, .66f, .94f, (.10f + .08f * pn_luz(f)) * a);
+    GfxRect av = { g.x + (g.w - 112.0f) * .5f, g.y + 18.0f, 112.0f, 112.0f };
+    if (!gfx_efeitos_minimos()) gfx_sombra_caixa_sob(av, 56.0f, 0, 10, 24, NV_C_FLOW00_SHADOW, a * .65f);
+    pmRosto(av, 1, foto, ci.nome, a * (.90f + .10f * pn_luz(f)));
     snprintf(s, sizeof s, i18n("%d de %d vistos"), ci.vistos, ci.total);
     pmCartaoTexto(r, s, ci.nome, jortxt_jornada(ci.tipo, ci.alvo, ci.lista), f, a);
     return;
   }
-  gfx_icone((GfxRect){ r.x + 34, r.y + 40, 56, 56 }, "aj_search", GFX_TOK_RGB(NV_C_GLASS_FG), a * (.55f + .35f * pn_luz(f)));
+  gfx_icone((GfxRect){ r.x + 30, r.y + 30, 48, 48 }, "aj_search", GFX_TOK_RGB(NV_C_GLASS_FG), a * (.55f + .35f * pn_luz(f)));
   pmCartaoTexto(r, NULL, i18n("Encontrar uma pessoa"), i18n("Siga quem dirige, atua, compõe ou fotografa e veja a obra em ordem."), f, a);
 }
 
@@ -513,13 +518,13 @@ static void pmCartoes(float a) {
     else if (PM.jor >= 0 && caca_info(PM.jor, &ci)) pmCartaoJornada(r, &ci, f, ka);
     else {
       GfxRect g = pmCartaoFundo(r, f, ka);
-      conquistas_desenhar_cristal(g.x + g.w - 320, g.y + 50, 260, CQ_FAM_TRILHA, 0, ka);
-      float lk = pn_luz(f), y = r.y + r.h - 86 - 142 * anim_clamp(f, 0, 1);
-      escreverTokBruta(papelDisplay(), i18n("Começar jornada"), NV_C_GLASS_FG, r.x + 36, y, 480, ka);
+      conquistas_desenhar_cristal(g.x + g.w - 252, g.y + 38, 212, CQ_FAM_TRILHA, 0, ka);
+      float lk = pn_luz(f), pe = r.y + r.h - 24, y = pe - 64 - 134 * anim_clamp(f, 0, 1);
+      escreverTokBruta(TXT_CB_28B, i18n("Começar jornada"), NV_C_GLASS_FG, r.x + 30, y, 480, ka);
       if (lk > .004f) {
-        pmBloco(papelBodyL(), i18n("Uma jornada reúne filmes que valem ser vistos juntos."), NV_C_GLASS_FG_88, r.x + 36, y + 60, 440, 29, 2, ka * lk);
+        pmBloco(pn_estilo(18, 500), i18n("Uma jornada reúne filmes que valem ser vistos juntos."), NV_C_GLASS_FG_88, r.x + 30, y + 46, 440, 24, 2, ka * lk);
         const char *rot = i18n("Todas as jornadas");
-        pn_botao((GfxRect){ r.x + 36, y + 140, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, ka * lk);
+        pn_botao((GfxRect){ r.x + 30, pe - PN_FINO_H, pn_fino_w(rot, "aj_play"), PN_FINO_H }, rot, "aj_play", f, ka * lk);
       }
     }
     gfx_sem_transformar();
@@ -832,11 +837,6 @@ static void pmAmigoBotao(int i) { ponteiro_ocultar(); if (i == 0) pedirGrupo = 1
 static void ptrPmAmigo(int i, int b) { (void)b; pmAmigoLinha = 0; pmAmigo = i; pmAmigoAgir(i); }
 static void ptrPmAmigoBtn(int i, int b) { (void)b; pmAmigoLinha = 1; pmAmigoBtn = i; pmAmigoBotao(i); }
 
-static const char *pmAmigosCena(void) {
-  const SvAmigo *am = pmAmigo < pmAmigos() ? socialvis_amigo(pmAmigo) : NULL;
-  return am && am->nTit > 0 ? am->tit[0].arte : "";
-}
-
 static void pmAmigosCorpo(float a) {
   int n = pmAmigos();
   if (pmAmigo > n) pmAmigo = n;
@@ -905,11 +905,10 @@ static void eventoAmigos(SDL_Keycode k, int ok, int voltar) {
 }
 
 // ------------------------------------------------------------------- o conjunto
+// Fundo de Perfil, Sobre voce, Mapa e Amigos: sempre cor com veu (OifaQ/c6GCX).
+// Artes de filme entram apenas dentro da tela do proprio filme.
 static const char *pmCenaUrl(void) {
-  const char *url = PM.cenaUrl;
-  if (pagAtual == 3) return pmAmigosCena();
-  if (pagAtual || pmVazio() || estado == PERFIL_ESTADO_CARREGANDO) return "";
-  return url;
+  return "";
 }
 
 // So vale pular o fundo quando a arte cobre cada pixel com alfa efetivamente 1.
