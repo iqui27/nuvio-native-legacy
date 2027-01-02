@@ -147,15 +147,17 @@ static void naoCabe(void) {
   }
 }
 
-// Rede lenta logo depois de uma troca: espera o intervalo em vez de largar o filme.
+// Rede lenta depois de uma troca: espera o intervalo se ele acaba no prazo; senao, outra fonte ja.
 static void lentaCedo(void) {
   Qp q; QpAmostra a = { .agoraMs = 100000, .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1,
-                       .restanteS = 3000, .candidato = 2, .reservaMs = 2000 };
+                       .restanteS = 3000, .candidato = 2, .reservaMs = 2000, .prazoMs = 50000 };
   qp_zerar(&q, QP_PREVENTIVA); q.trocas = 2; q.ultimaTroca = 90000;
   assert(qp_rede_lenta(&q, &a) == QP_NADA && q.trocas == 2);
-  a.candidato = 0; assert(qp_rede_lenta(&q, &a) == QP_PEDIR);       // a pergunta ja pode ir
+  a.prazoMs = 49999;   // faltam 50 s
+  for (a.candidato = 0; a.candidato <= 2; a.candidato++) assert(qp_rede_lenta(&q, &a) == QP_DESISTIR);
+  a.prazoMs = 50000; a.candidato = 0; assert(qp_rede_lenta(&q, &a) == QP_PEDIR);       // a pergunta ja pode ir
   a.candidato = -1; assert(qp_rede_lenta(&q, &a) == QP_DESISTIR);   // sem versao menor nao ha o que esperar
-  a.candidato = 2; a.agoraMs = 90000 + QP_ENTRE_TROCAS_MS;
+  a.candidato = 2; a.agoraMs = 90000 + QP_ENTRE_TROCAS_MS; a.prazoMs = 0;
   assert(qp_rede_lenta(&q, &a) == QP_DESCER && q.causa == QP_C_PREVENTIVA);
 }
 

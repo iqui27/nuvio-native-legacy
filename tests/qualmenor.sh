@@ -15,7 +15,7 @@ for f in qualmenor qualadapt; do
   "${CC:-cc}" "${comum[@]}" -Werror -c "src/$f.c" -o "$D/$f.o"
   if nm "$D/$f.o" | grep -E ' [TtDdBbU] ' | grep -vE ' t ltmp[0-9]+$'; then echo "$f: gerou simbolos com a opcao desligada"; exit 1; fi
 done
-"${CC:-cc}" "${comum[@]}" ${flags[@]+"${flags[@]}"} -DNV_QUALIDADE_ADAPTAVEL=2 tests/qualmenor.c \
+"${CC:-cc}" "${comum[@]}" ${flags[@]+"${flags[@]}"} -DNV_QUALIDADE_ADAPTAVEL=2 -Dpthread_create=nv_teste_fio tests/qualmenor.c \
   src/qualmenor.c src/qualadapt.c src/qualpolitica.c src/js.c src/linguas.c src/tbburn.c src/dts/tbaudio_tpk.c \
   "$corte" -lpthread -lm -o "$D/t"
 python3 tests/qualmenor_servidor.py > "$D/porta" & srv=$!

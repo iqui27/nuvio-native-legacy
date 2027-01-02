@@ -66,6 +66,7 @@ typedef struct {
   int kbpsMenor;    // 0 = nao sabe
   int podeMenor;    // vale perguntar por uma ainda menor que a pronta
   int buscaMenor;   // essa pergunta esta em curso; a pronta continua valendo
+  int prazoMs;      // qp_rede_lenta: quanto quem chama ainda espera antes de ir para outra fonte
   int demoraMs;     // quanto a menor leva para sair a mais que o comum (a conversao comeca do zero)
   int internet;     // 1 confirmada, 0 caiu, -1 nao sabe
   int reservaTetoMs; // a menor nao passa disto de proposito; 0 = sem teto
