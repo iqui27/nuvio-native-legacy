@@ -821,6 +821,7 @@ static struct {
 static int reconPreparo;
 static char mfEspUrl[sizeof urlAtual], mfEspCab[sizeof cabecalhos];
 static int mfEsperarAntes(const char *url, const char *cab);
+static int modoAssTpk(void);   // mkvfix.h: Hidden/Void para esta TV (junto de tizenMaior)
 static atomic_int mfRecusas;   // EV_BUSCA_FALHOU (fio do host)
 static atomic_int mfAviso;     // video_tpk_aviso_busca consome
 static atomic_uint buscaFalhas;  // EV_BUSCA_FALHOU, so cresce (player.c: seek em voo)
@@ -1369,6 +1370,7 @@ static int mfPode(void) {
 static void mfSondar(void) {
   if (!mfPode()) return;
   mf.sondou = 1;
+  mkvfix_modo_ass(modoAssTpk());
   if (cdn.arquivo) mkvfix_sondar_arquivo(hostUrl, hostCab, cdn.usenet, cdn.item, cdn.file);
   else mkvfix_sondar(hostUrl, hostCab, strcmp(urlAtual, hostUrl) ? urlAtual : NULL);
 }
@@ -1394,6 +1396,7 @@ static int mfEsperarAntes(const char *url, const char *cab) {
   // mkvfix, cujo curl manda os cabecalhos em todo Range.
   int relay = cab && mkvfix_cab_fora_da_tv(cab);
   if (!relay && (mkvEstado != 3 || !mkvTemAss())) return 0;
+  mkvfix_modo_ass(modoAssTpk());
   mf.sondou = 1; mf.esperando = 1; mf.esperaDesde = SDL_GetTicks();
   snprintf(mfEspUrl, sizeof mfEspUrl, "%s", url ? url : "");
   snprintf(mfEspCab, sizeof mfEspCab, "%s", cab ? cab : "");
@@ -4054,6 +4057,21 @@ void video_tpk_tizen_definir(const char *v) {
 }
 int video_tpk_tizen_maior(void) { return tizenMaior; }
 int video_tpk_tizen_menor(void) { return tizenMenor; }
+// Como a TV fica longe das faixas ASS (mkvfix.h): Void na Tizen 4-6 (o Hidden
+// de 2.0.8 quebrava o video delas em cenas de ASS; Void confirmado numa TV
+// Tizen 6, 17/11/2026), Hidden na 7+ e com versao desconhecida (a S95C, Tizen
+// 9, convive bem com Hidden). A escolha e de mkvfix_modo_ass_tizen (testada
+// em tests/mkvfix.c); aqui so o log, uma vez por modo.
+static int modoAssTpk(void) {
+  static int logado = -1;
+  int m = mkvfix_modo_ass_tizen(tizenMaior);
+  if (logado != m) {
+    logado = m;
+    printf("[mkvfix] ASS tracks and the TV: %s (Tizen %d)\n", m == MKVFIX_ASS_ANULAR ? "Void" : "Hidden", tizenMaior);
+    fflush(stdout);
+  }
+  return m;
+}
 static int firstFrameGateAtivo(void) {
 #ifdef NV_TPK40
   return 1;

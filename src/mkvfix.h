@@ -106,6 +106,12 @@ int  mkvfix_legendas_texto_num(const unsigned char *b, long n, int64_t *off, uin
 // an unknown track. Void fixed it on a Tizen 6 TV (17/11/2026).
 enum { MKVFIX_ASS_ESCONDER = 1, MKVFIX_ASS_ANULAR = 2 };
 // Mode for the next probe (video_tpk.c picks it by the Tizen version).
+// The pick itself, pure and testable: Void on Tizen 4-6 (the damage above is
+// theirs; Void confirmed on a Tizen 6 TV, 17/11/2026), Hidden on 7+ and when
+// the version is unknown (the S95C/Tizen 9 is fine with Hidden).
+static inline int mkvfix_modo_ass_tizen(int tizenMaior) {
+  return tizenMaior >= 4 && tizenMaior <= 6 ? MKVFIX_ASS_ANULAR : MKVFIX_ASS_ESCONDER;
+}
 void mkvfix_modo_ass(int modo);
 int  mkvfix_modo_ass_atual(void);
 

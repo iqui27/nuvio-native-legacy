@@ -825,8 +825,7 @@ const nP2Itens = {
     ["selos", "Pacote de selos", "https://…/selos.json", "url"],
     ["curadoria", "Curadoria", "https://…/curadoria.json", "url"],
     ["plugin_repo", "Repositório de plugins", "https://…/manifest.json", "url"],
-    ["p2p", "Servidor P2P", "192.168.1.5:11470", "url"],
-    ["nuvio_url", "Servidor Nuvio", "https://seu-servidor", "url"]
+    ["p2p", "Servidor P2P", "192.168.1.5:11470", "url"]
   ],
   "3": [
     ["regex", "Padrão de regex", "ESP|Latino|Castellano", "text"],
@@ -849,6 +848,7 @@ async function nMandaP2() {
   const p = nF.p2, aba = p.aba, itens = nP2Itens[aba] || nP2Itens["1"];
   const atual = itens.find((x) => x[0] === p.item) || itens[0], vez = nVezPag;
   if (nOcupado) return;
+  if (!p.valor.trim()) { nRuim = N.falta; render(); return; }
   nOcupado = "p2"; nRuim = ""; render();
   const op = aba === "2" ? "link_salvar" : aba === "3" ? "filtro_salvar" : "chave_api";
   const corpo = aba === "2" ? { id: atual[0], url: p.valor.trim() } : { id: atual[0], valor: p.valor.trim() };
