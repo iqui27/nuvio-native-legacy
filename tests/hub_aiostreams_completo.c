@@ -44,6 +44,7 @@ static int mockPhoneAvailable = 1, mockPhoneOpened, mockPhoneServer, mockQrDraws
 static char mockPhoneBuf[512];
 static char capturedText[65536];
 static char mockServerRaw[24576], mockCookie[256];
+static int mockPuts;
 static int mockPutConflict = 0, mockHealth429 = 0, mockHealthRetryAfter = 30;
 static int reqTotal, reqStatus, reqHealth, reqCommunity, reqPut, reqGetUser;
 static AddonRemoto mockAddons[4];
@@ -364,8 +365,16 @@ int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2p; }
 int ajustes_animacoes_reduzidas_usuario(void) { return mockReducedMotion; }
 void ajustes_definir_p2p_ligado(int v) { p2p = v; }
-int debrid_origem(const char *s) { (void)s; return 0; }
-int ajustes_debrid_celular(const char *s, const char *k) { (void)s; (void)k; return 0; }
+static int mockLeveOrigem[2], mockLeveGravou[2], mockLeveRecusa;
+static char mockLeveChave[2][200];
+int debrid_origem(const char *s) { return mockLeveOrigem[!strcmp(s, "torbox")]; }
+int ajustes_debrid_celular(const char *s, const char *k) {
+  int i = !strcmp(s, "torbox");
+  if (mockLeveRecusa) return 0;
+  mockLeveGravou[i]++; mockLeveOrigem[i] = 2;
+  snprintf(mockLeveChave[i], sizeof mockLeveChave[i], "%s", k);
+  return 1;
+}
 int fil_n(void) { return 0; }
 int fil_linha_oculta(int i) { (void)i; return 0; }
 const char *fil_chave(int i) { (void)i; return ""; }
@@ -487,6 +496,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
             while (rem > 0 && cfg[rem - 1] != '}') rem--;
             if (rem > 0) rem--;
             if (rem >= sizeof mockServerRaw) rem = sizeof mockServerRaw - 1;
+            mockPuts++;
             memcpy(mockServerRaw, cfg, rem);
             mockServerRaw[rem] = 0;
           }
@@ -1213,6 +1223,79 @@ static void campoConcluir(void) {
   sendKey(SDLK_RETURN, 0, SDL_GetTicks());
   assert(!hub3PickerAberto());
 }
+#define LEVE_RD "RDKEYTESTE0123456789ABCDEFGHIJ"
+#define LEVE_TB "aaaabbbb-cccc-dddd-eeee-ffff00001111"
+static Uint32 leveT = 900000u;
+static void leveCarregar(int inst, const char *user) {
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s", user);
+  mockLeveRecusa = 0;
+  memset(mockLeveOrigem, 0, sizeof mockLeveOrigem); memset(mockLeveGravou, 0, sizeof mockLeveGravou);
+  aioui_abrir(inst);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.r0Json);
+  mudar(FILTROS); regraSelecionada = -1; lateral = 0; foco = 11;
+}
+static void leveConfirmar(void) {
+  acao(); assert(hub4PerguntaAberta());
+  sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+}
+static int leveConta(const char *t, const char *o) { int n = 0; for (; (t = strstr(t, o)); t++) n++; return n; }
+static void testRedeFraca(int inst) {
+  char guardado[sizeof mockServerRaw];
+  memcpy(guardado, mockServerRaw, sizeof guardado);
+  /* Sem regra, com RD ligado, TorBox desligado e chave escondida: só o RD entra. */
+  leveCarregar(inst, "{\"excludedStreamExpressions\":[{\"expression\":\"minha(streams)\",\"enabled\":true}],"
+    "\"resultLimits\":{\"global\":20},\"services\":["
+    "{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}},"
+    "{\"id\":\"torbox\",\"enabled\":false,\"credentials\":{\"apiKey\":\"" LEVE_TB "\"}}],\"big\":9007199254740993}");
+  assert(editState.cachedLeveIdx == -1 && editState.cachedLeveChaves == 1 && editState.cachedLimiteGlobal == 20);
+  assert(!strcmp(leveEstado(), i18n("Preparar")));
+  int putsA = mockPuts;
+  acao(); assert(hub4PerguntaAberta());
+  assert(strstr(gHub4Perg.cfg.sub, "Real-Debrid") && !strstr(gHub4Perg.cfg.sub, "TorBox") && strstr(gHub4Perg.cfg.sub, "20"));
+  assert(!strstr(gHub4Perg.cfg.sub, LEVE_RD));
+  /* Cancelar não muda nada. */
+  hub4PerguntaCancelar(); assert(!mockLeveGravou[0] && !editPendingCount() && mockPuts == putsA);
+  leveConfirmar();
+  assert(mockLeveGravou[0] == 1 && !mockLeveGravou[1] && !strcmp(mockLeveChave[0], LEVE_RD));
+  assert(mockPuts == putsA + 1 && !editPendingCount() && !editState.hasConflict);
+  assert(strstr(mockServerRaw, "minha(streams)") && strstr(mockServerRaw, "9007199254740993") && strstr(mockServerRaw, LEVE_RD));
+  assert(leveConta(mockServerRaw, LEVE_MARCA) == 1);
+  assert(editState.cachedLeveIdx == 1 && editState.cachedLeveLigada && !strcmp(leveEstado(), i18n("Pronto")));
+  assert(!strstr(mensagem, LEVE_RD) && editUndoAvailable(SDL_GetTicks()));
+  /* Já pronto: o foco nasce em "Manter"; remover tira só a nossa regra. */
+  mudar(FILTROS); foco = 11; putsA = mockPuts; leveConfirmar();
+  assert(pagina == FILTROS && mockPuts == putsA && strstr(mockServerRaw, LEVE_MARCA));
+  acao(); sendKey(SDLK_RIGHT, 0, leveT += 400u); sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(!strstr(mockServerRaw, LEVE_MARCA) && strstr(mockServerRaw, "minha(streams)") && editState.cachedLeveIdx == -1);
+  /* Regra desligada volta a valer sem duplicar; sem a lista, ela nasce. */
+  leveCarregar(inst, "{\"excludedStreamExpressions\":[{\"expression\":\"" LEVE_EXPR "\",\"enabled\":false}]}");
+  assert(editState.cachedLeveIdx == 0 && !editState.cachedLeveLigada);
+  leveConfirmar(); assert(leveConta(mockServerRaw, LEVE_MARCA) == 1 && editState.cachedLeveLigada);
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  leveConfirmar(); assert(editState.cachedLeveIdx == 0 && editState.cachedLeveLigada && !mockLeveGravou[0]);
+  /* Chave já no app não é trocada; máscara e modelo não são chave. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"********************\"}},"
+    "{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_TB "\"}}]}");
+  assert(editState.cachedLeveChaves == 2);
+  mockLeveOrigem[1] = 1; assert(!leveChavesFaltando());
+  leveConfirmar(); assert(!mockLeveGravou[0] && !mockLeveGravou[1] && editState.cachedLeveLigada);
+  /* Regra pronta e chave faltando: copia a chave sem gravar no servidor. */
+  mockLeveOrigem[1] = 0; mudar(FILTROS); foco = 11; putsA = mockPuts;
+  assert(!strcmp(leveEstado(), i18n("Falta a chave")));
+  mockLeveRecusa = 1; leveConfirmar(); assert(!mockLeveGravou[1]);
+  mockLeveRecusa = 0; foco = 11; leveConfirmar();
+  assert(mockLeveGravou[1] == 1 && mockPuts == putsA && !strcmp(mockLeveChave[1], LEVE_TB));
+  /* Com rascunho anterior, só entra no rascunho: nada vai sem rever. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  foco = 0; acao(); assert(editPendingCount() == 1); foco = 11; putsA = mockPuts;
+  leveConfirmar(); assert(pagina == REVISAR && editPendingCount() == 2 && mockPuts == putsA);
+  editDiscard();
+  memcpy(mockServerRaw, guardado, sizeof guardado);
+  memset(mockLeveOrigem, 0, sizeof mockLeveOrigem);
+  aioui_abrir(inst);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+}
 static void testCamposDaInstancia(void) {
   FILE *f = fopen("tests/fixtures/aio_status_campos.json", "rb"); assert(f);
   fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
@@ -1750,6 +1833,7 @@ int main(void) {
   testCodexR2Regressions();
   testCodexR3Regressions();
   testCamposDaInstancia();
+  testRedeFraca(0);
   puts("hub_aiostreams_completo: HUB-1..4 + MV-01..10 + Codex R2/R3 regressions PASS");
 #endif
   return 0;
