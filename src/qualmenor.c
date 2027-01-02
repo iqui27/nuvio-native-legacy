@@ -144,7 +144,7 @@ int qm_rd_por_faixa(char *link, unsigned tam, const char *audio, const char *nom
 
 int qm_ponto(double alvo, double dur) {
   if (dur > 0 && alvo > dur - 10) alvo = dur - 10;
-  return alvo < 1 ? 1 : (int)alvo;
+  return alvo < 1 ? 0 : (int)alvo;   // 0: a conversao no comeco e o arquivo inteiro
 }
 int qm_endereco(const QmVersao *v, double corr, char *url, unsigned n) {
   if (!v->deslocavel) return (unsigned)snprintf(url, n, "%s", v->url) < n;
@@ -540,7 +540,8 @@ static int acertarDeslocada(const PedRelogio *r, double *player, double *corr) {
   long banda; double soma = 0; TbaPl pl;
   char *url = malloc(sizeof r->v.url + 16);
   memset(&pl, 0, sizeof pl);
-  if (url && qm_endereco(&r->v, t, url, sizeof r->v.url + 16) && !lerLista(url, &pl, &banda, &altura) && pl.fim) {
+  if (!t) ok = 1;   // t=0 vale com ou sem ?t= atendido: a playlist inteira e a mesma
+  else if (url && qm_endereco(&r->v, t, url, sizeof r->v.url + 16) && !lerLista(url, &pl, &banda, &altura) && pl.fim) {
     for (int i = 0; i < pl.nseg; i++) soma += pl.seg[i].dur;
     ok = fabs(soma - (r->v.dur - t)) < 8 && fabs(soma - (r->v.dur - t)) < fabs(soma - r->v.dur);
   }
