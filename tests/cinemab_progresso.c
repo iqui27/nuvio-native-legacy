@@ -57,6 +57,15 @@ static void data(int k, int dias) {
   if (dias != SEM) strftime(eps[k].dataIso, sizeof eps[k].dataIso, "%Y-%m-%dT00:00:00.000Z", &tm);
   cat_definir_episodios(0, eps, 8);
 }
+// The percentage, the same in both page styles.
+static void porcento(const char *caso, int quer) {
+  CbProg p;
+  CrLinha l[CAT_TEMP_MAX], s;
+  int at;
+  cbProgDados(&p); s = cbCorSoma(l, cbCorLinhas(l, CAT_TEMP_MAX, &at));
+  printf("  %s: Showcase %d%%, Flow %d%%; expected %d%%\n", caso, cbProgPctSerie(&p), cbCorPct(&s), quer);
+  assert(cbProgPctSerie(&p) == quer && cbCorPct(&s) == quer && s.n == p.n && s.n - s.vistos == p.faltaEp);
+}
 // The section sends to the same episode as Play.
 static void igualAoPlay(void) {
   CbProg p;
@@ -93,7 +102,7 @@ static void longa(int n, int porTemp, int vistos, int junto) {
   assert(x[0] == CB_XE(120.0f) && fabsf(x[n - 1] + w[n - 1] - CB_XD(1800.0f)) < 1.0f);
   assert(vistos < n ? mx == x[vistos] : mx == CB_XD(1800.0f));
   // Never 100% with something left, nor 0% with something watched.
-  { int pct = cbProgPct(p.vistoMin, p.total, p.faltaEp);
+  { int pct = cbProgPctSerie(&p);
     assert((pct == 100) == (vistos == n) && (pct == 0) == (vistos == 0)); }
   espera("long show", vistos > 0);
 }
@@ -204,6 +213,29 @@ int main(void) {
       meio[0].progresso = 40; cat_definir_tudo(meio, 2, NULL, 0); cat_definir_episodios(0, eps, 8);
       conta("started one dated as not aired", 3, 1, 2);
       cat_definir_tudo(t, 2, NULL, 0); cat_definir_episodios(0, eps, 8); }
+    // A wrong date on one already watched hides nothing after it, as in Play.
+    for (int k = 1; k < 8; k++) data(k, SEM);
+    data(2, 7);
+    conta("watched one dated next week, then no dates", 7, 5, 2); igualAoPlay();
+    data(5, 14);
+    conta("and one really still to air", 4, 2, 2); igualAoPlay();
+    data(5, SEM);
+    { const VistoPar pulou[] = {{1, 1}, {1, 3}};
+      simkl("tt0000777", pulou, 2);
+      conta("one before the last watched is still to air", 6, 4, 2); igualAoPlay(); }
+    data(2, SEM);
+    // Stopped in the first minute of the first episode: started, not 0%.
+    vistoep_esquecer();
+    for (int k = 0; k < 8; k++) strcpy(eps[k].duracao, "24m");
+    { CatItem meio[2] = { t[0], t[1] };
+      meio[0].episodio = 1; meio[0].progresso = 3; cat_definir_tudo(meio, 2, NULL, 0); cat_definir_episodios(0, eps, 8);
+      porcento("3% of the first episode", 1);
+      meio[0].progresso = 0; cat_definir_tudo(meio, 2, NULL, 0); cat_definir_episodios(0, eps, 8);
+      porcento("nothing watched", 0);
+      cat_definir_tudo(t, 2, NULL, 0); cat_definir_episodios(0, eps, 8); }
+    simkl("tt0000777", dois, 2); porcento("two of seven", 29);
+    for (int k = 0; k < 8; k++) eps[k].duracao[0] = 0;
+    cat_definir_episodios(0, eps, 8);
     // TMDB keeps some anime as one long season: its next episode (S1E8 there)
     // says nothing about a list with two seasons, all of it aired.
     { const VistoPar s1[] = {{1, 1}, {1, 2}, {1, 3}, {1, 4}};

@@ -1645,20 +1645,27 @@ typedef struct {
 } CbProg;
 // Not aired yet, by the rule of Play's episode (proximoDosVistosContar): the date
 // of the episode itself. One without a date has aired, unless one still to air
-// (`futuro`, the first of them) comes before it. Never by extras_agenda_*: TMDB
-// keeps some anime as one long season, and its next episode would take away the
-// seasons this list has.
+// (`futuro`, the first of them after the last one watched) comes before it. Never
+// by extras_agenda_*: TMDB keeps some anime as one long season, and its next
+// episode would take away the seasons this list has.
 static int cbProgNaoEstreou(const CatEp *e, const CatEp *futuro, long long agora) {
   long long estreia = prox_episodio_data_ms(e);
   return estreia == PROX_SEM_DATA ? futuro && epAntes(futuro, e) : estreia > agora;
 }
 static const CatEp *cbProgFuturo(long long agora) {
-  const CatEp *futuro = NULL;
+  const CatEp *futuro = NULL, *ultimo = NULL;
   int i, n = cat_n_episodios(idx);
+  // From the end: the order is asked first, so few marks are looked up.
+  for (i = n - 1; i >= 0; i--) {
+    const CatEp *e = cat_episodio(idx, i);
+    if (e && e->temporada > 0 && (!ultimo || epAntes(ultimo, e)) && cbEpVisto(e)) ultimo = e;
+  }
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
     long long estreia = e && e->temporada > 0 ? prox_episodio_data_ms(e) : PROX_SEM_DATA;
-    if (estreia != PROX_SEM_DATA && estreia > agora && (!futuro || epAntes(e, futuro))) futuro = e;
+    // Watched past it, its date is wrong or says nothing about the next ones.
+    if (estreia == PROX_SEM_DATA || estreia <= agora || (ultimo && !epAntes(ultimo, e))) continue;
+    if (!futuro || epAntes(e, futuro)) futuro = e;
   }
   return futuro;
 }
@@ -1668,11 +1675,12 @@ static int cbProgFora(const CatEp *e, const CatEp *futuro, long long agora) {
   return cbProgNaoEstreou(e, futuro, agora) && !cbEpVisto(e) && cbEpPct(e) <= 0;
 }
 // 100% is for who has nothing left, and 0% for who has not started: with hundreds
-// of episodes the rounding alone gave them to others.
-static int cbProgPct(int visto, int total, int faltaEp) {
+// of episodes the rounding alone gave them to others. `comecou`: an episode was
+// watched or stopped halfway, maybe before its first whole minute.
+static int cbProgPct(int visto, int total, int faltaEp, int comecou) {
   int pct = total > 0 ? (visto * 100 + total / 2) / total : 0;
   if (faltaEp > 0 && pct > 99) return 99;
-  return visto > 0 && pct < 1 ? 1 : pct;
+  return comecou && pct < 1 ? 1 : pct;
 }
 static void cbProgDados(CbProg *p) {
   int i, n = cat_n_episodios(idx), soma = 0, conhecidos = 0, media;
@@ -1702,6 +1710,9 @@ static void cbProgDados(CbProg *p) {
   if (p->atual >= 0) p->vistoMin += p->min[p->atual] * p->atualPct / 100;
   if (p->atual < 0)   // sem ponto salvo: o proximo a ver
     for (i = 0; i < p->n; i++) if (!p->visto[i]) { p->atual = i; break; }
+}
+static int cbProgPctSerie(const CbProg *p) {
+  return cbProgPct(p->vistoMin, p->total, p->faltaEp, p->vistoMin > 0 || p->atualPct > 0);
 }
 // x da regua onde a pessoa esta (o marcador e a divisa).
 static float cbProgX(CbProg *p, float *segX, float *segW) {
@@ -1862,7 +1873,7 @@ static void cbProgresso(float a) {
   if (p->n < 1) return;
   if (cbPrFoco >= p->n) cbPrFoco = -1;
   mx = cbProgX(p, segX, segW);
-  pct = cbProgPct(p->vistoMin, p->total, p->faltaEp);
+  pct = cbProgPctSerie(p);
   cbPrRegua = anim_politica_reduzida ? (cbPrFoco >= 0) : anim_mola2(&cbPrReguaV, cbPrRegua, cbPrFoco >= 0 ? 1.0f : 0.0f, cbDt, 15.0f);
   if (cbPrFoco >= 0) ult = cbPrFoco;
   k = anim_clamp(cbPrRegua, 0.0f, 1.0f); aR = a * anim_clamp(1.0f - 2.0f * k, 0, 1); aF = a * anim_clamp(2.0f * k - 1.0f, 0, 1);
