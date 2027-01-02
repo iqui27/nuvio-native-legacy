@@ -7,6 +7,7 @@
 #include "playmotivo.h"
 #include "qualadapt.h"
 #include "qualmenor.h"
+#include "qualpolitica.h"
 #include "rede.h"
 #include "tbabrir.h"
 #include <arpa/inet.h>
@@ -434,7 +435,7 @@ static int pediuLeve(void) {
     if (v0.reservaMs > 2000) v0.reservaMs -= 600;
     seg(1);
     int quer = qa_quer_fonte_leve();
-    assert(!quer || v0.reservaMs < 6000); assert(!qa_quer_fonte_leve());   // some ao ler
+    assert(!quer || v0.reservaMs < QP_RESERVA_OUTRA_MS); assert(!qa_quer_fonte_leve());   // some ao ler
     vezes += quer;
   }
   return vezes;
