@@ -429,7 +429,8 @@ static void eqModalFechar(void) {
 static void eqAtualizar(float dt) {
   if (!eqInit) return;
 #ifdef NV_ATRASO_SAIDA
-  if (eqSomGeracao != som_geracao() && !eqEst.detectando) {   // saída entrou, saiu ou trocou
+  // saída entrou, saiu ou trocou (com o teste aberto, nem a detecção segura)
+  if (eqSomGeracao != som_geracao() && (!eqEst.detectando || eqModal == EQ_MOD_TESTE)) {
     // A linha 0 é sempre a saída em uso: o foco segue o aparelho, não o índice.
     EquipSaida era = {0};
     int grupo = eqSomFoco();
@@ -459,7 +460,7 @@ static void eqAtualizar(float dt) {
     }
   }
   if (eqModal == EQ_MOD_TESTE && eqEst.teste.estado == EQUIP_TS_TOCANDO) {
-    const EquipSaida *at = eqEmUso();   // sem rota não há "saída mudou"
+    const EquipSaida *at = eqEmUso();   // sem rota, só o conjunto de saídas diz se mudou
     if (equip_teste_passo(&eqEst, dt, at ? at->id : NULL)) {
       eqModalFoco = 0;
     }
@@ -669,6 +670,8 @@ static void eqModalEvento(SDL_Keycode k) {
       else if (k == SDLK_RIGHT && eqModalFoco < 3) eqModalFoco++;
       else if (uxOk(k)) {
         char hora[32];
+        eqAtualizar(0);   // a saída pode ter mudado depois do último quadro
+        if (eqEst.teste.estado != EQUIP_TS_TOCANDO) return;
         eqHoraAgora(hora, sizeof hora);
         if (eqModalFoco == 0) {
           equip_teste_responder(&eqEst, 1, hora);

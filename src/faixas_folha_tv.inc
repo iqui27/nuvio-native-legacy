@@ -209,6 +209,11 @@ static void hubSomDesfazer(void) {
   if (perfis_ativo() != hub.atrasoPerfilAntes) return;
   if (atrasoChave == hub.atrasoChaveAntes && atrasoTitMs != hub.antes) aplicarAtrasoAudio(hub.antes);
   atrasoRepor(hub.atrasoChaveAntes, hub.antes);
+  // A faixa caiu com a régua aberta: o pedido sem faixa volta ao de antes.
+  if (hub.atrasoChaveAntes) {
+    atrasoTemporario = hub.somTemp;
+    if (!atrasoChave) atrasoTituloAplicar(atrasoTemporario);
+  }
 }
 // Fechar a régua sem OK, por qualquer caminho, desfaz.
 static void hubReguaLargar(void) {

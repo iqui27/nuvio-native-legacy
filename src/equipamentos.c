@@ -491,6 +491,20 @@ void equip_teste_preparar(EquipEstado *e, EquipTesteTipo tipo, int playerTocando
     eqCopia(e->teste.saidaIniChave, sizeof e->teste.saidaIniChave, at->id);
     eqCopia(e->teste.saidaIniNome, sizeof e->teste.saidaIniNome, at->nome);
   }
+  for (i = 0; i < e->sonda.saidasN && i < EQUIP_SAIDAS_MAX; i++)
+    eqCopia(e->teste.saidasIni[i], sizeof e->teste.saidasIni[i], e->sonda.saidas[i].id);
+  e->teste.saidasIniN = i;
+}
+
+// Saiu ou entrou um aparelho desde o começo do teste; a ordem não conta.
+static int eqSaidasMudaram(const EquipEstado *e) {
+  int i, j;
+  if (e->sonda.saidasN != e->teste.saidasIniN) return 1;
+  for (i = 0; i < e->teste.saidasIniN; i++) {
+    for (j = 0; j < e->sonda.saidasN && strcmp(e->teste.saidasIni[i], e->sonda.saidas[j].id); j++) {}
+    if (j == e->sonda.saidasN) return 1;
+  }
+  return 0;
 }
 
 int equip_teste_comecar(EquipEstado *e) {
@@ -576,7 +590,9 @@ void equip_teste_fechar(EquipEstado *e) {
 int equip_teste_passo(EquipEstado *e, float dt, const char *saidaAtualChave) {
   if (!e || e->teste.estado != EQUIP_TS_TOCANDO) return 0;
   // Começado sem rota (chave vazia), a saída que aparece no meio também interrompe.
-  if (saidaAtualChave && saidaAtualChave[0] && strcmp(saidaAtualChave, e->teste.saidaIniChave)) {
+  // Sem rota agora (pode ser só a pausa), vale o conjunto de saídas.
+  if (saidaAtualChave && saidaAtualChave[0] ? strcmp(saidaAtualChave, e->teste.saidaIniChave) != 0
+                                            : eqSaidasMudaram(e)) {
     equip_audio_parar();
     e->teste.sinalAtivo = 0;
     e->teste.motivo = EQUIP_INT_SAIDA_MUDOU;

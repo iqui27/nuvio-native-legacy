@@ -768,6 +768,20 @@ static void testarSaida(void) {
     tecla(SDLK_ESCAPE);
     CHECA(som_atraso(SOM_SOUNDBAR) == 100 && atrasos[atrasoIndice()].ms == 50, "Back keeps what was stored after the switch");
   }
+  // A faixa cai com a régua aberta: o ajuste sem faixa também é desfeito.
+  for (int caso = 0; caso < 2; caso++) {
+    faixas_reiniciar(); faixaTeste = faixa; som_rota_definir(10); quadroSom();
+    abrirRegua(); tecla(SDLK_RIGHT);
+    CHECA(!somEscopo, "title with own delay opens on this video");
+    faixaTeste = 0; quadroSom(); tecla(SDLK_RIGHT);
+    CHECA(atrasoTemporario == 50, "step without a track is held by the session");
+    if (caso) { som_rota_definir(8); quadroSom(); } else tecla(SDLK_ESCAPE);
+    CHECA(!atrasoTemporario && !atrasoTitMs && mockAtrasoMs == som_atraso(somGrupo),
+          "undo drops the unconfirmed request (case %d, temp %d, applied %d)", caso, atrasoTemporario, mockAtrasoMs);
+    if (caso) tecla(SDLK_RETURN);
+    faixaTeste = faixa; quadroSom();
+    CHECA(atrasoTitMs == 50 && atrasos[atrasoIndice()].ms == 50, "stored delay of the track intact");
+  }
   aplicarAtrasoAudio(0);
   som_atraso_definir(SOM_SOUNDBAR, 0); som_rota_definir(0); mockAtrasoSup = 1; quadroSom();
   OK("9b. per-output delay: sum, scopes, switch, undo, reset");
