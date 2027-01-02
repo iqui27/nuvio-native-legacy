@@ -360,6 +360,11 @@ static void redeLenta(void) {
   nova(2, 1); seg(3); assert(pedirLenta());
   for (i = 0; i < 90 && qa_rede_lenta(); i++) seg(1);
   assert(i > 30 && i < 60 && !h.abriu && !h.segura);
+  // Buscar comeca um prazo novo.
+  nova(2, 1); seg(3); assert(pedirLenta());
+  for (i = 0; i < 40; i++) { assert(qa_rede_lenta()); seg(1); }
+  qa_buscou(300); v0.pos = 300;
+  for (i = 0; i < 40; i++) { seg(1); assert(qa_rede_lenta()); }
   // Sem reserva troca direto, na posicao de agora e com o aviso de rede lenta.
   nova(2, 1); seg(3); assert(pedirLenta()); v0.reservaMs = 4000; seg(1);
   assert(qa_rede_lenta() && !h.abriu); usleep(100000);
