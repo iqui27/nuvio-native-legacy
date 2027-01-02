@@ -128,7 +128,7 @@ static void puroRd(void) {
   assert(!qm_rd_opcao("https://h/x/full.m3u8", &h, &k) && !qm_rd_opcao("https://h/x/1080p_4mbps.mpd", &h, &k));
   assert(qm_servico_do_link("https://x1.download.Real-Debrid.com/d/a") == DEBRID_RD && qm_servico_do_link("https://a.tb-cdn.st/x") == DEBRID_TB);
   assert(qm_servico_do_link("https://naoreal-debrid.com/d") == -1 && qm_servico_do_link("https://h.com/real-debrid.com") == -1 && qm_servico_do_link("") == -1);
-  assert(qm_ponto(0, 600) == 1 && qm_ponto(300.9, 600) == 300 && qm_ponto(599, 600) == 590 && qm_ponto(5, 0) == 5);
+  assert(qm_ponto(0, 600) == 0 && qm_ponto(0.9, 600) == 0 && qm_ponto(300.9, 600) == 300 && qm_ponto(599, 600) == 590 && qm_ponto(5, 0) == 5 && qm_ponto(-3, 600) == 0);
   assert(qm_endereco(&v, 300, u, sizeof u) && !strcmp(u, "https://h/t/X/a.m3u8?t=300"));
   strcat(v.url, "?k=1"); assert(qm_endereco(&v, 300, u, sizeof u) && !strcmp(u, "https://h/t/X/a.m3u8?k=1&t=300"));
   assert(!qm_endereco(&v, 300, u, 10)); v.deslocavel = 0; assert(qm_endereco(&v, 1.5, u, sizeof u) && !strcmp(u, v.url));
@@ -307,7 +307,7 @@ static void deslocada(int semServico) {
   c = cargasPlay;
   assert(qa_buscou(480.5) && h.abriu == 2 && h.ms == 500 && h.alvo == 480.5 && !h.preparado && qa_correcao_ms() == 480000);
   assert(strstr(qa_url_player(), "1080p_4mbps.m3u8?t=480") && qa_trocas() == antes + 1 && cargasPlay == c);
-  assert(qa_buscou(0) && h.abriu == 3 && !h.ms && qa_correcao_ms() == 1000 && strstr(qa_url_player(), "?t=1"));
+  assert(qa_buscou(0) && h.abriu == 3 && !h.ms && qa_correcao_ms() == 0 && strstr(qa_url_player(), "?t=0"));   // o primeiro segundo tambem se alcanca
   assert(!qa_buscou(0.5) && h.abriu == 3);   // mesmo ponto: nao reabre
   // Reconexao: recomeca no ponto sem abrir por conta propria.
   qa_reconectar(200.25); assert(h.abriu == 3 && qa_correcao_ms() == 200000 && strstr(qa_url_player(), "?t=200") && qa_ativa());
