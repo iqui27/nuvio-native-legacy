@@ -12,7 +12,7 @@
 #define extras_agenda_episodio agendaE
 #include "../src/detail.c"
 
-static int agT, agE;   // the next episode to air (0 = not known)
+static int agT, agE;   // the next episode to air by TMDB (0 = not known)
 int agendaT(void) { return agT; }
 int agendaE(void) { return agE; }
 
@@ -46,9 +46,29 @@ static void conta(const char *caso, int n, int falta, int atual) {
   assert(p.n == n && p.faltaEp == falta && p.atual == atual);
 }
 
+static CatEp eps[8];
+// Episode `k` of the first show airs `dias` days from today (SEM = no date).
+#define SEM 9999
+static void data(int k, int dias) {
+  time_t d = time(NULL) + (time_t)dias * 86400;
+  struct tm tm;
+  gmtime_r(&d, &tm);
+  eps[k].dataIso[0] = 0;
+  if (dias != SEM) strftime(eps[k].dataIso, sizeof eps[k].dataIso, "%Y-%m-%dT00:00:00.000Z", &tm);
+  cat_definir_episodios(0, eps, 8);
+}
+// The section sends to the same episode as Play.
+static void igualAoPlay(void) {
+  CbProg p;
+  int pt = 0, pe = 0;
+  const CatEp *e;
+  cbProgDados(&p);
+  e = p.atual >= 0 ? cat_episodio(idx, p.abs[p.atual]) : NULL;
+  assert(proximoDosVistos(cat_item(idx), &pt, &pe) && e && e->temporada == pt && e->episodio == pe);
+}
+
 int main(void) {
   static CatItem t[2];
-  static CatEp eps[8];
   const VistoPar especial[] = {{0, 1}}, fora[] = {{9, 9}}, dois[] = {{1, 1}, {1, 2}};
   int v = 0, n = 0;
   nvt_set(dir, sizeof dir, "/nuvio-cinemab-prog-XXXXXX");
@@ -108,23 +128,38 @@ int main(void) {
     espera("list back", 1);
     assert(cbSecao() == CB_PROG);
     cbAt = 0;
-    // Season 2 goes on airing: what is still to come is not left to watch.
+    // Season 2 goes on airing: what is still to come is not left to watch. The
+    // dates decide, the same as for Play.
     simkl("tt0000777", dois, 2);
-    conta("no date known", 7, 5, 2);
-    agT = 2; agE = 2;
-    conta("S2E2 is the next to air", 5, 3, 2);
-    agT = 1; agE = 3;
+    conta("no dates", 7, 5, 2);
+    for (int k = 1; k < 8; k++) data(k, k < 6 ? -30 : 7 * (k - 5));
+    conta("S2E2 is the next to air", 5, 3, 2); igualAoPlay();
+    data(5, 0); data(6, 1);
+    conta("S2E1 airs today, S2E2 tomorrow", 5, 3, 2); igualAoPlay();
+    data(7, SEM);
+    conta("no date after one still to air", 5, 3, 2); igualAoPlay();
+    data(4, SEM);
+    conta("no date before one still to air", 5, 3, 2); igualAoPlay();
+    for (int k = 3; k < 8; k++) data(k, 7 * k);
     conta("up to date", 2, 0, -1);
     espera("up to date", 1);
+    { int pt, pe; assert(!proximoDosVistos(cat_item(0), &pt, &pe)); }   // nor has Play one
     if (fluxo) assert(cbCorProgLer() == 0);           // the Showcase screen, at 100%
     vistoep_definir("tt0000777", 2, 1, 1);
-    conta("watched one the schedule has as not aired", 3, 0, -1);
+    conta("watched one dated as not aired", 3, 0, -1);
     vistoep_definir("tt0000777", 2, 1, 0);
     { CatItem meio[2] = { t[0], t[1] };
       meio[0].progresso = 40; cat_definir_tudo(meio, 2, NULL, 0); cat_definir_episodios(0, eps, 8);
-      conta("started one the schedule has as not aired", 3, 1, 2);
+      conta("started one dated as not aired", 3, 1, 2);
       cat_definir_tudo(t, 2, NULL, 0); cat_definir_episodios(0, eps, 8); }
-    agT = agE = 0;
+    // TMDB keeps some anime as one long season: its next episode (S1E8 there)
+    // says nothing about a list with two seasons, all of it aired.
+    { const VistoPar s1[] = {{1, 1}, {1, 2}, {1, 3}, {1, 4}};
+      for (int k = 1; k < 8; k++) data(k, -30);
+      simkl("tt0000777", s1, 4); agT = 1; agE = 8;
+      conta("TMDB has one long season", 7, 3, 4); igualAoPlay();
+      agT = agE = 0; }
+    for (int k = 1; k < 8; k++) data(k, SEM);
     // Another show on the same page asks for itself.
     cat_definir_episodios(1, eps, 8);
     idx = 1; snprintf(idxImdb, sizeof idxImdb, "%s", t[1].imdb);

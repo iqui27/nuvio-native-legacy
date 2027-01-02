@@ -1639,17 +1639,32 @@ typedef struct {
   int n, min[CB_PR_MAX], visto[CB_PR_MAX], temp[CB_PR_MAX], abs[CB_PR_MAX];
   int total, vistoMin, faltaEp, atual, atualPct;
 } CbProg;
+// Not aired yet, by the rule of Play's episode (proximoDosVistosContar): the date
+// of the episode itself. One without a date has aired, unless one still to air
+// (`futuro`, the first of them) comes before it. Never by extras_agenda_*: TMDB
+// keeps some anime as one long season, and its next episode would take away the
+// seasons this list has.
+static int cbProgNaoEstreou(const CatEp *e, const CatEp *futuro, long long agora) {
+  long long estreia = prox_episodio_data_ms(e);
+  return estreia == PROX_SEM_DATA ? futuro && epAntes(futuro, e) : estreia > agora;
+}
 static void cbProgDados(CbProg *p) {
   int i, n = cat_n_episodios(idx), soma = 0, conhecidos = 0, media;
+  long long agora = (long long)time(NULL) * 1000LL;
+  const CatEp *futuro = NULL;
   memset(p, 0, sizeof *p);
   p->atual = -1;
+  for (i = 0; i < n; i++) {
+    const CatEp *e = cat_episodio(idx, i);
+    long long estreia = e && e->temporada > 0 ? prox_episodio_data_ms(e) : PROX_SEM_DATA;
+    if (estreia != PROX_SEM_DATA && estreia > agora && (!futuro || epAntes(e, futuro))) futuro = e;
+  }
   for (i = 0; i < n && p->n < CB_PR_MAX; i++) {
     const CatEp *e = cat_episodio(idx, i);
     if (!e || e->temporada <= 0) continue;   // especiais fora da conta
     // Not aired yet: nothing to watch there, and who is up to date is at 100%.
-    // Watched or started, it counts all the same: the schedule (TMDB) may number
-    // the show in another way.
-    if (epNaoExibido(e) && !cbEpVisto(e) && cbEpPct(e) <= 0) continue;
+    // Watched or started, it counts all the same: the date may be wrong.
+    if (cbProgNaoEstreou(e, futuro, agora) && !cbEpVisto(e) && cbEpPct(e) <= 0) continue;
     p->abs[p->n] = i;
     p->temp[p->n] = e->temporada;
     p->min[p->n] = minutosDe(e->duracao);
