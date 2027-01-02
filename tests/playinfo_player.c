@@ -9,6 +9,18 @@
 #include "playinfo.h"
 #include "layout.h"
 #include "ponteiro.h"
+#include "plrilha.h"
+
+// On TV the information is a sheet that grows from the player's island
+// (292923ff0), drawn in app.c's order; the phone keeps the floating card.
+static void draw_info(int phone, Uint32 now) {
+  if (!phone) { playinfo_ilha(now); plrilha_desenhar(now); }
+  playinfo_draw(now);
+}
+static float info_alpha(int phone) { return phone ? playinfo_alpha() : plrilha_corpo_alfa(); }
+static int press(SDL_Keycode k) {
+  return playinfo_event(&(SDL_Event){.key = {.type = SDL_KEYDOWN, .keysym = {.sym = k}}});
+}
 
 static void png(const char *path, int w, int h) {
   SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24);
@@ -58,10 +70,6 @@ int main(int argc, char **argv) {
   snprintf(v.hdr, sizeof v.hdr, "SDR");
   video_stats_vazio(&stats); stats.bufferSeg = 18.4; stats.quadrosPerdidos = 0;
   video_simular(&v); video_simular_estatisticas(&stats);
-  playinfo_open();
-  assert(!playinfo_event(&(SDL_Event){.key = {.type = SDL_KEYDOWN, .keysym = {.sym = SDLK_PAUSE}}}));
-  assert(video_tocando());
-
   FILE *frames = fopen(argv[2], "rb"); assert(frames);
   unsigned char *pixels = malloc(960 * 540 * 3); assert(pixels);
   GLuint film, fbo, color;
@@ -83,6 +91,10 @@ int main(int argc, char **argv) {
     for (int glass = 0; glass <= 1; glass++) {
       ajustes_definir_vidro(glass); rewind(frames);
       playinfo_open();
+      // The TV sheet owns the remote like the other player sheets; the phone
+      // card lets playback keys through. Neither may stop the video.
+      assert(press(SDLK_PAUSE) == !phone);
+      assert(playinfo_aberto() && video_tocando());
       for (int i = 0; i < 90; i++) {
         size_t bytes = 960 * 540 * 3;
         if (fread(pixels, 1, bytes, frames) != bytes) { rewind(frames); assert(fread(pixels, 1, bytes, frames) == bytes); }
@@ -97,7 +109,7 @@ int main(int argc, char **argv) {
         gfx_rect((GfxRect){0, (NV_TELA_H - videoH) / 2, NV_TELA_W, videoH}, film,
                  GFX_CARD, 0, 0, 0, 0, 0, 0, 0, 1);
         gfx_tex_aspect_atual = 0;
-        playinfo_draw(now);
+        draw_info(phone, now);
         if (i == 10) {
           stats.bufferSeg = 22.2; video_simular_estatisticas(&stats);
           assert(strstr(playinfo_sample()->value[PI_BUFFER], "18.4"));
@@ -109,10 +121,11 @@ int main(int argc, char **argv) {
       char path[1024]; snprintf(path, sizeof path, "%s/%s-%s.png", argv[1], phone ? "phone" : "tv", glass ? "glass" : "solid");
       png(path, width, height);
       // Close must finish its spring, without pausing or stopping the video.
-      assert(playinfo_event(&(SDL_Event){.key = {.type = SDL_KEYDOWN, .keysym = {.sym = SDLK_ESCAPE}}}));
-      assert(playinfo_alpha() > .9f);
-      for (int i = 0; i < 90; i++) { now += 16; playinfo_draw(now); }
-      assert(playinfo_alpha() < .002f && video_tocando());
+      assert(info_alpha(phone) > .9f);
+      assert(press(SDLK_ESCAPE) && !playinfo_aberto());
+      assert(info_alpha(phone) > .9f);
+      for (int i = 0; i < 90; i++) { now += 16; draw_info(phone, now); }
+      assert(info_alpha(phone) < .002f && video_tocando());
       stats.bufferSeg = 18.4; video_simular_estatisticas(&stats);
     }
   }
