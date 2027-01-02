@@ -891,6 +891,8 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     int envWs = clamp_int_num(js_num(ini, fim, "enviadosWs", 0.0), 0, 1000, 0);
     char motCh[32] = {0};
     js_texto_raiz_em(ini, fim, "motivo", motCh, sizeof motCh);
+    /* Retirada de chamado: nada a avisar nem a esperar. */
+    if (!strcmp(motCh, "cancelado")) { m->chamadoId = 0; return 1; }
     /* Servidor antigo nao manda id: sem espera. Resenha e afins nao tem pressa. */
     m->chamadoId = !strcmp(motCh, COMP_MOTIVO_RESENHA) || !strcmp(motCh, "chamar_diario") ||
                    !strcmp(motCh, "convite_trava") ? 0 : js_int(ini, fim, "id", 0.0);
@@ -2729,6 +2731,7 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
     pthread_mutex_unlock(&G.mtx);
     return 0;
   }
+  if (strcmp(mot, "cancelado") == 0) G.motor.chamadoId = 0;   /* sem "Sem resposta" depois */
 
   if (G.ws && G.motor.wsAberto &&
       comp_motor_gerar_chamar_json(celId, mot, wsMsg, sizeof wsMsg) &&

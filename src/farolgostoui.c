@@ -353,6 +353,32 @@ static void processarFraseTeclado(const char *bruto) {
   }
 }
 
+int farolgostoui_celular_regra(const char *bruto) {
+  char buf[192];
+  size_t s = 0, n = 0;
+  SenseRegras atual, nova;
+  SenseRegraLivre comp;
+  int parcial = 0;
+  if (!podeEditarRegras() || !bruto) return 0;
+  while (bruto[s] && (unsigned char)bruto[s] <= ' ') s++;
+  n = strlen(bruto + s);
+  while (n > 0 && (unsigned char)bruto[s + n - 1] <= ' ') n--;
+  if (n >= sizeof buf) n = sizeof buf - 1;
+  memcpy(buf, bruto + s, n);
+  buf[n] = 0;
+  if (!buf[0]) return 0;   // vazio do celular nao apaga a regra: limpar e na TV
+  memset(&atual, 0, sizeof atual);
+  senseregras_ler(perfis_ativo(), &atual);
+  nova = atual;
+  memset(&comp, 0, sizeof comp);
+  if (!senseregras_compilar_ex(buf, &comp, &parcial)) return 0;
+  nova.livre = comp;
+  if (!senseregras_gravar(perfis_ativo(), nv_perfil_sessao_ler(), &nova)) return 0;
+  regrasEdit = nova;
+  farol_gosto_atualizado();
+  return 1;
+}
+
 static void ativarFocoRegras(int id) {
   if (!podeEditarRegras()) {
     farolgostoui_fechar();

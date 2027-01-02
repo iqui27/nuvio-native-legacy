@@ -722,7 +722,7 @@ static void triPresetsDesenhar(void) {
         uxValorTexto(AJ_LEG1_TAMANHO, scale >= 0 ? scale : uxValorAtual(AJ_LEG1_TAMANHO), size, sizeof size);
         snprintf(resumo, sizeof resumo, i18n("Áudio: %s · Legenda: %s"), lang, size);
         triLinhaUtil(r, triUtilF[i], ajMascara(r.y + 36.0f, topo, base), "aj_bookmark", ajPenSavedNames[k], resumo,
-                     triLinha == i && triAcao ? i18n("Excluir") : i18n("Usar"), 1, -1);
+                     triLinha == i && triAcao ? i18n("Apagar") : i18n("Usar"), 1, -1);
       }
       y += 76.0f;
     }

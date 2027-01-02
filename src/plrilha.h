@@ -84,11 +84,14 @@ void plrilha_relogio_p0(float a);
 void plrilha_hora_atual(char *h, size_t n);
 // "termina as 21:58" do titulo em reproducao; 0 = sem duracao (canal).
 int  plrilha_fim_atual(char *out, size_t n);
+int  plrilha_fim_capsula(char *out, size_t n);   // com a maiuscula da capsula
 // Suppress island drawing for this frame while a top-right sheet owns the anchor.
 void plrilha_suprimir_quadro(void);
 // Quem suprimiu e esta recolhendo ate a capsula: no quadro em que sair, ela
 // continua deste retangulo, inteira, em vez de acender do zero.
 void plrilha_nascer_de(GfxRect r);
+// O mesmo, para uma folha cuja hora ja era a da capsula (nao muda de corpo).
+void plrilha_nascer_com_hora(GfxRect r);
 // A-01 a A-12. Cede só a cápsula passiva neste quadro, mantendo pedidos,
 // avisos, OSD, progresso de pressão e anel de carregamento.
 void plrilha_ceder_relogio(void);
@@ -108,6 +111,9 @@ void plrilha_esconder(void);
 void plrilha_desenhar(Uint32 agora);
 // O retangulo desenhado no ultimo quadro; 0 = fora da tela.
 int  plrilha_rect(GfxRect *r);
+// "Termina as" com o fio, terminando antes da vaga da hora que comeca em `vaga`
+// (rel_desenhar): a folha que nasce da capsula apaga-o no lugar.
+void plrilha_fim_desenhar(const char *fim, float vaga, float yc, float a);
 // O pedido deste quadro tem corpo e ele ja esta assentado (para quem
 // precisa saber se o corpo esta de pe, como o foco do erro).
 float plrilha_corpo_alfa(void);

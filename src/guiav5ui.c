@@ -154,6 +154,7 @@ static int gd_cab_fundo;
 static void gd_pin_folha(void);
 static F05Ilha gd_ilha_est;
 static void gd_ilha_sync_est(void);
+static void gd_ilha_abrir(const char *nome);
 static void gd_folha_troca_iniciar(const char *ant);
 static void gd_folha_troca_reset(void);
 static void gd_folha_troca_avancar(float dt);
@@ -611,8 +612,7 @@ static void go(const char *name){
   int fechou_modal=modal_tela(screen)&&!modal_tela(name);
   if(strcmp(screen,"parental-pin")&&!strcmp(name,"parental-pin")){
     gv_side_open=0;
-    f05_ilha_iniciar_abrir(&gd_ilha_est,gv_reduzir_movimento());
-    gd_ilha_sync_est();
+    gd_ilha_abrir(name);
   }else if(!strcmp(screen,"parental-pin")&&strcmp(name,"parental-pin")){
     f05_ilha_iniciar_fechar(&gd_ilha_est,gv_reduzir_movimento());
     gd_ilha_sync_est();
@@ -4043,8 +4043,16 @@ static void gv_screen(void){
   /* Troca de pagina: o conteudo entra subindo, nunca aparece de estalo. */
   float pa=vm5?v21_vm5_entra():g5_entra(gv_pag_t,gv_pag_tarde||g5_sai_ms<1e3f),sobe=g5_sobe(gv_pag_t);
   if(gv_pag_t>=1)g5_sai_ms=1e3f;
-  pa*=1-gd_vit_k;
-  float cab=(g5_sai_ms<1e3f?og*pa:og)*(1-gd_vit_k);   /* vindo do Multiview o cabecalho entra com a pagina */
+  /* Abrindo, a pagina sai quando o cartao do canal esta comecando a acender: dois
+   * textos nao se cruzam a meio tom, e a tela nao fica vazia no meio da troca.
+   * Fechando, ela volta assim que o cartao comeca a apagar e termina junto com
+   * a folha. */
+  /* Reaberta no meio da saida, cartao e pagina voltam pelas curvas da saida:
+   * pela de entrada os dois trocariam de valor num quadro. */
+  int volta_folha=ov&&gd_ilha_voltando();
+  float vit_sai=ov&&!volta_folha?1-anim_clamp(gd_vit_k*1.6f,0,1):anim_suave(anim_clamp(1-gd_vit_k/.78f,0,1));
+  pa*=vit_sai;
+  float cab=(g5_sai_ms<1e3f?og*pa:og)*vit_sai;   /* vindo do Multiview o cabecalho entra com a pagina */
   int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
   int ptr_ant=gd_sem_ponteiro;
   if(ov)gd_sem_ponteiro=1;   /* camada de origem desenha sem registrar eventos/hitboxes */
@@ -4071,7 +4079,7 @@ static void gv_screen(void){
       /* $flow00-hero-scrim-65 sob a folha; o Ir para canal fica sem veu. */
       if(gd_vit_k>0){if(gd_vit_v<1)gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_GLASS_BG,.92f*gd_vit_k*(1-gd_vit_v));}
       else if(strcmp(qual,"numero"))gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_FLOW00_HERO_SCRIM_65,gv_veu_t);
-      if(gd_vit_k>0){TXT_INI();if(ov)gd_vitrine(qual,gd_vit_k);else gv_como(gv_sai,gd_vitrine_sai);TXT_FIM();}
+      if(gd_vit_k>0){TXT_INI();if(ov)gd_vitrine(qual,gd_vit_k,volta_folha);else gv_como(gv_sai,gd_vitrine_sai);TXT_FIM();}
     }else gv_dim(e2?248:0,e2?.5f:.42f);
     gv_sem_veu=1;
     if(sai_sob)gv_como(gv_sai,gv_fantasma);
@@ -4115,12 +4123,9 @@ static void gv_go(const char *name){
     }else{
       gv_pfoco=focus;gv_npilha=0;
       gv_salvar_foco_id(&gv_ov_origem);
+      if(gv_ilha_nome(name))gd_ilha_abrir(name);   /* antes de esquecer a que sai */
       gv_folha_t=0;gv_folha_t_ult=0;gv_sai[0]=0;gv_sai_t=0;
       gd_folha_troca_reset();
-      if(gv_ilha_nome(name)){
-        f05_ilha_iniciar_abrir(&gd_ilha_est,gv_reduzir_movimento());
-        gd_ilha_sync_est();
-      }
     }
   }else{
     if(strcmp(gv_pagina,name)&&!(v21_vm5_guia(gv_pagina)&&v21_vm5_guia(name)))gv_pag_t=0;
@@ -4656,10 +4661,13 @@ static int gv_tempo_passo(int dir){
   time_t limite=now+(time_t)ajustes_guia_dias()*86400;
   if(dir<0&&gv_tfoc&&(!c||!c->np))return gv_tempo_agora();
   if(!c||!c->np)return 0;
+  /* Passo de meia hora dentro de um programa longo (G-03): o foco fica no mesmo
+   * bloco, entao a janela anda junto. Sem isso a seta nao mudava nada na tela. */
+  int passo_interno=0;
   if(dir>0){
     if(p&&p->ini>now&&!gv_tfoc)alvo=p->ini;
     else if(p&&p->ini<=cur&&p->fim>cur+2100&&p->fim-p->ini>3600){
-      alvo=cur+1800;
+      alvo=cur+1800;passo_interno=1;
     }else{
       time_t de=p?p->fim:cur;
       for(int i=0;i<c->np;i++)if(c->p[i].ini>=de){alvo=c->p[i].ini;break;}
@@ -4670,7 +4678,7 @@ static int gv_tempo_passo(int dir){
     if(gv_tfoc&&gv_tfoc>p->ini&&p->fim-p->ini>3600){
       time_t ant=gv_tfoc-1800;
       if(!gv_past()&&ant<=now&&p->ini<=now)return gv_tempo_agora();
-      alvo=ant>p->ini?ant:p->ini;
+      alvo=ant>p->ini?ant:p->ini;passo_interno=-1;
     }else{
       for(int i=c->np-1;i>=0;i--)if(c->p[i].fim<=p->ini){alvo=c->p[i].ini;break;}
       if(!alvo)return gv_past()?0:gv_tempo_agora();
@@ -4683,6 +4691,7 @@ static int gv_tempo_passo(int dir){
   if(!gv_past()&&alvo<=now){
     for(int i=0;i<c->np;i++)if(c->p[i].ini==alvo&&c->p[i].fim>now){gv_tfoc=0;break;}
   }
+  if(passo_interno)gv_tdesl+=30*passo_interno;
   gv_tempo_ajustar_grade();
   return 1;
 }

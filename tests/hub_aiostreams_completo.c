@@ -14,7 +14,8 @@ static int mockPthreadCreate(pthread_t *thread, const pthread_attr_t *attr,
 /* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
 #include "aiohub_pecas.h"
 static int cenaTipo;
-void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+static GfxRect cenaRect;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { cenaRect = r; (void)a; cenaTipo = p->tipo; }
 void hubpeca_assistente(const HubPeca *v, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a) { (void)v; (void)p; (void)r; (void)t; (void)tl; (void)tp; (void)red; (void)a; }
 int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
 void ajustes_ui_fundo(void) {}
@@ -44,6 +45,10 @@ static int mockPhoneAvailable = 1, mockPhoneOpened, mockPhoneServer, mockQrDraws
 static char mockPhoneBuf[512];
 static char capturedText[65536];
 static char mockServerRaw[24576], mockCookie[256];
+static int mockPuts;
+static int mockPutFalha = 0, mockPutSegura = 0;
+/* Como o servidor: Authorization vence o cookie. 1 recusa a senha; 2 recusa a sessão; 3 = 403 passageiro; 4 recusa as duas. */
+static int mockCredencial = 0, mockCredPuts = 0;
 static int mockPutConflict = 0, mockHealth429 = 0, mockHealthRetryAfter = 30;
 static int reqTotal, reqStatus, reqHealth, reqCommunity, reqPut, reqGetUser;
 static AddonRemoto mockAddons[4];
@@ -163,9 +168,16 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   captureText(s);
   return (TxtLinha){0};
 }
+static int mockGlyphWidth, mockHostWidth;
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
   (void)e; (void)r; (void)g; (void)b; (void)a; (void)w;
   captureText(s);
+  if (mockGlyphWidth && s) {
+    int width = (int)fminf(w, (float)(strlen(s) * mockGlyphWidth));
+    /* The instance name also appears in the smaller account card. */
+    if (e == hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT) && !strcmp(s, host)) mockHostWidth = width;
+    return (TxtLinha){.w = width};
+  }
   return (TxtLinha){0};
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
@@ -227,17 +239,22 @@ int addons_exportar(AddonRemoto *v, int n) {
 }
 int perfis_ativo_addons(void) { return activeProfile; }
 const char *perfis_dono(void) { return "hub-user"; }
-int contacache_gravar(const char *s, int p, const char *u, const char *c) { (void)s; (void)p; (void)u; (void)c; return 1; }
+int sync_guardar_addon_instalado(int indice) { (void)indice; return 1; }
 unsigned addons_versao(void) { return 1u; }
 const char *addons_nome(int i) { return (i >= 0 && i < mockAddonsN) ? mockAddons[i].nome : ""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
 const char *addons_base(int i) { return (i >= 0 && i < mockAddonsN) ? mockAddons[i].url : ""; }
 const char *sessao_usuario(void) { return "hub-user"; }
 int sessao_logada(void) { return 0; }
-int sessao_token_copiar(char *dst, size_t n) { (void)dst; (void)n; return 0; }
+int addons_perfil_da_lista(void) { return 0; }
+int addons_ativo(int i) { (void)i; return 1; }
+int sessao_identidade_local_copiar(char *user, size_t nu, char *dst, size_t n) {
+  (void)user; (void)nu; (void)dst; (void)n; return 0;
+}
 void sessao_token_recusado(const char *tok) { (void)tok; }
 int nuvem_pronta(void) { return 0; }
 char *nuvem_post(const char *c, const char *b, const char *t, int *s) { (void)c; (void)b; (void)t; (void)s; return NULL; }
+void teclado_contexto(const char *kicker) { (void)kicker; }
 void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) {
   (void)d; (void)m; (void)a;
   snprintf(lastKeyboardTitle, sizeof lastKeyboardTitle, "%s", t ? t : "");
@@ -364,6 +381,16 @@ int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2p; }
 int ajustes_animacoes_reduzidas_usuario(void) { return mockReducedMotion; }
 void ajustes_definir_p2p_ligado(int v) { p2p = v; }
+static int mockLeveOrigem[2], mockLeveGravou[2], mockLeveRecusa;
+static char mockLeveChave[2][200];
+int debrid_origem(const char *s) { return mockLeveOrigem[!strcmp(s, "torbox")]; }
+int ajustes_debrid_celular(const char *s, const char *k) {
+  int i = !strcmp(s, "torbox");
+  if (mockLeveRecusa) return 0;
+  mockLeveGravou[i]++; mockLeveOrigem[i] = 2;
+  snprintf(mockLeveChave[i], sizeof mockLeveChave[i], "%s", k);
+  return 1;
+}
 int fil_n(void) { return 0; }
 int fil_linha_oculta(int i) { (void)i; return 0; }
 const char *fil_chave(int i) { (void)i; return ""; }
@@ -397,6 +424,15 @@ int rede_aio_sessao_cabecalho(const char *e, const char *u, char *dst, size_t n)
 }
 void rede_aio_sessao_limpar(const char *e) { (void)e; mockCookie[0] = 0; }
 
+static int mockRecusa(const RedePedido *p) {
+  if (mockCredencial >= 3) return mockCredencial == 3 ? 403 : 401;
+  int escopo = 0;
+  for (const char *const *h = (const char *const *)p->cabecalhos; h && *h; h++) {
+    if (!strncmp(*h, "Authorization:", 14)) return mockCredencial == 1 ? 401 : 0;
+    if (!strncmp(*h, "X-Nuvio-Aio-Scope:", 18)) escopo = 1;
+  }
+  return escopo && mockCookie[0] && mockCredencial == 1 ? 0 : 400;
+}
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
   reqTotal++;
   memset(r, 0, sizeof *r);
@@ -470,10 +506,18 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
       "{\"id\":\"tmpl-blocked\",\"name\":\"Protected Only\",\"version\":\"1.0\",\"category\":\"templates\","
       "\"description\":\"Only protected keys\",\"userData\":{\"proxy\":{\"enabled\":true,\"credentials\":\"EVIL\"},\"parentConfig\":\"EVIL\"}}"
       "]}}");
+  } else if (mockCredencial && strstr(p->url, "/api/v1/user") && mockRecusa(p)) {
+    r->status = mockRecusa(p);
+    r->corpo = strdup("{\"success\":false}");
   } else if (strstr(p->url, "/api/v1/user")) {
+    if (mockCredencial && p->metodo && !strcmp(p->metodo, "PUT")) mockCredPuts++;
     if (p->metodo && !strcmp(p->metodo, "PUT")) {
       reqPut++;
-      if (mockPutConflict) {
+      if (mockPutSegura) SDL_Delay(120);
+      if (mockPutFalha) {
+        r->status = 500;
+        r->corpo = strdup("{\"success\":false}");
+      } else if (mockPutConflict) {
         r->status = 409;
         r->corpo = strdup("{\"success\":false,\"error\":\"conflict\"}");
       } else {
@@ -485,6 +529,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
             while (rem > 0 && cfg[rem - 1] != '}') rem--;
             if (rem > 0) rem--;
             if (rem >= sizeof mockServerRaw) rem = sizeof mockServerRaw - 1;
+            mockPuts++;
             memcpy(mockServerRaw, cfg, rem);
             mockServerRaw[rem] = 0;
           }
@@ -588,6 +633,50 @@ static void seedInstance(void) {
 }
 
 #ifndef WAVE_HUB_WGT
+static void testHubCompanionLayout(void) {
+  char original[sizeof host];
+  memcpy(original, host, sizeof host);
+  int valida = snap.valida, configurada = snap.configurada;
+  /* Larger than the available width, short enough for the domain buffer. */
+  memset(host, 'a', 120);
+  host[120] = 0;
+  float right = HUB_LIST_X + HUB_WIDE_W - 36.0f;
+  for (mockGlyphWidth = 12; mockGlyphWidth <= 24; mockGlyphWidth += 12) {
+    snap.valida = snap.configurada = 1;
+    navigationCount = mockHostWidth = 0;
+    dashboard();
+    float left = right;
+    int found = 0;
+    for (int i = 0; i < navigationCount; i++) {
+      GfxRect r = navigationRects[i];
+      if (r.y != 164.0f) continue;
+      assert(r.w > 72.0f && r.x + r.w <= left + 0.01f);
+      left = r.x - 12.0f;
+      found++;
+    }
+    assert(found == 3 && mockHostWidth >= 160);
+    float badge = (float)strlen(i18n("Conectado")) * mockGlyphWidth + 42.0f;
+    assert(DASH_X + 84.0f + mockHostWidth + 16.0f + badge <= left + 0.01f);
+    snap.configurada = 0;
+    navigationCount = found = 0;
+    dashboard();
+    for (int i = 0; i < navigationCount; i++) {
+      GfxRect r = navigationRects[i];
+      if (r.y != 264.0f) continue;
+      assert(r.x + r.w <= right - 20.0f);
+      found++;
+    }
+    assert(found == 1);
+  }
+  mockGlyphWidth = navigationCount = 0;
+  memcpy(host, original, sizeof host);
+  snap.valida = valida; snap.configurada = configurada;
+  hubCenaDesenhar(hubPeca(HP_HISTORICO), 1.0f);
+  assert(cenaRect.x + cenaRect.w <= HUB_INSP_X + HUB_INSP_W - HUB_INSP_PAD);
+  assert(fabsf(cenaRect.w / cenaRect.h - HP_W / HP_H) < 0.001f);
+  assert(fabsf(hubInspY - (cenaRect.y + cenaRect.h) - 24.0f) < 0.01f);
+}
+
 static void testHub1GapsAndMotion(void) {
   /* 1. fechar() / tentarFechar() with pending draft opens hub4PerguntaAbrirSaidaRascunho */
   assert(editPendingCount() == 0);
@@ -1211,6 +1300,213 @@ static void campoConcluir(void) {
   sendKey(SDLK_RETURN, 0, SDL_GetTicks());
   assert(!hub3PickerAberto());
 }
+#define LEVE_RD "RDKEYTESTE0123456789ABCDEFGHIJ"
+#define LEVE_TB "aaaabbbb-cccc-dddd-eeee-ffff00001111"
+static Uint32 leveT = 900000u;
+static void leveCarregar(int inst, const char *user) {
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s", user);
+  mockLeveRecusa = 0;
+  memset(mockLeveOrigem, 0, sizeof mockLeveOrigem); memset(mockLeveGravou, 0, sizeof mockLeveGravou);
+  aioui_abrir(inst);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.r0Json);
+  snprintf(snap.versaoInstancia, sizeof snap.versaoInstancia, "2.39.5");
+  mudar(FILTROS); regraSelecionada = -1; lateral = 0; foco = 11;
+}
+static void leveConfirmar(void) {
+  acao(); assert(hub4PerguntaAberta());
+  sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+}
+static int leveConta(const char *t, const char *o) { int n = 0; for (; (t = strstr(t, o)); t++) n++; return n; }
+static void testRedeFraca(int inst) {
+  char guardado[sizeof mockServerRaw];
+  memcpy(guardado, mockServerRaw, sizeof guardado);
+  /* Sem regra, com RD ligado, TorBox desligado e chave escondida: só o RD entra. */
+  leveCarregar(inst, "{\"excludedStreamExpressions\":[{\"expression\":\"minha(streams)\",\"enabled\":true}],"
+    "\"resultLimits\":{\"global\":20},\"services\":["
+    "{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}},"
+    "{\"id\":\"torbox\",\"enabled\":false,\"credentials\":{\"apiKey\":\"" LEVE_TB "\"}}],\"big\":9007199254740993}");
+  assert(editState.cachedLeveIdx == -1 && editState.cachedLeveChaves == 1 && editState.cachedLimiteGlobal == 20);
+  assert(!strcmp(leveEstado(), i18n("Preparar")));
+  int putsA = mockPuts;
+  acao(); assert(hub4PerguntaAberta());
+  assert(strstr(gHub4Perg.cfg.sub, "Real-Debrid") && !strstr(gHub4Perg.cfg.sub, "TorBox") && strstr(gHub4Perg.cfg.sub, "20"));
+  assert(!strstr(gHub4Perg.cfg.sub, LEVE_RD));
+  /* Cancelar não muda nada. */
+  hub4PerguntaCancelar(); assert(!mockLeveGravou[0] && !editPendingCount() && mockPuts == putsA);
+  leveConfirmar();
+  assert(mockLeveGravou[0] == 1 && !mockLeveGravou[1] && !strcmp(mockLeveChave[0], LEVE_RD));
+  assert(mockPuts == putsA + 1 && !editPendingCount() && !editState.hasConflict);
+  assert(strstr(mockServerRaw, "minha(streams)") && strstr(mockServerRaw, "9007199254740993") && strstr(mockServerRaw, LEVE_RD));
+  assert(leveConta(mockServerRaw, LEVE_MARCA) == 1);
+  assert(editState.cachedLeveIdx == 1 && editState.cachedLeveLigada && !strcmp(leveEstado(), i18n("Pronto")));
+  assert(!strstr(mensagem, LEVE_RD) && editUndoAvailable(SDL_GetTicks()));
+  /* Já pronto: o foco nasce em "Manter"; remover tira só a nossa regra. */
+  mudar(FILTROS); foco = 11; putsA = mockPuts; leveConfirmar();
+  assert(pagina == FILTROS && mockPuts == putsA && strstr(mockServerRaw, LEVE_MARCA));
+  acao(); sendKey(SDLK_RIGHT, 0, leveT += 400u); sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(!strstr(mockServerRaw, LEVE_MARCA) && strstr(mockServerRaw, "minha(streams)") && editState.cachedLeveIdx == -1);
+  /* Regra desligada volta a valer sem duplicar; sem a lista, ela nasce. */
+  leveCarregar(inst, "{\"excludedStreamExpressions\":[{\"expression\":\"" LEVE_EXPR "\",\"enabled\":false}]}");
+  assert(editState.cachedLeveIdx == 0 && !editState.cachedLeveLigada);
+  leveConfirmar(); assert(leveConta(mockServerRaw, LEVE_MARCA) == 1 && editState.cachedLeveLigada);
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  leveConfirmar(); assert(editState.cachedLeveIdx == 0 && editState.cachedLeveLigada && !mockLeveGravou[0]);
+  /* Chave já no app não é trocada; máscara e modelo não são chave. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"********************\"}},"
+    "{\"id\":\"torbox\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_TB "\"}}]}");
+  assert(editState.cachedLeveChaves == 2);
+  mockLeveOrigem[1] = 1; assert(!leveChavesFaltando());
+  leveConfirmar(); assert(!mockLeveGravou[0] && !mockLeveGravou[1] && editState.cachedLeveLigada);
+  /* Regra pronta e chave faltando: copia a chave sem gravar no servidor. */
+  mockLeveOrigem[1] = 0; mudar(FILTROS); foco = 11; putsA = mockPuts;
+  assert(!strcmp(leveEstado(), i18n("Falta a chave")));
+  mockLeveRecusa = 1; leveConfirmar(); assert(!mockLeveGravou[1]);
+  mockLeveRecusa = 0; foco = 11; leveConfirmar();
+  assert(mockLeveGravou[1] == 1 && mockPuts == putsA && !strcmp(mockLeveChave[1], LEVE_TB));
+  /* Com rascunho anterior, só entra no rascunho: nada vai sem rever. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  foco = 0; acao(); assert(editPendingCount() == 1); foco = 11; putsA = mockPuts;
+  leveConfirmar(); assert(pagina == REVISAR && editPendingCount() == 2 && mockPuts == putsA);
+  editDiscard();
+  /* P1: com a gravação em voo, nada na tela promete cancelar. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  mockPutSegura = 1; acao(); assert(hub4PerguntaAberta());
+  sendKey(SDLK_RETURN, 0, leveT += 400u);
+  assert(pagina == REVISAR && hub4RevisarEnvioEmVoo() && !hub4PerguntaAberta());
+  sendKey(SDLK_RETURN, 0, leveT += 400u);
+  assert(!hub4PerguntaAberta() && editPendingCount() == 1);
+  hub4RevisarAbrir(); assert(!hub4PerguntaAberta() && gHub4Rev.enviando);
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  mockPutSegura = 0;
+  assert(!hub4RevisarEnvioEmVoo() && !editPendingCount() && strstr(mockServerRaw, LEVE_MARCA));
+  /* Gravação recusada: a linha não diz "Pronto", e OK leva à revisão. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  mockPutFalha = 1; leveConfirmar(); mockPutFalha = 0;
+  assert(!strstr(mockServerRaw, LEVE_MARCA) && editState.cachedLeveLigada && !editState.cachedLeveServidor);
+  assert(!strcmp(leveEstado(), i18n("Rascunho")) && !hub4RevisarEnvioEmVoo());
+  mudar(FILTROS); foco = 11; acao();
+  assert(pagina == REVISAR && hub4PerguntaAberta() && strstr(gHub4Perg.cfg.titulo, "1"));
+  sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(strstr(mockServerRaw, LEVE_MARCA) && !strcmp(leveEstado(), i18n("Pronto")));
+  /* Login pelo celular: a senha cifrada do manifesto não pode ir junto da
+   * sessão (401); sessão morta no servidor cai para a senha. */
+  for (int modo = 1; modo <= 2; modo++) {
+    leveCarregar(inst, "{\"excludeUncached\":false}");
+    snprintf(configAuth, sizeof configAuth, "%s", "Authorization: Basic dTpw");
+    snprintf(configOrigin, sizeof configOrigin, "%s", host);
+    snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
+    assert(sessScope[0]);
+    snprintf(mockCookie, sizeof mockCookie, "%s", "hubsess");
+    mockCredencial = modo; mockCredPuts = 0;
+    leveConfirmar();
+    mockCredencial = 0;
+    assert(mockCredPuts == 1 && strstr(mockServerRaw, LEVE_MARCA) && !strcmp(leveEstado(), i18n("Pronto")));
+    assert(!!mockCookie[0] == (modo == 1));
+    assert(modo == 1 || authMode == AIO_AUTH_BASIC);
+    mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth);
+  }
+  /* 403 passageiro não apaga o login do celular, e o aviso não sai com "certo". */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  snprintf(configAuth, sizeof configAuth, "%s", "Authorization: Basic dTpw");
+  snprintf(mockCookie, sizeof mockCookie, "%s", "hubsess");
+  mockCredencial = 3; leveConfirmar(); mockCredencial = 0;
+  assert(mockCookie[0] && !strstr(mockServerRaw, LEVE_MARCA) && mensagem[0] && hub4AvisoErro(mensagem));
+  assert(!hub4AvisoErro(i18n("Salvo e verificado · Desfazer disponível por 15 min")) && !hub4AvisoErro(i18n("Enviando…")));
+  mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth); editDiscard();
+  /* Atualizar com 403: ficam o login, o rascunho e o desfazer. Com 401, sai tudo. */
+  for (int modo = 3; modo <= 4; modo++) {
+    leveCarregar(inst, "{\"excludeUncached\":false}"); leveConfirmar(); assert(editState.hasUndo);
+    mudar(FILTROS); foco = 0; acao(); assert(editPendingCount() == 1);
+    snprintf(configAuth, sizeof configAuth, "%s", "Authorization: Basic dTpw");
+    snprintf(configOrigin, sizeof configOrigin, "%s", host);
+    snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
+    authMode = AIO_AUTH_SESSION; snprintf(mockCookie, sizeof mockCookie, "%s", "hubsess");
+    mockCredencial = modo; atualizarRede(0); iniciarRede(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks()); mockCredencial = 0;
+    assert(snap.http[2] == (modo == 3 ? 403 : 401) && hub4AvisoErro(mensagem));
+    assert(!!mockCookie[0] == (modo == 3) && !!configAuth[0] == (modo == 3));
+    assert(editPendingCount() == (modo == 3) && !!editState.hasUndo == (modo == 3) && !!editState.r0Json == (modo == 3));
+    assert(authMode == (modo == 3 ? AIO_AUTH_SESSION : AIO_AUTH_NONE));
+    if (modo == 3) { /* Passou: a próxima leitura volta ao normal sem novo login. */
+      atualizarRede(0); iniciarRede(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+      assert(snap.http[2] == 200 && editState.r0Json && editPendingCount() == 1);
+    }
+    mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth); editDiscard();
+  }
+  /* Serviços e limites herdados: a chave e o teto daqui não valem. */
+  #define LEVE_FILHA(m) "{\"parentConfig\":{\"uuid\":\"u\",\"password\":\"p\",\"mergeStrategies\":{\"filters\":\"override\"" m "}}," \
+    "\"resultLimits\":{\"global\":20},\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}}]}"
+  leveCarregar(inst, LEVE_FILHA(""));
+  assert(!editState.cachedLeveHerda && !editState.cachedLeveChaves && !editState.cachedLimiteGlobal);
+  leveCarregar(inst, LEVE_FILHA(",\"services\":\"extend\",\"sorting\":\"override\""));
+  assert(editState.cachedLeveChaves == 1 && editState.cachedLimiteGlobal == 20);
+  /* Chave que faltou + envio que falhou + descarte: o próximo Aplicar não fala dela. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}}]}");
+  mockLeveRecusa = 1; mockPutFalha = 1; leveConfirmar(); mockPutFalha = 0; mockLeveRecusa = 0;
+  assert(leveFaltouChave); editDiscard();
+  mudar(FILTROS); foco = 0; acao(); assert(editPendingCount() == 1);
+  hub4RevisarDispararEnvioUnico(AIO_OP_APPLY_DRAFT, 0); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(!editPendingCount() && !strstr(mockServerRaw, LEVE_MARCA) && !leveFaltouChave);
+  assert(strcmp(gHub4Toast.texto, i18n("Regra salva. A chave não foi copiada para esta TV.")));
+  /* Gravação em voo: sair não oferece descartar. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  mockPutSegura = 1; acao(); sendKey(SDLK_RETURN, 0, leveT += 400u);
+  assert(hub4RevisarEnvioEmVoo()); tentarFechar();
+  assert(!saindo && !hub4PerguntaAberta() && editPendingCount() == 1);
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks()); mockPutSegura = 0;
+  assert(strstr(mockServerRaw, LEVE_MARCA));
+  /* Filtro que exclui não se chama "apagar". */
+  { char rot[96]; dashboardLabel("excludedStreamExpressions", rot, sizeof rot); assert(strstr(rot, i18n("Excluído")) == rot); }
+  /* Filha que herda os filtros ignora a própria regra: não se oferece. */
+  #define LEVE_PAI "{\"parentConfig\":{\"uuid\":\"u\",\"password\":\"p\""
+  static const struct { const char *cfg; int herda; } H[] = {
+    { LEVE_PAI "}}", 1 }, { LEVE_PAI ",\"mergeStrategies\":{\"filters\":\"inherit\"}}}", 1 },
+    { LEVE_PAI ",\"mergeStrategies\":{\"filters\":\"override\"}}}", 0 },
+    { LEVE_PAI ",\"mergeStrategies\":{\"fieldOverrides\":{\"excludedStreamExpressions\":\"extend\"}}}}", 0 },
+    { LEVE_PAI ",\"mergeStrategies\":{\"filters\":\"override\",\"fieldOverrides\":{\"excludedStreamExpressions\":\"inherit\"}}}}", 1 },
+    { "{\"parentConfig\":null}", 0 } };
+  for (size_t i = 0; i < sizeof H / sizeof *H; i++) {
+    leveCarregar(inst, H[i].cfg); putsA = mockPuts;
+    assert(editState.cachedLeveHerda == H[i].herda);
+    assert(!strcmp(leveEstado(), i18n(H[i].herda ? "Herdada" : "Preparar")));
+    acao(); assert(hub4PerguntaAberta() == !H[i].herda && mockPuts == putsA);
+    if (!H[i].herda) hub4PerguntaCancelar();
+  }
+  /* AIOStreams sem "enabled" na regra. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  char verA[sizeof snap.versaoInstancia]; memcpy(verA, snap.versaoInstancia, sizeof verA);
+  static const struct { const char *v; int velha; } V[] = { { "2.23.3", 1 }, { "v1.99.0", 1 }, { "2.24.0", 0 }, { "v2.39.5", 0 }, { "3.0.0", 0 }, { "nightly", 0 } };
+  for (size_t i = 0; i < sizeof V / sizeof *V; i++) {
+    snprintf(snap.versaoInstancia, sizeof snap.versaoInstancia, "%s", V[i].v);
+    assert(leveVersaoAntiga() == V[i].velha);
+  }
+  snprintf(snap.versaoInstancia, sizeof snap.versaoInstancia, "2.23.3");
+  acao(); assert(!hub4PerguntaAberta() && !strcmp(leveEstado(), i18n("Indisponível")));
+  memcpy(snap.versaoInstancia, verA, sizeof verA);
+  /* Religar com a lista mudada na web: conflito, nunca a regra de outra pessoa. */
+  leveCarregar(inst, "{\"excludedStreamExpressions\":[{\"expression\":\"" LEVE_EXPR "\",\"enabled\":false}]}");
+  acao(); assert(hub4PerguntaAberta());
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"excludedStreamExpressions\":[{\"expression\":\"alheia(streams)\",\"enabled\":false},{\"expression\":\"" LEVE_EXPR "\",\"enabled\":false}]}");
+  sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.hasConflict && leveConta(mockServerRaw, "\"enabled\":false") == 2 && !strstr(mockServerRaw, "\"enabled\":true"));
+  if (hub4PerguntaAberta()) hub4PerguntaCancelar();
+  /* Chave só no rascunho não vai para a TV. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"\"}}]}");
+  assert(editSetRawPath("services.0.credentials.apiKey", "\"" LEVE_RD "\""));
+  assert(!leveChavesFaltando() && !leveCopiarChaves(1) && !mockLeveGravou[0]);
+  editDiscard();
+  /* Cópia recusada e regra salva: o aviso sobrevive ao toast da gravação. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}}]}");
+  mockLeveRecusa = 1; leveConfirmar(); mockLeveRecusa = 0;
+  assert(strstr(mockServerRaw, LEVE_MARCA) && !mockLeveGravou[0]);
+  assert(!strcmp(gHub4Toast.texto, i18n("Regra salva. A chave não foi copiada para esta TV.")) && gHub4Toast.comAcao == 1);
+  assert(!strcmp(leveEstado(), i18n("Falta a chave")));
+  memcpy(mockServerRaw, guardado, sizeof guardado);
+  memset(mockLeveOrigem, 0, sizeof mockLeveOrigem);
+  aioui_abrir(inst);
+  aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+}
 static void testCamposDaInstancia(void) {
   FILE *f = fopen("tests/fixtures/aio_status_campos.json", "rb"); assert(f);
   fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
@@ -1741,6 +2037,7 @@ int main(void) {
   testReadOnlyWgt();
   puts("hub_aiostreams_completo (.wgt read-only): HUB-1..4 guards PASS");
 #else
+  testHubCompanionLayout();
   testHub1GapsAndMotion();
   testHub2MarketplaceAndResources();
   testHub3PickerNntpProxyHealth();
@@ -1748,6 +2045,7 @@ int main(void) {
   testCodexR2Regressions();
   testCodexR3Regressions();
   testCamposDaInstancia();
+  testRedeFraca(0);
   puts("hub_aiostreams_completo: HUB-1..4 + MV-01..10 + Codex R2/R3 regressions PASS");
 #endif
   return 0;

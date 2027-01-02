@@ -11,19 +11,22 @@ static char caminhoStarfish[256] = "/etc/starfish-release";
 #else
 static char caminhoNyx[256], caminhoStarfish[256];   // vazio = nao le (so o hook)
 #endif
-static int lido, major;
+static int lido, major, menor = -1;
 static const char *fonte = "-";
 static char linhaStarfish[128];
 
 // "N.N" + sufixo opcional ('.', '-' ou '_' e o que vier). N entre 1 e 999.
-static int versaoMaior(const char *s) {
-  long n = 0; int d = 0;
+// `m` recebe o segundo numero (-1 quando a versao nao vale ou ele nao cabe).
+static int versaoMaior(const char *s, int *m) {
+  long n = 0, k = 0; int d = 0, e = 0;
+  *m = -1;
   while (*s >= '0' && *s <= '9') { if (d < 4) n = n * 10 + (*s - '0'); d++; s++; }
   if (d < 1 || d > 3 || *s != '.') return 0;
   s++;
   if (!(*s >= '0' && *s <= '9')) return 0;
-  while (*s >= '0' && *s <= '9') s++;
+  while (*s >= '0' && *s <= '9') { if (e < 4) k = k * 10 + (*s - '0'); e++; s++; }
   if (*s && *s != '.' && *s != '-' && *s != '_') return 0;
+  if (n >= 1 && e <= 3) *m = (int)k;
   return n >= 1 ? (int)n : 0;
 }
 
@@ -88,10 +91,11 @@ static const char *valor(const char *p, int prof) {
   return primitivo(p);
 }
 
-int nv_webos_parse_nyx(const char *json) {
+static int parseNyx(const char *json, int *menorFora) {
   static const char chave[] = "webos_release";
   const char *p;
-  int achou = 0, v = 0;
+  int achou = 0, v = 0, mn = -1;
+  *menorFora = -1;
   if (!json) return 0;
   p = pula(json);
   if (*p++ != '{') return 0;
@@ -99,7 +103,7 @@ int nv_webos_parse_nyx(const char *json) {
   if (*p == '}') return 0;
   for (;;) {
     const char *ki, *kf, *vi, *vf;
-    int ke, ve, casa, vv = 0;
+    int ke, ve, casa, vv = 0, mm = -1;
     if (*p != '"' || !(p = string(p, &ki, &kf, &ke))) return 0;
     // Chave com barra (\u005f etc.) nao e decodificada: o documento todo vira
     // desconhecido, para uma duplicata escrita com escape nunca passar batida.
@@ -113,11 +117,12 @@ int nv_webos_parse_nyx(const char *json) {
       if (casa && !ve && vf - vi < 48) {
         char b[48];
         memcpy(b, vi, (size_t)(vf - vi)); b[vf - vi] = 0;
-        vv = versaoMaior(b);
+        vv = versaoMaior(b, &mm);
       }
     } else if (!(p = valor(p, 1))) return 0;
     if (casa) {
       if (achou && vv != v) return 0;     // duplicata que nao concorda
+      mn = achou && mm != mn ? -1 : mm;
       achou = 1; v = vv;
     }
     p = pula(p);
@@ -126,8 +131,10 @@ int nv_webos_parse_nyx(const char *json) {
     break;
   }
   if (*pula(p)) return 0;                  // sobra depois do objeto
+  if (v) *menorFora = mn;
   return achou ? v : 0;
 }
+int nv_webos_parse_nyx(const char *json) { int m; return parseNyx(json, &m); }
 
 int nv_webos_parse_starfish(const char *texto, char *linha, size_t cap) {
   const char *l = texto;
@@ -185,10 +192,10 @@ static int resolver(void) {
   char buf[NV_WEBOS_LEITURA];
   long n;
   int v = 0, erro = 0;
-  fonte = "-"; major = 0; linhaStarfish[0] = 0;
+  fonte = "-"; major = 0; menor = -1; linhaStarfish[0] = 0;
   n = ler(caminhoNyx, buf, sizeof buf);
   if (n < 0) erro = 1;
-  else if (n && n < (long)sizeof buf - 1) v = nv_webos_parse_nyx(buf);  // no limite = cortado
+  else if (n && n < (long)sizeof buf - 1) v = parseNyx(buf, &menor);  // no limite = cortado
   if (v) { major = v; fonte = "nyx"; }
   n = ler(caminhoStarfish, buf, sizeof buf);
   if (n < 0) erro = 1;
@@ -209,6 +216,14 @@ int nv_webos_major(void) {
   pthread_mutex_lock(&trava);
   if (!lido) resolver();
   v = major;
+  pthread_mutex_unlock(&trava);
+  return v;
+}
+int nv_webos_minor(void) {
+  int v;
+  pthread_mutex_lock(&trava);
+  if (!lido) resolver();
+  v = menor;
   pthread_mutex_unlock(&trava);
   return v;
 }

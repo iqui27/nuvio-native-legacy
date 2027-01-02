@@ -435,7 +435,8 @@ static void pSaude(const HubPeca *p) {
     if (f) halo(x, 170, 120, c, .2f);
     if (a->on == 1 || a->on == 2) tingida(x - 24, b - h0, 48, h0, 16, c, .35f); else ret(x - 24, b - h0, 48, h0, 16, L, .055f);
     if (h > 0) grad(x - 24, b - h, 48, h, 16, 0, al(c, ap ? .65f : 1), al(c, ap ? .28f : .45f), 0, 1);
-    if (a->on == 2) icone("x", x, b - h0 * .5f, 30, L, 1); else if (a->on == 1) icone("triangle-alert", x, b - h0 * .5f, 26, L, 1);
+    float yi = h > 0 ? b - 22 : b - h0 * .5f;   // no pe da barra: no meio ele cobria o numero
+    if (a->on == 2) icone("x", x, yi, 30, L, 1); else if (a->on == 1) icone("triangle-alert", x, yi, 26, L, 1);
     if (h > 0) { char s[16]; snprintf(s, sizeof s, "%.0f", a->v); texto(x - 48, b - h - 30, s, 20, L, ap ? .8f : 1, 600, 96, 1); }
     texto(x - pa * .5f + 3, b + 18, a->a, 18, L, f ? 1 : a->on == 3 ? .42f : ap ? .6f : .86f, f ? 700 : 500, pa - 6, 1);
   }

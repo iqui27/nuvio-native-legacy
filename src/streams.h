@@ -349,6 +349,13 @@ int  stream_play_candidata(void);
 // Dados ausentes não justificam encurtar o prazo de abertura (#202).
 int  stream_proxima_sem_perda(int atual);
 int  stream_proxima_mesma(int atual);
+// Rede fraca: ha na fila uma fonte mais leve que a atual, da mesma versao, com
+// taxa conhecida ate `tetoKbps` e, se `surround`, com 5.1 ou mais declarado? O
+// teto vale tambem para o pedido seguinte (origemCurta -3, curta 3): a maior que
+// cabe vem primeiro, e so depois dela a ordem da rede lenta.
+int  stream_tem_leve(const FonteFalhaSessao *sessao, unsigned lista, int atual, int tetoKbps, int surround);
+// A rota conferida ainda e leve (mesma regra e teto de stream_tem_leve)?
+int stream_troca_leve(unsigned lista, int origem, int destino);
 // Revalidar a rota após a sonda e antes de a UI consumir o índice.
 int stream_troca_sem_perda(unsigned lista, int origem, int destino);
 // Primeira VOD nao tentada na ordem do addon, inclusive antes da atual.

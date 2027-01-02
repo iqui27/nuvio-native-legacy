@@ -126,6 +126,10 @@ int main(int argc, char **argv) {
   // inteira (f=-1), nao num "fonte 1000".
   filtroDefinir(G_FILTRO_ADDON_BASE + 0);
   { CatItem it; estado = G_PRONTO; assert(guia_numero_canal(1, &it, NULL, 0, 0)); }
+  // No meio da digitacao o selo pergunta se algum numero comeca assim.
+  canais[0].numero = 101;
+  assert(guia_numero_prefixo("1") && guia_numero_prefixo("10") && guia_numero_prefixo("101"));
+  assert(!guia_numero_prefixo("1015") && !guia_numero_prefixo("99999"));
 
   puts("guia_addon_filtro: ok");
   return 0;

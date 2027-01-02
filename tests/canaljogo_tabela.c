@@ -46,15 +46,23 @@ void gfx_icone(GfxRect q, const char *n, float r, float g, float b, float a) { (
 void gfx_logo(GfxRect q, GLuint t, float a) { (void)q; (void)t; (void)a; }
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 void gfx_sem_recorte(void) {}
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
 GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int i, int j) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)i; (void)j; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
+float gfx_opacidade_grupo = 1.0f;
+Uint32 SDL_GetTicks(void) { return 1000; }
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_vidro(void) { return 0; }
 void plrui_linha_foco(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
 int plrui_tinta(void) { return 16; }
 void plrilha_hora_atual(char *h, size_t n) { snprintf(h, n, "12:00"); }
+void plrilha_fim_desenhar(const char *f, float vaga, float yc, float a) { (void)f; (void)vaga; (void)yc; (void)a; }
 void menu_avatar_d21(float x, float y, float s, float a) { (void)x; (void)y; (void)s; (void)a; }
 
 // O que so os caminhos de teclas e lista usam.
@@ -80,6 +88,7 @@ int liveturbo_limite(const char *f) { (void)f; return 0; }
 int perfis_ativo(void) { return 1; }
 int perfis_verificar_pin(int i, const char *p) { (void)i; (void)p; return 0; }
 int player_canal_limpo(void) { return 0; }
+int player_controles_visiveis(void) { return 0; }
 int player_canal_rever(int s) { (void)s; return 0; }
 const char *player_id_canal(void) { return "c"; }
 const char *player_titulo_canal(void) { return ""; }
@@ -87,7 +96,7 @@ void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (voi
 int video_mv_max(void) { return 1; }
 int xtream_canal_limitado(const char *id) { (void)id; return 0; }
 
-static void desenhar(int aba) { jgAba = aba; visto[0] = 0; jogoDesenhar(1.0f); }
+static void desenhar(int aba) { jgAba = aba; visto[0] = 0; jogoOuJuntosDesenhar(1.0f); }
 static void conferir(const char *mod, const char *const *cab, const char *const *num, int esperado) {
   snprintf(jgEv.modalidade, sizeof jgEv.modalidade, "%s", mod);
   desenhar(JA_TABELA);

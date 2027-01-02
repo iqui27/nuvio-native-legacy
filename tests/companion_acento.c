@@ -4,6 +4,7 @@
 #include <string.h>
 #include "companion.h"
 #include "corviva.h"
+#include "nv_tokens.h"
 #include "progresso.h"
 
 char *dados_ler(const char *nome) { (void)nome; return NULL; }

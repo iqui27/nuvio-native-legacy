@@ -152,6 +152,7 @@ static int   nCols = TE_COLS;
 // justamente quem nao tem celular a mao — se tivesse, logava pelo QR. Nesses
 // campos o botao "Digitar pelo celular" some.
 static int semCel;
+static int soTv;   // teclado_so_na_tv: nem o QR nem o celular pareado preenchem
 // O que existe AQUI, com a porta de teste (teclado_teste_modos): no Mac nao ha
 // como desligar o servidor do celular nem ligar so a voz, e a navegacao muda
 // com cada combinacao.
@@ -178,7 +179,7 @@ static int imeOk(void) {
 static int vozAparelho(void) { return forcaVoz >= 0 ? forcaVoz : st_voz_disponivel() && !texto_sistema_voz_pelo_teclado(); }
 static int celAparelho(void) { return forcaCel >= 0 ? forcaCel : celb_digitar_disponivel(); }
 static int vozOk(void) { return !ehSegredo && !(fluxo00 && ehSenha) && vozAparelho(); }
-static int celOk(void) { return !semCel && celAparelho(); }
+static int celOk(void) { return !semCel && !soTv && celAparelho(); }
 // Ajuste "Teclado" (Android): 0 automatico, 1 so a grade do app, 2 o teclado do
 // sistema direto. Onde o ajuste nao existe (Mac) st_teclado_modo() e 0.
 static int modoTeclado(void) { return st_teclado_modo(); }
@@ -324,6 +325,7 @@ static GfxRect f06Ancora;            // botão que abriu o teclado/balão (w > 0
 void teclado_ancora(GfxRect r) { f06Ancora = r; }
 static int   celFocoPend;            // campo novo: o foco comeca no celular, se ele puder
 void teclado_ligar_celular(const TecladoCel *c) { folhaCel = c; }
+int  teclado_celular_conectado(void) { return folhaCel && folhaCel->conectado && folhaCel->conectado(); }
 static int   aberturas;    // numero da abertura atual (teclado_campo_id)
 // SENHA (#216): o campo mostra pontos, nunca o texto. A modal fica na tela e
 // a tela vira foto.
@@ -715,6 +717,7 @@ void teclado_abrir(const char *titulo, const char *dica, int max) {
   teclado_abrir_com(titulo, dica, max, NULL, NULL);
 }
 void teclado_permitir_vazio(int permitir) { confirmarVazio = aberto && permitir; }
+void teclado_so_na_tv(void) { soTv = aberto; }
 
 static void abrirCom(const char *titulo, const char *dica, int max,
                      const char *alfabeto, const char *inicial, int compacto) {
@@ -741,7 +744,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   alfabetoAtual = (alfabeto && *alfabeto) ? alfabeto : fluxo00 ?
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -" : NULL;
   celb_fechar_dono(CELB_TECLADO);   // reabrir por cima nao herda o QR da anterior
-  mascarar = 0; tipoIme = ST_IME_TEXTO; ehSenha = 0; ehSegredo = 0; semContador = 0; semCel = 0; pendIme = 0; aceitaUtf8 = 0;
+  mascarar = 0; tipoIme = ST_IME_TEXTO; ehSenha = 0; ehSegredo = 0; semContador = 0; semCel = 0; soTv = 0; pendIme = 0; aceitaUtf8 = 0;
   imeCredencial = imeIndisponivel = 0;
   eixoGrade = -1.0f;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
@@ -776,7 +779,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   memset(focoAnim, 0, sizeof focoAnim);
   memset(animBarra, 0, sizeof animBarra);
   celRecebido = 0;
-  celFocoPend = folhaTv;
+  celFocoPend = folhaTv || (!modoF06 && !fluxo00 && layout_tv_ativo());
   animQr = 0.0f;
 #ifdef NV_TOUCH_UI
   tePhoneFoco=TE_P_CAMPO;tePhoneOffset=0;tePhoneRol=(ToqueRolagem){0};
@@ -1002,6 +1005,7 @@ void teclado_fechar_imediato(void) {
   ehSegredo = 0;
   semContador = 0;
   semCel = 0;
+  soTv = 0;
   aceitaUtf8 = 0;
   abriuComValor = 0;
   tipoIme = ST_IME_TEXTO;
@@ -1062,7 +1066,7 @@ static int celSoRede;
 static void okBarra(void) {
   if (coluna == TE_B_CAMPO && teCursorApp()) { sairBarra(); return; }   // OK volta as letras
   if (coluna == TE_B_MASCARA) { mascarar = !mascarar; medido = 0; return; }
-  if (coluna == TE_B_CEL && folhaTv && folhaCel && !celSoRede && folhaCel->pode() && folhaCel->abrir(kickerAtual[0] ? i18n(kickerAtual) : "", i18n(tituloAtual), ehSenha || mascarar)) {
+  if (coluna == TE_B_CEL && (folhaTv || (!modoF06 && !fluxo00 && layout_tv_ativo())) && folhaCel && !celSoRede && folhaCel->pode() && folhaCel->abrir(kickerAtual[0] ? i18n(kickerAtual) : "", i18n(tituloAtual), ehSenha || mascarar)) {
     celb_fechar_dono(CELB_TECLADO); st_fechar(ST_TECLADO);
     return;
   }
@@ -1101,7 +1105,7 @@ void teclado_folha_salvar(void) {
   fechar(TECLADO_PRONTO);
 }
 void teclado_celular_abrir(void) {
-  if (!teclado_aberto() || !celb_digitar_disponivel()) return;
+  if (!teclado_aberto() || soTv || !celb_digitar_disponivel()) return;
   fileira = -1; coluna = TE_B_CEL;
   okBarra();
 }
@@ -1586,7 +1590,7 @@ static void aplicar(void) {
 
 int teclado_campo_id(void) {
   const char *a = alfa();
-  if (!aberto || semCel || ehSegredo) return 0;
+  if (!aberto || semCel || soTv || ehSegredo) return 0;
   if (ehSenha && a[strspn(a, "0123456789")] == 0) return 0;   // PIN
   return aberturas;
 }
@@ -1602,7 +1606,7 @@ int teclado_campo_receber(int id, const char *t, int pronto) {
   celb_fechar_dono(CELB_TECLADO);
   definirDoSistema(t);
   celRecebido = 1;
-  if ((folhaTv || modoF06) && folhaCel && folhaCel->recebeu()) {
+  if (folhaCel && folhaCel->recebeu()) {
     if (!modoF06) { fileira = nFileiras - 1; coluna = colunaPronto(); }
     return 1;
   }   // a pessoa confere na TV
@@ -2495,16 +2499,23 @@ static void tePhoneDesenhar(Uint32 agora) {
 void teclado_evento(const SDL_Event *e) {
   if (teNativo()) return;
   if (e->type == SDL_KEYDOWN) celFocoPend = 0;
-  if ((folhaTv || modoF06) && aberto && folhaCel && folhaCel->evento(e)) return;
+  if (aberto && folhaCel && folhaCel->evento(e)) return;
   TXT_INI(); teclado_evento_(e); TXT_FIM();
 }
 void teclado_atualizar(float dt, Uint32 agora) {
   if (teNativo()) return;
   if (folhaCel) folhaCel->atualizar(dt);
-  if (modoF06 && tfVisivel(&teCelFolha)) tfAtualizar(&teCelFolha, dt);
+  if (!folhaTv && tfVisivel(&teCelFolha)) tfAtualizar(&teCelFolha, dt);
   if (celFocoPend) {   // o tipo do campo (senha, e-mail) chega logo depois da abertura
     celFocoPend = 0;
-    if (aberto && folhaTv && !tePin() && !n && fileira == 0 && !coluna && folhaCel && celOk() && folhaCel->pode()) { fileira = -1; coluna = TE_B_CEL; }
+    if (aberto && !tePin() && !n && fileira == 0 && !coluna && folhaCel && celOk() && folhaCel->pode()) {
+      if (folhaTv) { fileira = -1; coluna = TE_B_CEL; }
+      if (folhaCel->conectado && folhaCel->conectado() && ajustes_busca_celular() != 2) {
+        if (folhaCel->abrir(kickerAtual[0] ? i18n(kickerAtual) : "", i18n(tituloAtual), ehSenha || mascarar)) {
+          celb_fechar_dono(CELB_TECLADO); st_fechar(ST_TECLADO);
+        }
+      }
+    }
   }
   TXT_INI(); teclado_atualizar_(dt, agora); TXT_FIM();
 }
@@ -2641,7 +2652,14 @@ void teclado_desenhar(Uint32 agora) {
     int acentoAnterior = ajustes_acento_entrada(1);
     teSpecDesenhar();
     ajustes_acento_entrada(acentoAnterior);
-  } else teDesenhar(agora);
+  } else if (aberto && layout_tv_ativo() && folhaCel && folhaCel->montar(&teCelFolha, 9601)) {
+    teCelFolha.escala = ajustes_tamanho_ajustes();
+    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.0f, 0.56f);
+    tfDesenhar(&teCelFolha);
+  } else {
+    if (tfVisivel(&teCelFolha)) tfSumir(&teCelFolha);
+    teDesenhar(agora);
+  }
   TXT_FIM();
 }
 

@@ -876,6 +876,174 @@ async function companion21(opcoes = {}) {
   return ctx;
 }
 
+test("Companion • AIOStreams aguarda a TV e separa login, recusa e falha de conexão", async () => {
+  for (const estado of [2, 3, 0]) {
+    const { executar } = await companion21();
+    await executar(`
+      nPag = "aio";
+      nF.aio = { origem: "", uuid: "sample-uuid", senha: "sample-password" };
+      let avisoAio = "", consultasAio = 0;
+      dizer = texto => { avisoAio = texto; };
+      nPedir = async op => {
+        if (op === "aio") return { ok: 1 };
+        if (op !== "aio_estado") throw new Error("Comando inesperado");
+        return { ok: 1, e: ++consultasAio === 1 ? 1 : ${estado}, salvo: 3 };
+      };
+      nMandaAio()
+    `);
+    assert.equal(executar("nOcupado"), "");
+    if (estado === 2) {
+      assert.equal(executar("avisoAio"), executar("N.aioOk"));
+      assert.equal(executar("nPag + nRuim + nF.aio.uuid + nF.aio.senha"), "");
+    } else {
+      assert.equal(executar("avisoAio"), "");
+      assert.equal(executar("nPag"), "aio");
+      assert.equal(executar("nRuim"), executar(estado === 3 ? "N.aioAcesso" : "N.aioRuim"));
+    }
+  }
+});
+
+test("Companion • AIOStreams com login aceito pede só o link que faltou e permite salvar", async () => {
+  const { executar } = await companion21();
+  await executar(`
+    nPag = "aio"; nF.aio = { origem: "", uuid: "id-teste", senha: "senha-teste" };
+    let pedidosAio = 0, senhaVazia, resultadoAio;
+    dizer = t => { resultadoAio = t; };
+    nPedir = async (op, dados) => {
+      if (op === "aio") {
+        senhaVazia = dados.senha === "";
+        return { ok:1, tentativa: ++pedidosAio };
+      }
+      return { ok:1, tentativa:pedidosAio, e:pedidosAio === 1 ? 4 : 2, salvo:3 };
+    };
+    nMandaAio()
+  `);
+  assert.equal(executar("nRuim + nOcupado + nF.aio.senha + nF.aio.uuid + nF.aio.origem"), "");
+  assert.match(executar("nVerAio().esq"), /Login aceito/);
+  assert.match(executar("nVerAio().html"), /Salvar instância/);
+  assert.doesNotMatch(executar("nVerAio().html"), /nf-aio-(senha|origem)/);
+  await executar('nF.aio.uuid = "apenas-id"; nMandaAio()');
+  assert.equal(executar("pedidosAio"), 1);
+  await executar('nF.aio.uuid = "https://teste.invalid/manifest.json"; nMandaAio()');
+  assert.equal(executar("pedidosAio"), 2);
+  assert.equal(executar("senhaVazia && resultadoAio === N.aioOk && !nPag"), true);
+});
+
+test("Companion • TV antiga não confirma instalação nem recusa de senha do AIOStreams", async () => {
+  for (const e of [2, 3]) {
+    const { executar } = await companion21();
+    await executar(
+      'nPag = "aio"; nF.aio = { origem: "", uuid: "id-teste", senha: "senha-teste" };' +
+      'let avisoAntigo = ""; dizer = t => { avisoAntigo = t; };' +
+      'nPedir = async op => op === "aio" ? { ok: 1 } : { ok: 1, e: ' + e + ' }; nMandaAio()'
+    );
+    assert.equal(executar("avisoAntigo + nOcupado + nF.aio.senha"), "");
+    assert.equal(executar("nPag"), "aio");
+    assert.match(executar("nRuim"), /TV/);
+    assert.notEqual(executar("nRuim"), executar("N.aioAcesso"));
+  }
+});
+
+test("Companion • AIOStreams na aba TV lista, reabre e separa TV, perfil e dados públicos", async () => {
+  const { executar } = await companion21();
+  await executar(`
+    st.cred = { tvId:"sala", celId:"um", celSegredo:"local", nomeTv:"Sala" };
+    st.snap = { status:"ativo", tvOnline:1, perfil:2, estado:{ chave:"k" } };
+    st.tab = "controle"; nSub = "tv";
+    let discoAio, abriuAio, leiturasAio = 0;
+    salvarCredencial = c => { discoAio = copiarCredencial(c); };
+    nPedir = async (op, d) => {
+      if (op === "aio_abrir") { abriuAio = d; return { ok:1 }; }
+      if (op !== "aio_lista") throw new Error("Comando inesperado");
+      leiturasAio++;
+      return {ok:1, v:13, perfil:2, aberta:5, l:[{i:1, a:0}, {i:5, a:1, url:"privado"}]};
+    };
+    nPrepararAio();
+  `);
+  assert.match(executar("nMenuTv()"), /2 instâncias neste perfil/);
+  assert.equal(executar("discoAio.aioTotal"), 2);
+  assert.doesNotMatch(executar("JSON.stringify([discoAio,nAio])"), /privado/);
+  await executar("nPrepararAio()");
+  assert.equal(executar("leiturasAio"), 1);
+  assert.match(executar('nPag = "aio"; nVerAio().html'), /Aberta na TV/);
+  assert.equal(executar('nVerAio().html.split("Abrir na TV").length - 1'), 1);
+  assert.doesNotMatch(executar("nVerAio().html"), /nf-aio-senha/);
+  executar('nFuncao("aioOutra", "nova")');
+  assert.match(executar("nVerAio().html"), /nf-aio-senha/);
+  assert.doesNotMatch(executar("nVerAio().html"), /aioAbrir/);
+  executar('nF.aio.senha = "privado"; nFuncao("aioOutra", "cancelar")');
+  assert.equal(executar("nF.aio.senha"), "");
+  assert.match(executar("nVerAio().html"), /aioAbrir/);
+  executar('nF.aio.uuid = "primeira-edicao"; nFuncao("aioOutra", "cancelar")');
+  assert.match(executar("nVerAio().html"), /aioAbrir/);
+  await executar("nAbrirAio(5)");
+  assert.equal(executar("JSON.stringify(abriuAio)"), '{"i":5,"v":13,"perfil":2}');
+  executar('nF.aio.senha = nF.aio.uuid = "privado"; nSelecionarAba("agora")');
+  assert.equal(executar("nF.aio.senha + nF.aio.uuid"), "");
+  assert.match(executar("nAio = null; st.snap.tvOnline = 0; nMenuTv()"), /2 instâncias/);
+  assert.equal(executar("st.snap.perfil = 3; nMenuTv()"), "");
+  await executar('st.snap.tvOnline = 1; nPrepararAio(true)');
+  assert.equal(executar("nTotalAio()"), 0);
+  const velha = executar('st.snap.perfil = 2; let fimAio; nPedir = () => new Promise(f => fimAio = f); nPrepararAio(true)');
+  executar('nLimpaSessao(); st.cred = {tvId:"quarto", celId:"outro"}; fimAio({ok:1,v:17,perfil:2,l:[{i:7,a:1}]})');
+  await velha;
+  assert.equal(executar("nTotalAio()"), 0);
+});
+
+test("Companion • AIOStreams conserva o caminho da instância, valida o destino e dispensa senha no manifesto", async () => {
+  const { executar } = await companion21();
+  const dados = (uuid, origem = "", senha = "teste") => executar("nDadosAio(" + JSON.stringify({ uuid, origem, senha }) + ")");
+  const id = "00000000-0000-4000-8000-000000000001", base = "https://example.invalid/sub";
+  assert.equal(dados(base + "/stremio/" + id + "/configure").origem, base);
+  assert.equal(dados(base + "/configure?uuid=" + id).uuid, id);
+  assert.equal(dados(base + "/configure?uuid=" + id, "https://outra.invalid"), null);
+  assert.equal(dados("stremio://example.invalid/manifest.json").senha, "");
+  assert.equal(dados(id, "http://example.invalid"), null);
+  assert.equal(dados(id, "https://user@example.invalid"), null);
+});
+
+test("Companion • oferece notificações antes da primeira TV e só pede permissão no toque", async () => {
+  const { executar } = await companion21();
+  executar(`
+    let permissoes = 0, inscricoes = 0, guardado = "";
+    localStorage.setItem = (k, v) => { if (k === N_AVISOS_INICIO) guardado = v; };
+    window.PushManager = {};
+    window.Notification = globalThis.Notification = { permission: "default",
+      requestPermission: async () => { permissoes++; Notification.permission = "granted"; return "granted"; } };
+    navigator.serviceWorker = { register: async () => ({pushManager:{ getSubscription:async () => ({}) }}) };
+    enviarAssinaturaPush = async () => { inscricoes++; return true; };
+  `);
+  assert.equal(executar("nVista({}).k"), "boas-noticias");
+  assert.match(executar("nVista({}).html"), /Ativar notificações/);
+  assert.equal(executar("permissoes"), 0);
+  executar('nAvancar("ativar")');
+  assert.equal(executar("permissoes"), 1);
+  await new Promise(ok => setImmediate(ok));
+  assert.equal(executar("guardado"), "aguardaTV");
+  assert.equal(executar("inscricoes"), 0);
+  assert.equal(executar('st.cred = { tvId:"sala" }; st.vapidPublica="v"; st.snap={status:"pendente"}; nCompletarPrimeirosAvisos()'), false);
+  assert.equal(executar('st.snap.status = "ativo"; nCompletarPrimeirosAvisos()'), true);
+  await new Promise(ok => setImmediate(ok));
+  assert.equal(executar("inscricoes"), 1);
+  assert.equal(executar("permissoes"), 1);
+  assert.equal(executar("nCompletarPrimeirosAvisos()"), false);
+  assert.equal(executar("st.pushEstado"), "ok");
+});
+
+test("Companion • Agora não, permissão bloqueada, iPhone no navegador e abertura por QR", async () => {
+  const { executar } = await companion21({ userAgent: "iPhone AppleWebKit Mobile Safari" });
+  assert.match(executar("nVista({}).html"), /Tela de Início/);
+  assert.equal(executar('st.codigoUrl = "123456"; nPerguntarAvisos()'), false);
+  assert.equal(executar('st.codigoUrl = ""; nAvancar("ativar"); st.instalar'), true);
+  assert.equal(executar("st.instalar = false; nPerguntarAvisos()"), false);
+  executar('navigator.standalone = true; window.PushManager = {}; window.Notification = globalThis.Notification = {permission:"default"}');
+  assert.equal(executar("nPerguntarAvisos()"), true);
+  assert.equal(executar('nAvancar("fechar"); nVista({}).k'), "boas-vindas");
+  assert.equal(executar('nAvancar("fim"); nPerguntarAvisos()'), false);
+  assert.equal(executar('nAvisosInicio = ""; Notification.permission = "denied"; nPerguntarAvisos()'), false);
+  assert.equal(executar('Notification.permission = "granted"; nPerguntarAvisos()'), false);
+});
+
 test("2.1 • o guia inicia nas três posturas e libera o código só com seis dígitos", async () => {
   for (const [w, h, pose] of [[951, 669, "aberto"], [654, 842, "mesa"], [466, 678, "fechado"]]) {
     const { executar } = await companion21({ w, h });
@@ -2438,6 +2606,54 @@ test("Companion UI multi-TV: revogacao remota so anuncia o controle depois de re
   assert.match(ctx.ditos.at(-1), /Sala.*Controle conectado · Quarto/);
 });
 
+test("Companion UI: a lente desliza nas duas orientações sem ativar as abas intermediárias", () => {
+  for (const vertical of [false, true]) {
+    const ctx = contextoCompanion(""), eventos = {}, run = js => vm.runInContext(js, ctx);
+    ctx.document.addEventListener = (tipo, fn) => { (eventos[tipo] ||= []).push(fn); };
+    vm.runInContext(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1], ctx);
+    run('render = () => {}; nKVisual = 0; let trocas = []; nIr = a => { trocas.push(a); nSub = a; }');
+    const classes = () => {
+      const c = new Set();
+      return { add: k => c.add(k), remove: k => c.delete(k), contains: k => c.has(k) };
+    };
+    const lente = { style:{removeProperty(k) { delete this[k]; }}, classList:classes() };
+    const barra = { classList:classes(), querySelectorAll: () => botoes,
+      getBoundingClientRect: () => ({left:0, top:0, right:vertical ? 52 : 350, bottom:vertical ? 230 : 62}) };
+    const botoes = ["agora","buscar","juntos","diario","tv"].map((v,i) => ({
+      classList:classes(), setPointerCapture(){}, dataset:{n:"aba",v},
+      closest(s) { return s === "#abas" ? barra : ["#abas button[data-n=aba]","[data-n]"].includes(s) ? this : null; },
+      getBoundingClientRect: () => ({left:vertical ? 4 : 70*i, top:vertical ? 46*i : 5, width:vertical ? 44 : 70, height:vertical ? 46 : 52})
+    }));
+    ctx.document.getElementById = k => k === "lente" ? lente : null;
+    let tempo, inicio = 200;
+    ctx.setTimeout = fn => { tempo = fn; return 1; };
+    const emite = (type, i, extra = {}) => {
+      const ev = {type, pointerId:1, target:botoes[0], button:0, timeStamp:inicio+=15, preventDefault(){},
+        clientX:vertical ? 26 : i*70+35, clientY:vertical ? i*46+23 : 31, ...extra};
+      for (const fn of eventos[type]) fn(ev);
+    };
+    emite("pointerdown",0);
+    tempo();
+    assert.ok(barra.classList.contains("deslizando"));
+    emite("pointermove",1.25);
+    assert.ok(botoes[1].classList.contains("previa"));
+    assert.equal(lente.style.transform, vertical ? "translateY(125%)" : "translateX(125%)");
+    emite("pointermove",3,{pointerId:2});
+    assert.ok(botoes[1].classList.contains("previa"));
+    assert.equal(run("trocas.length"), 0);
+    emite("pointerup",4);
+    emite("click",0,{detail:1});
+    assert.equal(run("trocas.join()"), "tv");
+    assert.equal(barra.classList.contains("deslizando"), false);
+    emite("pointerdown",0); emite("pointermove",2); emite("pointercancel",2);
+    emite("pointerdown",0); emite("pointermove",2); emite("pointerup",7);
+    assert.equal(run("trocas.join()"), "tv");
+    assert.equal(run("nPega"), null);
+    emite("click",0,{detail:0});
+    assert.equal(run("trocas.join()"), "tv,agora");
+  }
+});
+
 test("Companion UI: Liquid Glass fica restrito ao menu de abas e ao menu lateral do Duo", () => {
   const pagina = paginaCompanion();
   assert.match(pagina, /#abas\{isolation:isolate;background:linear-gradient/);
@@ -2514,6 +2730,43 @@ async function bancadaConta(opcoes = {}) {
   await drenar();
   return { run, ctx, app, local, banco, pedidos, eventos, codigo, url, sessao, tv, drenar, pagina, cores };
 }
+
+test("Conta Nuvio: remover da lista exige confirmação e distingue 13 TVs sem expor os IDs", async () => {
+  const tvs = Array.from({length:13}, (_, i) => ({ tvId:(i+1).toString(16).padStart(32,"0"),
+    nomeTv:"Nuvio TV", perfilNome:"Ana", atualizado:1740000000 - i*3600, podeVincular:1 }));
+  let falha = true;
+  const {run, app, pedidos, drenar} = await bancadaConta({ responder(p) {
+    if (p.rota === "/v1/companion/conta/tvs") return {ok:1,tvs};
+    if (p.rota.endsWith("/tvs/remover")) return falha ? Response.json({}, {status:503}) : {ok:1};
+  } });
+  await run("nEntrarConta()"); await run("nConsultarLogin(nLogin)"); await drenar();
+  const alvo = tvs[6];
+  assert.match(textoVisivel(app.innerHTML), /13 disponíveis/);
+  assert.match(textoVisivel(app.innerHTML), /Nuvio TV 7/);
+  assert.doesNotMatch(textoVisivel(app.innerHTML), new RegExp(alvo.tvId));
+  const abrir = () => run('nAbrirRemoverTvConta("' + alvo.tvId + '")');
+  abrir();
+  assert.match(app.innerHTML, /Última atualização/);
+  assert.match(app.innerHTML, /Remover da lista da conta/);
+  run("nFecha()");
+  assert.equal(pedidos.some(p => p.rota.endsWith("/remover")), false);
+  abrir();
+  await run("nConfirmarRemoverTvConta()");
+  assert.match(app.innerHTML, /Não foi possível remover/);
+  assert.equal(run("nTvsUi.conta.lista.length"), 13);
+  falha = false;
+  await run("Promise.all([nConfirmarRemoverTvConta(),nConfirmarRemoverTvConta()])");
+  const enviados = pedidos.filter(p => p.rota.endsWith("/remover"));
+  assert.equal(enviados.length, 2);
+  assert.deepEqual(enviados[1].corpo, {tvId: alvo.tvId, atualizado:alvo.atualizado});
+  assert.equal(enviados[1].headers["x-nuvio-auth"], "nuvio");
+  assert.equal(run("nTvsUi.conta.lista.length"), 12);
+  assert.match(textoVisivel(app.innerHTML), /12 disponíveis/);
+  assert.doesNotMatch(app.innerHTML, new RegExp(alvo.tvId));
+  run("nAbrirRemoverTvConta(nTvsUi.conta.lista[0].tvId); nDefinirConta(null)");
+  await run("nConfirmarRemoverTvConta()");
+  assert.equal(pedidos.filter(p => p.rota.endsWith("/remover")).length, 2);
+});
 
 test("Conta Nuvio: inicia na pagina oficial, conecta antes da primeira TV, sincroniza e pede aprovacao", async () => {
   const { run, app, pedidos, banco, local, url, codigo, sessao, drenar } = await bancadaConta();
@@ -3094,4 +3347,81 @@ test("Imersiva: em TV antiga, a arte que chega depois de fechar o player ainda �
   b.run("entregar(nAcentoFixo(1))");
   await b.drenar();
   assert.equal(b.cores["--acento"],"#6468d9");
+});
+
+test("Companion P1: Stalker em Fonte de TV ao vivo, Serviços de Debrid e Servidores pessoais", async () => {
+  const { ctx, rodar } = contextoUiTvs();
+  rodar(`st.snap.estado.chave = "${"A".repeat(43)}=";
+    globalThis.__pedidos = [];
+    nPedir = async (op, corpo) => {
+      globalThis.__pedidos.push({ op, corpo });
+      if (op === "debrid_lista") return { ok: 1, l: [{ id: "realdebrid", orig: 2, m: "••••7F9K" }] };
+      if (op === "fonte") return { ok: 1, id: 42 };
+      return { ok: 1 };
+    };`);
+  const menu = rodar("nMenuTv()");
+  assert.match(menu, /Serviços de Debrid/);
+  assert.match(menu, /Servidores pessoais/);
+
+  // Stalker na aba Fonte de TV ao vivo
+  rodar('nAbre("fonte"); nFuncao("tipo", "3");');
+  const htmlStalker = rodar("nVerFonte().html");
+  assert.match(htmlStalker, /Portal Stalker/);
+  assert.match(htmlStalker, /00:1a:79:xx:xx:xx/);
+  rodar('Object.assign(nF.fonte, { nome: "Sala", a: "http://portal.tv:8080/c/", b: "00:1a:79:11:22:33" });');
+  await vm.runInContext("nMandaFonte()", ctx);
+  const pFonte = rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'fonte').corpo)");
+  assert.deepEqual(JSON.parse(pFonte), { tipo: 3, nome: "Sala", a: "portal.tv:8080/c/", b: "00:1a:79:11:22:33", senha: "" });
+
+  // Serviços de Debrid
+  rodar('nAbre("debrid");');
+  await Promise.resolve();
+  const htmlDeb = rodar("nVerDebrid().html");
+  assert.match(htmlDeb, /••••7F9K/);
+  rodar('nFuncao("debServ", "torbox"); nF.debrid.chave = "TB_KEY_1234";');
+  await vm.runInContext("nMandaDebrid()", ctx);
+  const pDeb = rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'debrid_salvar').corpo)");
+  assert.deepEqual(JSON.parse(pDeb), { servico: "torbox", chave: "TB_KEY_1234" });
+  assert.equal(rodar("nF.debrid.chave"), "");
+
+  // Servidores pessoais (WebDAV)
+  rodar('nAbre("servidor"); nFuncao("srvTipo", "3");');
+  const htmlSrv = rodar("nVerServidor().html");
+  assert.match(htmlSrv, /Pasta na rede/);
+  rodar('Object.assign(nF.srv, { url: "https://192.168.1.10:5006", pasta: "Gravacoes/Nuvio", usuario: "henrique", senha: "seg" });');
+  await vm.runInContext("nMandaServidor()", ctx);
+  const pSrv = rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'servidor_salvar').corpo)");
+  assert.deepEqual(JSON.parse(pSrv), { tipo: 3, url: "https://192.168.1.10:5006", pasta: "Gravacoes/Nuvio", usuario: "henrique", senha: "seg" });
+  assert.equal(rodar("nF.srv.senha"), "");
+
+  // P2: Chaves de API, Links de personalização e Filtros/Regex
+  assert.match(menu, /Chaves de API e links/);
+  rodar('nAbre("chaves"); nFuncao("p2Item", "rpdb"); nF.p2.valor = "t0-rpdb-secret";');
+  await vm.runInContext("nMandaP2()", ctx);
+  assert.deepEqual(JSON.parse(rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'chave_api').corpo)")), { id: "rpdb", valor: "t0-rpdb-secret" });
+  assert.equal(rodar("nF.p2.valor"), "");
+
+  rodar('nFuncao("p2Aba", "2"); nFuncao("p2Item", "plugin_repo"); nF.p2.valor = "https://raw.githubusercontent.com/u/r/main/manifest.json";');
+  await vm.runInContext("nMandaP2()", ctx);
+  assert.deepEqual(JSON.parse(rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'link_salvar').corpo)")), { id: "plugin_repo", url: "https://raw.githubusercontent.com/u/r/main/manifest.json" });
+
+  rodar('nFuncao("p2Aba", "3"); nFuncao("p2Item", "regex"); nF.p2.valor = "ESP|Latino";');
+  await vm.runInContext("nMandaP2()", ctx);
+  assert.deepEqual(JSON.parse(rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'filtro_salvar').corpo)")), { id: "regex", valor: "ESP|Latino" });
+});
+
+test("Companion P2: Servidor Nuvio fica só na TV e campo vazio não é enviado (#1820)", async () => {
+  const { ctx, rodar } = contextoUiTvs();
+  rodar(`st.snap.estado.chave = "${"A".repeat(43)}=";
+    globalThis.__pedidos = [];
+    nPedir = async (op, corpo) => { globalThis.__pedidos.push({ op, corpo }); return { ok: 1 }; };
+    nAbre("chaves"); nFuncao("p2Aba", "2");`);
+  assert.doesNotMatch(rodar("nVerP2().html"), /Servidor Nuvio|nuvio_url/);
+  assert.equal(rodar('JSON.stringify(nP2Itens).includes("nuvio_url")'), false);
+  for (const [aba, item] of [["1", "rpdb"], ["2", "curadoria"], ["3", "regex"], ["3", "sense_regra"]]) {
+    rodar(`nRuim = ""; nFuncao("p2Aba", "${aba}"); nFuncao("p2Item", "${item}"); nF.p2.valor = "   ";`);
+    await vm.runInContext("nMandaP2()", ctx);
+    assert.equal(rodar("nRuim === N.falta"), true, item);
+    assert.equal(rodar("globalThis.__pedidos.length"), 0, item);
+  }
 });

@@ -71,6 +71,9 @@ static int nv_res_tem(const char *s, const char *part) { return strstr(s, part) 
 // O que a producao passou a usar: a marca "fonte escolhida" (a mao, a
 // guardada ou a preferida) e a sessao de partes no app (PF_NADA fora dela).
 static int fonteEscolhida, parteFase;
+// A qualidade adaptavel nao participa do aviso de fora do cache.
+static int fonteLeveAgora;
+static void renovarPrazoAdaptavel(void) {}
 enum { PF_NADA = 0 };
 #define player_inicio_motivo(m) ((void)0)
 #define player_inicio_folha() ((void)0)

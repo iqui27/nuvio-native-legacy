@@ -94,7 +94,7 @@ static QpAcao largarPreparo(Qp *q, uint64_t agora, QpFase volta) {
 static QpAcao passoOriginal(Qp *q, const QpAmostra *a, int dt, QpCausa *causa) {
   int queda, em_deficit, travou;
   double vazio;
-  if (q->modo < QP_PREVENTIVA || !podeDescer(q) || a->kbps <= 0 || a->reservaMs < 0) return QP_NADA;
+  if (q->modo < QP_PREVENTIVA || a->kbps <= 0 || a->reservaMs < 0) return QP_NADA;
   queda = tendencia(q, a->reservaMs) < 0;
   // Quase nada chegando parece internet fora: so conta com ela confirmada.
   if (a->vazaoKbps >= 0 && a->vazaoKbps * 20 < a->kbps && a->internet != 1) return QP_NADA;
@@ -110,6 +110,11 @@ static QpAcao passoOriginal(Qp *q, const QpAmostra *a, int dt, QpCausa *causa) {
   if (!em_deficit || q->deficitMs < QP_DEFICIT_PEDIR_MS) return QP_NADA;
   vazio = a->reservaMs * (double)a->kbps / (a->kbps - q->vazao);
   if (vazio >= QP_VAZIO_MS || (a->restanteS >= 0 && a->restanteS < QP_FIM_S)) return QP_NADA;
+  // O provedor nao converte, a menor perderia o 5.1 ou nem ela cabe. Trocar de
+  // fonte interrompe a atual: so quando a reserva ja nao segura.
+  if (!podeDescer(q) || a->candidato < 0 || (a->candidato == 2 && !cabe(q, a) && !a->podeMenor && !a->buscaMenor))
+    return q->deficitMs >= QP_DEFICIT_URGENTE_MS && a->reservaMs < QP_RESERVA_OUTRA_MS &&
+           (!q->ultimaTroca || a->agoraMs - q->ultimaTroca >= QP_ENTRE_TROCAS_MS) ? QP_OUTRA_FONTE : QP_NADA;
   if (a->candidato == 0) return QP_PEDIR;
   // A rede caiu mais depois da pergunta (TCL, 02/01/2027: a de 12 Mb/s ficou
   // pronta, a rede foi a 14 e o filme de 29 seguiu travando).

@@ -297,6 +297,18 @@ int main(int argc, char **argv) {
     f05_ilha_avancar(&il, 90.0);
     CHECK_HELPER(!il.ativa && f05_ilha_caixa_frac(&il) == 0.0, "ilha fechada");
 
+    f05_ilha_iniciar_abrir(&il, 0);
+    f05_ilha_avancar(&il, 320.0);
+    f05_ilha_iniciar_fechar(&il, 0);
+    f05_ilha_avancar(&il, 120.0);
+    frac_meio = f05_ilha_caixa_frac(&il);
+    f05_ilha_reabrir(&il, 0.3, 0);
+    CHECK_HELPER(il.abrindo && fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 1e-12 &&
+                 fabs(f05_ilha_conteudo_alfa_atual(&il) - 0.3) < 1e-12, "ilha reabrir sem salto");
+    f05_ilha_iniciar_fechar(&il, 0);
+    CHECK_HELPER(il.dur_ms >= 59.9 && fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 1e-12,
+                 "ilha fechar logo apos reabrir");
+
     f05_ilha_iniciar_abrir(&il, 1);
     CHECK_HELPER(f05_ilha_caixa_frac(&il) == 1.0 && f05_ilha_forma_alfa(&il) == 0.0,
                  "ilha reduzido snap caixa");
@@ -306,6 +318,24 @@ int main(int argc, char **argv) {
                  "ilha reduzido fade 60ms");
     f05_ilha_avancar(&il, 60.0);
     CHECK_HELPER(fabs(f05_ilha_forma_alfa(&il) - 1.0) < 1e-9, "ilha reduzido fade 120ms");
+  }
+
+  {
+    double anterior = 1.0;
+    int intermediarios = 0;
+    /* A terceira direita encurta a celula da segunda linha. A cauda do
+     * titulo nao pode sumir no primeiro quadro, reacender e sumir de novo. */
+    for (int w = 424; w >= 184; w -= 8) {
+      double a = f05_titulo_anterior(424, w, 184, 388);
+      if (a > anterior || fabs(a + f05_titulo_anterior(184, w, 424, 388) - 1.0) > 1e-9)
+        return EXIT_FAILURE;
+      if (a > 0 && a < 1) intermediarios++;
+      anterior = a;
+    }
+    CHECK_HELPER(intermediarios >= 2 && anterior == 0 && f05_titulo_anterior(424, 420, 184, 388) > 0.95,
+                 "titulo passa uma vez ao corte final, nos dois sentidos");
+    CHECK_HELPER(f05_titulo_anterior(424, 310, 184, 120) == 0 && f05_titulo_anterior(200, 200, 200, 200) == 0,
+                 "titulo que ja cabe e desenhado uma vez");
   }
 
   /* ===== Validacao linha a linha dos CSVs de referencia quando presentes ===== */

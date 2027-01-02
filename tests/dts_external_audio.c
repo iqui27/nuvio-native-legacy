@@ -3,6 +3,7 @@
  * Local files stand in for both HTTP transports: ranges for the main source,
  * the single streaming read for the second one. */
 #include "../src/dts/dts_engine.h"
+#include "../src/rede.h"
 #ifndef EXT_STALL_S
 #define EXT_STALL_S 8
 #endif
@@ -124,6 +125,12 @@ char *rede_baixar_trecho64_vigiado_retry(const char *u,const char *h,int64_t s,i
     unsigned idle,int *stalled,void (*retry)(void *,int),void *arg) {
   (void)retry; (void)arg;
   return rede_baixar_trecho64_vigiado(u,h,s,e,n,t,status,c,f,x,urgent,idle,stalled);
+}
+char *rede_baixar_trecho64_aovivo(const char *u,const char *h,int64_t s,int64_t e,long *n,
+    int64_t *t,int *status,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
+    void (*retry)(void *,int),void *arg,const RedeAoVivo *live) {
+  (void)live;
+  return rede_baixar_trecho64_vigiado_retry(u,h,s,e,n,t,status,c,f,x,urgent,idle,stalled,retry,arg);
 }
 char *rede_baixar_trecho64_relato(const char *u, const char *h, int64_t s, int64_t e, long *n,
                                   int64_t *t, int *status, volatile int *c, char *f, int *x,
