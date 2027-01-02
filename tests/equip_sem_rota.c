@@ -5,7 +5,7 @@
 #include <unistd.h>
 
 static void lista(const int *t, int n, int rota) {
-  const char *nomes[] = { "um", "dois" };
+  const char *nomes[] = { "um", "dois", "tres" };
   som_lista_definir(t, nomes, n, rota);
   eqAtualizar(0);
 }
@@ -18,7 +18,7 @@ static void tocar(void) {
 
 int main(void) {
   char dir[] = "/tmp/nuvio-eq-rota.XXXXXX";
-  const int duas[] = { 29, 2 }, soTv[] = { 2 }, tvAntes[] = { 2, 29 };
+  const int duas[] = { 29, 2 }, soTv[] = { 2 }, tvAntes[] = { 2, 29 }, tres[] = { 2, 29, 8 }, semTv[] = { 29, 8 };
   assert(mkdtemp(dir));
   assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   assert(setenv("NUVIO_EQUIP_SEM_AUDIO", "1", 1) == 0);
@@ -36,13 +36,15 @@ int main(void) {
   assert(eqEst.teste.estado == EQUIP_TS_TOCANDO);
 
   // Começado sem rota: o primeiro aparelho sair também não interrompe.
+  lista(tres, 3, 0);
   tocar();
   assert(!eqEst.teste.saidaIniChave[0]);
-  lista(soTv, 1, 0);
-  assert(eqEst.teste.estado == EQUIP_TS_TOCANDO);
+  lista(semTv, 2, 0);
+  assert(!som_rota() && eqEst.teste.estado == EQUIP_TS_TOCANDO);
 
-  // A rota que aparece no meio interrompe: o teste não era dela.
-  lista(soTv, 1, 2);
+  // Sobrou um aparelho só: a rota passa a ser conhecida e interrompe, o teste não era dela.
+  lista(soTv, 1, 0);
+  assert(som_rota() == 2);
   assert(eqEst.teste.estado == EQUIP_TS_INTERROMPIDO && eqEst.teste.motivo == EQUIP_INT_SAIDA_MUDOU);
 
   // Com rota, trocar de saída continua interrompendo.
