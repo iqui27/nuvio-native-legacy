@@ -78,6 +78,62 @@ static inline float foco_vivo_k(const void *dono, int item, int focado, float mo
 static inline float foco_vivo(const void *dono, int item, int focado) {
   return foco_vivo_k(dono, item, focado, (float)NV_MOTION_FOCUS_K);
 }
+
+// TAMANHO QUE ACOMPANHA O FOCO (a linha que abre no Guia). A placa acende com
+// foco_vivo, que responde no primeiro quadro; o tamanho anda numa mola critica
+// (parte parada, sem salto no primeiro quadro). A linha que abre e a que fecha
+// usam a mesma frequencia, entao a soma das duas alturas nao muda e as linhas de
+// baixo so andam com a rolagem. Nasce assentada; no reduzido, direto.
+#define FOCO_MOLA_N 64u
+typedef struct { uint64_t k; float x, v; unsigned q; } FocoMola;
+__attribute__((weak)) FocoMola foco_mola_tab[FOCO_MOLA_N];
+
+static inline FocoMola *foco_mola_acha(const void *dono, int item, int *novo) {
+  uint64_t k = ((uint64_t)(uintptr_t)dono * 0x9E3779B97F4A7C15ull) ^
+               ((uint64_t)(uint32_t)item * 0xC2B2AE3D27D4EB4Full);
+  k ^= k >> 29;
+  if (!k) k = 1;
+  FocoMola *velho = 0;
+  for (unsigned s = 0; s < FOCO_VIVO_SONDAS; s++) {
+    FocoMola *e = &foco_mola_tab[(unsigned)(k + s) & (FOCO_MOLA_N - 1u)];
+    if (e->k == k) { *novo = 0; return e; }
+    if (!velho || !e->k || (velho->k && anim_quadro_id - e->q > anim_quadro_id - velho->q)) velho = e;
+    if (!e->k) break;
+  }
+  velho->k = k;
+  velho->q = 0;
+  *novo = 1;
+  return velho;
+}
+
+static inline float foco_mola(const void *dono, int item, int focado, float w) {
+  float alvo = focado ? 1.0f : 0.0f;
+  int novo, donoNovo;
+  FocoMola *d = foco_mola_acha(dono, (int)0x80000001, &donoNovo);
+  int donoVivo = !donoNovo && anim_quadro_id - d->q <= FOCO_VIVO_VAO;
+  if (!donoVivo) d->x = 1.0f;
+  else if (d->q != anim_quadro_id) d->x = 0.0f;
+  int abrindo = d->x > 0.5f;
+  d->q = anim_quadro_id;
+  FocoMola *e = foco_mola_acha(dono, item, &novo);
+  if (novo || anim_quadro_id - e->q > FOCO_VIVO_VAO) { e->x = abrindo ? alvo : 0.0f; e->v = 0.0f; }
+  else if (e->q == anim_quadro_id) return e->x;
+  e->q = anim_quadro_id;
+  if (anim_politica_reduzida || anim_dt_quadro <= 0.0f) { e->v = 0.0f; return e->x = alvo; }
+  float antes = e->x;
+  e->x = anim_mola2(&e->v, e->x, alvo, anim_dt_quadro, w);
+  if (fabsf(alvo - e->x) < 0.002f && fabsf(e->v) < 0.02f) { e->x = alvo; e->v = 0.0f; }
+  if (e->x != antes) foco_vivo_mexeu_q = anim_quadro_id;
+  return e->x;
+}
+#define FOCO_MOLA_W 22.0f   // 64% em 100 ms, assenta em ~250 ms a 60 fps
+// O valor guardado, sem andar (cena congelada da troca de pagina).
+static inline float foco_mola_ver(const void *dono, int item) {
+  int novo;
+  FocoMola *e = foco_mola_acha(dono, item, &novo);
+  if (novo) e->x = 0.0f, e->v = 0.0f;
+  return e->x;
+}
 // 1 enquanto algum foco ainda anda: quem congela a tela em textura espera por isto.
 static inline int foco_vivo_mexe(void) {
   return foco_vivo_mexeu_q && anim_quadro_id - foco_vivo_mexeu_q <= 2u;

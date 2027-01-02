@@ -231,7 +231,7 @@ void plrilha_relogio(float a, double f) {
   if (a > relA) relA = a;
 }
 
-int plrilha_fim_atual(char *out, size_t n) {
+static int fimTexto(char *out, size_t n, int maiuscula) {
   time_t t;
   if (!out || !n) return 0;
   out[0] = 0;
@@ -240,9 +240,12 @@ int plrilha_fim_atual(char *out, size_t n) {
 #ifdef NV_SHOT_HOOKS
   if (horaFixa) t = horaFixa;
 #endif
-  relogio_fim_ilha(out, n, t, falta);
+  if (maiuscula) relogio_fim(out, n, t, falta);
+  else relogio_fim_ilha(out, n, t, falta);
   return out[0] != 0;
 }
+int plrilha_fim_atual(char *out, size_t n) { return fimTexto(out, n, 0); }
+int plrilha_fim_capsula(char *out, size_t n) { return fimTexto(out, n, 1); }
 
 void plrilha_relogio_p0(float a) {
   if (a > p0RelA) p0RelA = a;
@@ -250,7 +253,10 @@ void plrilha_relogio_p0(float a) {
 
 void plrilha_suprimir_quadro(void) { suprimida = 1; }
 static GfxRect nasce;
-void plrilha_nascer_de(GfxRect r) { nasce = r; }
+static int nasceHora;   // quem volta ja desenhava a hora da capsula
+static int pilNasce;    // e o conteudo da capsula: entra pronto, sem morph
+void plrilha_nascer_de(GfxRect r) { nasce = r; nasceHora = 0; }
+void plrilha_nascer_com_hora(GfxRect r) { nasce = r; nasceHora = 1; }
 void plrilha_ceder_relogio(void) { cederRelogio = 1; }
 
 void plrilha_velocidade(int cent) { velCent = cent > 0 ? cent : VEL_NORMAL; }
@@ -483,22 +489,25 @@ static int conteudoD21Igual(const PlrPilConteudo *a, const PlrPilConteudo *b) {
          strcmp(a->fim, b->fim) == 0;
 }
 
-static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc, float a) {
+// `borda`: a borda esquerda da capsula enquanto ela anda (canal ao vivo). Cada
+// peca acende so quando ja esta coberta; sem isto a borda cortava letras.
+static float cobreD21(float x, float borda) { return anim_clamp((x - borda + 4.0f) / 20.0f, 0.0f, 1.0f); }
+static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc, float a, float borda) {
   float x;
   float lw = larguraEsquerdaD21(c);
   int desenhou = 0;
   if (!c || !c->ativa || lw <= 0.0f || a <= 0.004f) return;
   x = xRight - lw;
-  if (c->linha) { c->linha((GfxRect){x, yc - 32, lw, 64}, a, c->u); return; }
+  if (c->linha) { c->linha((GfxRect){x, yc - 32, lw, 64}, a * cobreD21(x, borda), c->u); return; }
   if (c->salaAtiva && c->salaNVis > 0) {
     const float avD = 28.0f, avPasso = 20.0f;
     for (int i = 0; i < c->salaNVis; i++) {
       float ax = x + (float)i * avPasso;
       GfxRect av = { ax, yc - avD * 0.5f, avD, avD };
       unsigned cor = c->salaCores[i] ? c->salaCores[i] : NV_C_SENSE_BLUE;
-      float oa = (c->salaOnline[i] ? 1.0f : 0.48f) * a;
+      float av_a = a * cobreD21(ax, borda), oa = (c->salaOnline[i] ? 1.0f : 0.48f) * av_a;
       gfx_cor(av, 0.5f, GFX_TOK_RGB(cor), oa);
-      gfx_anel(av, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.75f * a);
+      gfx_anel(av, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.75f * av_a);
       if (c->salaInic[i][0]) {
         TxtLinha li = txt_linha(TXT_G14B, c->salaInic[i], GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
         txt_desenhar_alpha(li, av.x + (av.w - (float)li.w) * 0.5f,
@@ -509,7 +518,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     if (c->salaRotulo[0]) {
       TxtLinha ls = txt_linha(TXT_PAPEL_CAPTION_STRONG, c->salaRotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       x += 10.0f;
-      txt_desenhar_alpha(ls, x, yc - (float)ls.h * 0.5f, a);
+      txt_desenhar_alpha(ls, x, yc - (float)ls.h * 0.5f, a * cobreD21(x, borda));
       x += (float)ls.w;
     }
     desenhou = 1;
@@ -518,13 +527,13 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     float cr, cg, cb;
     if (desenhou) x += 14.0f;
     corDoTom(c->corIcone, &cr, &cg, &cb);
-    gfx_icone((GfxRect){ x, yc - D21_ICONE * 0.5f, D21_ICONE, D21_ICONE }, c->icone, cr, cg, cb, a);
+    gfx_icone((GfxRect){ x, yc - D21_ICONE * 0.5f, D21_ICONE, D21_ICONE }, c->icone, cr, cg, cb, a * cobreD21(x, borda));
     x += D21_ICONE + D21_ICONE_VAO;
     desenhou = 1;
   }
   if (c->respira) {
     if (desenhou && !c->icone[0]) x += 14.0f;
-    plrui_respira(x + 5.0f, yc, 10.0f, SDL_GetTicks(), a);
+    plrui_respira(x + 5.0f, yc, 10.0f, SDL_GetTicks(), a * cobreD21(x, borda));
     x += 10.0f + 14.0f;
     desenhou = 1;
   }
@@ -534,7 +543,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
 #ifdef NV_SHOT_HOOKS
     shotTxtX = x;
 #endif
-    txt_desenhar_alpha(lt, x, yc - (float)lt.h * 0.5f, a);
+    txt_desenhar_alpha(lt, x, yc - (float)lt.h * 0.5f, a * cobreD21(x, borda));
     x += (float)lt.w;
     desenhou = 1;
   }
@@ -545,8 +554,8 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     if (c->texto[0]) x += 14.0f;
     for (i = 0; i < c->pontos; i++) {
       GfxRect d = { x, yc - 4.0f, 8.0f, 8.0f };
-      if (i == c->ponto) gfx_cor(d, 0.5f, ar, ag, ab, a);
-      else gfx_cor(d, 0.5f, 1.0f, 1.0f, 1.0f, 0.25f * a);
+      if (i == c->ponto) gfx_cor(d, 0.5f, ar, ag, ab, a * cobreD21(x, borda));
+      else gfx_cor(d, 0.5f, 1.0f, 1.0f, 1.0f, 0.25f * a * cobreD21(x, borda));
       x += 8.0f + 7.0f;
     }
     x -= 7.0f;
@@ -561,7 +570,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     ajustes_acento(&ar, &ag, &ab);
     if (desenhou) x += 14.0f;
     lv = txt_linha(D21_TXT, v, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
-    txt_desenhar_alpha(lv, x, yc - (float)lv.h * 0.5f, a);
+    txt_desenhar_alpha(lv, x, yc - (float)lv.h * 0.5f, a * cobreD21(x, borda));
     x += (float)lv.w;
     desenhou = 1;
   }
@@ -569,19 +578,31 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     TxtLinha lf = txt_linha(D21_TXT, c->fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     if (c->texto[0]) {   // "Pausado | Termina as": o mesmo filete da hora (F11-07)
       gfx_cor((GfxRect){ x + D21_SEP_VAO, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
-              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a * cobreD21(x, borda));
       x += D21_SEP_VAO * 2.0f + 1.0f;
     } else if (soSalaD21(c)) {   // "Sala · 3 | Termina as" (F11-31)
       gfx_cor((GfxRect){ x + D21_SALA_VAO, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
-              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a * cobreD21(x, borda));
       x += D21_SALA_VAO * 2.0f + 1.0f;
     } else if (desenhou) x += 16.0f;
-    txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * plrui_apoio(HORA_FIM_A));
+    txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * plrui_apoio(HORA_FIM_A) * cobreD21(x, borda));
 #ifdef NV_SHOT_HOOKS
     shotFimX = x + (float)lf.w;
     shotTemFim = 1;
 #endif
   }
+}
+
+void plrilha_fim_desenhar(const char *fim, float vaga, float yc, float a) {
+  PlrPilConteudo c;
+  float sepX = vaga - PIL_AVATAR_GAP - 1.0f;
+  if (!fim || !fim[0] || a <= 0.004f) return;
+  memset(&c, 0, sizeof c);
+  c.ativa = 1; c.velCent = VEL_NORMAL;
+  snprintf(c.fim, sizeof c.fim, "%s", fim);
+  gfx_cor((GfxRect){ sepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+          fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+  desenharEsquerdaD21(&c, sepX - PIL_AVATAR_GAP, yc, a, -1.0e9f);
 }
 
 // tOff/tK: o texto sai da linha (#205, `insetEsq`): ele desenha em x+tOff e
@@ -944,6 +965,16 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     if (liveCanal && novoPil.fim[0] && alvoW < PIL_MIN_W + 141.0f) alvoW = PIL_MIN_W + 141.0f;
     alvoH = PIL_H;
 
+    // Nascida de uma folha que ja mostrava a capsula: o conteudo entra pronto.
+    if (pilNasce && quer) {
+      pilAtual = novoPil;
+      memset(&pilSaindo, 0, sizeof pilSaindo);
+      pilMorphAtivo = 0;
+      pilFadeEntra = 1.0f;
+      pilFadeSai = 0.0f;
+      W = alvoW;
+    }
+    pilNasce = 0;
     if (!pilAtual.ativa && !novoPil.ativa && !pilMorphAtivo) {
       pilAtual = novoPil;
       pilFadeEntra = 1.0f;
@@ -1074,7 +1105,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       if (sup && nasce.w > 0.0f) {
         W = nasce.w; H = nasce.h; A = 1.0f;
         memset(&pilAtual, 0, sizeof pilAtual);
-        cabK = 1.0f; cabTitulo[0] = 0;
+        cabK = nasceHora ? 0.0f : 1.0f; cabTitulo[0] = 0;
+        pilNasce = nasceHora;
       }
       nasce.w = 0.0f;
       return;
@@ -1177,12 +1209,15 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       }
       if (conteudoVivo) {
         float leftA = 0.0f;
+        // Canal ao vivo: o texto a esquerda aparece onde a capsula ja o cobre.
+        // Crescendo, ele saia cortado pela borda («nizando…»).
+        float borda = liveCanal ? R.x : -1.0e9f;
         if (pilMorphAtivo && pilSaindo.ativa && pilFadeSai > 0.01f) {
-          desenharEsquerdaD21(&pilSaindo, xLeftEnd, yc, A * pilFadeSai);
+          desenharEsquerdaD21(&pilSaindo, xLeftEnd, yc, A * pilFadeSai, borda);
           if (pilFadeSai > leftA) leftA = pilFadeSai;
         }
         if (pilAtual.ativa && pilFadeEntra > 0.01f) {
-          desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra);
+          desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra, borda);
           if (pilFadeEntra > leftA) leftA = pilFadeEntra;
         }
         if (pilMorphAtivo && pilSaindo.ativa && pilAtual.ativa) leftA = 1.0f;   // o divisor e dos dois
@@ -1237,7 +1272,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         L.daPil = p->folha ? 1.0f - cabK : 0.0f;
         if (L.daPil > 0.0f && cabPil.ativa)
           desenharEsquerdaD21(&cabPil, R.x + R.w - bordaD - (float)L.hora.w - 2.0f * PIL_AVATAR_GAP - 1.0f, yc,
-                              A * anim_clamp(1.0f - cabK * 2.5f, 0.0f, 1.0f));
+                              A * anim_clamp(1.0f - cabK * 2.5f, 0.0f, 1.0f), -1.0e9f);
         lx = lx + (ex - lx) * k;
         desenharLinha(p, &L, lx, yc, A * textoA, ins ? (R.x + ie - lx) * k : 0.0f, ins ? k : 0.0f);
         if (cabAv && k > 0.0f) {

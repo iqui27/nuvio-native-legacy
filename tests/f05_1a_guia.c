@@ -77,9 +77,12 @@ static int spy_epg_estado(const char *id) {
 #define guia_canal_epg_estado spy_epg_estado
 #define txt_linha_corta_bruta spy_texto
 #define txt_linha_bruta(e,s,r,g,b,a) spy_texto(e,s,r,g,b,a,1920)
+#define guia_logo_placa(...) ((void)0)
 #define gfx_cor(...) ((void)0)
+#define gfx_degrade(...) ((void)0) /* SDL_INIT_TIMER, sem contexto GL. */
 #define gfx_rect(...) ((void)0)
 #define gfx_anel(...) ((void)0)
+#define gfx_arco(...) ((void)0)
 #define gfx_sombra_sob(...) ((void)0)
 #define gfx_vidro_material(...) ((void)0)
 #define gfx_material_tv_regional(...) ((void)0)
@@ -378,12 +381,37 @@ int main(void) {
     CHECK(!gd_ilha_est.ativa && !gv_sai[0] && spy_avatar_n == 1,
           "apos fechamento a capsula do relogio retoma sem duplicar avatar");
   }
+  /* T5 reaberta no meio da saida: forma e conteudo seguem da pose atual. */
+  gv_go("opcoes");
+  for (int i = 0; i < 10; i++) step_draw(40);
+  tap(SDLK_ESCAPE);
+  step_draw(40); step_draw(40); step_draw(40); /* 120 de 180 ms */
+  {
+    float k0 = gd_ilha_k, a0 = gd_ilha_a;
+    gv_go("opcoes");
+    CHECK(gd_ilha_est.abrindo && k0 > 0.2f && fabsf(gd_ilha_k - k0) < 0.01f && fabsf(gd_ilha_a - a0) < 0.01f,
+          "T5 reaberta no meio da saida segue da pose atual");
+    step_draw(16);
+    CHECK(gd_ilha_k > k0 && gd_ilha_a >= a0 - 0.01f, "T5 reaberta so cresce a partir dali");
+    tap(SDLK_ESCAPE);
+    CHECK(gd_ilha_est.dur_ms > 60.0, "T5 fechar logo depois de reabrir nao some num quadro");
+  }
+  for (int i = 0; i < 10; i++) step_draw(40);
   /* T5 modo reduzido: caixa no lugar e fade 120 ms, relogio sempre 1x. */
   anim_politica_reduzida = 1;
   gv_go("opcoes");
   step_draw(30); step_draw(30); /* 60 ms (dt <= 50 ms por quadro) */
   CHECK(gd_ilha_k == 1.0f && fabsf(gd_ilha_forma_a - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.25f) < 0.02f && spy_avatar_n == 1,
         "T5 reduzido posiciona caixa imediatamente e aplica fade 120 ms com relogio 1x");
+  tap(SDLK_ESCAPE);
+  step_draw(15);
+  {
+    float forma = gd_ilha_forma_a, corpo = gd_ilha_a;
+    gv_go("opcoes");
+    CHECK(fabsf(gd_ilha_forma_a - forma) < 0.01f && fabsf(gd_ilha_a - corpo) < 0.01f && gd_ilha_k == 1.0f,
+          "T5 reduzido conserva o fade sem reaplicar o atraso ao reabrir");
+  }
+  step_draw(40); step_draw(40); step_draw(40);
   tap(SDLK_ESCAPE);
   step_draw(40); step_draw(40); step_draw(40);
   anim_politica_reduzida = 0;

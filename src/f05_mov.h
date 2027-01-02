@@ -29,6 +29,21 @@ static inline double f05_mix(double a, double b, double p) {
   return a + (b - a) * p;
 }
 
+/* Grade e guia rapido: os dois cortes do titulo ficam fixos enquanto a celula
+ * muda de largura. O corte longo sai na margem de 20 px, antes de perder letras.
+ * A largura da propria mola dita a mistura, inclusive ao inverter a direcao. */
+static inline double f05_titulo_anterior(double antes, double atual, double alvo, double texto) {
+  double menor = fmin(antes, alvo), maior = fmax(antes, alvo);
+  double inicio, fim, t;
+  if (texto <= menor || maior - menor < 1.0) return 0.0;
+  inicio = fmax(menor, texto - 12.0);
+  fim = fmin(maior, texto + 36.0);
+  if (fim <= inicio) return 0.0;
+  t = f05_sat((atual - inicio) / (fim - inicio));
+  t = t * t * (3.0 - 2.0 * t);
+  return antes > alvo ? t : 1.0 - t;
+}
+
 static inline double f05_bez_axis(double u, double a, double b) {
   double v = 1.0 - u;
   return 3.0 * u * v * v * a + 3.0 * u * u * v * b + u * u * u;
@@ -331,19 +346,20 @@ typedef struct {
   double origem_forma;
   double origem_conteudo;
   double origem_veu;
+  double origem_tempo;   /* quanto ja estava aberta ao reabrir no meio da saida */
 } F05Ilha;
 
 static inline double f05_ilha_caixa_frac(const F05Ilha *il) {
   if (!il->ativa) return 0.0;
   if (il->reduzido) return 1.0;
-  if (il->abrindo) return f05_ilha_abrir(il->t_ms);
+  if (il->abrindo) return f05_mix(il->origem_frac, 1.0, f05_ilha_abrir(il->t_ms));
   return il->origem_frac * f05_ilha_fechar_restante(il->t_ms, il->dur_ms);
 }
 
 static inline double f05_ilha_forma_alfa(const F05Ilha *il) {
   if (!il->ativa) return 0.0;
   if (!il->reduzido) return 1.0;
-  if (il->abrindo) return f05_reduzido_alfa(il->t_ms);
+  if (il->abrindo) return f05_mix(il->origem_forma, 1.0, f05_reduzido_alfa(il->t_ms));
   return il->dur_ms > 0.0
       ? il->origem_forma * (1.0 - f05_sat(il->t_ms / il->dur_ms))
       : 0.0;
@@ -352,24 +368,24 @@ static inline double f05_ilha_forma_alfa(const F05Ilha *il) {
 static inline double f05_ilha_conteudo_alfa_atual(const F05Ilha *il) {
   if (!il->ativa) return 0.0;
   if (il->reduzido) {
-    if (il->abrindo) return f05_reduzido_alfa(il->t_ms);
+    if (il->abrindo) return f05_mix(il->origem_conteudo, 1.0, f05_reduzido_alfa(il->t_ms));
     return il->dur_ms > 0.0
         ? il->origem_conteudo * (1.0 - f05_sat(il->t_ms / il->dur_ms))
         : 0.0;
   }
-  if (il->abrindo) return f05_ilha_conteudo_alfa(il->t_ms);
+  if (il->abrindo) return f05_mix(il->origem_conteudo, 1.0, f05_ilha_conteudo_alfa(il->t_ms));
   return il->origem_conteudo * f05_ilha_fechar_restante(il->t_ms, il->dur_ms);
 }
 
 static inline double f05_ilha_veu_alfa_atual(const F05Ilha *il) {
   if (!il->ativa) return 0.0;
   if (il->reduzido) {
-    if (il->abrindo) return f05_reduzido_alfa(il->t_ms);
+    if (il->abrindo) return f05_mix(il->origem_veu, 1.0, f05_reduzido_alfa(il->t_ms));
     return il->dur_ms > 0.0
         ? il->origem_veu * (1.0 - f05_sat(il->t_ms / il->dur_ms))
         : 0.0;
   }
-  if (il->abrindo) return f05_ilha_veu_alfa(il->t_ms);
+  if (il->abrindo) return f05_mix(il->origem_veu, 1.0, f05_ilha_veu_alfa(il->t_ms));
   return il->dur_ms > 0.0
       ? il->origem_veu * (1.0 - f05_sat(il->t_ms / il->dur_ms))
       : 0.0;
@@ -385,6 +401,23 @@ static inline void f05_ilha_iniciar_abrir(F05Ilha *il, int reduzido) {
   il->origem_forma = 0.0;
   il->origem_conteudo = 0.0;
   il->origem_veu = 0.0;
+  il->origem_tempo = 0.0;
+}
+
+/* Reaberta no meio da saida: a abertura parte da pose em que estava, sem voltar
+ * a capsula (MOVIMENTO 6). `conteudo` e o alfa do corpo que esta na tela. */
+static inline void f05_ilha_reabrir(F05Ilha *il, double conteudo, int reduzido) {
+  double frac = f05_ilha_caixa_frac(il), forma = f05_ilha_forma_alfa(il);
+  double veu = f05_ilha_veu_alfa_atual(il), cheio, tempo;
+  if (!il->ativa || il->abrindo) { f05_ilha_iniciar_abrir(il, reduzido); return; }
+  cheio = il->reduzido ? F05_DUR_REDUZIDO_MS : F05_DUR_ILHA_FECHAR_MS;
+  tempo = f05_sat((il->dur_ms - il->t_ms) / cheio);
+  f05_ilha_iniciar_abrir(il, reduzido);
+  il->origem_frac = frac;
+  il->origem_forma = forma;
+  il->origem_conteudo = f05_sat(conteudo);
+  il->origem_veu = veu;
+  il->origem_tempo = tempo;
 }
 
 static inline void f05_ilha_iniciar_fechar(F05Ilha *il, int reduzido) {
@@ -395,7 +428,9 @@ static inline void f05_ilha_iniciar_fechar(F05Ilha *il, int reduzido) {
   cont = f05_ilha_conteudo_alfa_atual(il);
   veu = f05_ilha_veu_alfa_atual(il);
   if (il->abrindo) {
-    t_frac = il->dur_ms > 0.0 ? f05_sat(il->t_ms / il->dur_ms) : 1.0;
+    t_frac = il->dur_ms > 0.0
+        ? f05_mix(il->origem_tempo, 1.0, f05_sat(il->t_ms / il->dur_ms))
+        : 1.0;
   } else {
     t_frac = il->dur_ms > 0.0 ? 1.0 - f05_sat(il->t_ms / il->dur_ms) : 0.0;
   }

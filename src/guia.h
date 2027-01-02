@@ -32,6 +32,7 @@ void guia_overlay_abrir(void);   // por cima do player (video continua atras)
 int  guia_aberta(void);          // tela cheia em pe
 int  guia_overlay_aberta(void);  // overlay em pe
 int  guia_overlay_saindo(void);  // a faixa ja fechou e ainda apaga: siga desenhando
+int  guia_overlay_texto_saindo(void);  // saindo e o texto da faixa ainda visivel
 int  guia_visivel(void);         // qualquer um dos dois
 
 // Foca o canal deste id se ele existir na lista. Usado pela home ("ver tudo"
@@ -77,6 +78,9 @@ int  guia_pediu_minha_noite(void);                     // OK no chip "Minha noit
 int  guia_e_m3u(const char *id);
 int  guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua, char *ref, size_t nr);
 int  guia_numero_canal(int numero, CatItem *saida, char *fonte, size_t nf, int aplicar);
+// Algum canal (da fonte filtrada, ou qualquer uma) comeca com estes digitos?
+// O selo do player usa para nao acusar numero errado no meio da digitacao.
+int  guia_numero_prefixo(const char *digitos);
 
 // Para o OSD do canal ao vivo (aovivo.h): posicao na ordem do guia, categoria,
 // favorito e o programa no ar de QUALQUER canal da lista (banner do zapping).
