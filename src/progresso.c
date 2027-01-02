@@ -67,7 +67,8 @@ long long prog_agora_ms(void) { return relogio ? relogio() : relogioPadrao(); }
 void prog_definir_relogio(long long (*r)(void)) { relogio = r; }
 // Com a tranca. Espera o fio do disco terminar; volta com a tranca tomada.
 static void esperarFio(void) { while (fioVivo) pthread_cond_wait(&ocioso, &tranca); }
-void prog_invalidar(void) { TRANCAR(); esperarFio(); carregado = 0; nRegs = 0; subirRevisao(); DESTRANCAR(); }
+static void adiadosEsquecerCache(void);
+void prog_invalidar(void) { TRANCAR(); esperarFio(); carregado = 0; nRegs = 0; adiadosEsquecerCache(); subirRevisao(); DESTRANCAR(); }
 void prog_disco_adiado(int ligar) { TRANCAR(); adiar = ligar; DESTRANCAR(); }
 
 // ------------------------------------------------------------ identidade (sem estado)
@@ -398,13 +399,17 @@ static int videoIdExternoValido(const char *videoId, size_t cap) {
          strnlen(videoId, cap) < cap && !strpbrk(videoId, "\t\r\n");
 }
 
+static void adiadoTirar(int perfil, const char *obra);
+static int adiadoVence(const char *imdb, long long instanteMs);
+
 static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
                                 double posSeg, double durSeg, int tocou,
                                 const char *videoId) {
   ProgRegistro r;
   int i, ok;
   if (!imdb || !*imdb || !temposValidos(posSeg, durSeg)) return 0;
-  if (jfid_e(imdb)) return 0;   // personal-server ids never sync to the account
+  // personal-server ids never sync to the account
+  if (jfid_e(imdb)) { prog_adiar_desfazer(imdb); return 0; }
   memset(&r, 0, sizeof r);
   { int tI = 0, eI = 0;
     prog_content_id(r.contentId, sizeof r.contentId, imdb, &tI, &eI);
@@ -424,6 +429,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   r.tocou = tocou;
   TRANCAR();
   carregar();
+  adiadoTirar(r.perfil, r.contentId);   // assistiu aqui: o adiamento acaba
   i = achar(r.perfil, r.chave);
   if (i >= 0) {
     if (!r.videoId[0] && videoIdExternoValido(regs[i].videoId, sizeof r.videoId))
@@ -600,7 +606,7 @@ void prog_marcar_removido(const char *imdb) {
 int prog_removido_vence(const char *imdb, long long instanteMs) {
   int r;
   TRANCAR();
-  r = removidoVenceDe(perfis_ativo(), imdb, instanteMs);
+  r = removidoVenceDe(perfis_ativo(), imdb, instanteMs) || adiadoVence(imdb, instanteMs);
   DESTRANCAR();
   return r;
 }
@@ -724,7 +730,7 @@ int prog_oculto_vence(const char *imdb, long long instanteMs) {
   if (!obra[0]) return 0;
   TRANCAR();
   ocultosCarregar();
-  r = ocultoVence(perfis_ativo(), obra, instanteMs);
+  r = ocultoVence(perfis_ativo(), obra, instanteMs) || adiadoVence(imdb, instanteMs);
   DESTRANCAR();
   return r;
 }
@@ -747,6 +753,132 @@ int prog_oculto_soltar(const char *imdb, long long instanteMs) {
   return r;
 }
 
+// --- "ADIAR POR 7 DIAS" -------------------------------------------------------
+//
+// Lista propria, e nao a dos ocultos: aquela avisa o Farol e devolve a obra com
+// episodio novo. `ms` e quando adiou; `visto`, o instante mais novo que a obra
+// tinha ali (relogio do servidor pode estar a frente do da TV).
+//
+// RELOGIO ERRADO: so esconde dentro de [ms - folga, ms + prazo). Fora disso a
+// obra aparece, entao data muito atras ou muito a frente nunca esconde para
+// sempre.
+#define ARQ_ADIADO "cwadiado.txt"
+#define ADIADOS_MAX 64
+#define ADIADO_FOLGA_MS (60LL * 60 * 1000)
+static struct { int perfil; char obra[24]; long long ms, visto; } adiados[ADIADOS_MAX];
+static int nAdiados, adiadosCarregado;
+
+static void adiadosCarregar(void) {
+  char *buf, *linha, *ctx;
+  if (adiadosCarregado) return;
+  adiadosCarregado = 1;
+  nAdiados = 0;
+  buf = dados_ler(ARQ_ADIADO);
+  if (!buf) return;
+  for (linha = strtok_r(buf, "\n", &ctx); linha && nAdiados < ADIADOS_MAX;
+       linha = strtok_r(NULL, "\n", &ctx)) {
+    int perfil = 0; long long ms = 0, visto = 0; char obra[24];
+    if (sscanf(linha, "%d\t%23[^\t]\t%lld\t%lld", &perfil, obra, &ms, &visto) < 4 || ms <= 0) continue;
+    adiados[nAdiados].perfil = perfil;
+    snprintf(adiados[nAdiados].obra, sizeof adiados[nAdiados].obra, "%s", obra);
+    adiados[nAdiados].ms = ms;
+    adiados[nAdiados].visto = visto;
+    nAdiados++;
+  }
+  free(buf);
+}
+
+static int adiadosGravar(void) {
+  char *buf = (char *)malloc((size_t)nAdiados * 96 + 8), *p;
+  int i, ok;
+  if (!buf) return 0;
+  p = buf; *p = 0;
+  for (i = 0; i < nAdiados; i++)
+    p += sprintf(p, "%d\t%s\t%lld\t%lld\n", adiados[i].perfil, adiados[i].obra, adiados[i].ms, adiados[i].visto);
+  ok = dados_gravar(ARQ_ADIADO, buf);
+  free(buf);
+  return ok;
+}
+
+static void adiadosEsquecerCache(void) { nAdiados = 0; adiadosCarregado = 0; }
+
+static int adiadoIndice(int perfil, const char *obra) {
+  int i;
+  for (i = 0; i < nAdiados; i++)
+    if (adiados[i].perfil == perfil && !strcmp(adiados[i].obra, obra)) return i;
+  return -1;
+}
+
+// Com a trava tomada.
+static void adiadoTirar(int perfil, const char *obra) {
+  int i;
+  adiadosCarregar();
+  i = adiadoIndice(perfil, obra);
+  if (i < 0) return;
+  adiados[i] = adiados[--nAdiados];
+  subirRevisao();
+  adiadosGravar();
+}
+
+// Com a trava tomada. 1 = continua adiado para um item de instante `instanteMs`.
+static int adiadoVence(const char *imdb, long long instanteMs) {
+  char obra[24];
+  int i, k, perfil = perfis_ativo();
+  long long agora, base;
+  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  if (!obra[0]) return 0;
+  adiadosCarregar();
+  i = adiadoIndice(perfil, obra);
+  if (i < 0) return 0;
+  agora = prog_agora_ms();
+  if (agora < adiados[i].ms - ADIADO_FOLGA_MS || agora - adiados[i].ms >= PROG_ADIAR_MS) return 0;
+  base = adiados[i].visto > adiados[i].ms ? adiados[i].visto : adiados[i].ms;
+  if (instanteMs > base) return 0;
+  // Progresso mais novo que chegou de outro aparelho (ou foi gravado aqui).
+  carregar();
+  for (k = 0; k < nRegs; k++)
+    if (regs[k].perfil == perfil && !strcmp(regs[k].contentId, obra) &&
+        regs[k].lastWatchedMs > base) return 0;
+  return 1;
+}
+
+long long prog_adiar_continuar(const char *imdb, long long vistoMs) {
+  char obra[24];
+  int i, k, ok, perfil = perfis_ativo();
+  long long agora = prog_agora_ms();
+  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  if (!obra[0]) return 0;
+  TRANCAR();
+  carregar();
+  for (k = 0; k < nRegs; k++)
+    if (regs[k].perfil == perfil && !strcmp(regs[k].contentId, obra) &&
+        regs[k].lastWatchedMs > vistoMs) vistoMs = regs[k].lastWatchedMs;
+  adiadosCarregar();
+  i = adiadoIndice(perfil, obra);
+  if (i < 0 && nAdiados < ADIADOS_MAX) i = nAdiados++;
+  if (i < 0) {   // cheio: a vaga mais velha
+    i = 0;
+    for (k = 1; k < nAdiados; k++) if (adiados[k].ms < adiados[i].ms) i = k;
+  }
+  adiados[i].perfil = perfil;
+  snprintf(adiados[i].obra, sizeof adiados[i].obra, "%s", obra);
+  adiados[i].ms = agora;
+  adiados[i].visto = vistoMs;
+  subirRevisao();
+  ok = adiadosGravar();
+  DESTRANCAR();
+  return ok ? agora + PROG_ADIAR_MS : 0;
+}
+
+void prog_adiar_desfazer(const char *imdb) {
+  char obra[24];
+  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  if (!obra[0]) return;
+  TRANCAR();
+  adiadoTirar(perfis_ativo(), obra);
+  DESTRANCAR();
+}
+
 void prog_esquecer_tudo(void) {
   TRANCAR();
   esperarFio();
@@ -757,6 +889,8 @@ void prog_esquecer_tudo(void) {
   pthread_mutex_unlock(&disco);
   subirRevisao();
   dados_apagar(ARQ_OCULTO);
+  dados_apagar(ARQ_ADIADO);
+  nAdiados = 0; adiadosCarregado = 0;
   carregado = 0;
   nRegs = 0;
   nOcultos = 0; ocultosCarregado = 0;

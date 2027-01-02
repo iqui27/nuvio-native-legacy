@@ -104,6 +104,13 @@ void desc_home_carga(DescHomeCarga *estado);
 // A metade LOCAL de "Tirar de Continuar assistindo": progresso, carimbo de
 // remocao e o card fora da fileira no mesmo quadro. Sem rede. Ver descoberta.c.
 int desc_tirar_continuar(const char *imdb, int temporada, int episodio);
+// "Adiar por 7 dias": copia o card da obra em `salvo` e devolve o lugar dele na
+// fileira de Continuar (-1 = nao esta).
+int desc_continuar_copiar(const char *imdb, CatItem *salvo);
+// Desfazer: o card volta ao mesmo lugar. Chamar depois de prog_adiar_desfazer.
+void desc_continuar_repor(const CatItem *item, int pos);
+// "Volta na sexta, 8 de janeiro", no idioma da interface.
+void desc_adiado_volta(long long voltaMs, char *dst, size_t tam);
 // O titulo que saiu do player no meio vai para a frente do "Continuar
 // assistindo" no mesmo quadro, sem rede (cwfrente.h). 1 = a fileira mudou.
 int desc_continuar_otimista(int indice);

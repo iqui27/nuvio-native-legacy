@@ -188,16 +188,36 @@ static void descCwoEstreia(const char *id, long long ms) {
 
 #define TMDB     "https://api.themoviedb.org/3"
 
+static const char *const MES[12] = {
+  "janeiro", "fevereiro", "mar\xc3\xa7o", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
+};
+
+void desc_adiado_volta(long long voltaMs, char *dst, size_t tam) {
+  time_t t = (time_t)(voltaMs / 1000);
+  struct tm l;
+  const char *fmt;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!localtime_r(&t, &l)) return;
+  switch (l.tm_wday) {
+    case 0: fmt = i18n("Volta no domingo, %d de %s"); break;
+    case 1: fmt = i18n("Volta na segunda, %d de %s"); break;
+    case 2: fmt = i18n("Volta na ter\xc3\xa7" "a, %d de %s"); break;
+    case 3: fmt = i18n("Volta na quarta, %d de %s"); break;
+    case 4: fmt = i18n("Volta na quinta, %d de %s"); break;
+    case 5: fmt = i18n("Volta na sexta, %d de %s"); break;
+    default: fmt = i18n("Volta no s\xc3\xa1" "bado, %d de %s"); break;
+  }
+  snprintf(dst, tam, fmt, l.tm_mday, idioma_mes_data(l.tm_mon + 1, MES[l.tm_mon]));
+}
+
 // "2026-07-29" -> "29 de julho de 2026". Formato do web, que usa
 // `toLocaleDateString(undefined, {month:"long", day:"numeric", year:"numeric"})`
 // (metaDetailsScreen.js:1387); o formato numerico que estava aqui antes era
 // invencao do port. Entrada que nao casa o padrao ISO sai como veio, e nao
 // vazia: melhor mostrar a data crua que engolir o dado.
 void desc_data_extenso(const char *iso, char *dst, size_t tam) {
-  static const char *MES[12] = {
-    "janeiro", "fevereiro", "mar\xc3\xa7o", "abril", "maio", "junho",
-    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
-  };
   if (!iso || !dst || tam == 0) { if (dst && tam) dst[0] = 0; return; }
   if (strlen(iso) >= 10 && iso[4] == '-') {
     int mes = (iso[5] - '0') * 10 + (iso[6] - '0');
@@ -4741,6 +4761,52 @@ int desc_tirar_continuar(const char *imdb, int temporada, int episodio) {
   prog_remover(chave);
   prog_marcar_removido(imdb);
   return cat_tirar_continuar(imdb);
+}
+
+// A mesma obra por id base: o card da serie leva "<id>:T:E".
+static int posNaFileira(const CatItem *v, int n, const char *imdb) {
+  CatItem alvo;
+  int i;
+  memset(&alvo, 0, sizeof alvo);
+  snprintf(alvo.imdb, sizeof alvo.imdb, "%s", imdb);
+  for (i = 0; i < n; i++)
+    if (mesmaObra(&v[i], &alvo)) return i;
+  return -1;
+}
+
+int desc_continuar_copiar(const char *imdb, CatItem *salvo) {
+  int n, pos;
+  if (!imdb || !imdb[0]) return -1;
+  CatItem *atual NV_TEMP = malloc(sizeof *atual * CONT_MAX);
+  if (!atual) return -1;
+  n = cat_copiar_fileira("continue_watching", atual, CONT_MAX, NULL);
+  pos = posNaFileira(atual, n, imdb);
+  if (pos >= 0) *salvo = atual[pos];
+  return pos;
+}
+
+void desc_continuar_repor(const CatItem *item, int pos) {
+  int n, travou;
+  if (!item || !item->imdb[0] || pos < 0) return;
+  CatItem *lotes NV_TEMP = malloc(sizeof *lotes * (CONT_MAX * 2 + 1));
+  if (!lotes) return;
+  CatItem *const atual = lotes, *const saida = lotes + CONT_MAX;
+  // Como desc_continuar_otimista: um montar() em curso reaplica esta janela.
+  travou = pthread_mutex_trylock(&cwPubTrava) == 0;
+  n = cat_copiar_fileira("continue_watching", atual, CONT_MAX, NULL);
+  if (posNaFileira(atual, n, item->imdb) < 0) {
+    if (pos > n) pos = n;
+    memcpy(saida, atual, sizeof *saida * (size_t)pos);
+    saida[pos] = *item;
+    memcpy(saida + pos + 1, atual + pos, sizeof *saida * (size_t)(n - pos));
+    cat_trocar_continuar(saida, n + 1 > CONT_MAX ? CONT_MAX : n + 1);
+    if (travou) cwGerNaTela = __atomic_add_fetch(&cwGer, 1u, __ATOMIC_RELAXED);
+  }
+  if (travou) pthread_mutex_unlock(&cwPubTrava);
+  // Um fio que montou com o titulo ainda adiado refaz depois.
+  pthread_mutex_lock(&cwFilaTrava);
+  if (cwVivo) cwDeNovo = 1;
+  pthread_mutex_unlock(&cwFilaTrava);
 }
 
 // A ORDEM DOS CANDIDATOS A FILEIRA, com as preferencias de AGORA.

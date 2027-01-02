@@ -226,6 +226,8 @@ int  ctx_cobre_ilha(void);
 int  ctx_sob_relogio(void);
 float ctx_veu(void);
 int  ctx_pediu_reproduzir(int *indiceOut);
+// "Adiar por 7 dias" feito: o id do titulo, uma vez.
+int  ctx_pediu_adiado(char *imdb, size_t tam);
 void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
 int  ctx_f06_ativo(void);
 int  ctx_f06_foco(void);

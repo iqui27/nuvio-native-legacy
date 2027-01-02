@@ -2017,7 +2017,7 @@ int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, d
     }
     if (!prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou,
                                  videoId[0] ? videoId : NULL)) return 0;
-  }
+  } else prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou, NULL);   // nao grava; solta o adiado
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   ok = aplicarPorIdTravado(id, tipo, posSeg, durSeg, temporada, episodio);
@@ -2623,7 +2623,10 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
   // server's own check-ins (jellyfin.c) are their authority, and an opaque
   // server id would sync to every device of the account. The card still
   // shows the new position in this session.
-  if (jfid_e(itens[indice].imdb)) { cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1; }
+  if (jfid_e(itens[indice].imdb)) {
+    prog_gravar_local_video(itens[indice].imdb, temporada, episodio, posSeg, durSeg, tocou, NULL);   // nao grava; solta o adiado
+    cat_aplicar_progresso(indice, posSeg, durSeg, temporada, episodio); return 1;
+  }
   if (episodio > 0) cat_id_stream(indice, temporada, episodio, videoId, sizeof videoId);
   if (!prog_gravar_local_video(itens[indice].imdb, temporada, episodio,
                                posSeg, durSeg, tocou,

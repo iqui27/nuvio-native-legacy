@@ -88,6 +88,60 @@ extern void diariofontes_marcar_manual(const char *id, const char *tipo,
                                        const char *poster) NV_PERFIL_OPCIONAL;
 extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 
+// "ADIAR POR 7 DIAS": sem confirmacao, o Desfazer da ilha devolve o card.
+typedef struct { int perfil, pos; CatItem item; } AdiadoCtx;
+static char adiadoPedido[64];   // para o app soltar a faixa e o cartao da ilha
+int ctx_pediu_adiado(char *imdb, size_t tam) {
+  if (!adiadoPedido[0]) return 0;
+  snprintf(imdb, tam, "%s", adiadoPedido);
+  adiadoPedido[0] = 0;
+  return 1;
+}
+static void desfazerAdiado(const void *p) {
+  const AdiadoCtx *c = p;
+  if (c->perfil != perfis_ativo()) return;
+  prog_adiar_desfazer(c->item.imdb);
+  desc_continuar_repor(&c->item, c->pos);
+}
+static void adiarContinuar(const CatItem *ci) {
+  static AdiadoCtx c;
+  IlhaAcao a;
+  char imdb[sizeof ci->imdb], tit[sizeof ci->titulo], capa[sizeof ci->poster];
+  char linha[160] = "", volta[96], falta[48] = "";
+  long long voltaMs = 0;
+  // Copias antes: tirar o card desloca o bloco para onde `ci` aponta.
+  snprintf(imdb, sizeof imdb, "%s", ci->imdb);
+  snprintf(tit, sizeof tit, "%s", ci->titulo);
+  snprintf(capa, sizeof capa, "%s", ci->poster);
+  if (ci->progresso <= 0) snprintf(falta, sizeof falta, "%s", i18n("A seguir"));
+  else if (ci->restanteMin > 0) snprintf(falta, sizeof falta, i18n("faltam %d min"), ci->restanteMin);
+  if (ci->temporada > 0 && ci->episodio > 0)
+    snprintf(linha, sizeof linha, "S%d E%d%s%s", ci->temporada, ci->episodio, falta[0] ? " \xc2\xb7 " : "", falta);
+  else if (ci->progresso > 0 && falta[0]) snprintf(linha, sizeof linha, "%s", falta);
+  else ilhaobra_linha(ci, linha, sizeof linha);
+  c.perfil = perfis_ativo();
+  c.pos = desc_continuar_copiar(imdb, &c.item);
+  if (c.pos < 0) snprintf(c.item.imdb, sizeof c.item.imdb, "%s", imdb);
+  // Sem desc_tirar_continuar: o ponto fica, e nada vai as contas nem ao Farol.
+  voltaMs = prog_adiar_continuar(imdb, c.pos >= 0 ? c.item.retomadoMs : 0);
+  if (!voltaMs) return;
+  cat_tirar_continuar(imdb);
+  snprintf(adiadoPedido, sizeof adiadoPedido, "%s", imdb);
+  desc_adiado_volta(voltaMs, volta, sizeof volta);
+  memset(&a, 0, sizeof a);
+  a.icone = "aj_calendar-clock";
+  a.frase = i18n("Adiado por 7 dias");
+  a.titulo = tit;
+  if (layout_tv_ativo()) a.thumb = capa;
+  a.linha = linha; a.onde = volta;
+  a.abre = ILHAACAO_ABRE_TITULO; a.alvo = imdb;
+  a.tipo = ILHA_OK;
+  a.desfazer = desfazerAdiado;
+  a.ctx = &c;
+  a.ctxN = sizeof c;
+  ilhaacao_feita(&a);
+}
+
 static void desfazerNaoEParaMim(const void *p) {
   const CatItem *item = p;
   if (!item || !item->imdb[0]) return;
@@ -355,6 +409,7 @@ enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENS
        OP_SENSE_REGENERAR, OP_SENSE_AUTO_DIARIO, OP_SENSE_REMOVER,
        OP_F_MENU, OP_F_FIXAR, OP_F_SUBIR, OP_F_DESCER, OP_F_OCULTAR, OP_F_VISTOS, OP_F_ORDEM,
        OP_ADD_LISTA, OP_REWATCH, OP_TRAVA, OP_DESKTOP_PLAY, OP_DESKTOP_TRAILER, OP_DESKTOP_COPY,
+       OP_ADIAR,
        OP_COMPARAR_LIMPAR = 40, OP_P_ABRIR = 41, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
        OP_EXTRA = 100 };   // OP_EXTRA + k = extras[k] (modo social)
 #define CTX_CMP_MAX 3
@@ -580,7 +635,7 @@ static int assistidoPossivel(const CatItem *ci, int i);
 // que falta num titulo (sem amigos, sem Sense) so some. Na reassistida nao ha
 // ponto a apagar: no lugar de "Tirar" fica "Encerrar reassistida".
 static void ordemContinuar(void) {
-  static const int ORD[] = { OP_DETALHES, OP_TIRAR_CONTINUAR, OP_REWATCH, OP_ASSISTIDO, OP_MAIS_ASSIM, OP_RECOMENDAR };
+  static const int ORD[] = { OP_DETALHES, OP_ADIAR, OP_TIRAR_CONTINUAR, OP_REWATCH, OP_ASSISTIDO, OP_MAIS_ASSIM, OP_RECOMENDAR };
   const CatItem *ci = itemAtual();
   CtxOp tmp[CTX_MAX];
   int n = 0, k, j;
@@ -868,6 +923,8 @@ static void montar(void) {
   if (!doSocial && !ci->rewatch &&
       (ci->progresso > 0 || (doPainel && copiaPainel.progresso > 0) || itemASeguir(ci)) &&
       ci->imdb[0]) {
+    // So no menu do cartao de Continuar: filme, episodio no meio e "a seguir".
+    if (doContinuar && !doPainel) juntar("Adiar por 7 dias", OP_ADIAR);
     juntar("Tirar de Continuar assistindo", OP_TIRAR_CONTINUAR);
   }
   if (!doPainel && ci->imdb[0] &&
@@ -1893,6 +1950,11 @@ static void aplicar(void) {
       break;
     case OP_DISPENSAR:
       home_retomar_dispensar();
+      aberto = 0;
+      pagina = 0;
+      break;
+    case OP_ADIAR:
+      adiarContinuar(ci);
       aberto = 0;
       pagina = 0;
       break;
@@ -4431,6 +4493,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
         case OP_ASSISTIDO: icone = historicoDe(ci) == 1
                                    ? "aj_circle-minus" : "aj_circle-check"; break;
         case OP_TIRAR_CONTINUAR: icone = "aj_circle-x"; break;
+        case OP_ADIAR:           icone = "aj_calendar-clock"; break;
         case OP_MAIS_ASSIM:      icone = "aj_sparkles"; break;
         case OP_NAO_E_PARA_MIM:  icone = "aj_thumbs-down"; break;
         case OP_COMPARAR_COM:    icone = "aj_git-compare"; break;

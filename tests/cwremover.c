@@ -243,6 +243,15 @@ static void cicloCompleto(void) {
   cat_definir_tudo(lote, nc + 2, filsMontadas, 2);
 }
 
+// Os tres passos de ctxmenu.c.
+static int adiar(const char *imdb, CatItem *salvo, long long *volta) {
+  int pos = desc_continuar_copiar(imdb, salvo);
+  *volta = prog_adiar_continuar(imdb, pos >= 0 ? salvo->retomadoMs : 0);
+  assert(*volta);
+  cat_tirar_continuar(imdb);
+  return pos;
+}
+
 int main(void) {
   unsigned rev;
   prog_definir_relogio(relogioTeste);
@@ -362,6 +371,49 @@ int main(void) {
     assert(nContinuar() == 3 && !naContinuar("tt4"));
     conferirLista(); }
   puts("ok  refacao feita no meio da montagem nao e coberta pela publicacao do fim");
+
+  // 7. ADIAR POR 7 DIAS: o card sai sem apagar o ponto, refacao e publicacao
+  //    velha nao o trazem, e o Desfazer o poe no MESMO lugar.
+  { CatItem salvo, lote[CONT_MAX + 2]; CatFileira fs[2];
+    long long volta; int pos, i, nc; char antes[3][64];
+    agora = 1004000;
+    fioContinuar(NULL);
+    assert(nContinuar() == 3);
+    for (i = 0; i < 3; i++)
+      snprintf(antes[i], sizeof antes[i], "%s", cat_item(fileiraPorChave("continue_watching")->ini + i)->imdb);
+    pos = adiar(antes[1], &salvo, &volta);
+    assert(pos == 1 && volta == agora + PROG_ADIAR_MS && !strcmp(salvo.imdb, antes[1]));
+    assert(!naContinuar(antes[1]) && nContinuar() == 2);
+    conferirLista();
+    fioContinuar(NULL);
+    assert(!naContinuar(antes[1]) && nContinuar() == 2);
+    // Publicacao que montou antes de adiar (ou o cache de arranque).
+    nc = cat_copiar_fileira("continue_watching", lote, CONT_MAX, NULL);
+    lote[nc] = salvo;
+    memset(&lote[nc + 1], 0, sizeof lote[0] * 2);
+    snprintf(lote[nc + 1].imdb, sizeof lote[0].imdb, "tt90");
+    snprintf(lote[nc + 2].imdb, sizeof lote[0].imdb, "tt91");
+    memset(fs, 0, sizeof fs);
+    snprintf(fs[0].chave, sizeof fs[0].chave, "continue_watching"); fs[0].n = nc + 1;
+    snprintf(fs[1].chave, sizeof fs[1].chave, "lista"); fs[1].ini = nc + 1; fs[1].n = 2;
+    cat_definir_tudo(lote, nc + 3, fs, 2);
+    assert(!naContinuar(antes[1]) && nContinuar() == 2);
+    conferirLista();
+    prog_adiar_desfazer(salvo.imdb);
+    desc_continuar_repor(&salvo, pos);
+    assert(nContinuar() == 3);
+    for (i = 0; i < 3; i++)
+      assert(!strcmp(cat_item(fileiraPorChave("continue_watching")->ini + i)->imdb, antes[i]));
+    assert(cat_item(fileiraPorChave("continue_watching")->ini + 1)->progresso == salvo.progresso);
+    conferirLista();
+    // O UNICO DA FILEIRA: ela some, e o Desfazer a recria.
+    for (i = 0; i < 3; i++) pos = adiar(antes[i], &salvo, &volta);
+    assert(!fileiraPorChave("continue_watching") && pos == 0);
+    prog_adiar_desfazer(salvo.imdb);
+    desc_continuar_repor(&salvo, pos);
+    assert(nContinuar() == 1 && naContinuar(antes[2]));
+    conferirLista(); }
+  puts("ok  adiar por 7 dias tira o card, segura a refacao e o desfazer repoe no lugar");
 
   puts("cwremover: tudo ok");
   return 0;

@@ -7302,6 +7302,22 @@ static void cwRetidoSincronizar(void) {
   }
 }
 
+// "Adiar por 7 dias" (ctxmenu.c): o titulo nao volta pela faixa "Retomar agora"
+// nem pelo cartao da ilha. Descartar a sessao suspensa pode regravar o ponto, o
+// que soltaria o adiamento: por isso ele e gravado de novo depois.
+static void cwAdiadoSoltar(void) {
+  char id[64], a[64], v[64], r[64];
+  if (!ctx_pediu_adiado(id, sizeof id)) return;
+  idbase_copiar(id, a, sizeof a);
+  idbase_copiar(ilhacart_vivo_imdb(), v, sizeof v);
+  idbase_copiar(home_retomar_imdb(), r, sizeof r);
+  if (strcmp(a, v) && strcmp(a, r)) return;
+  player_descartar_retido();
+  if (!strcmp(a, v)) ilhacart_dispensar(ILHA_VIVO);
+  if (!strcmp(a, r)) home_retomar_dispensar();
+  prog_adiar_continuar(id, 0);
+}
+
 static void guiaComCanalNoAr(void) {
   char id[80];
   float x, y, w, h;
@@ -15141,6 +15157,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 
+  cwAdiadoSoltar();
   cwRetidoSincronizar();
   ilha_vivo_retida_definir(player_retido() && !player_retido_so_voo());
 #ifdef NV_TOUCH_UI
