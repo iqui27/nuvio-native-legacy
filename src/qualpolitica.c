@@ -50,6 +50,20 @@ QpAcao qp_falha_real(Qp *q, const QpFalha *f) {
   return QP_DESCER;
 }
 
+QpAcao qp_rede_lenta(Qp *q, const QpAmostra *a) {
+  if (q->modo < QP_PREVENTIVA || q->fase == QP_MENOR || q->fase == QP_SUBINDO) return QP_DESISTIR;
+  if (q->fase == QP_DESCENDO) return QP_NADA;
+  if (!podeDescer(q) || a->internet == 0 || a->candidato < 0) return QP_DESISTIR;
+  if (q->ultimaTroca && a->agoraMs - q->ultimaTroca < QP_ENTRE_TROCAS_MS) return QP_DESISTIR;
+  if (a->restanteS >= 0 && a->restanteS < QP_FIM_S) return QP_DESISTIR;
+  if (a->candidato == 0) return QP_PEDIR;
+  if (a->candidato == 1) return QP_NADA;
+  if (a->kbpsMenor <= 0 || (q->vazao > 0 && q->vazao < a->kbpsMenor * 1.3)) return QP_DESISTIR;
+  if (a->reservaMs < 0 || a->reservaMs >= QP_RESERVA_FRIA_MS) return QP_NADA;
+  entrarMenor(q, QP_C_PREVENTIVA, a->agoraMs);
+  return QP_DESCER;
+}
+
 // Reserva de agora menos a de alguns segundos atras.
 static int tendencia(Qp *q, int reserva) {
   int n = (int)(sizeof q->hist / sizeof *q->hist), d;

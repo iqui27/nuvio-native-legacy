@@ -58,6 +58,9 @@ void qa_reconectar(double alvo);
 // CASO (a), chamado por tentarProximaFonteVOD (app.c) no ponto em que ela
 // trocaria de fonte. 1 = esperando ou trocando; 0 = segue a troca de sempre.
 int  qa_falha_real(int travadoMs, int mesmaQualidade);
+// Rede lenta com o filme ainda andando (motivo 4 de app.c): a preventiva, com as
+// regras dela (nao perde o 5.1). 1 = esperando ou trocando; 0 = segue a troca de sempre.
+int  qa_rede_lenta(void);
 // Erro do player na versao menor, ou ela nao abriu no prazo. 1 = tratado aqui; 0 = segue a reconexao.
 int  qa_erro_menor(int semInternet);
 // A pessoa escolheu outro audio ou uma legenda embutida: so o original tem.

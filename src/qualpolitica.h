@@ -96,6 +96,9 @@ typedef struct {
 void   qp_zerar(Qp *q, QpModo modo);
 // Caso (a). Chamar enquanto a falha durar: PEDIR, NADA (esperando a resposta),
 // DESCER, ou DESISTIR (a regra de sempre segue).
+// O player avisou rede lenta com o filme ainda andando: nao e falha. QP_DESCER
+// troca direto; QP_NADA deixa a preventiva aquecer; QP_DESISTIR = nao e aqui.
+QpAcao qp_rede_lenta(Qp *q, const QpAmostra *a);
 QpAcao qp_falha_real(Qp *q, const QpFalha *f);
 // Caso (b) e a volta. *causa so vale com DESCER e SUBIR.
 QpAcao qp_passo(Qp *q, const QpAmostra *a, QpCausa *causa);
