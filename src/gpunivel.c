@@ -12,6 +12,9 @@
 #include "android.h"
 #endif
 #include "gfx.h"
+#ifdef NV_ALFA_RETO
+#include "webosver.h"
+#endif
 #include "dados.h"
 #include "perfiltv.h"
 #include "layout.h"
@@ -58,6 +61,12 @@ static const char *descarteNome = "nenhum";
 static int profStencil;   // a janela tem profundidade/stencil para descartar
 static int optB2 = 1, optB2Lido = 0;
 int gpun_n_descartes = 0;
+#ifdef NV_ALFA_RETO
+// ALFA RETO (alfareto.h). Com alvo interno ligado a divisao entra no ultimo passe dele; senao o
+// quadro com video por baixo vai para retoFbo, do tamanho da janela, e um passe 1:1 o escreve nela.
+static GLuint retoFbo, retoTex;
+static int retoAtiva, retoChave = -1, retoFalhou, retoLigado, retoVideo, retoFuroAnt, retoNuAnt;
+#endif
 
 static int optIgualCi(const char *p, size_t n, const char *alvo) {
   size_t i = 0;
@@ -371,6 +380,10 @@ void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial) {
   alvoApagar(&rcasFbo, &rcasTex);
   rcasFalhou = 0;
   intW = intH = intFalhou = intLigado = ampliarApp = 0;
+#ifdef NV_ALFA_RETO
+  alvoApagar(&retoFbo, &retoTex);
+  retoFalhou = retoLigado = retoVideo = retoFuroAnt = retoNuAnt = gfx_furos_abertos = gfx_furo_marca = 0;
+#endif
   telaW = w > 0 ? w : 1920;
   telaH = h > 0 ? h : 1080;
   forca720 = forcar720 ? 1 : 0;
@@ -459,6 +472,10 @@ void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial) {
   ptv_definir_gpu_utgard(ptv_gpu_utgard(renderer));   // #286: mip na CPU e heroi de 960
 #endif
   atualizarChave();
+#ifdef NV_ALFA_RETO
+  retoChave = -2;   // a primeira leitura sempre escreve no log
+  gpun_alfa_reler();
+#endif
 
 #if defined(NV_TPK_NIVEL_FORCADO)
   nivel = NV_TPK_NIVEL_FORCADO;
@@ -699,8 +716,103 @@ static int intPreparar(void) {
   return 1;
 }
 
+#ifdef NV_ALFA_RETO
+void gpun_alfa_reler(void) {
+  const char *e = getenv("NUVIO_ALFA_RETO");
+  char buf[2] = "";
+  int webos = nv_webos_major(), menor = nv_webos_minor(), chave = alfareto_chave(e), ativa;
+  if (chave < 0) {
+    FILE *f = fopen(NV_ALFA_RETO_ARQ, "r");
+    if (f) { buf[fread(buf, 1, 1, f)] = 0; fclose(f); chave = alfareto_chave(buf); }
+  }
+  ativa = alfareto_regra(webos, menor, chave);
+  if (ativa == retoAtiva && chave == retoChave) return;
+  retoAtiva = ativa; retoChave = chave;
+  printf("[alfa] correcao do alfa em dobro: %s (webOS %d.%d, chave %s, gpu %s)\n", ativa ? "ligada" : "desligada",
+         webos, menor, chave < 0 ? "automatica" : chave ? "1" : "0", renderer);
+  fflush(stdout);
+}
+int  gpun_alfa_ligada(void) { return retoAtiva; }
+void gpun_alfa_video(int ativo) { retoVideo = ativo; }
+
+static int retoPreparar(void) {
+  GLenum st;
+  if (retoFalhou) return 0;
+  if (retoFbo) return 1;
+  st = gfx_reto_preparar() ? alvoCriar(&retoFbo, &retoTex, telaW, telaH) : 0;
+  if (st != GL_FRAMEBUFFER_COMPLETE) {
+    printf("[alfa] alvo %dx%d indisponivel (0x%x): segue sem a correcao\n", telaW, telaH, (unsigned)st);
+    retoFalhou = 1;
+    return 0;
+  }
+  glBindTexture(GL_TEXTURE_2D, retoTex);   // 1:1: le o texel, sem filtro
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  gfx_tex_esquecer(0);
+  return 1;
+}
+
+// O quadro vai ao alvo do tamanho da janela? O furo do quadro anterior conta: o trailer que ja
+// parou ainda se apaga por ele, e sem video o plano e preto, que a TV escurece do mesmo jeito.
+static void retoComecar(void) {
+  retoLigado = 0;
+  // Filme sem nada por cima no quadro anterior: direto na janela. Se algo aparecer, so o primeiro
+  // quadro sai sem a divisao. Copiar a janela para salva-lo atrasava a abertura dos controles na C9.
+  if (!retoAtiva || retoNuAnt || !(retoVideo || retoFuroAnt) || !retoPreparar()) return;
+  glBindFramebuffer(GL_FRAMEBUFFER, retoFbo);
+  glViewport(0, 0, telaW, telaH);
+  retoLigado = 1;
+}
+
+// O passe 1:1 para a janela, com a cor dividida pelo alfa. So sem alvo interno.
+static void retoTerminar(int furo) {
+  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float asp = gfx_tex_aspect_atual, op = gfx_opacidade_grupo;
+  // player_ui_frame conta os desenhos para saber se ha interface sobre o filme: este nao e um.
+  int nr = gfx_n_rect, no = gfx_n_outros;
+  if (!retoLigado) {
+    // O furo abriu sem aviso, ja na janela: uma copia salva ESTE quadro, e o proximo usa o alvo.
+    if (!retoAtiva || !furo || !retoPreparar()) return;
+    glBindTexture(GL_TEXTURE_2D, retoTex);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, telaW, telaH);
+    gfx_tex_esquecer(0);
+  }
+  retoLigado = 0;
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_BLEND);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_opacidade_grupo = 1.0f;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glViewport(0, 0, telaW, telaH);
+  glClearColor(0, 0, 0, 0);   // a janela vai ser coberta inteira: a GPU nao precisa reler nada dela
+  glClear(GL_COLOR_BUFFER_BIT);
+  gfx_reto_usar(GFX_RETO_TEXEL);
+  gfx_rect(tela, retoTex, GFX_COPIA, 0, 0.0f, 1.0f, 0.0f, 1, 1, 1, 1);
+  gfx_reto_usar(GFX_RETO_NAO);
+  // Solta a textura: no quadro seguinte ela volta a ser alvo (ver gpun_quadro_fim).
+  glBindTexture(GL_TEXTURE_2D, 0);
+  gfx_tex_esquecer(0);
+  gfx_tex_aspect_atual = asp;
+  gfx_opacidade_grupo = op;
+  gfx_n_rect = nr; gfx_n_outros = no;
+  glEnable(GL_BLEND);
+}
+
+void gpun_alfa_captura(unsigned char *px, unsigned long n) {
+  if (!gfx_reto_feito) return;
+  for (; n--; px += 4) for (int c = 0; c < 3; c++) px[c] = (unsigned char)((px[c] * px[3] + 127) / 255);
+}
+#endif
+
 void gpun_quadro_inicio(void) {
   intLigado = 0;
+#ifdef NV_ALFA_RETO
+  retoLigado = 0;
+  // As duas condicoes abaixo, ao contrario: sem alvo interno neste quadro.
+  if ((forca720 && telaW <= 1280 && telaH <= 720) || (!forca720 && !alvo1080) || !intPreparar()) { retoComecar(); return; }
+#endif
   // A granted 720p drawable is already scaled by the platform compositor.
   if (!gfx_hdr_output && forca720 && telaW <= 1280 && telaH <= 720) return;
   if ((!gfx_hdr_output && !forca720 && !alvo1080) || !intPreparar()) return;
@@ -719,6 +831,14 @@ void gpun_quadro_fim(void) {
                 && opt
 #endif
                 ;
+#ifdef NV_ALFA_RETO
+  int furo = gfx_furos_abertos, nu = gfx_furo_marca && gfx_furo_marca == 1 + gfx_n_rect + gfx_n_outros;
+  gfx_furos_abertos = gfx_furo_marca = 0;
+  int dispensa = nu || retoNuAnt;
+  retoFuroAnt = furo; retoNuAnt = nu;
+  gfx_reto_feito = 0;
+  if (!intLigado) retoTerminar(furo && !dispensa);
+#endif
   if (intLigado) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     float asp = gfx_tex_aspect_atual, op = gfx_opacidade_grupo;
@@ -751,6 +871,10 @@ void gpun_quadro_fim(void) {
       else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
       if (rcas) glBindFramebuffer(GL_FRAMEBUFFER, rcasFbo);
     }
+#ifdef NV_ALFA_RETO
+    // So no ultimo passe: a nitidez tambem soma vizinhos, e isso se faz na cor multiplicada.
+    if (retoAtiva && furo && !rcas) gfx_reto_usar(GFX_RETO_PASSE);
+#endif
     if (gfx_hdr_output)
       gfx_rect(tela, intTex, GFX_HDR_OUTPUT, (float)gfx_hdr_output, 0, 0, 0, 1, 1, 1, 1);
     else switch (upEtapa()) {
@@ -776,9 +900,15 @@ void gpun_quadro_fim(void) {
         if (usaDesc) gpun_descartar_cor(1);
         else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
       }
+#ifdef NV_ALFA_RETO
+      if (retoAtiva && furo) gfx_reto_usar(GFX_RETO_PASSE);
+#endif
       gfx_rect(tela, rcasTex, GFX_RCAS, upNitidez / 4.0f,
                1.0f / telaW, 1.0f / telaH, 0.0f, 1, 1, 1, 1);
     }
+#ifdef NV_ALFA_RETO
+    gfx_reto_usar(GFX_RETO_NAO);
+#endif
     // Solta a textura do alvo: no quadro seguinte ela volta a ser o alvo de
     // desenho, e ficar ligada para leitura ao mesmo tempo e o laco de
     // realimentacao que o GLES deixa indefinido.
