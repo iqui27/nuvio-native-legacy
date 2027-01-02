@@ -81,7 +81,7 @@ static int leveCopiarChaves(int m) {
  * toast da gravação o apaga. */
 static int leveFaltouChave;
 static void leveAposAplicar(Uint32 agora) {
-  if (leveFaltouChave && leveChavesFaltando())
+  if (leveFaltouChave && editState.cachedLeveServidor && leveChavesFaltando())
     hub4ToastMostrar(i18n("Regra salva. A chave não foi copiada para esta TV."), 1, agora);
   leveFaltouChave = 0;
 }
