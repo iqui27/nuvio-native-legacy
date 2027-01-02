@@ -152,6 +152,7 @@ static int   nCols = TE_COLS;
 // justamente quem nao tem celular a mao — se tivesse, logava pelo QR. Nesses
 // campos o botao "Digitar pelo celular" some.
 static int semCel;
+static int soTv;   // teclado_so_na_tv: nem o QR nem o celular pareado preenchem
 // O que existe AQUI, com a porta de teste (teclado_teste_modos): no Mac nao ha
 // como desligar o servidor do celular nem ligar so a voz, e a navegacao muda
 // com cada combinacao.
@@ -178,7 +179,7 @@ static int imeOk(void) {
 static int vozAparelho(void) { return forcaVoz >= 0 ? forcaVoz : st_voz_disponivel() && !texto_sistema_voz_pelo_teclado(); }
 static int celAparelho(void) { return forcaCel >= 0 ? forcaCel : celb_digitar_disponivel(); }
 static int vozOk(void) { return !ehSegredo && !(fluxo00 && ehSenha) && vozAparelho(); }
-static int celOk(void) { return !semCel && celAparelho(); }
+static int celOk(void) { return !semCel && !soTv && celAparelho(); }
 // Ajuste "Teclado" (Android): 0 automatico, 1 so a grade do app, 2 o teclado do
 // sistema direto. Onde o ajuste nao existe (Mac) st_teclado_modo() e 0.
 static int modoTeclado(void) { return st_teclado_modo(); }
@@ -716,6 +717,7 @@ void teclado_abrir(const char *titulo, const char *dica, int max) {
   teclado_abrir_com(titulo, dica, max, NULL, NULL);
 }
 void teclado_permitir_vazio(int permitir) { confirmarVazio = aberto && permitir; }
+void teclado_so_na_tv(void) { soTv = aberto; }
 
 static void abrirCom(const char *titulo, const char *dica, int max,
                      const char *alfabeto, const char *inicial, int compacto) {
@@ -742,7 +744,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   alfabetoAtual = (alfabeto && *alfabeto) ? alfabeto : fluxo00 ?
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -" : NULL;
   celb_fechar_dono(CELB_TECLADO);   // reabrir por cima nao herda o QR da anterior
-  mascarar = 0; tipoIme = ST_IME_TEXTO; ehSenha = 0; ehSegredo = 0; semContador = 0; semCel = 0; pendIme = 0; aceitaUtf8 = 0;
+  mascarar = 0; tipoIme = ST_IME_TEXTO; ehSenha = 0; ehSegredo = 0; semContador = 0; semCel = 0; soTv = 0; pendIme = 0; aceitaUtf8 = 0;
   imeCredencial = imeIndisponivel = 0;
   eixoGrade = -1.0f;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
@@ -1003,6 +1005,7 @@ void teclado_fechar_imediato(void) {
   ehSegredo = 0;
   semContador = 0;
   semCel = 0;
+  soTv = 0;
   aceitaUtf8 = 0;
   abriuComValor = 0;
   tipoIme = ST_IME_TEXTO;
@@ -1102,7 +1105,7 @@ void teclado_folha_salvar(void) {
   fechar(TECLADO_PRONTO);
 }
 void teclado_celular_abrir(void) {
-  if (!teclado_aberto() || !celb_digitar_disponivel()) return;
+  if (!teclado_aberto() || soTv || !celb_digitar_disponivel()) return;
   fileira = -1; coluna = TE_B_CEL;
   okBarra();
 }
@@ -1587,7 +1590,7 @@ static void aplicar(void) {
 
 int teclado_campo_id(void) {
   const char *a = alfa();
-  if (!aberto || semCel || ehSegredo) return 0;
+  if (!aberto || semCel || soTv || ehSegredo) return 0;
   if (ehSenha && a[strspn(a, "0123456789")] == 0) return 0;   // PIN
   return aberturas;
 }

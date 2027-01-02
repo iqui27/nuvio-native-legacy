@@ -110,6 +110,9 @@ int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
 // fecha le o que a pessoa escolheu.
 void teclado_mascarar(int liga);
+// Depois de teclado_abrir_com: o campo nao se preenche pelo celular (sem QR e
+// sem o celular pareado). Vale ate fechar.
+void teclado_so_na_tv(void);
 // Modo segredo estrito (BYOK): sem revelacao de caracteres, sem ditado e sem IME/historico.
 void teclado_segredo(int liga);
 // Depois de teclado_abrir_com: o texto que chega do CELULAR ou do teclado do
