@@ -174,6 +174,8 @@ static inline int prog_marca_manual(double posSeg, double durSeg, int tocou) {
 int  prog_adiado_serie(const char *imdb, long long vistoMs);
 // 1 = esta obra, com um ponto deste instante, esta adiada agora.
 int  prog_adiado_vence(const char *imdb, const char *tipo, long long instanteMs);
+// Idem, para um cartao com a porcentagem: no meio do video nao ha folga de eco.
+int  prog_adiado_vence_em(const char *imdb, const char *tipo, long long instanteMs, int pct);
 // Muda quando o conjunto adiado muda, inclusive ao vencer; 0 = nada adiado.
 // So no fio de desenho.
 unsigned prog_adiado_rev(void);

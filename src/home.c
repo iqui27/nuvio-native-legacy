@@ -1550,7 +1550,7 @@ static int heroSet[HERO_LISTA_MAX];
 static int heroSetN;
 // O que nao vira destaque: filme visto oculto e titulo adiado (progresso.h).
 static int foraDoDestaque(const CatItem *it) {
-  return filmeVistoOculto(it) || (it && prog_adiado_vence(it->imdb, it->tipo, it->retomadoMs));
+  return filmeVistoOculto(it) || (it && prog_adiado_vence_em(it->imdb, it->tipo, it->retomadoMs, it->progresso));
 }
 // Assinatura do que a lista depende. Refazer a lista a cada quadro custaria o
 // strcmp da preferencia e uma varredura das fileiras; refazer so quando algo
@@ -4431,7 +4431,9 @@ static void sincronizarFileiras(void) {
         int idx = cf->ini + c;
         const CatItem *it = cat_item(idx);
         if (it && cw_retido_exclui(it->imdb)) { tirou = 1; continue; }
-        if (it && prog_adiado_vence(it->imdb, it->tipo, it->retomadoMs)) { tirou = adiou = 1; continue; }
+        if (it && prog_adiado_vence_em(it->imdb, it->tipo, it->retomadoMs, it->progresso)) {
+          tirou = adiou = 1; continue;
+        }
         if (it && ajustes_cw_ordem() == CWO_SEPARAR && cwo_e_futuro(it->imdb)) {
           if (nProxHome < MAX_CARDS) proxHome[nProxHome++] = idx;
           continue;
@@ -5612,8 +5614,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // o indice nao muda sozinho como no "Tirar". Vai ao primeiro do conjunto.
     if (alvo < 0 && prog_adiado_rev() && heroNLista() > 0 && heroPosDe(heroAtual) < 0 &&
         (heroDesejado < 0 || heroDesejado == heroAtual) && cat_item(heroAtual) &&
-        prog_adiado_vence(cat_item(heroAtual)->imdb, cat_item(heroAtual)->tipo,
-                          cat_item(heroAtual)->retomadoMs)) {
+        prog_adiado_vence_em(cat_item(heroAtual)->imdb, cat_item(heroAtual)->tipo,
+                             cat_item(heroAtual)->retomadoMs, cat_item(heroAtual)->progresso)) {
       heroPendente = heroDesejado = heroIdxEm(0);
       heroPendenteEm = heroDesejadoEm = agora;
       heroDirDesejado = 0;

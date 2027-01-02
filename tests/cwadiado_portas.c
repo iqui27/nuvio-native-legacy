@@ -73,6 +73,18 @@ int main(void) {
   assert(instanteDaNova() == estreia && !noCartao());
   puts("ok  temporada nova: desfazer e prazo devolvem a data de estreia");
 
+  // Temporada ja estreada ao adiar: a data (o lugar na fileira) nao muda ao
+  // remontar, e o Desfazer devolve o cartao no mesmo lugar.
+  tvMs = t0;
+  prog_adiar_desfazer("tt900", "series");
+  nova.estreiaMs = nova.quandoMs = estreia = t0 - 86400000;
+  assert(instanteDaNova() == estreia && !noCartao());
+  assert(prog_adiar_continuar("tt900", "series", estreia));
+  assert(instanteDaNova() == estreia && noCartao());
+  prog_adiar_desfazer("tt900", "series");
+  assert(instanteDaNova() == estreia && !noCartao());
+  puts("ok  temporada ja estreada: adiar, remontar e desfazer no mesmo lugar");
+
   // Retomar do Farol.
   { CatItem it[2];
     CatFileira fs[1];

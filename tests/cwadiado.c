@@ -106,6 +106,31 @@ int main(void) {
     prog_adiar_marcou("tt801", "series");
     assert(!prog_adiado_serie("tt801", 0));   // sem adiamento nao cria
     agora = antes; }
+  // A folga do eco e so da marcacao: progresso no MEIO do video, mais novo que ela,
+  // solta o adiamento (registro sincronizado ou cartao do tracker).
+  { long long antes = agora;
+    ProgRegistro rem;
+    agora += 1000;
+    assert(prog_adiar_continuar("tt810", "movie", 0) && prog_adiar_continuar("tt811", "movie", 0));
+    prog_adiar_marcou("tt810", "movie");
+    prog_adiar_marcou("tt811", "movie");
+    memset(&rem, 0, sizeof rem);
+    snprintf(rem.contentId, sizeof rem.contentId, "tt810");
+    snprintf(rem.tipo, sizeof rem.tipo, "movie");
+    rem.durSeg = 3600;
+    rem.posSeg = 3600; rem.lastWatchedMs = agora + 1000;   // o eco: no fim
+    assert(prog_aplicar_remoto(&rem) && prog_adiado_vence("tt810", "movie", agora + 1000));
+    rem.posSeg = 0; rem.lastWatchedMs = agora + 2000;      // o eco: no zero
+    assert(prog_aplicar_remoto(&rem) && prog_adiado_vence("tt810", "movie", agora + 2000));
+    assert(prog_adiado_vence_em("tt811", "movie", agora + 1000, 0));
+    assert(prog_adiado_vence_em("tt811", "movie", agora + 1000, 100));
+    assert(!prog_adiado_vence_em("tt811", "movie", agora + 1000, 40));   // cartao no meio
+    assert(prog_adiado_vence_em("tt811", "movie", 0, 40));   // o ponto de antes segue escondido
+    rem.posSeg = 1200; rem.lastWatchedMs = agora + 3000;   // outro aparelho, no meio
+    assert(prog_aplicar_remoto(&rem) && !prog_adiado_vence("tt810", "movie", 0));
+    prog_adiar_desfazer("tt810", "movie");
+    prog_adiar_desfazer("tt811", "movie");
+    agora = antes; }
   // Prazo: 7 x 24 h exatas.
   agora = t0 + PROG_ADIAR_MS - 1; assert(escondido("tt100", visto));
   agora = t0 + PROG_ADIAR_MS;     assert(!escondido("tt100", visto));
@@ -157,7 +182,7 @@ int main(void) {
     assert(prog_adiar_continuar("tt500:2:7", "series", agora + 30000));
     t = dados_ler("cwadiado.txt"); assert(t);
     for (c = t; *c && *c != '\n'; c++) campos += *c == '\t';
-    assert(campos == 4 && !c[1]);
+    assert(campos == 5 && !c[1]);
     free(t); }
   // A revisao que faz a home remontar: 0 sem nada, muda ao adiar, desfazer,
   // vencer, trocar de perfil e chegar ponto novo; parada no resto.
