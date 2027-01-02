@@ -40,8 +40,9 @@ int  usbvideos_ponto_ler(const char *id, double *pos, double *dur);
 void usbvideos_ponto_gravar(const char *id, double pos, double dur, int concluido);   // concluido em %
 void usbvideos_esquecer(void);            // logout
 
-// VIGIA: confere num fio se o caminho ainda existe (e, arquivo, se ainda le). Chamar a
-// cada quadro; 1 quando o ultimo exame DESTE caminho nao achou mais o pendrive.
+// VIGIA: confere num fio o volume e se o caminho ainda existe (e, arquivo, se ainda le).
+// Chamar a cada quadro; 1 quando o pendrive DESTE caminho saiu (volume fora, ou dois
+// exames seguidos com erro de disco). Sem permissao nao conta.
 int  usbvideos_sumiu(const char *caminho, uint32_t agora);
 void usbvideos_vigiar_de_novo(void);   // abertura nova: o exame anterior nao vale
 #endif

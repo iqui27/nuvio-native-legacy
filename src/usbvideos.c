@@ -5,6 +5,7 @@
 #include "dados.h"
 #include "perfis.h"
 #include <SDL2/SDL.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -29,6 +30,7 @@ static atomic_int ocupado;                 // 1 = o fio escreve em `lendo`
 static int pedida;                         // so do fio principal
 static char pedId[24], pedTit[USBMEDIA_TITULO + 24], pedCam[USBMEDIA_CAMINHO];
 static int pediu;
+static char tocRaiz[USBMEDIA_CAMINHO];       // volume do ultimo pedido: a lista pode fechar no filme
 
 static void soltar(Lista *l) {
   for (int i = 0; i < l->n; i++) free(l->v[i].caminho);
@@ -160,6 +162,7 @@ int usbvideos_tocar(int i) {
   else if (v->episodio) snprintf(pedTit, sizeof pedTit, "%s \xc2\xb7 E%02d", v->titulo, v->episodio);
   else snprintf(pedTit, sizeof pedTit, "%s", v->titulo);
   snprintf(pedCam, sizeof pedCam, "%s", v->caminho);
+  snprintf(tocRaiz, sizeof tocRaiz, "%s", atual.raiz);
   pediu = 1;
   return 1;
 }
@@ -218,51 +221,85 @@ void usbvideos_esquecer(void) { dados_apagar("usb-pontos.txt"); }
 // Um exame por vez, num fio: pendrive arrancado pode prender a chamada, e ela nao pode
 // ser do fio da tela. Le 1 KB de um lugar diferente a cada vez (o cache do sistema
 // responderia o stat de um disco que ja saiu).
-static char vgPede[USBMEDIA_CAMINHO], vgExame[USBMEDIA_CAMINHO];
-static atomic_int vgFio, vgSumiu;
+// Retirada so com o volume fora (raiz sumiu ou mudou de aparelho) ou dois exames
+// seguidos com erro de disco. Sem permissao ou sem descritor e arquivo que nao abre.
+enum { VG_BEM = 0, VG_FALHA, VG_FORA };
+static char vgPede[USBMEDIA_CAMINHO], vgExame[USBMEDIA_CAMINHO], vgRaiz[USBMEDIA_CAMINHO];
+static atomic_int vgFio, vgRes;
+static dev_t vgDev;                        // so do fio, como vgTemDev
+static int vgTemDev;
+static int vgNovo, vgVale, vgFalhas, vgFora;   // so do fio principal
 static uint32_t vgQuando;
 static unsigned vgVez;
 
+static int erroDeDisco(int e) {
+  return e == ENOENT || e == ENOTDIR || e == EIO || e == ENODEV || e == ENXIO || e == ENOTCONN;
+}
+
 static void *fioVigiar(void *u) {
   struct stat st;
-  int foi = 0;
+  int res = VG_BEM;
   (void)u;
-  if (stat(vgExame, &st)) foi = 1;
-  else if (S_ISREG(st.st_mode) && st.st_size > 0) {
-    char b[1024];
-    int fd = open(vgExame, O_RDONLY);
-    if (fd < 0) foi = 1;
-    else {
-      off_t onde = (off_t)(((uint64_t)vgVez * 2654435761u) % (uint64_t)st.st_size);
-      if (pread(fd, b, sizeof b, onde) < 0) foi = 1;
-      close(fd);
+  if (vgRaiz[0]) {
+    if (stat(vgRaiz, &st)) { if (erroDeDisco(errno)) res = VG_FORA; }
+    else if (!vgTemDev) { vgDev = st.st_dev; vgTemDev = 1; }
+    else if (st.st_dev != vgDev) res = VG_FORA;
+  }
+  if (res == VG_BEM) {
+    if (stat(vgExame, &st)) { if (erroDeDisco(errno)) res = VG_FALHA; }
+    else if (S_ISREG(st.st_mode) && st.st_size > 0) {
+      char b[1024];
+      int fd = open(vgExame, O_RDONLY);
+      if (fd < 0) { if (erroDeDisco(errno)) res = VG_FALHA; }
+      else {
+        off_t onde = (off_t)(((uint64_t)vgVez * 2654435761u) % (uint64_t)st.st_size);
+        if (pread(fd, b, sizeof b, onde) < 0 && erroDeDisco(errno)) res = VG_FALHA;
+        close(fd);
+      }
     }
   }
-  atomic_store(&vgSumiu, foi);
+  atomic_store(&vgRes, res);
   atomic_store(&vgFio, 0);
   return NULL;
 }
 
 void usbvideos_vigiar_de_novo(void) { vgPede[0] = 0; }
 
+// O volume de `caminho`: o da lista aberta ou o do arquivo que foi pedido.
+static const char *raizDe(const char *caminho) {
+  const char *r[2] = { atual.raiz, tocRaiz };
+  for (int i = 0; i < 2; i++) {
+    size_t n = strlen(r[i]);
+    if (n && !strncmp(caminho, r[i], n) && (!caminho[n] || caminho[n] == '/')) return r[i];
+  }
+  return "";
+}
+
 int usbvideos_sumiu(const char *caminho, uint32_t agora) {
   pthread_t t;
-  int novo;
   if (!caminho || !*caminho) return 0;
-  novo = strcmp(vgPede, caminho) != 0;
-  if (novo) { snprintf(vgPede, sizeof vgPede, "%s", caminho); vgQuando = 0; }
-  if (!atomic_load(&vgFio)) {
-    if (novo) atomic_store(&vgSumiu, 0);
-    // O resultado guardado so vale se for deste caminho.
-    else if (!strcmp(vgExame, vgPede) && atomic_load(&vgSumiu)) return 1;
-    if (!vgQuando || agora - vgQuando >= 700u) {
-      vgQuando = agora ? agora : 1;
-      snprintf(vgExame, sizeof vgExame, "%s", vgPede);
-      vgVez++;
-      atomic_store(&vgSumiu, 0);
-      atomic_store(&vgFio, 1);
-      if (pthread_create(&t, NULL, fioVigiar, NULL)) atomic_store(&vgFio, 0); else pthread_detach(t);
-    }
+  if (strcmp(vgPede, caminho)) {
+    snprintf(vgPede, sizeof vgPede, "%s", caminho);
+    vgQuando = 0; vgFalhas = vgFora = vgVale = 0; vgNovo = 1;
   }
-  return !atomic_load(&vgFio) && !strcmp(vgExame, vgPede) && atomic_load(&vgSumiu);
+  if (atomic_load(&vgFio)) return vgFora;
+  if (vgVale) {
+    int res = atomic_load(&vgRes);
+    vgVale = 0;
+    if (res == VG_BEM) vgFalhas = vgFora = 0;
+    else if (res == VG_FORA || ++vgFalhas >= 2) vgFora = 1;
+  }
+  // Depois de uma falha, o segundo exame vem logo.
+  if (!vgQuando || agora - vgQuando >= (vgFalhas && !vgFora ? 200u : 700u)) {
+    vgQuando = agora ? agora : 1;
+    snprintf(vgExame, sizeof vgExame, "%s", vgPede);
+    snprintf(vgRaiz, sizeof vgRaiz, "%s", raizDe(vgPede));
+    if (vgNovo) vgNovo = vgTemDev = 0;
+    vgVez++;
+    vgVale = 1;
+    atomic_store(&vgFio, 1);
+    if (pthread_create(&t, NULL, fioVigiar, NULL)) { atomic_store(&vgFio, 0); vgVale = 0; }
+    else pthread_detach(t);
+  }
+  return vgFora;
 }

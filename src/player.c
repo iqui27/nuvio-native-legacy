@@ -1097,14 +1097,14 @@ static int idxAtual(void) {
     int i = cat_indice_titulo(itemFixo.imdb, idxVivo >= 0 ? idxVivo : idx);
     if (i < 0 && (aberto || mini) && !canalSessao && cat_n() > 0) {
       i = cat_acrescentar(&itemFixo);
-      if (i >= 0) {
+      if (i >= 0 && !usbvideos_e_id(itemFixo.imdb)) {
         printf("[player] %s saiu do catalogo com o player aberto: copia da abertura de volta em %d\n",
                itemFixo.imdb, i);
         fflush(stdout);
       }
     }
     if (i >= 0) {
-      if (idxVivo >= 0 && i != idxVivo) {
+      if (idxVivo >= 0 && i != idxVivo && !usbvideos_e_id(itemFixo.imdb)) {
         printf("[player] catalogo remontou: %s saiu de %d para %d\n", itemFixo.imdb, idxVivo, i);
         fflush(stdout);
       }
@@ -6331,7 +6331,7 @@ static void fecharSessao(int manter, int trocaFonte) {
     wsParou(!duracaoErrada && prova && assistiu, !duracaoErrada);
     aevParou();
   }
-  if (!jaRetido && comVideo && !ehCanal() && (!prova || !assistiu)) {
+  if (!jaRetido && comVideo && !ehCanal() && !usbArq() && (!prova || !assistiu)) {
     printf("[visto] encerramento player pos=%.3f dur=%.3f assistido=%.3fs fonte=%d prova=%d id=%s T%dE%d\n",
            (double)posSeg, (double)duracaoSeg, assistidoSeg, fontePrincipal(), prova,
            temFixo ? itemFixo.imdb : "", epT, epE);
@@ -9268,6 +9268,7 @@ void player_pendrive_saiu(double pos) {
   usbSaiu = 1; usbSaiuPos = pos > 0.0 ? pos : 0.0;
 }
 int player_pendrive_fora(void) { return usbSaiu && aberto; }
+double player_pendrive_ponto(void) { return usbSaiuPos; }
 int player_arquivo_usb(void) { return aberto && usbArq(); }
 int player_pediu_lista_usb(void) { int v = usbVoltar; usbVoltar = 0; return v; }
 static void usbSaiuVoltar(int lista) {
@@ -9282,7 +9283,8 @@ static void corpoUsbSaiu(GfxRect r, float a, void *u) {
   char t[160];
   int s = (int)usbSaiuPos;
   (void)u;
-  { char m[24];
+  if (s > 0) {   // sem ponto guardado nao promete continuar
+    char m[24];
     if (s >= 3600) snprintf(m, sizeof m, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
     else snprintf(m, sizeof m, "%02d:%02d", s / 60, s % 60);
     snprintf(t, sizeof t, i18n("Conecte de novo para continuar de %s."), m); }

@@ -245,6 +245,7 @@ void player_erro_fonte_motivo(const char *titulo, const char *dica);
 int  player_ponto_local(double *pos, double *dur);
 void player_pendrive_saiu(double pos);
 int  player_pendrive_fora(void);
+double player_pendrive_ponto(void);   // o ponto que a ilha promete; 0 = nenhum
 int  player_arquivo_usb(void);
 int  player_pediu_lista_usb(void);
 void player_erro_fonte_corrigir(const char *titulo, const char *dica);

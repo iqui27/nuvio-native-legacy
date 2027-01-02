@@ -11873,7 +11873,11 @@ static void usbPasso(Uint32 agora) {
   if (usbvideos_sumiu(usbS.cam, agora)) {
     usbGravar();
     usbS.saiu = 1;
-    player_pendrive_saiu(usbS.pos);
+    // A ilha so promete o ponto que esta no disco: retirado com a pergunta de
+    // retomada no ar, vale o ponto antigo; sem ponto, nada.
+    p = d = 0;
+    if (!usbvideos_ponto_ler(usbS.id, &p, &d)) p = 0;
+    player_pendrive_saiu(p);
     return;
   }
   if (player_ponto_local(&p, &d)) { usbS.pos = p; usbS.dur = d; usbS.abriu = 1; }
@@ -11928,6 +11932,13 @@ static void guiaVodEntrada(void) {
       usbvideos_url(cam, 0, url, sizeof url);
 #endif
       video_definir_cabecalhos("");
+      // Nada da fonte anterior vale para o arquivo (DV, MP4, provedor do erro).
+      // O player anterior se encerra antes: o registro dele ainda le a fonte.
+      if (player_aberto() || player_retido()) player_encerrar();
+      { const char *x = strrchr(cam, '.');
+        video_definir_dv(0);
+        video_definir_mp4(x && (!strcasecmp(x, ".mp4") || !strcasecmp(x, ".m4v") || !strcasecmp(x, ".mov"))); }
+      stream_definir_atual(-1);
       guiaTocarVod(&item, url);
       usbComecar(id, cam);
     } }
