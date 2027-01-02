@@ -29,6 +29,9 @@ void perfilsel_iniciar_troca(void);
 // Abertura da sessão que pode se dispensar sozinha quando o perfil lembrado é
 // confirmado destravado. Não usar no "trocar de perfil" explícito.
 void perfilsel_iniciar_arranque(void);
+// Perfil pedido de fora (deeplink ?profile=N): o mesmo que apertar OK no cartao
+// dele, entao o PIN e pedido igual. `indice` e o profile_index. 0 = fora da lista.
+int  perfilsel_escolher_perfil(int indice);
 // Antes dos atalhos e modais de app_evento, inclusive depois de sair da tela.
 int  perfilsel_gesto(const SDL_Event *e, int ativo);
 void perfilsel_evento(const SDL_Event *e);

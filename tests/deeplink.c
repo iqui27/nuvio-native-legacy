@@ -120,6 +120,36 @@ int main(void) {
   }
 
   // postar/pegar: invalido nao enfileira, o mais novo vence, entrega uma vez
+  // ?profile=N (#1659): outro parametro que tvprofile=; invalido e ignorado.
+  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=2");
+  CHECK(d.perfil == 2 && !d.tvProfile);
+  d = ok("nuvio-legacy://play/series/tt0944947/1/1?t=30&profile=3#x");
+  CHECK(d.perfil == 3 && d.temInicio && d.inicioSeg == 30 && d.episodio == 1);
+  d = ok("nuvio-legacy://meta/movie/tt0111161?tvprofile=2");
+  CHECK(d.tvProfile == 2 && !d.perfil);
+  d = ok("nuvio-legacy://search?q=matrix&profile=2");
+  CHECK(d.perfil == 2 && !strcmp(d.consulta, "matrix"));
+  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=0");
+  CHECK(!d.perfil);
+  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=abc&xprofile=4");
+  CHECK(!d.perfil);
+  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=10000");
+  CHECK(!d.perfil);
+
+  // Extra "profile" do lancamento: o do link vence; negativo manda ignorar.
+  deeplink_postar_perfil("nuvio-legacy://meta/movie/tt0000001?profile=2", 3);
+  CHECK(deeplink_espiar(&d) && d.perfil == 2);
+  deeplink_postar_perfil("nuvio-legacy://meta/movie/tt0000001", 3);
+  CHECK(deeplink_pegar(&d) && d.tipo == DL_TITULO && d.perfil == 3);
+  deeplink_postar_perfil("nuvio-legacy://meta/movie/tt0000001?profile=2", -1);
+  CHECK(deeplink_pegar(&d) && !d.perfil);
+  deeplink_postar_perfil(NULL, 2);
+  CHECK(deeplink_pegar(&d) && d.tipo == DL_PERFIL && d.perfil == 2);
+  deeplink_postar_perfil(NULL, 0);
+  deeplink_postar_perfil(NULL, -1);
+  deeplink_postar_perfil(NULL, 10000);
+  CHECK(!deeplink_espiar(&d) && !deeplink_pegar(&d));
+
   deeplink_postar("lixo://x");
   CHECK(!deeplink_pegar(&d));
   ruim("https://www.imdb.com");

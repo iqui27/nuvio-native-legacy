@@ -7966,22 +7966,9 @@ static int tocarQuandoAplicar(const CatItem *c, int detalheAntes, int detalheAbe
 #ifdef NV_ANDROID
 static DeepLink tvHomePending;
 #endif
-static void deeplinkAbrir(const DeepLink *d) {
-  int k = -1, i;
-#ifdef NV_ANDROID
-  tvHomePending.tipo = DL_NENHUM;
-  if (d->tvProfile) {
-    const ContaPerfil *cpTv = perfis_item_ativo();
-    if (d->tvProfile != perfis_ativo()) {
-      glem_aviso_curto(i18n("Troque para o perfil daquele título para abrir."));
-      return;
-    }
-    if (!ajustes_tv_home() || perfil_infantil_ativo() ||
-        (cpTv && cpTv->temPin) || admin_perfil_pin_definido(perfis_ativo()))
-      return;
-    tvHomePending = *d;
-  }
-#endif
+// Fecha o que estiver aberto (player, ficha, paineis) e a busca de fonte no ar:
+// o link manda para outro lugar, e a troca de perfil pedida por ele tambem.
+static void linkFecharAberto(void) {
   farolPendCancelar();
   cwCancelar();
   tocarQuandoLimpar();
@@ -8006,6 +7993,82 @@ static void deeplinkAbrir(const DeepLink *d) {
   if (spot_aberto()) spot_fechar();
   if (farolcompara_aberto()) farolcompara_fechar();
   if (resolver_aberto()) resolver_fechar();
+}
+
+// PERFIL PEDIDO PELO LINK (?profile=N, ou o extra "profile" do Android; #1659).
+// A troca e a mesma do seletor (perfilsel_escolher_perfil): PIN e trava valem.
+static struct { unsigned pedido, entrada; int entregue; } perfilLink;
+
+static int perfilLinkSlot(int indice) {
+  for (int i = 0; i < perfis_n(); i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (p && p->indice == indice) return i;
+  }
+  return -1;
+}
+
+// Passa todo quadro com sessao. 1 = o link pendente ainda espera o perfil.
+static int perfilDoLinkPasso(void) {
+  DeepLink d;
+  int slot, naEscolha = tela == TELA_ESCOLHA_PERFIL;
+  PerfilAcao acao;
+  if (!deeplink_espiar(&d) || !d.perfil || !sessao_logada()) return 0;
+  if (d.pedido != perfilLink.pedido) {
+    perfilLink.pedido = d.pedido;
+    perfilLink.entrada = esmaecer_entrada_geracao();
+    perfilLink.entregue = 0;
+  }
+  // Escolha ja feita (aqui ou a mao) e a Home se montando: deixar terminar.
+  if (naEscolha && (perfilsel_concluido() || perfilsel_preparando())) return 1;
+  // Ja entregue ao seletor, ou a pessoa apertou algo depois do pedido: quem
+  // decide e ela. Nao insistir nem reabrir o PIN que ela largou.
+  if (perfilLink.entregue || esmaecer_entrada_geracao() != perfilLink.entrada) return naEscolha;
+  if (!naEscolha && d.perfil == perfis_ativo()) return 0;
+  slot = perfilLinkSlot(d.perfil);
+  // Fora da lista: so vale como resposta depois que a conta confirmou as travas.
+  if (slot < 0) return !perfis_pin_snapshot_confirmado();
+  acao = perfis_acao(slot);
+  if (acao == PERFIL_ACAO_BLOQUEADA) return 1;   // trava por confirmar: esperar
+  if (acao == PERFIL_ACAO_NADA) return naEscolha;
+  perfilLink.entregue = 1;
+  if (!naEscolha) {   // o mesmo caminho do "Trocar perfil" do menu
+    linkFecharAberto();
+    player_descartar_retido();
+    fontevolta_esquecer("troca de usuario");
+    trocaCongelarTudo();
+    invalidarPerfil();
+    tela = TELA_ESCOLHA_PERFIL;
+    perfilAntes = perfis_ativo();
+    perfilsel_iniciar_troca();
+  }
+  perfilsel_escolher_perfil(d.perfil);
+  return 1;
+}
+
+static void deeplinkAbrir(const DeepLink *d) {
+  int k = -1, i;
+  // O link era de outro perfil (PIN largado, ou a pessoa escolheu outro): nao
+  // abre no historico errado. Numero que nao existe na conta nao conta.
+  if (d->perfil && d->perfil != perfis_ativo() && perfilLinkSlot(d->perfil) >= 0) {
+    if (d->tipo != DL_PERFIL) glem_aviso_curto(i18n("Troque para o perfil daquele título para abrir."));
+    return;
+  }
+  if (d->tipo == DL_PERFIL) return;   // so pedia o perfil
+#ifdef NV_ANDROID
+  tvHomePending.tipo = DL_NENHUM;
+  if (d->tvProfile) {
+    const ContaPerfil *cpTv = perfis_item_ativo();
+    if (d->tvProfile != perfis_ativo()) {
+      glem_aviso_curto(i18n("Troque para o perfil daquele título para abrir."));
+      return;
+    }
+    if (!ajustes_tv_home() || perfil_infantil_ativo() ||
+        (cpTv && cpTv->temPin) || admin_perfil_pin_definido(perfis_ativo()))
+      return;
+    tvHomePending = *d;
+  }
+#endif
+  linkFecharAberto();
   if (d->tipo == DL_BUSCA) {
     trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
     busca_definir_consulta(d->consulta);
@@ -12536,6 +12599,10 @@ void app_atualizar(float dt, Uint32 agora) {
     return;
   }
 
+  // Antes da reabertura de sessao abaixo: a troca pedida por um link (#1659)
+  // segue no mesmo quadro o caminho de uma escolha feita no seletor.
+  perfilDoLinkPasso();
+
   // Recover every logged-in screen, including same-profile HTTP 401 renewal.
   // Only the drawing thread may install the profile's live state and sources.
   // Sem login (preview): a troca de perfil tambem reabre a sessao — geracao
@@ -13153,7 +13220,7 @@ void app_atualizar(float dt, Uint32 agora) {
     } else if (o == ILHA_PEDIU_DEPOIS) ilhacart_adiar(qual);
   }
   { DeepLink dl;
-    if (tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL &&
+    if (tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && !perfilDoLinkPasso() &&
         !desc_titulo_buscando() && deeplink_pegar(&dl)) deeplinkAbrir(&dl); }
   // Da pagina do titulo, um titulo escolhido no painel de Salvos/avisos TROCA a
   // pagina (a de baixo fecha seca). So esse pedido: os demais seguem de fora.

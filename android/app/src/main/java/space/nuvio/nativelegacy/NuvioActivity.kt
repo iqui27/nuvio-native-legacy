@@ -321,15 +321,20 @@ class NuvioActivity : SDLActivity() {
     private external fun nativeToqueCancelou()
 
     // LINK EXTERNO (docs/deeplink.md): o C valida; aqui so se limita o tamanho.
-    private external fun nativeDeepLink(url: String)
+    // profile: o extra "profile" (0 = nao veio; -1 = ignorar o perfil pedido).
+    private external fun nativeDeepLink(url: String?, profile: Int)
 
     fun tvHomeSupported(): Boolean = TvHome.supported(this)
     fun tvHomePublish(json: String) = TvHome.publish(this, json)
 
     private fun entregarDeepLink(i: Intent?) {
-        if (mBrokenLibraries || i?.action != Intent.ACTION_VIEW) return
-        val url = i.dataString ?: return
-        if (url.length <= 512) nativeDeepLink(url)
+        if (mBrokenLibraries || i == null) return
+        val url = if (i.action == Intent.ACTION_VIEW) i.dataString?.takeIf { it.length <= 512 } else null
+        // Reaberto pelos apps recentes, o intent e o de antes: o perfil dele
+        // nao vale mais (o link continua valendo, como sempre).
+        val profile = if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) -1
+            else runCatching { i.getIntExtra("profile", 0) }.getOrDefault(0).coerceAtLeast(0)
+        if (url != null || profile > 0) nativeDeepLink(url, profile)
     }
 
     override fun onNewIntent(intent: Intent) {

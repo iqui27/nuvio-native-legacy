@@ -1,7 +1,8 @@
 # Deep links
 
 Other apps, launchers, Google TV and `adb` can open content in Nuvio Legacy.
-Parser: `src/deeplink.c` (test: `bash tests/deeplink.sh`).
+Parser: `src/deeplink.c` (tests: `bash tests/deeplink.sh`, and
+`bash tests/deeplink_perfil.sh` for `profile=N`).
 
 | URL | Opens |
 |---|---|
@@ -24,7 +25,43 @@ A link replaces whatever is open (player included); the newest link wins.
 Play needs the title in the catalog (or already loaded): otherwise it only
 opens the page. `stremio://` is also claimed by the Stremio app if installed.
 
+## Opening on a given profile (`profile=N`)
+
+`N` is the Nuvio profile index (`profile_index`: 1, 2, ...). Any link takes it
+as a query parameter:
+
+```
+nuvio-legacy://meta/movie/tt0111161?profile=2
+nuvio-legacy://play/series/tt0944947/1/1?profile=2
+nuvio-legacy://play/movie/tt0111161?t=754&profile=2
+```
+
+- Cold start: the "Who's watching?" screen picks that profile by itself, then the
+  link opens. The screen stays up until the account confirms which profiles
+  have a PIN.
+- App already on another profile: it switches the same way "Switch profile" does
+  (playback is closed first), then opens the link.
+- The profile has a PIN: it is asked for, as in the chooser. A link for profile
+  `N` only opens on profile `N`: if the PIN is abandoned and another profile is
+  used, the link is dropped with a notice.
+- Missing, invalid or unknown number: ignored, the link behaves as above.
+- A key press or tap between the link and the switch cancels the automatic
+  switch; the link then opens only if profile `N` ends up in use.
+
+`tvprofile=` is a different parameter: it is what the app's own Android TV
+Home cards carry, and it never switches profiles.
+
 ## Android
+
+For a launch with no link (the app icon in a launcher), pass the same number as
+an int extra named `profile`. On a link without `profile=`, the extra applies
+too; with both, the link wins. A task reopened from the recent apps list ignores
+the profile of its old intent.
+
+```
+adb shell am start -n space.nuvio.nativelegacy/.NuvioActivity --ei profile 2
+adb shell am start -a android.intent.action.VIEW -d 'nuvio-legacy://meta/movie/tt0111161?profile=2' space.nuvio.nativelegacy
+```
 
 Intent filters (VIEW, DEFAULT+BROWSABLE) live on `NuvioActivity` (not on the icon
 `activity-alias`es, which are launcher-only). Cold start reads the intent in
