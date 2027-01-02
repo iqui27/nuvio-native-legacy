@@ -1,6 +1,6 @@
-// Borda das legendas do Nuvio .tpk (src/tpkborda.c): o C pede, pela funcao
-// registrada em nv_tpk_premult_registrar, que o GLView diga ao DALi que o
-// nosso RGB ja vem multiplicado pelo alfa, so enquanto o libass desenha. Ver
+// Transparencia sobre o video no Nuvio .tpk (src/tpkborda.c): o C pede, pela
+// funcao registrada em nv_tpk_premult_registrar, que o GLView diga ao DALi que
+// o nosso RGB ja vem multiplicado pelo alfa, com o player aberto. Ver
 // Premult. So no host Tizen 6+ (Program.cs); o GLView so existe no pacote do
 // 8/9.
 using System;
@@ -28,14 +28,16 @@ namespace NuvioTpk
             catch (EntryPointNotFoundException) { }
         }
 
-        // Thread principal (post). BORDA ESCURA (24/10): o nosso GL escreve sobre o
+        // Thread principal (post). ALFA EM DOBRO (24/10): o nosso GL escreve sobre o
         // furo transparente com blend SRC_ALPHA, entao o RGB ja sai multiplicado
         // pelo alfa; o DALi compoe o GLView como alfa "reto" e multiplica de novo:
-        // toda borda suave da legenda escurecia (contorno preto das mascaras).
-        // BlendPreMultipliedAlpha no Renderer do GLView conserta (provado na S95C),
-        // mas muda a interface inteira, entao vale so enquanto o libass desenha.
-        // Off devolve o valor que o renderer tinha. Reflexao: TizenFX sem a
-        // propriedade = nao faz nada.
+        // borda de legenda, vidro e veu escureciam sobre o video.
+        // BlendPreMultipliedAlpha no Renderer do GLView conserta (S95C; medido na
+        // QN80F, Tizen 9, em 02/01/2027). Off devolve o valor que o renderer
+        // tinha. Reflexao: TizenFX sem a propriedade = nao faz nada.
+        // O Renderer pode ainda nao existir no primeiro pedido, que chega no
+        // arranque: a procura so se da por encerrada quando ele aparece, senao a
+        // correcao ficaria desligada a sessao inteira.
         static object premRend, premOrig;
         static PropertyInfo premProp;
         static bool premProcurado, premLigado;
@@ -45,7 +47,6 @@ namespace NuvioTpk
             {
                 if (!premProcurado)
                 {
-                    premProcurado = true;
                     object view = null;
                     foreach (var w in janelas != null ? janelas() : new object[0])
                         if (w != null && w.GetType().Name == "GLView") view = w;
@@ -56,7 +57,9 @@ namespace NuvioTpk
                     if (cnt == null || get == null || Convert.ToUInt32(cnt.GetValue(view)) == 0)
                         return;
                     object r = get.Invoke(view, new object[] { 0u });
-                    var prop = r != null ? r.GetType().GetProperty("BlendPreMultipliedAlpha") : null;
+                    if (r == null) return;
+                    premProcurado = true;
+                    var prop = r.GetType().GetProperty("BlendPreMultipliedAlpha");
                     if (prop == null || !prop.CanWrite) return;
                     premRend = r; premProp = prop; premOrig = prop.GetValue(r);
                 }

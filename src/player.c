@@ -11720,20 +11720,6 @@ static void montarBloco(const LegendaCue *c, TxtEstilo est, int r, int g, int b,
   }
 }
 
-// APP-DRAWN SUBTITLES WANT THE PREMULTIPLIED LAYER (owner 14/11/2026, "colours
-// too faint at low opacity"). On the Tizen 8/9 GLView DALi composes our layer
-// as straight alpha and multiplies the colour by alpha a second time
-// (tpkborda.c): white at 30 % came out ~9 % bright, faint and grey. The
-// premultiplied switch was only on while libass drew; now also while the app
-// draws a text subtitle (main or second), from 250 ms before a cue to 1 s
-// after the last one, like libass (tpkborda_quadro).
-static Uint32 legAppTick;
-void player_legenda_app_marcar(void) { Uint32 t = SDL_GetTicks(); legAppTick = t ? t : 1u; }
-int player_legenda_app_quer(void) {
-  Uint32 t = legAppTick;
-  return t && (Uint32)(SDL_GetTicks() - t) < 1000u;
-}
-
 // alinha: 0 esquerda (x0 e a borda esquerda), 1 centro (x0 e o centro),
 // 2 direita (x0 e a borda direita).
 static float blocoX(const LegBloco *bl, int i, float x0, int alinha) {
@@ -11764,7 +11750,6 @@ static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, fl
   float m = 0.0f;
   GfxRect caixa = { 0, y - m, 0, bl->h + 2.0f * m + 6.0f };
   if (bl->n <= 0) return;
-  player_legenda_app_marcar();
   // Caixa de fundo UNICA para o bloco inteiro. Antes cada linha desenhava a
   // sua (altura + 12, passo + 5): as duas se sobrepunham 7 px e a faixa de
   // encontro ficava mais escura que o resto — o defeito que o dono fotografou
@@ -12121,8 +12106,6 @@ static void desenharLegendaPrincipal(float *topoPilha, InstanteLegenda instante)
     cues[0].cor = -1; cues[0].posX = cues[0].posY = -1.f;
     n = 1;
   }
-  /* The next cue within 250 ms: the premultiplied layer is on before it shows. */
-  if (n <= 0 && overlay) { LegendaCue prox; if (legenda_cues(posLeg + 0.25, atraso, &prox, 1) > 0) player_legenda_app_marcar(); }
   if (n <= 0) return;
   /* SYNC DIAGNOSTIC (owner 14/11/2026, "subtitles don't seem to sync"): when a
    * new cue shows, how late it is on the subtitle clock and every term of that

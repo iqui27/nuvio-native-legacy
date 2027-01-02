@@ -15238,7 +15238,7 @@ void app_atualizar(float dt, Uint32 agora) {
   canallista_passo(dt, agora);
   NV_PASSO("app: depois do player");
 #ifdef NV_TPK
-  tpkborda_quadro();   // premult do GLView so enquanto o libass desenha (tpkborda.c)
+  tpkborda_quadro();   // premult do GLView com o player aberto (tpkborda.c)
 #endif
   // A barra por cima da pagina: o trailer do fundo fica mudo enquanto ela
   // esta aberta (detail_sob_menu). O pedido de barra da pagina e lido em

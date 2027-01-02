@@ -1,4 +1,4 @@
-// Provas de src/tpkborda.c (premult do GLView so enquanto o libass desenha)
+// Provas de src/tpkborda.c (premult do GLView com o player aberto)
 // e das contas de Subtitle contrast / gamma (assperf.c). Ver tests/tpkborda.sh.
 #include "../src/tpkborda.h"
 #include "../src/assperf.h"
@@ -6,30 +6,22 @@
 #include <math.h>
 #include <stdio.h>
 
-static int quer, aberto, chamadas, ultimo = -1, app;
-int assrender_borda_quer(void) { return quer; }
-int player_legenda_app_quer(void) { return app; }   // app-drawn (SRT) text on screen
+static int aberto, chamadas, ultimo = -1;
 int player_aberto(void) { return aberto; }
 void nv_tpk_premult_registrar(void (*f)(int));
 static void host(int v) { chamadas++; ultimo = v; }
 
 int main(void) {
   // Sem host registrado (6.0/6.5 ou host velho): nada quebra, nada e chamado.
-  aberto = 1; quer = 1; tpkborda_quadro(); quer = 0; tpkborda_quadro();
+  aberto = 1; tpkborda_quadro(); aberto = 0; tpkborda_quadro();
   assert(chamadas == 0);
   nv_tpk_premult_registrar(host);
   tpkborda_quadro(); assert(chamadas == 1 && ultimo == 0);              // registrou: recebe o estado atual
-  chamadas = 0;
-  quer = 1; tpkborda_quadro(); assert(chamadas == 1 && ultimo == 1);
-  tpkborda_quadro(); tpkborda_quadro(); assert(chamadas == 1);          // so na troca
-  quer = 0; tpkborda_quadro(); assert(chamadas == 2 && ultimo == 0);
-  quer = 1; aberto = 0; tpkborda_quadro(); assert(chamadas == 2);       // player fechado: fica off
-  aberto = 1; tpkborda_quadro(); assert(chamadas == 3 && ultimo == 1);
+  aberto = 1; tpkborda_quadro(); assert(chamadas == 2 && ultimo == 1);  // abriu o player: liga, com ou sem legenda
+  tpkborda_quadro(); tpkborda_quadro(); assert(chamadas == 2);          // so na troca
+  nv_tpk_premult_registrar(host);
+  tpkborda_quadro(); assert(chamadas == 3 && ultimo == 1);              // host novo com o player aberto
   aberto = 0; tpkborda_quadro(); assert(chamadas == 4 && ultimo == 0);  // fechou: off na hora
-  // App-drawn subtitle text asks for it too (faint colours at low opacity).
-  quer = 0; aberto = 1; app = 1; tpkborda_quadro(); assert(chamadas == 5 && ultimo == 1);
-  app = 0; tpkborda_quadro(); assert(chamadas == 6 && ultimo == 0);
-  aberto = 0;
 
   // Subtitle contrast: the TV's number 0..50 kept as number - 30 (0 = neutral
   // also off the .tpk, where assperf_get is 0); gain (c + 70) / 100.
