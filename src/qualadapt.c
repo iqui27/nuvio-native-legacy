@@ -48,6 +48,7 @@ static int menores;
 static int freada;                   // a menor deslocavel com a carga parada na reserva certa
 static uint64_t convMs, convVisto;   // ha quanto tempo toca desde o ponto da conversao
 static int relogioPediu;             // busca na menor: falta aplicar a correcao
+static uint64_t leveEm;              // quando a preventiva pediu outra fonte; 0 = nao pediu
 static int destVezes;                // link de add-on: perguntas pelo destino final
 static uint64_t destEm;
 static QaVista vis, bom;             // bom: a ultima com o arquivo aberto (reabrir zera as faixas)
@@ -86,14 +87,15 @@ void qa_abrir(const Stream *s, const char *url, const char *cab) {
   memset(&ped, 0, sizeof ped); memset(&vis, 0, sizeof vis); memset(&bom, 0, sizeof bom);
   bom.legenda = -1;
   elegivel = recusou = ativa = relogioPediu = avisouSurround = 0; corrMs = 0;
-  menores = 0; amostrou = falhaDesde = lentaDesde = lentaVista = destEm = 0; destVezes = 0; urlOrig[0] = 0;
+  menores = 0; amostrou = falhaDesde = lentaDesde = lentaVista = destEm = leveEm = 0; destVezes = 0; urlOrig[0] = 0;
   { int k; sondaBase = qm_sondas(&k); }
   if (!s || !url || !url[0] || s->url[0] == 0) return;
   servico = tbabrir_servico(s);
   // Add-on que nao diz o servico (AIOStreams): o destino final do link decide
   // (descobrirServico).
   if (servico < 0 && (debrid_tb_disponivel() > 0 || debrid_conta_disponivel(DEBRID_RD) > 0)) servico = -1;
-  else if (servico != DEBRID_TB && servico != DEBRID_RD) return;
+  // Ninguem converte este arquivo: fica a outra metade, uma fonte mais leve.
+  else if (servico != DEBRID_TB && servico != DEBRID_RD) recusou = 1;
   if ((ped.kbps = stream_kbps(s)) <= 0) return;
   ped.servico = servico;
   ped.bytes = s->tamanhoBytes;
@@ -124,7 +126,8 @@ static const char *recusar(void) {
 static int candidato(void) { return !elegivel || recusou ? -1 : qm_estado(&ver); }
 // Antes de falhar, a troca nao custa o som surround. Depois de uma falha real,
 // sim: qa_falha_real nao passa por aqui.
-static int perdeSurround(void) { return bom.canais != 1 && bom.canais != 2 && ver.canais < (bom.canais ? bom.canais : 6); }
+static int temSurround(void) { return bom.canais != 1 && bom.canais != 2; }   // 0 = nao sabe: conta como tem
+static int perdeSurround(void) { return temSurround() && ver.canais < (bom.canais ? bom.canais : 6); }
 
 static void pedir(void) {
   const char *r = recusar();
@@ -290,6 +293,7 @@ void qa_bombear(const QaVista *v) {
       if (prep) trocar(c, 1, prepMs, prepAlvo, prepCorr, 1, -1, -1);
       else comecarFria(v->pos);
       break;
+    case QP_OUTRA_FONTE: leveEm = v->agoraMs; break;
     default: break;
   }
 }
@@ -343,6 +347,27 @@ int qa_rede_lenta(void) {
     case QP_DESCER: comecarFria(vis.pos); return prep == PREP_FRIA;
     default: return 0;
   }
+}
+
+int qa_quer_fonte_leve(void) {
+  int quer = leveEm && vis.agoraMs - leveEm < 2000;
+  leveEm = 0;
+  return quer;
+}
+int qa_fonte_leve(int falha, int *tetoKbps, int *surround) {
+  if (!temHost || !elegivel || !vis.permitido || vis.internet == 0 || qp.vazao <= 0) return 0;
+  if (qp.modo < (falha ? QP_SO_FALHA : QP_PREVENTIVA) || (ativa && !falha)) return 0;
+  // A troca da mesma fonte ja comecou, ou a pronta nao custa o 5.1: ela vem antes.
+  if (prep || (falha && candidato() == QM_PRONTA && !recusar() && !perdeSurround())) return 0;
+  // A rede sustenta o que toca: o defeito e da fonte, e a ordem de sempre resolve.
+  if (qp.vazao >= (ativa ? ver.kbps : ped.kbps)) return 0;
+  // A media demora a ver a queda (TCL, 02/01/2027: 8,4 com a rede ja em 6, e a
+  // fonte de 6,5 travou). Vale a ultima medida, sem deixar um soluco mandar.
+  double rede = qp.vazao;
+  if (vis.vazaoKbps > 0 && vis.vazaoKbps < rede) rede = vis.vazaoKbps > rede / 2 ? vis.vazaoKbps : rede / 2;
+  *tetoKbps = (int)(rede / 1.3);   // a mesma folga da versao menor
+  *surround = temSurround();
+  return *tetoKbps > 0;
 }
 
 int qa_erro_menor(int semInternet) {

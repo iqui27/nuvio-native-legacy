@@ -332,10 +332,13 @@ class ParaleloDataSource(
                   private val onOrigin: ((String?) -> Unit)? = null,
                   // Uma fabrica por sessao do player (NvPlayer): o destino vale para
                   // todas as aberturas dela. O preparo ja pode te-lo resolvido.
-                  private var destinos: DestinosAddon = DestinosAddon()) : DataSource.Factory {
+                  private var destinos: DestinosAddon = DestinosAddon(),
+                  // Rede fraca: um pedido continuo. Com 3 pedacos de 4 MB ao mesmo tempo a
+                  // 6 Mb/s, cada salto esperava 16 s pelo primeiro (TCL, 02/01/2027).
+                  private val umaConexao: Boolean = false) : DataSource.Factory {
         private var nova = true
         private var mesmaRede: (() -> Boolean)? = null
-        private val experiment = 0
+        private val experiment = if (umaConexao) 1 else 0
 
         // Sem a sonda duplicada, um seek imediato ao Cues também precisa
         // limitar o Range ao EOF. Só a fábrica nova desta sessão pode receber

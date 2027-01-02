@@ -1628,6 +1628,22 @@ JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAfr(JNIEnv *
   return ajustes_afr();
 }
 
+// Fonte leve escolhida porque a rede esta fraca: so este endereco abre com uma
+// conexao. Fica o resumo, nunca a URL. 0 = nenhum.
+static _Atomic uint64_t redeFraca;
+static uint64_t resumoUrl(const char *u) {
+  uint64_t h = 1469598103934665603ULL;
+  for (; u && *u && *u != '#'; u++) h = (h ^ (unsigned char)*u) * 1099511628211ULL;
+  return h ? h : 1;
+}
+void video_rede_fraca(const char *url) { atomic_store(&redeFraca, url && url[0] ? resumoUrl(url) : 0); }
+JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeRedeFraca(JNIEnv *env, jclass cls, jstring url) {
+  const char *u = url ? (*env)->GetStringUTFChars(env, url, NULL) : NULL;
+  int sim = u && atomic_load(&redeFraca) == resumoUrl(u);
+  (void)cls;
+  if (u) (*env)->ReleaseStringUTFChars(env, url, u);
+  return sim ? JNI_TRUE : JNI_FALSE;
+}
 JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeLimitedStatus(JNIEnv *env, jclass cls) {
   XtreamConta c;
   (void)env; (void)cls;
