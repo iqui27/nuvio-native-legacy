@@ -94,10 +94,12 @@ Medido em 02/01/2027 com dois filmes de áudio E-AC-3 5.1.
 
 - `/settings` da API tem `streaming_cast_audio` com os valores `aac` e `dolby`.
   A preferência da conta (`streaming_cast_audio_preference`) estava em `aac`.
-- Trocar `aac` por `dolby` ou `eac3` no endereço não muda o som: a lista abre e
+- Trocar `aac` por `dolby` no endereço não muda o som: a lista abre e
   o trecho sai em AAC estéreo, a uns 130 kbps. Foi assim em sete pontos novos,
   em três qualidades, no HLS e no MP4; o DASH anuncia dois canais. Parte dos pedidos estourou o tempo, sem
   trecho; a opção `full` falhou também com `aac`.
+- `eac3` também veio em AAC estéreo, mas só foi pedido num ponto que o servidor
+  já tinha convertido em AAC: não prova nada sobre esse nome.
 - Não medido: a conversão com a preferência da conta em `dolby`.
 
 O app já toca o áudio de outra fonte (`src/audioext.h`), com a imagem atual. No
