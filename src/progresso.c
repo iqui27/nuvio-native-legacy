@@ -514,6 +514,12 @@ void prog_anterior_esquecer_obra(const char *imdb) {
   DESTRANCAR();
 }
 
+void prog_anterior_esquecer_ep(const char *imdb, int temporada, int episodio) {
+  char chave[48];
+  prog_chave(chave, sizeof chave, imdb, temporada, episodio);
+  prog_anterior_esquecer(chave);
+}
+
 // ------------------------------------------------------------ escrita
 
 // videoId vai para a CONTA e precisa ser o id externo publicado. O apelido

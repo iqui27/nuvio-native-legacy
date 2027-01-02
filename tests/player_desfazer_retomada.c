@@ -9,6 +9,8 @@
 #include "idioma.h"
 #include "streams.h"
 
+void player_shot_ponteiro(int clique);
+
 int nv_base_visto_titulo(const char *imdb, const char *tipo, const int *temporadas,
                          int nt, int visto, int destinos);
 
@@ -294,11 +296,7 @@ static void outroAparelho(void) {
   puts("outro aparelho: PASS");
 }
 
-static void assistirDoComeco(void) {
-  salvo("tt91000070", 1122, 3600);
-  assert(ajustes_shot_valor("plrBotoesLadoLocal", 0));
-  sessao("tt91000070", 31, 3600);
-  tocar(5, 1);
+static void doComecoPelasOpcoes(void) {
   int tv = player_osd_novo();
   player_shot_estado(nv_test_ticks(), pos, dur, 1, 0, tv, 0);
   for (int i = 0; i < 3; i++) tecla(!tv ? SDLK_RIGHT : i == 0 ? SDLK_DOWN : SDLK_LEFT);
@@ -308,6 +306,14 @@ static void assistirDoComeco(void) {
   tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
   assert(pos == 0 && player_pediu_guarda());
+}
+
+static void assistirDoComeco(void) {
+  salvo("tt91000070", 1122, 3600);
+  assert(ajustes_shot_valor("plrBotoesLadoLocal", 0));
+  sessao("tt91000070", 31, 3600);
+  tocar(5, 1);
+  doComecoPelasOpcoes();
   tocar(60, 1);
   player_shot_checkpoint();
   assert(pontoLocal("tt91000070") >= 1120);
@@ -316,12 +322,69 @@ static void assistirDoComeco(void) {
   puts("assistir do comeco: PASS");
 }
 
+// Retomou em 31%, andou ate 67% com checkpoint: o ponto a guardar e o de agora,
+// nao o da abertura (o item e uma copia congelada).
+static void assistirDoComecoAdiante(void) {
+  salvo("tt91000071", 1122, 3600);
+  sessao("tt91000071", 31, 3600);
+  tocar(5, 1);
+  pos = 2400; tocar(5, 1);
+  player_shot_checkpoint();
+  double salvoEm = pontoLocal("tt91000071");
+  assert(salvoEm >= 2400);
+  doComecoPelasOpcoes();
+  tocar(5, 1);
+  pos = 1300; tocar(5, 1);
+  player_shot_checkpoint();
+  assert(pontoLocal("tt91000071") == salvoEm);
+  player_encerrar();
+  assert(pontoLocal("tt91000071") == salvoEm);
+  puts("assistir do comeco adiante: PASS");
+}
+
+// Marcar um episodio nao apaga o ponto guardado dos outros.
+static void marcarEpisodio(void) {
+  ProgRegistro r = {0};
+  assert(prog_gravar_local("tt91000080", 1, 2, 1122, 3600, 1));
+  { char chave[48]; const char *c = chave; prog_chave(chave, sizeof chave, "tt91000080", 1, 2);
+    prog_marcar_empurrados(&c, 1);
+    assert(prog_por_chave(chave, &r));
+    r.posSeg = 2470; r.lastWatchedMs = prog_agora_ms() + 60000;
+    assert(prog_aplicar_remoto(&r));
+    assert(daqui(chave) == 1122);
+    VistoPar outro = {1, 1}, este = {1, 2};
+    unsigned char tem = 0;
+    visto_episodios_item(-1, "tt91000080", "series", &outro, 1, 1, 0);
+    visto_episodios_item_simkl(-1, "tt91000080", "series", &outro, &tem, 1, 1, 0);
+    assert(daqui(chave) == 1122);
+    visto_episodios_item(-1, "tt91000080", "series", &este, 1, 1, 0);
+    assert(daqui(chave) < 0); }
+  puts("marcar um episodio: PASS");
+}
+
+// Magic Remote: levar o cursor ate o botao nao derruba a oferta.
+static void cursor(void) {
+  salvo("tt91000090", 1122, 3600);
+  continuar("tt91000090");
+  assert(noAr());
+  player_shot_ponteiro(0);
+  quadros(3);
+  assert(noAr());
+  player_shot_ponteiro(1);
+  assert(pos == 0 && !noAr());
+  player_encerrar();
+  puts("cursor: PASS");
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0); dados_iniciar(""); ling_local_legenda("none");
   ticks = 1;
   assert(ajustes_shot_valor("idioma", IDIOMA_PT + 1));
   setvbuf(stdout, NULL, _IONBF, 0);
   assistirDoComeco();
+  assistirDoComecoAdiante();
+  marcarEpisodio();
+  cursor();
   ofertaEOk();
   teclas();
   semOferta();

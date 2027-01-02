@@ -12,6 +12,11 @@
 
 // Marcar apaga o ponto guardado de outro aparelho (progresso.h). Opcional.
 extern void prog_anterior_esquecer_obra(const char *) NV_PERFIL_OPCIONAL;
+extern void prog_anterior_esquecer_ep(const char *, int, int) NV_PERFIL_OPCIONAL;
+static void esquecerAnteriores(const char *imdb, const VistoPar *pares, int n) {
+  if (!prog_anterior_esquecer_ep) return;
+  for (int i = 0; i < n; i++) prog_anterior_esquecer_ep(imdb, pares[i].temporada, pares[i].episodio);
+}
 
 // Optional imports belong to consumers: public declarations keep producers strong.
 extern int trakt_destino_capturar(TraktDestino *) NV_PERFIL_OPCIONAL;
@@ -277,7 +282,7 @@ static int episodiosEnviar(int indice, const char *imdb, const char *tipo,
   // serie anda a posicao do perfil e, no modo Juntos, marca para os outros;
   // o Farol converte em sinal de gosto (farolsinal.c).
   avisar(imdb, tipo, pares, n, visto);
-  if (prog_anterior_esquecer_obra) prog_anterior_esquecer_obra(imdb);
+  esquecerAnteriores(imdb, pares, n);
   return episodiosMandar(indice, imdb, tipo, pares, n, visto, destinos);
 }
 int visto_episodios_item_simkl(int indice, const char *imdb, const char *tipo,
@@ -288,7 +293,7 @@ int visto_episodios_item_simkl(int indice, const char *imdb, const char *tipo,
   if (!imdb || !imdb[0] || !pares || !tem || n < 1) return 0;
   // Once, with all of them: "Undo" in Watch Together keeps only the last gesture.
   avisar(imdb, tipo, pares, n, visto);
-  if (prog_anterior_esquecer_obra) prog_anterior_esquecer_obra(imdb);
+  esquecerAnteriores(imdb, pares, n);
   if (n > VT_LOTE) n = VT_LOTE;
   for (int i = 0; i < n; i++) { int q = tem[i] != 0; parte[q][k[q]++] = pares[i]; }
   if (k[0]) ok &= episodiosMandar(indice, imdb, tipo, parte[0], k[0], visto, destinos);

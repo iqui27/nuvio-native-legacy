@@ -873,6 +873,9 @@ static double tempoEscolhaEof(double agora, int avaliando) {
 }
 static int assistidoAmostra;
 static unsigned trailerSessao;
+// O titulo/episodio que ESTA sessao ja gravou: a copia congelada do item (a da
+// abertura) deixa de dizer qual e o ponto salvo.
+static int gravou_ok, gravouT, gravouE;
 // Ultima posicao gravada DURANTE a sessao (gravarProgressoParcial); -1 = nenhuma.
 static double parcialPos = -1.0;
 static int parcialPausa;
@@ -3065,7 +3068,8 @@ static void recomecoArmar(void) {
   // com o remoto mais novo em 60%: o guarda e 60%, nunca os 20% locais.
   pct = retomadaCatalogoPct(c, epT, epE);
   if (prog_por_chave(chave, &r) && r.durSeg > 1.0 && r.posSeg > 0.0 && r.posSeg < r.durSeg &&
-      (pct <= 0 || player_regra_retomada_inicial(r.posSeg, r.durSeg, pct, ajustes_cw_concluido()) > 0.0)) {
+      (pct <= 0 || (gravou_ok && gravouT == epT && gravouE == epE) ||
+       player_regra_retomada_inicial(r.posSeg, r.durSeg, pct, ajustes_cw_concluido()) > 0.0)) {
     // Catalogo sem ponto deste episodio: o registro local e o unico ponto (o
     // comportamento de antes, que so protege mais).
     printf("[player] Start over: ponto antigo de %s guardado (%.0f de %.0f s)\n", chave, r.posSeg, r.durSeg);
@@ -4370,7 +4374,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   retomarPerguntado = retomarDecidido[0] && temFixo && !strcmp(itemFixo.imdb, retomarDecidido);
   retomarDecidido[0] = 0;
   retomarPergPos = 0.0; retomarPergDur = 0.0; retomarPergSeekFeito = 0;
-  memset(&desfazer, 0, sizeof desfazer); guardaPedida = 0;
+  memset(&desfazer, 0, sizeof desfazer); guardaPedida = 0; gravou_ok = 0;
   avisoSemPrevia = PREVIA_PENDENTE;
   seekrSemChaveAvisado = 0; capUltSel = -1; capFocoDesde = 0;
   memset(capTexConhecido, 0, sizeof capTexConhecido);
@@ -6504,6 +6508,7 @@ static void gravarProgressoParcial(int conta, const char *porque) {
     int gravou = cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou);
     prog_disco_adiado(0);
     if (!gravou) return; }
+  gravou_ok = 1; gravouT = epT; gravouE = epE;
   dados_sincronizar_logo();
   if (conta) {
     sync_sujar_progresso();
@@ -9052,6 +9057,9 @@ int player_shot_desfazer(double *ponto, double *daqui) {
   if (daqui) *daqui = desfazer.daqui;
   return desfazerNoAr(SDL_GetTicks());
 }
+// Testes: o cursor passando pelo video (0) ou o clique no botao da oferta (1).
+static void ponteiroAcordar(int a, int b);
+void player_shot_ponteiro(int clique) { if (clique) desfazerPonteiro(0, 0); else ponteiroAcordar(0, 0); }
 #endif
 
 static int ativarAcaoInterna(int i, int repetiu) {
@@ -12363,6 +12371,9 @@ static int ponteiroNoTransporte(void) {
 static int visivelAntesDoToque;
 static void ponteiroAcordar(int a, int b) {
   (void)a; (void)b;
+  // Levar o cursor ate o botao da oferta nao pode derruba-la; o clique no video
+  // ainda age (ponteiroPlayPause). Toque segue mostrando os controles.
+  if (!ponteiro_toque() && desfazerNoAr(SDL_GetTicks())) return;
   if (ponteiro_toque()) visivelAntesDoToque = visivel;
   if (!visivel && osdRevela()) transporteInicio();
   soBarra = 0; acordar();
@@ -14214,6 +14225,7 @@ void player_desenhar(Uint32 agora) {
     pd.aberta = 1; pd.semFim = 1; pd.video = 1;
     pd.texto = desfazerTexto;
     pd.w = 1000; pd.h = 88; pd.corpo = corpoDesfazer;
+    pd.fixaDireita = 1;
     plrilha_pedir(&pd);
   }
 

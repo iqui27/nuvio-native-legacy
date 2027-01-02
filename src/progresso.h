@@ -114,6 +114,8 @@ void prog_anterior_esquecer(const char *chave);
 // A obra foi marcada ou desmarcada: nenhum ponto dela vale mais. visto.c chama
 // como opcional (ha testes que o ligam sem este modulo).
 void prog_anterior_esquecer_obra(const char *imdb);
+// Um episodio marcado ou desmarcado: so o ponto dele.
+void prog_anterior_esquecer_ep(const char *imdb, int temporada, int episodio);
 
 // Pendentes do perfil ativo, para o push. Devolve quantos.
 int  prog_pendentes(ProgRegistro *saida, int max);

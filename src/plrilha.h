@@ -67,6 +67,7 @@ typedef struct {
   int semDivisor;           // corpo com separadores proprios
   int tituloP5c;            // pergunta de saida com avaliacao
   int folha;                // folha do player (F11-10..16): titulo $txt-title, hora em peso normal e a camada de leitura sobre o vidro
+  int fixaDireita;          // 1 = acima de 840 px segue presa em 1872, sem ir para o centro
 } PlrIlhaPedido;
 
 // Titulo delicado (#205, "Central de controle"): #A8ADB5 no vidro escuro (~8:1).
