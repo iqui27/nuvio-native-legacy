@@ -146,6 +146,18 @@ static void naoCabe(void) {
   }
 }
 
+// Rede lenta logo depois de uma troca: espera o intervalo em vez de largar o filme.
+static void lentaCedo(void) {
+  Qp q; QpAmostra a = { .agoraMs = 100000, .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1,
+                       .restanteS = 3000, .candidato = 2, .reservaMs = 2000 };
+  qp_zerar(&q, QP_PREVENTIVA); q.trocas = 2; q.ultimaTroca = 90000;
+  assert(qp_rede_lenta(&q, &a) == QP_NADA && q.trocas == 2);
+  a.candidato = 0; assert(qp_rede_lenta(&q, &a) == QP_PEDIR);       // a pergunta ja pode ir
+  a.candidato = -1; assert(qp_rede_lenta(&q, &a) == QP_DESISTIR);   // sem versao menor nao ha o que esperar
+  a.candidato = 2; a.agoraMs = 90000 + QP_ENTRE_TROCAS_MS;
+  assert(qp_rede_lenta(&q, &a) == QP_DESCER && q.causa == QP_C_PREVENTIVA);
+}
+
 // O ciclo visto na TCL: trava 8 s (a reserva enche), toca 4 s. Devolve quando desceu.
 static int cicloTravado(int avisa) {
   Qp q; QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1, .restanteS = 3000,
@@ -174,7 +186,7 @@ static void cairAquecendo(void) {
 int main(void) {
   Res r, z;
   setvbuf(stdout, NULL, _IONBF, 0);
-  falhaReal(); naoCabe(); assert(!cicloTravado(0) && cicloTravado(1) > 0 && cicloTravado(1) <= 15); cairAquecendo();
+  falhaReal(); lentaCedo(); naoCabe(); assert(!cicloTravado(0) && cicloTravado(1) > 0 && cicloTravado(1) <= 15); cairAquecendo();
   assert(!strcmp(qp_causa_nome(QP_C_FALHA), "adaptavel_apos_falha"));
   assert(!strcmp(qp_causa_nome(QP_C_PREVENTIVA), "adaptavel_preventiva"));
   assert(!strcmp(qp_causa_nome(QP_C_ESTAVEL), "adaptavel_volta") && !strcmp(qp_causa_nome(QP_C_MENOR_FALHOU), "adaptavel_volta"));

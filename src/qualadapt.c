@@ -371,7 +371,7 @@ static int reancorar(double alvo) {
 // O original mudou de ponto com uma troca em curso: a direta segue de la (a
 // decisao ja foi tomada); a aquecida e a espera da falha recomecam.
 static void mudarPonto(double alvo) {
-  vis.pos = alvo; falhaDesde = 0;
+  vis.pos = alvo; falhaDesde = lentaVista = 0;   // e o prazo da rede lenta
   if (prep == PREP_FRIA) comecarFria(alvo); else largarPreparo();
 }
 
@@ -392,7 +392,7 @@ int qa_buscou(double alvo) {
 }
 
 void qa_reconectar(double alvo) {
-  if (!ativa) { mudarPonto(alvo > 0 ? alvo : vis.pos); return; }
+  if (!ativa) return;
   largarPreparo();
   if (ver.deslocavel) (void)reancorar(alvo);
   else if (alvo > 0) relogioPediu = qm_relogio(alvo);
