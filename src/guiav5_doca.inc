@@ -1333,11 +1333,14 @@ static void gd_canal(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k){
 }
 /* Parte visivel do programa quando a rolagem horizontal assenta: o corte do
  * texto sai dela, para nao mudar de reticencias a cada quadro. */
-static float gd_cel_parada(GfxRect d,const EpgProg *p){
-  float dx=(gv_tmin-(float)gv_tdesl)*gd_grade_ppm(d);
-  float a=gd_px(d,p->ini)+dx,b=gd_px(d,p->fim)+dx,gx=gd_grade_x(d),ge=gd_texto_fim(d);
+static int gd_tmin_ant,gd_tmin_alvo;
+static float gd_cel_em(GfxRect d,const EpgProg *p,int minutos){
+  float ppm=gd_grade_ppm(d),gx=gd_grade_x(d),ge=gd_texto_fim(d);
+  time_t t0=gd_t_base()+(time_t)minutos*60;
+  float a=gx+(float)(p->ini-t0)/60.0f*ppm,b=gx+(float)(p->fim-t0)/60.0f*ppm;
   return fminf(b,ge+10)-10-fmaxf(a,gx);
 }
+static float gd_cel_parada(GfxRect d,const EpgProg *p){return gd_cel_em(d,p,gv_tdesl);}
 static float gd_cel_vista(GfxRect d,const EpgProg *p){
   float vista=gd_cel_parada(d,p);
   /* Quem termina curto demais para ter texto usa a largura inteira enquanto
@@ -1478,7 +1481,18 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     float tres=0;(void)abre;float ct=gd_caixa(et),cs=gd_caixa(es);
     float ty=by+(h-anim_mistura(50,79,tres))*.5f,fy=by+13;
     float maxw=vista-40,og=gfx_opacidade_grupo;
-    gd_tx_cresce(GD_BODYL,et,fmaxf(f,guarda),p->titulo,tc,x+20,anim_mistura(ty-3*guarda,fy,f),maxw-bell);
+    float ff=fmaxf(f,guarda),yt=anim_mistura(ty-3*guarda,fy,f),ant=0,anterior=0;
+    if(rolando){
+      anterior=gd_cel_em(d,p,gd_tmin_ant)-40-bell;
+      if(anterior>=64&&fabsf(anterior-(maxw-bell))>=1){
+        float agora=fminf(r,gd_texto_fim(d))-l-40-bell;
+        TxtLinha longa=txt_linha_corta_bruta(ff>.5f?et:GD_BODYL,p->titulo,255,255,255,255,fmaxf(anterior,maxw-bell));
+        ant=(float)f05_titulo_anterior(anterior,agora,maxw-bell,longa.w);
+      }
+    }
+    if(ant>0){gfx_opacidade_grupo=og*ant;gd_tx_cresce(GD_BODYL,et,ff,p->titulo,tc,x+20,yt,anterior);}
+    if(ant<1){gfx_opacidade_grupo=og*(1-ant);gd_tx_cresce(GD_BODYL,et,ff,p->titulo,tc,x+20,yt,maxw-bell);}
+    gfx_opacidade_grupo=og;
     float my=anim_mistura(ty+31,fy+ct+4,f),fora=anim_clamp((.48f-f)/.15f,0,1),em=anim_clamp((f-.42f)/.25f,0,1);
     if(fora>0){
       snprintf(q,sizeof q,"%s – %s",hi,hf);
@@ -1600,6 +1614,7 @@ static void gd_grade(GfxRect d){
   gv_top=gd_topo(gv_top,gv_lin,vis,gv_match,gd_margem);
   gv_rol=gd_rolar(&gv_rol_v,gv_rol,(float)gv_top);
   {/* a mesma mola em blocos de meia hora */
+   if(gd_tmin_alvo!=gv_tdesl){gd_tmin_ant=gd_tmin_alvo;gd_tmin_alvo=gv_tdesl;}
    float x=gd_rolar(&gv_tmin_v,gv_tmin/30.0f,(float)gv_tdesl/30.0f)*30.0f;
    gv_tmin=fabsf(x-(float)gv_tdesl)<.05f?(float)gv_tdesl:x;}
   GfxRecorteAnt ant=gfx_recorte_dentro(d.x,y0-2,sangra?NV_TELA_W-d.x:d.w,bottom-y0+4);

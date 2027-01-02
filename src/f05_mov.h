@@ -29,6 +29,21 @@ static inline double f05_mix(double a, double b, double p) {
   return a + (b - a) * p;
 }
 
+/* Grade e guia rapido: os dois cortes do titulo ficam fixos enquanto a celula
+ * muda de largura. O corte longo sai na margem de 20 px, antes de perder letras.
+ * A largura da propria mola dita a mistura, inclusive ao inverter a direcao. */
+static inline double f05_titulo_anterior(double antes, double atual, double alvo, double texto) {
+  double menor = fmin(antes, alvo), maior = fmax(antes, alvo);
+  double inicio, fim, t;
+  if (texto <= menor || maior - menor < 1.0) return 0.0;
+  inicio = fmax(menor, texto - 12.0);
+  fim = fmin(maior, texto + 36.0);
+  if (fim <= inicio) return 0.0;
+  t = f05_sat((atual - inicio) / (fim - inicio));
+  t = t * t * (3.0 - 2.0 * t);
+  return antes > alvo ? t : 1.0 - t;
+}
+
 static inline double f05_bez_axis(double u, double a, double b) {
   double v = 1.0 - u;
   return 3.0 * u * v * v * a + 3.0 * u * u * v * b + u * u * u;

@@ -1,3 +1,5 @@
+#include "f05_mov.h"
+
 // GUIA RAPIDO SOBRE O VIDEO (O-04), a cara de TV: tres canais, um bloco por
 // programa e o cartao claro no foco. Teclas, tempo e foco sao os mesmos da
 // banda antiga (desenharBanda), que segue no celular e no desktop.
@@ -69,9 +71,8 @@ static void grTitulo(const char *s, float f, unsigned tok, float tinta, float v,
 // de 77 ate a linha. `vago` e o vao sem grade: o comeco e o fim dele sao as
 // bordas da janela, entao nao mostra horario nem quanto falta.
 // `rola` e a rolagem no tempo em curso, e `mxf` a largura do texto quando ela
-// assentar: o texto ja vem cortado nela e o bloco o recorta, em vez de as
-// reticencias mudarem a cada quadro. `mxp` e a largura do texto antes desta
-// tecla: quem esta saindo da faixa segue com o que ja tinha na tela.
+// assentar. `mxp` e a largura antes da tecla. O titulo passa entre esses dois
+// cortes sem recalcular as reticencias a cada quadro.
 static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, float f, time_t agoraT, float a, float texto, int vago,
                      int rola, float mxf, float mxp) {
   float hb = anim_mistura(77.0f, h, f), top = y + (h - hb) * 0.5f;
@@ -106,7 +107,14 @@ static void grCelula(const EpgProg *p, float x0, float x1, float y, float h, flo
   if (rola) corte = gfx_recorte_dentro(x0, top - 2.0f, fmaxf(0.0f, fminf(x1, GR_SEG + 20.0f) - x0), hb + 4.0f);
   // O que ja acabou recua, como na grade.
   unsigned ttl = p->fim <= agoraT ? NV_C_GLASS_FG_66 : NV_C_TEXT_PRIMARY;
-  grTitulo(p->titulo, f, ttl, tinta, v, x0 + 20.0f, top + 12.0f, mx, a);
+  float ant = 0.0f;
+  if (rola && mxp >= minimo && fabsf(mxp - mx) >= 1.0f) {
+    TxtEstilo e = f > 0.5f ? txt_papel_vod(24, 700) : txt_papel_vod(22, 500);
+    TxtLinha longa = txt_linha_corta_bruta(e, p->titulo, 255, 255, 255, 255, fmaxf(mxp, mx));
+    ant = (float)f05_titulo_anterior(mxp, mxa, mx, longa.w);
+  }
+  if (ant > 0.0f) grTitulo(p->titulo, f, ttl, tinta, v, x0 + 20.0f, top + 12.0f, mxp, a * ant);
+  if (ant < 1.0f) grTitulo(p->titulo, f, ttl, tinta, v, x0 + 20.0f, top + 12.0f, mx, a * (1.0f - ant));
   float fora = anim_clamp((0.48f - f) / 0.15f, 0.0f, 1.0f), em = anim_clamp((f - 0.42f) / 0.25f, 0.0f, 1.0f);
   if (!vago) grHoras(s, sizeof s, p);
   if (!vago && fora > 0.0f && mx > 100.0f) {

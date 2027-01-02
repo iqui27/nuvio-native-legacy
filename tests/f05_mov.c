@@ -320,6 +320,24 @@ int main(int argc, char **argv) {
     CHECK_HELPER(fabs(f05_ilha_forma_alfa(&il) - 1.0) < 1e-9, "ilha reduzido fade 120ms");
   }
 
+  {
+    double anterior = 1.0;
+    int intermediarios = 0;
+    /* A terceira direita encurta a celula da segunda linha. A cauda do
+     * titulo nao pode sumir no primeiro quadro, reacender e sumir de novo. */
+    for (int w = 424; w >= 184; w -= 8) {
+      double a = f05_titulo_anterior(424, w, 184, 388);
+      if (a > anterior || fabs(a + f05_titulo_anterior(184, w, 424, 388) - 1.0) > 1e-9)
+        return EXIT_FAILURE;
+      if (a > 0 && a < 1) intermediarios++;
+      anterior = a;
+    }
+    CHECK_HELPER(intermediarios >= 2 && anterior == 0 && f05_titulo_anterior(424, 420, 184, 388) > 0.95,
+                 "titulo passa uma vez ao corte final, nos dois sentidos");
+    CHECK_HELPER(f05_titulo_anterior(424, 310, 184, 120) == 0 && f05_titulo_anterior(200, 200, 200, 200) == 0,
+                 "titulo que ja cabe e desenhado uma vez");
+  }
+
   /* ===== Validacao linha a linha dos CSVs de referencia quando presentes ===== */
   if (live_csv) {
     if (!verificar_curva_live_csv(live_csv, &live_rows)) return EXIT_FAILURE;
