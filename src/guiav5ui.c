@@ -4256,7 +4256,7 @@ static void gv_acionar(const GVCh *c,int automatica){
 }
 static void gv_assistir(const char *id){
   if(!id||!id[0])return;
-  if(player_mini_no_guia_ativo()&&!strcmp(guia_canal_grupo_id(id),guia_canal_grupo_id(player_id_canal())))guia_pedir_canal_id(id);
+  if(!guia_preview_ligado()||(player_mini_no_guia_ativo()&&!strcmp(guia_canal_grupo_id(id),guia_canal_grupo_id(player_id_canal()))))guia_pedir_canal_id(id);
   else{guia_registrar_reproducao(id);guia_pedir_preview_id(id);}
 }
 /* Ir para canal: OK e os 2 s confirmam pelo mesmo caminho. A linha destacada
