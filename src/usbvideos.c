@@ -14,6 +14,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef _WIN32   // mingw nao tem pread; o fd e so do exame do vigia
+#define pread(fd, b, n, onde) (lseek(fd, onde, SEEK_SET) < 0 ? -1 : read(fd, b, n))
+#ifndef R_OK
+#define R_OK 4
+#endif
+#else           // ARM de 32 bits: sem a flag, lstat/open de arquivo de 2 GB ou mais falham
+_Static_assert(sizeof(off_t) == 8, "usbvideos.c precisa de -D_FILE_OFFSET_BITS=64");
+#endif
+
 // O volume que a linha "Pendrive" mede (p2pmotor), quando o motor esta no binario.
 extern __attribute__((weak)) int p2pmotor_usb_volume(char *out, size_t n);
 

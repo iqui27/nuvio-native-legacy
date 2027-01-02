@@ -19,6 +19,8 @@
 #define lstat stat
 #define R_OK 4
 #define X_OK 1
+#else           // o #define do topo nao vale com -include (tpk.sh): a flag vai na compilacao
+_Static_assert(sizeof(off_t) == 8, "usbmedia.c precisa de -D_FILE_OFFSET_BITS=64");
 #endif
 
 #define USBMEDIA_PROFUNDIDADE_MAX 8

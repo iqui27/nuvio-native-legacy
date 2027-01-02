@@ -14,6 +14,7 @@
 #include "simkl.h"
 #include "simklauth.h"
 #include "trakt.h"
+#include "usbvideos.h"
 #include "sha256.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1205,6 +1206,8 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
   IlhaAvisoEx e;
   int i;
   if (!ci || !ci->imdb[0]) return 0;
+  // O30: o arquivo do pendrive nao entra na biblioteca. "Ja tratado": quem chamou nao grava.
+  if (usbvideos_e_id(ci->imdb)) return 1;
   if (!entrar) {
     pendenteRemover(ci);
     removerFilaRemota(perfilAtual(), ci->imdb);
