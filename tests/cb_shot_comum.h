@@ -149,7 +149,7 @@ static void shot_iniciar(int argc, char **argv, const char *cor) {
            getenv("CB_AJUSTES") ? getenv("CB_AJUSTES") : "");
   for (char *p = t; *p; p++) if (*p == ';') *p = '\n';
   assert(dados_gravar_leve("ajustes.txt", t)); ajustes_dir(dir);
-  snprintf(t, sizeof t, "cena 00000001 00000000\np3 00000001 1 0 %s 0d0d0d %s %s %s %s %s %s %s 0 0 0 0 0 0 0 000000\n",
+  snprintf(t, sizeof t, "cena 00000001 00000000\np4 00000001 1 0 %s 0d0d0d %s %s %s %s %s %s %s 0 0 0 0 0 0 0 000000\n",
            cor, cor, cor, cor, cor, cor, cor, cor);
   assert(dados_gravar_leve("corviva.txt", t));
   corviva_carregar();
