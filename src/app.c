@@ -15849,6 +15849,18 @@ int app_home_recebe_teclas(void) {
       !guia_overlay_aberta();
 }
 
+// A Busca sem nada por cima: sem isso o leitor de tela anunciaria (e acionaria)
+// a barra coberta por um modal.
+int app_busca_na_frente(void) {
+  return tela == TELA_BUSCA && app_central_pode() && !detail_aberto() &&
+      !relogioFoco.ativo && !relogioCamadaAberta() && !ctx_aberto() && !menu_aberto() &&
+      !spainel_aberto() && !vertudo_aberta() && !central_aberta() && !senseui_aberto() &&
+      !ilha_modal_aberto() && !celb_aberto() && !registro_envio_aberto() &&
+      !estatvivo_aberto() && !avisos_aberto() && !texto_sistema_aberto() &&
+      !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() &&
+      !guia_overlay_aberta();
+}
+
 // Biblioteca da TV: os menus dela apagam o relogio com o veu, nao o escondem.
 static int relogioSobVeu(void) {
   return layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta() && ctx_sob_relogio();

@@ -144,6 +144,7 @@
 #include "trailer.h"
 #include "ponteiro.h"
 #include "leitor_tv.h"
+#include "leitor_busca.h"
 #include "entrada_texto.h"
 #include "teclado.h"
 #include "gif.h"
@@ -2862,6 +2863,18 @@ int main(int argc, char **argv) {
                    !ilha_modal_aberto() && !ilha_relogio_focado() &&
                    !strcmp(app_tela_nome(), "busca") && app_central_pode();
       leitor_publicar(frente);
+    }
+#endif
+#ifdef NV_ANDROID
+    // So com leitor de tela ativo (a Activity e quem assina). Acao do leitor e
+    // gesto da pessoa: adia o esmaecer e mantem o desenho acordado.
+    if (leitor_busca_assinado()) {
+      int frente = !esmaecer_descanso() && !abertura_ativa() && app_busca_na_frente();
+      if (leitor_busca_quadro(frente, android_leitor_busca)) {
+        ultimoGesto = SDL_GetTicks();
+        esmaecer_entrada(ultimoGesto, 0);
+        esmaecer_entrada_acao();
+      }
     }
 #endif
     // GIF QUE NINGUEM DESENHOU ha 1,5 s sai da memoria (tela de perfis

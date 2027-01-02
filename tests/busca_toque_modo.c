@@ -25,6 +25,9 @@
 #define spotpessoa_pedir limite_pessoa_pedir
 #define spotpessoa_geracao limite_pessoa_geracao
 #define spotpessoa_n limite_pessoa_n
+#define st_estado teste_estado
+#define celb_aberto teste_celb_aberto
+#define spot_aberto teste_spot_aberto
 #include "../src/busca.c"
 #undef st_ime_disponivel
 #undef st_voz_disponivel
@@ -50,6 +53,14 @@
 #undef spotpessoa_pedir
 #undef spotpessoa_geracao
 #undef spotpessoa_n
+#undef st_estado
+#undef celb_aberto
+#undef spot_aberto
+
+static int estadoEntrada, celAberto, spotAberto;
+int teste_estado(void) { return estadoEntrada; }
+int teste_celb_aberto(void) { return celAberto; }
+int teste_spot_aberto(void) { return spotAberto; }
 
 static int limiteAtivo;
 static CatItem limiteRemotos[DESC_BUSCA_POR_ALVO];
@@ -295,6 +306,29 @@ static void botoesAcessiveisTV(void) {
   puts("PASS: TV Search button semantics and RTL bounds at three text scales");
 }
 
+// O leitor de tela nao pode anunciar nem acionar a barra coberta por outra
+// camada: teclado ou voz do sistema, folha do celular, Spotlight, saindo.
+static void bloqueiosAcessiveisTV(void) {
+  BuscaBotao botoes[3];
+  int *camadas[] = { &estadoEntrada, &celAberto, &spotAberto, &sair };
+  layout_modo_definir(0);
+  temIme = abreSozinho = temVoz = temCel = 1;
+  modoTeclado = 2;
+  busca_iniciar();
+  for (int i = 0; i < 4; i++) {
+    assert(busca_botoes_acessiveis(botoes) == 3);
+    *camadas[i] = 1;
+    imeIniciado = vozIniciada = celIniciado = 0;
+    assert(!busca_botoes_acessiveis(botoes));
+    assert(!busca_acao_acessivel(BUSCA_CAMPO, 1));
+    assert(!imeIniciado && !vozIniciada && !celIniciado);
+    *camadas[i] = 0;
+  }
+  busca_encerrar();
+  temIme = abreSozinho = modoTeclado = temVoz = temCel = 0;
+  puts("PASS: accessible Search bar is hidden while another layer owns input");
+}
+
 static void arrasto(int mobile) {
   PonteiroRolagem e = { PONT_ROL_INICIO, 0, 0.0f, 0.0f, 0.0f, 0.0f };
   layout_modo_definir(mobile);
@@ -350,6 +384,7 @@ int main(void) {
   toqueBuscaLimpar();
   barraAcessivelTV();
   botoesAcessiveisTV();
+  bloqueiosAcessiveisTV();
   acoesAcessiveisTV();
   SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN;
   for (int modo = 0; modo < 4; modo++) {

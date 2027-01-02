@@ -242,6 +242,20 @@ class NuvioActivity : SDLActivity() {
         NvPlayer.iniciar(this, camada)
         NvExtra.iniciar(this, camada)
         NvPlayer.interfaceModo(interfaceMobile)
+        if (!mBrokenLibraries) leitorBusca = SearchAccessibilityHost(
+            this, mLayout, ::nativeLeitorAssinar, ::nativeLeitorPedir).also { it.iniciar() }
+    }
+
+    // LEITOR DE TELA na Busca da TV (#850): os botoes desenhados pelo SDL viram
+    // nos virtuais. So ha view e assinatura no C com leitor ativo.
+    private var leitorBusca: SearchAccessibilityHost? = null
+    private external fun nativeLeitorAssinar(ligado: Boolean)
+    private external fun nativeLeitorPedir(id: Int, ativar: Boolean): Boolean
+
+    // Chamado pelo C (android_leitor_busca), do fio do SDL.
+    fun publicarLeitorBusca(dados: ByteArray) {
+        val botoes = SearchAccessibilityHost.ler(String(dados, Charsets.UTF_8))
+        runOnUiThread { leitorBusca?.publicar(botoes) }
     }
 
     // Keep SDL, video and text entry inside the same safe bounds, so touch
@@ -875,6 +889,7 @@ class NuvioActivity : SDLActivity() {
         super.onResume()
         aplicarOrientacaoTouch()
         telaCheiaTouch()
+        leitorBusca?.atualizar()
         vigia?.frente(true)
         getSystemService(android.hardware.display.DisplayManager::class.java)
             ?.registerDisplayListener(ouvinteTela, android.os.Handler(android.os.Looper.getMainLooper()))
@@ -903,6 +918,7 @@ class NuvioActivity : SDLActivity() {
     }
 
     override fun onDestroy() {
+        leitorBusca?.encerrar()
         registroDownload.fechar()
         fontImport.fechar()
         vigia?.parar()

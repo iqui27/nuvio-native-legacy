@@ -28,6 +28,7 @@
 #include "nvbackend.h"
 #include "streams.h"
 #include "video.h"
+#include "leitor_busca.h"
 
 #define AND_TAG "nuvio"
 
@@ -80,6 +81,38 @@ void android_baixar_registro(const char *arquivo, const char *sucesso, const cha
   if (jf) (*env)->DeleteLocalRef(env, jf);
   if (cls) (*env)->DeleteLocalRef(env, cls);
   (*env)->DeleteLocalRef(env, act);
+}
+
+// Bytes, nao jstring: o texto digitado e UTF-8 comum e pode ter emoji, que
+// NewStringUTF (UTF-8 modificado) nao aceita.
+void android_leitor_busca(const char *dados) {
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = env ? (jobject)SDL_AndroidGetActivity() : NULL;
+  if (!act) return;
+  jclass cls = (*env)->GetObjectClass(env, act);
+  jmethodID m = cls ? (*env)->GetMethodID(env, cls, "publicarLeitorBusca", "([B)V") : NULL;
+  jsize n = (jsize)strlen(dados);
+  jbyteArray ja = m ? (*env)->NewByteArray(env, n) : NULL;
+  if (ja) {
+    (*env)->SetByteArrayRegion(env, ja, 0, n, (const jbyte *)dados);
+    (*env)->CallVoidMethod(env, act, m, ja);
+    (*env)->DeleteLocalRef(env, ja);
+  }
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+}
+
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeLeitorAssinar(JNIEnv *env, jobject act, jboolean ligado) {
+  (void)env; (void)act;
+  leitor_busca_assinar(ligado == JNI_TRUE);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeLeitorPedir(JNIEnv *env, jobject act, jint id, jboolean ativar) {
+  (void)env; (void)act;
+  return leitor_busca_pedir(id, ativar == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
