@@ -1854,9 +1854,19 @@ static void hub4RevisarModalCb(int acaoId, void *ctx) {
   }
 }
 
+/* O pedido saiu e a resposta ainda não chegou à tela. */
+static int hub4RevisarEnvioEmVoo(void) {
+  return gHub4Rev.enviando && (gHub4Rev.geracaoEnvio == geracao || hub4WorkerOcupado());
+}
+
 static void hub4RevisarAbrirModalAplicar(void) {
   int n = editPendingCount();
   if (n <= 0) return;
+  /* "Descartar" e "Cancelar" mentiriam: a gravação já foi pedida ao servidor. */
+  if (hub4RevisarEnvioEmVoo()) {
+    hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks());
+    return;
+  }
   Hub4PerguntaCfg cfg;
   memset(&cfg, 0, sizeof cfg);
   cfg.corpo = HUB4_PERG_TABELA;
@@ -1952,7 +1962,7 @@ static void hub4RevisarAbrirModalConflito(void) {
 }
 
 HUB4_API void hub4RevisarAbrir(void) {
-  gHub4Rev.enviando = 0;
+  if (!hub4RevisarEnvioEmVoo()) gHub4Rev.enviando = 0;
   if (!gHub4Rev.rascunhoHora[0]) {
     hub4FormatHoraAtual(gHub4Rev.rascunhoHora, sizeof gHub4Rev.rascunhoHora, 0);
   }

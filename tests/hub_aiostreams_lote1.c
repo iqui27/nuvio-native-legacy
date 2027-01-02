@@ -231,6 +231,8 @@ int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2pState; }
 int ajustes_animacoes_reduzidas_usuario(void) { return mockReduced; }
 void ajustes_definir_p2p_ligado(int v) { p2pState = v; }
+int debrid_origem(const char *s) { (void)s; return 0; }
+int ajustes_debrid_celular(const char *s, const char *k) { (void)s; (void)k; return 0; }
 int fil_n(void) { return 0; }
 int fil_linha_oculta(int i) { (void)i; return 0; }
 const char *fil_chave(int i) { (void)i; return ""; }
