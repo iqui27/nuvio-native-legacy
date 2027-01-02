@@ -132,19 +132,44 @@ static void falhaReal(void) {
 // Pronta, mas a rede caiu mais e ela nao cabe: pede outra, se ainda vale pedir.
 static void naoCabe(void) {
   for (int pode = 0; pode < 2; pode++) {
-    Qp q; int pediu = 0;
+    Qp q; int pediu = 0, outra = 0;
     QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = 9000, .podeMenor = pode, .internet = 1, .restanteS = 3000,
                     .candidato = 2, .vazaoKbps = 10000, .reservaMs = 26000 };
     qp_zerar(&q, QP_PREVENTIVA);
     for (int s = 1; s < 50; s++) {
       a.agoraMs = (uint64_t)s * 1000; a.reservaMs -= 500;
       QpAcao r = qp_passo(&q, &a, NULL);
-      assert(r == QP_NADA || (pode && r == QP_PEDIR)); pediu += r == QP_PEDIR;
+      // Sem nenhuma que caiba, a saida e outra fonte, e so com a reserva no fim.
+      assert(r == QP_NADA || (pode && r == QP_PEDIR) || (!pode && r == QP_OUTRA_FONTE && a.reservaMs < 6000));
+      pediu += r == QP_PEDIR; outra += r == QP_OUTRA_FONTE;
     }
-    assert(pode ? pediu > 0 : !pediu);
+    assert(pode ? pediu > 0 && !outra : !pediu && outra > 0);
     assert(qp_rede_lenta(&q, &a) == (pode ? QP_PEDIR : QP_DESISTIR));
     a.podeMenor = 0; a.buscaMenor = 1; assert(qp_rede_lenta(&q, &a) == QP_NADA);   // a pergunta ja foi
   }
+}
+
+// Quem nao converte (ou perderia o 5.1): outra fonte, so na preventiva, com a
+// rede abaixo do filme, a internet de pe e 60 s depois da ultima troca.
+static int quantasOutras(QpModo modo, int kbps, int internet, uint64_t troca, int trocas) {
+  Qp q; int outra = 0;
+  QpAmostra a = { .tocando = 1, .kbps = KBPS, .internet = internet, .restanteS = 3000, .candidato = -1, .vazaoKbps = kbps, .reservaMs = 26000 };
+  qp_zerar(&q, modo); q.ultimaTroca = troca; q.trocas = trocas;
+  for (int s = 1; s < 50; s++) {
+    a.agoraMs = (uint64_t)s * 1000; a.reservaMs -= 500;
+    QpAcao r = qp_passo(&q, &a, NULL);
+    assert(r == QP_NADA || r == QP_OUTRA_FONTE); outra += r == QP_OUTRA_FONTE;
+    assert(q.fase == QP_ORIGINAL && q.trocas == trocas);
+  }
+  return outra;
+}
+static void outraFonte(void) {
+  assert(quantasOutras(QP_PREVENTIVA, 10000, 1, 0, 0) > 0);
+  assert(quantasOutras(QP_PREVENTIVA, 10000, 1, 0, QP_TROCAS_MAX) > 0);   // as trocas da mesma fonte acabaram
+  assert(!quantasOutras(QP_PREVENTIVA, 10000, 1, 1000, 1));
+  assert(!quantasOutras(QP_PREVENTIVA, KBPS * 2, 1, 0, 0));
+  assert(!quantasOutras(QP_PREVENTIVA, 0, 0, 0, 0));
+  assert(!quantasOutras(QP_SO_FALHA, 10000, 1, 0, 0) && !quantasOutras(QP_DESLIGADA, 10000, 1, 0, 0));
 }
 
 // Rede lenta depois de uma troca: espera o intervalo se ele acaba no prazo; senao, outra fonte ja.
@@ -189,7 +214,7 @@ static void cairAquecendo(void) {
 int main(void) {
   Res r, z;
   setvbuf(stdout, NULL, _IONBF, 0);
-  falhaReal(); lentaCedo(); naoCabe(); assert(!cicloTravado(0) && cicloTravado(1) > 0 && cicloTravado(1) <= 15); cairAquecendo();
+  falhaReal(); lentaCedo(); naoCabe(); outraFonte(); assert(!cicloTravado(0) && cicloTravado(1) > 0 && cicloTravado(1) <= 15); cairAquecendo();
   assert(!strcmp(qp_causa_nome(QP_C_FALHA), "adaptavel_apos_falha"));
   assert(!strcmp(qp_causa_nome(QP_C_PREVENTIVA), "adaptavel_preventiva"));
   assert(!strcmp(qp_causa_nome(QP_C_ESTAVEL), "adaptavel_volta") && !strcmp(qp_causa_nome(QP_C_MENOR_FALHOU), "adaptavel_volta"));

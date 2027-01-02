@@ -426,6 +426,35 @@ static void falhaReal(void) {
   nova(0, 1); deficit(); assert(!qa_falha_real(0, 0) && !h.abriu && !h.preparos);
 }
 
+// Sem versao menor que guarde o 5.1, o pedido e outra fonte que caiba na rede.
+static int pediuLeve(void) {
+  int vezes = 0;
+  v0.vazaoKbps = 12000; v0.reservaMs = 24000;
+  for (int i = 0; i < 50; i++) {
+    if (v0.reservaMs > 2000) v0.reservaMs -= 600;
+    seg(1);
+    int quer = qa_quer_fonte_leve();
+    assert(!quer || v0.reservaMs < 6000); assert(!qa_quer_fonte_leve());   // some ao ler
+    vezes += quer;
+  }
+  return vezes;
+}
+static void fonteLeve(void) {
+  int teto = 0, sur = -1;
+  nova(2, 2); v0.canais = 6; assert(pediuLeve() > 0 && !h.abriu);            // TorBox sem o plano Pro
+  assert(qa_fonte_leve(0, &teto, &sur) && sur == 1 && teto > 9000 && teto <= 12000 / 1.3);
+  v0.internet = 0; seg(1); assert(!qa_fonte_leve(0, &teto, &sur)); v0.internet = 1;
+  v0.permitido = 0; seg(1); assert(!qa_fonte_leve(0, &teto, &sur));
+  nova(2, 1); servico = DEBRID_PM; qa_abrir(fonte, fonte->url, "");          // ninguem converte aqui
+  v0.canais = 6; assert(pediuLeve() > 0 && !h.abriu && !h.preparos);
+  nova(2, 1); v0.canais = 6; assert(pediuLeve() > 0 && !h.abriu);            // converte, mas em estereo
+  nova(2, 2); v0.canais = 2; assert(pediuLeve() > 0 && qa_fonte_leve(0, &teto, &sur) && !sur);
+  nova(2, 2); v0.canais = 0; assert(pediuLeve() > 0 && qa_fonte_leve(0, &teto, &sur) && sur);   // sem prova conta como 5.1
+  nova(1, 2); v0.canais = 6; assert(!pediuLeve() && !qa_fonte_leve(0, &teto, &sur));            // so apos falha
+  nova(0, 2); v0.canais = 6; assert(!pediuLeve() && !qa_fonte_leve(1, &teto, &sur));
+  nova(2, 2); v0.canais = 6; seg(20); assert(!qa_quer_fonte_leve() && !qa_fonte_leve(1, &teto, &sur));   // a rede da conta
+}
+
 // Rede lenta com o filme andando: a preventiva, nunca a regra da falha.
 static int pedirLenta(void) { int i; QmVersao v; for (i = 0; i < 2000 && qa_rede_lenta() && qm_estado(&v) != QM_PRONTA; i++) usleep(1000); return qa_rede_lenta(); }
 static void redeLenta(void) {
@@ -478,7 +507,7 @@ int main(int argc, char **argv) {
   assert(argc > 1); setvbuf(stdout, NULL, _IONBF, 0);
   porta = atoi(argv[1]); snprintf(base, sizeof base, "http://127.0.0.1:%d", porta);
   fonte = calloc(1, sizeof *fonte);
-  puro(); puroRd(); transporte(); preventiva(); falhaReal(); redeLenta(); deslocada(0); deslocada(1); segundaBusca();
+  puro(); puroRd(); transporte(); preventiva(); falhaReal(); fonteLeve(); redeLenta(); deslocada(0); deslocada(1); segundaBusca();
   qa_abrir(NULL, NULL, NULL); free(fonte);
   puts("qualmenor: ok");
   return 0;

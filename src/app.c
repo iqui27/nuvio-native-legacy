@@ -950,6 +950,8 @@ static void largarFonteParcial(void) {
   if (fonteParcial) fonteParcial = autoEsperaN = 0;
 }
 static int fonteFalhaAutoHealMotivo;
+// Este pedido prefere uma fonte mais leve, que caiba na rede, com o 5.1 dela.
+static int fonteLeve, fonteLeveAgora;
 // A falha real que esgotou a fila no worker: o cartao mostra ela, e nao um
 // palpite sobre a lista (cache do debrid, conta sem plano).
 static int fonteEsgotadaMotivo;
@@ -1260,7 +1262,7 @@ static void *escolherProximaVOD(void *u) {
   job->resultado = !fonteJobCancelado(job)
       ? stream_verificar_proxima_vod_pedido(job->depoisDe, job->tentativas, &job->conferidas,
                                            job->sessaoPerfil, job->listaGeracao,
-                                           job->origemCurta >= 0 ? 1 : job->origemCurta == -2 ? 2 : 0,
+                                           job->origemCurta >= 0 ? 1 : job->origemCurta == -3 ? 3 : job->origemCurta == -2 ? 2 : 0,
                                            fonteJobCancelado, job) : -1;
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
@@ -1436,6 +1438,7 @@ static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renov
   job->sessaoPerfil = origem.perfil;
   // Um pedido que aguardou o slot continua pertencendo a lista de origem.
   job->origemCurta = jobDeTrocaVOD(tipo) && trocaCurtaPendente() ? fonteCurtaOrigem
+                     : jobDeTrocaVOD(tipo) && fonteFalhaAutoHealMotivo && fonteLeve ? -3   // uma que caiba na rede
                      : jobDeTrocaVOD(tipo) && fonteFalhaAutoHealMotivo == 4 ? -2 : -1;   // -2: rede lenta
   if (job->origemCurta >= 0 && (job->listaGeracao != fonteCurtaLista ||
       !nv_perfil_fonte_mesma(job->sessaoPerfil, fonteCurtaPerfil) || stream_atual() != job->origemCurta ||
@@ -4645,6 +4648,7 @@ static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   if (motivo != 2) limparTrocaCurta();
   if (!fonteCurtaMantida) juntos_preferir_reserva();
   fonteFalhaAutoHealMotivo = motivo;
+  fonteLeve = fonteLeveAgora; fonteLeveAgora = 0;
   fonteEsgotadaMotivo = 0;
   fonteCurtaPedido = geracao;
   fonteCurtaDesde = fonteCurtaMantida ? fonteVODDesde : 0;
@@ -5672,6 +5676,20 @@ static void renovarPrazoAdaptavel(void) {
 }
 // A versao menor nao abriu no prazo: se o original estava vivo, volta a ele.
 static int menorNaoAbriu(void) { return qa_ativa() && qa_erro_menor(rede_saude_offline()); }
+// Na rede fraca, outra fonte que caiba nela e guarde o 5.1. Serve a qualquer
+// servico, tambem ao que nao converte (TorBox sem o plano Pro).
+#define LEVE_ENTRE_MS 60000u
+static Uint32 leveTrocou;
+static int levePronta(int falha) {
+  int teto, surround;
+  if (!falha && leveTrocou && SDL_GetTicks() - leveTrocou < LEVE_ENTRE_MS) return 0;
+  if (!fonteFalha && fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS) return 0;
+  if (!qa_fonte_leve(falha, &teto, &surround) || (falha && !surround)) return 0;
+  if (!stream_tem_leve(fonteFalha, stream_lista_geracao(), stream_atual(), teto, surround)) return 0;
+  printf("[qualidade] outra fonte: teto=%d kbps surround=%d falha=%d\n", teto, surround, falha);
+  leveTrocou = SDL_GetTicks();
+  return 1;
+}
 #else
 static void renovarPrazoAdaptavel(void) {}
 static int menorNaoAbriu(void) { return 0; }
@@ -6306,6 +6324,10 @@ static void avisarOutroCorte(void) {
 // Antes de pedir a proxima. Com a pergunta ou o Manual pela frente nao ha troca
 // a anunciar; em "Perguntar" a sala segue como sempre.
 static void avisarTrocaVOD(int silenciosa) {
+  if (fonteLeve) {
+    player_toast_ex(i18n("Rede lenta. Qualidade reduzida"), 3500, "aj_refresh-cw", PLR_TOM_LIMITE);
+    return;
+  }
   int v = ajustes_outro_corte(), resta = restaOutroCorte();
   if (resta && v == OUTRO_CORTE_AUTOMATICO) avisarOutroCorte();
   else if (!silenciosa && (!resta || (v == OUTRO_CORTE_PERGUNTAR && juntos_no_player())))
@@ -6374,6 +6396,7 @@ static void atenderOutroCorte(void) {
 }
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
+  fonteLeveAgora = 0;
   int atual, travada, motivo = 0;
   renovarPrazoAdaptavel();
   if (!fonteVODAutomatica || player_id_canal()[0] || !player_aberto() ||
@@ -6443,6 +6466,10 @@ static void tentarProximaFonteVOD(void) {
            (fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
                        : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
                          stream_proxima_mesma(stream_atual()))) motivo = 4;
+#if NV_QUALIDADE_ADAPTAVEL
+  // Sem versao menor que sirva, a preventiva pede outra fonte antes de travar.
+  else if (qa_quer_fonte_leve() && levePronta(0)) { motivo = 4; fonteLeveAgora = 1; }
+#endif
 #endif
   // The TorBox recovery gave up (vigiarTbRecuperar): the failure it held.
   int aposRecuperacao = tbRecForcarMotivo;
@@ -6456,13 +6483,18 @@ static void tentarProximaFonteVOD(void) {
   // mesma fonte que ainda nao foi retentada tambem e uma).
   // Rede lenta (4) nao e falha: o filme ainda anda. Vale a preventiva, que nao
   // perde o 5.1; se ela nao serve, a outra fonte da mesma qualidade.
-  if (motivo == 4 && !aposRecuperacao && qa_rede_lenta()) return;
+  if (motivo == 4 && !aposRecuperacao && !fonteLeveAgora) {
+    if (qa_rede_lenta()) return;
+    fonteLeveAgora = levePronta(0);
+  }
   if ((motivo == 1 || motivo == 3) && !aposRecuperacao && !video_erro_decoder_codigo() &&
       (video_fonte_tocou() || video_quadro_visto() || fonteVODRetentou)) {
     int mesma = fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
               : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
                 (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
-    if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) {
+    // Antes do estereo: a versao convertida perde o 5.1, outra fonte que cabe nao.
+    if (!mesma && levePronta(1)) fonteLeveAgora = 1;
+    else if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) {
       player_fonte_largada();   // o original falhou de verdade: reabrir pede sonda
       return;
     }

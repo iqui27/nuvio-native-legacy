@@ -29,7 +29,8 @@ typedef enum {
   QP_SONDAR,           // medir o original, tocando a menor
   QP_PREPARAR_VOLTA,   // aquecer o original
   QP_SUBIR,            // voltar ao original agora
-  QP_DESISTIR          // largar o que estava em curso; o player segue como esta
+  QP_DESISTIR,         // largar o que estava em curso; o player segue como esta
+  QP_OUTRA_FONTE       // nao ha versao menor que sirva: vale outra fonte que caiba na rede
 } QpAcao;
 typedef enum { QP_C_NENHUMA = 0, QP_C_FALHA, QP_C_PREVENTIVA, QP_C_ESTAVEL, QP_C_MENOR_FALHOU } QpCausa;
 typedef enum { QP_ORIGINAL = 0, QP_DESCENDO, QP_MENOR, QP_SUBINDO } QpFase;

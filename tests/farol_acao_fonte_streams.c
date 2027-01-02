@@ -1149,6 +1149,50 @@ static void verificar_rede_lenta_incerta(void) {
   ling_local_audio("");
 }
 
+// Rede fraca: a maior que cabe, da mesma versão e com o 5.1 declarado. Sem
+// nenhuma, a ordem da rede lenta.
+static int leveFila(int sessao, int teto, int surround, int *tem) {
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  unsigned ger = stream_lista_geracao();
+  int idx = -1, serv = -1;
+  char url[NV_MEDIA_URL_MAX];
+  FonteFalhaSessao *s = sessao ? fontefalha_sessao_nova(&cfg, 0, -1) : NULL;
+  if (sessao) assert(s && stream_falha_semear_manual(s, 0, ger, stream_item(0)->url));
+  *tem = stream_tem_leve(s, ger, 0, teto, surround);
+  assert(!stream_tem_leve(s, ger + 1, 0, teto, surround));   // lista trocada
+  assert(stream_tem_leve(s, ger, 0, teto, surround) == *tem);
+  if (!sessao) return stream_verificar_proxima_vod_pedido(0, 4, NULL, nv_perfil_sessao_ler(), ger, 3, NULL, NULL);
+  if (stream_falha_verificar_pedido(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url, -3) != FONTEFALHA_PROXIMA) idx = -1;
+  fontefalha_sessao_liberar(s);
+  return idx;
+}
+static void verificar_fonte_leve(void) {
+  ling_local_audio("*");
+  for (int sessao = 0; sessao <= 1; sessao++) {
+    Stream l[] = {
+      mkDireta("2160p DDP5.1 40 Mbps", "https://cdn.invalid/4k.mkv", 2160, 18000, 0),
+      mkDireta("2160p DDP5.1 B 38 Mbps", "https://cdn.invalid/4kb.mkv", 2160, 17000, 0),
+      mkDireta("1080p AAC2.0 9 Mbps", "https://cdn.invalid/st.mkv", 1080, 4000, 0),
+      mkDireta("720p DDP5.1 3 Mbps", "https://cdn.invalid/720.mkv", 720, 1500, 0),
+      mkDireta("1080p DDP5.1 8 Mbps", "https://cdn.invalid/1080.mkv", 1080, 3500, 0),
+      mkDireta("1080p DDP5.1 C", "https://cdn.invalid/sem.mkv", 1080, 0, 0)
+    };
+    int tem, k[6];
+    stream_definir_lista(l, 6);
+    stream_definir_atual(0);
+    for (int i = 0; i < 6; i++) k[i] = stream_kbps(stream_item(i));
+    assert(k[0] > k[1] && k[1] > k[2] && k[2] > k[4] && k[4] > k[3] && k[3] > 0 && !k[5]);
+    assert(leveFila(sessao, k[2], 1, &tem) == 4 && tem);      // a estéreo é maior, mas perde o 5.1
+    stream_definir_lista(l, 6); stream_definir_atual(0);
+    assert(leveFila(sessao, k[2], 0, &tem) == 2 && tem);
+    stream_definir_lista(l, 6); stream_definir_atual(0);
+    assert(leveFila(sessao, k[3], 1, &tem) == 3 && tem);
+    stream_definir_lista(l, 6); stream_definir_atual(0);
+    assert(leveFila(sessao, k[3] - 1, 1, &tem) == 1 && !tem);   // nenhuma cabe: a de mesma qualidade
+  }
+  ling_local_audio("");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   fontefalha_dir(argv[1]);
@@ -1172,6 +1216,7 @@ int main(int argc, char **argv) {
   verificar_arquivo_de_outra_obra();
   verificar_rede_lenta_depois_de_descer();
   verificar_rede_lenta_incerta();
+  verificar_fonte_leve();
   verificar_renovacao();
   stream_definir_lista(NULL, 0);
   puts("farol_acao_fonte_streams: PASS (Farol, multi-debrid, Usenet, continuidade e escolha manual)");
