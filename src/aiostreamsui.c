@@ -4390,7 +4390,8 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
   }
   if (compacto) {
     if (travado) {
-      gfx_icone((GfxRect){r.x + r.w - 44.0f, r.y + 25.0f, 20.0f, 20.0f}, "aj_lock", 1, 1, 1, 0.48f);
+      float lk = inv ? 0.1f : 1.0f;   /* papel claro em foco: cadeado escuro, senao some */
+      gfx_icone((GfxRect){r.x + r.w - 44.0f, r.y + 25.0f, 20.0f, 20.0f}, "aj_lock", lk, lk, lk, inv ? 0.72f : 0.48f);
       hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 68.0f, r.y + 20.0f, r.w - 122.0f, inv ? NV_C_SOLID_SEG_ON : NV_C_TEXT_DIM, 1.0f, 0);
       hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(!snap.valida ? "Instância indisponível" : "Acesso à configuração necessário"), r.x + 24.0f, r.y + 82.0f, r.w - 48.0f, hMutTok, 1.0f, 0);
     } else {
