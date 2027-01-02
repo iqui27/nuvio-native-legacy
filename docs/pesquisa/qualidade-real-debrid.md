@@ -90,23 +90,43 @@ ignorou a regra do 5.1 (só no APK de teste).
 
 ## Som 5.1 na versão menor
 
-Medido em 02/01/2027 com dois filmes de áudio E-AC-3 5.1.
+Medido em 02/01/2027 com dois filmes de áudio E-AC-3 5.1, na TCL, com a
+preferência da conta primeiro em `aac` e depois em `dolby`. **A versão menor do
+Real-Debrid sai sempre em AAC estéreo, a uns 130 kbps.**
 
 - `/settings` da API tem `streaming_cast_audio` com os valores `aac` e `dolby`.
-  A preferência da conta (`streaming_cast_audio_preference`) estava em `aac`.
-- Trocar `aac` por `dolby` no endereço não muda o som: a lista abre e
-  o trecho sai em AAC estéreo, a uns 130 kbps. Foi assim em sete pontos novos,
-  em três qualidades, no HLS e no MP4; o DASH anuncia dois canais. Parte dos pedidos estourou o tempo, sem
-  trecho; a opção `full` falhou também com `aac`.
-- `eac3` também veio em AAC estéreo, mas só foi pedido num ponto que o servidor
-  já tinha convertido em AAC: não prova nada sobre esse nome.
-- Não medido: a conversão com a preferência da conta em `dolby`.
+  Com `streaming_cast_audio_preference` em `dolby`, confirmado na resposta da
+  API, os endereços devolvidos continuam com `aac` no caminho.
+- Conta em `dolby`, oito trechos em pontos novos: `dolby`, `eac3`, `ac3` e a
+  opção `full` abriram em AAC de dois canais. O MP4 também; o DASH anuncia
+  `mp4a.40.2` com dois canais.
+- Conta em `aac`: o mesmo em sete pontos novos.
+- Parte dos pedidos estourou o tempo, sem trecho, também com `aac`.
+
+Por isso o 5.1 numa rede fraca depende de uma fonte leve que já tenha 5.1.
 
 O app já toca o áudio de outra fonte (`src/audioext.h`), com a imagem atual. No
 Android os dois arquivos passam inteiros pela rede, vídeo do segundo incluído
 (`AudioDeOutraFonte.kt`). Numa rede fraca, a versão menor com o 5.1 de outra
 fonte só cabe se a soma das duas taxas couber. Com o arquivo original como
 doador do som, a rede não alivia.
+
+## Fontes leves pelo AIOStreams
+
+O AIOStreams não converte vídeo. O que dá para fazer nele é garantir que a lista
+traga fontes leves com 5.1. A linha "Preparar para rede fraca" do Hub grava uma
+regra em `excludedStreamExpressions` (`src/aiostreamsui_leve.inc`). Testada em
+02/01/2027 no seletor e no limitador do código 2.39.5, com fontes simuladas:
+
+- A etapa vem depois dos filtros, dos duplicados e da ordenação, e antes dos
+  limites. A regra marca as 3 melhores e devolve lista vazia, então nada sai.
+- Em `includedStreamExpressions`, uma fonte sem marca pula todos os filtros,
+  inclusive título e episódio. Poderia trazer o filme errado.
+- O limite por resolução respeita a marca. O limite total
+  (`resultLimits.global`) corta antes de olhar a marca; o Hub avisa.
+- `bitrate` depende da duração conhecida. Sem ela, a fonte não é marcada.
+
+Falta medir com uma instância real quantos títulos têm fonte leve com 5.1.
 
 ## Outros provedores
 
