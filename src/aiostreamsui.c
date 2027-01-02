@@ -6352,8 +6352,8 @@ void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg) {
     case AIO_HUB_SHOT_LEVE_LINHA:
     case AIO_HUB_SHOT_LEVE_PERGUNTA:
       pagina = FILTROS; regraSelecionada = -1; foco = 11;
-      editState.cachedLeveChaves = 1;
-      if (specId == AIO_HUB_SHOT_LEVE_PERGUNTA) leveAbrir();
+      editState.cachedLeveChaves = 3; editState.cachedLimiteGlobal = 20;   /* o texto mais longo */
+      if (specId == AIO_HUB_SHOT_LEVE_PERGUNTA) { leveAbrir(); hub4ShotPerguntaOverride(1.0f, 1, 0); }
       break;
 
     case AIO_HUB_SHOT_HF03:
