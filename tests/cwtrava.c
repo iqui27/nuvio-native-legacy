@@ -102,7 +102,7 @@ static void mSinopse(void)   { assert(cat_completar_sinopse(CW + 1, v[CW + 1].im
 static void mBloco(void)     { publicar(TODOS + 60, CW, 5000); }
 static void mMenor(void)     { publicar(60, 0, 7000); }
 static void mFileira(void)   { assert(cat_remover_fileira_chave("a")); }
-static void mTirar(void)     { assert(cat_tirar_continuar("tt0000003")); }
+static void mTirar(void)     { assert(cat_tirar_continuar("tt0000003", "movie")); }
 static void mAcrescenta(void) {
   static CatItem x; int i;
   item(&x, 999999, "X"); x.naLista = 1;

@@ -145,7 +145,7 @@ static Uint32 fx_ticks(void) { return getenv("NV_EP_PERF") || getenv("NV_EP_FINA
 // As escritas locais da folha sao reais; refazer/sync nao abre fios de rede.
 static void rwRefazer(void) {}
 static void rwSujar(void) {}
-static void rwTirar(const char *id,int t,int e) { (void)id; (void)t; (void)e; }
+static void rwTirar(const char *id,int t,int e,const char *tipo) { (void)id; (void)t; (void)e; (void)tipo; }
 static void rwRemoto(const char *id,const char *chave,int ocultar) { (void)id; (void)chave; (void)ocultar; }
 #define desc_refazer_continuar rwRefazer
 #define sync_sujar_progresso rwSujar

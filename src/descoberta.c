@@ -4732,7 +4732,7 @@ int desc_montando(void) {
 // trocava o cartao da pilula pelo aviso no meio do voo do player ate a ilha
 // (tests/ilha_voo_cw.sh). desc_montando continua com as duas: a troca de perfil
 // espera a fileira certa.
-int desc_tirar_continuar(const char *imdb, int temporada, int episodio) {
+int desc_tirar_continuar(const char *imdb, int temporada, int episodio, const char *tipo) {
   char chave[192];
   if (!imdb || !imdb[0]) return 0;
   // A chave e montada do mesmo jeito que progresso.c monta ao gravar — com
@@ -4740,7 +4740,7 @@ int desc_tirar_continuar(const char *imdb, int temporada, int episodio) {
   prog_chave(chave, sizeof chave, imdb, temporada, episodio);
   prog_remover(chave);
   prog_marcar_removido(imdb);
-  return cat_tirar_continuar(imdb);
+  return cat_tirar_continuar(imdb, tipo);
 }
 
 // A ORDEM DOS CANDIDATOS A FILEIRA, com as preferencias de AGORA.

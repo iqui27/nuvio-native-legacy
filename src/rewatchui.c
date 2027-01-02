@@ -89,7 +89,7 @@ static void rwEscolher(void) {
       // Sem fio nao apagamos o ponto local nem iniciamos a troca.
       if (pthread_create(&th,NULL,rwRemover,r)) { free(r); return; }
       pthread_detach(th);
-      desc_tirar_continuar(rwItem.imdb,rwItem.temporada,rwItem.episodio);
+      desc_tirar_continuar(rwItem.imdb,rwItem.temporada,rwItem.episodio,rwItem.tipo);
     }
     rewatch_iniciar(rwItem.imdb,rwOrigem);
     if (rwAlvoT > 0 && rwAlvoE > 0) rewatch_parcial(rwItem.imdb,rwAlvoT,rwAlvoE,1);

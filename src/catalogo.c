@@ -386,7 +386,7 @@ static void mudou(void) {
 // estavel, para que uma troca do catalogo nao transforme indice em identidade
 // e para que um progresso alto nao masque um historico real conhecido.
 typedef struct {
-  char imdb[32];
+  char imdb[48];   // "jf:<8 hex>.<32 hex>" inteiro
   char tipo[8];
   int conhecido;
   int visto;
@@ -436,14 +436,9 @@ unsigned long long cat_historico_geracao(void) {
   return g;
 }
 
+// idbase.h, nunca o corte no primeiro ':': "tmdb:551" virava "tmdb".
 static void id_base(const char *origem, char *destino, size_t tam) {
-  size_t n = 0;
-  if (!destino || tam == 0) return;
-  if (origem) {
-    while (origem[n] && origem[n] != ':' && n + 1 < tam) n++;
-    memcpy(destino, origem, n);
-  }
-  destino[n] = 0;
+  idbase_copiar(origem, destino, tam);
 }
 
 static const char *tipo_base(const char *tipo) {
@@ -466,7 +461,7 @@ static unsigned hist_hash(const char *id, const char *tipo) {
 }
 
 static int historico_pos(const char *imdb, const char *tipo, int criar) {
-  char id[32];
+  char id[48];
   const char *tb = tipo_base(tipo);
   unsigned b;
   int k;
@@ -2551,11 +2546,16 @@ static int podarContinuar(int (*quer)(const CatItem *, const void *), const void
   return tirados;
 }
 
+typedef struct { const char *imdb, *tipo; } ObraAlvo;
 static int mesmaObraQue(const CatItem *c, const void *u) {
-  char a[32], b[32];
+  const ObraAlvo *o = u;
+  char a[64], b[64];
   id_base(c->imdb, a, sizeof a);
-  id_base((const char *)u, b, sizeof b);
-  return a[0] && !strcmp(a, b);
+  id_base(o->imdb, b, sizeof b);
+  if (!a[0] || strcmp(a, b)) return 0;
+  // TMDB/TVDB numeram filme e serie a parte: o mesmo numero sao duas obras.
+  return !(idbase_e_global(a) && tipo_certo(c->tipo) && tipo_certo(o->tipo) &&
+           strcmp(tipo_base(c->tipo), tipo_base(o->tipo)));
 }
 
 // A remocao vence o item: ver prog_removido_vence. retomadoMs e o paused_at do
@@ -2574,11 +2574,12 @@ static int removidoVence(const CatItem *c, const void *u) {
 // busca e a remocao enxergam o mesmo bloco. Tira TODOS os cards da mesma obra
 // na janela — episodios diferentes da mesma serie sao um card so para quem
 // esta olhando.
-int cat_tirar_continuar(const char *imdb) {
+int cat_tirar_continuar(const char *imdb, const char *tipo) {
+  ObraAlvo alvo = { imdb, tipo };
   int k;
   if (!imdb || !imdb[0]) return 0;
   catTravar();
-  k = podarContinuar(mesmaObraQue, imdb);
+  k = podarContinuar(mesmaObraQue, &alvo);
   pthread_mutex_unlock(&pubTrava);
   printf("[cat] %s tirado de Continuar assistindo: %d card(s)\n", imdb, k);
   fflush(stdout);

@@ -228,6 +228,60 @@ static void ciclo(void) {
   int nc = montarContinuar(lote, CONT_MAX);
   cat_definir_tudo(lote, nc, (CatFileira[]){ { .chave = "continue_watching", .ini = 0, .n = nc } }, 1);
 }
+static void janela(const char *const (*v)[2], int k) {
+  CatItem l[8];
+  memset(l, 0, sizeof l);
+  for (int i = 0; i < k; i++) {
+    snprintf(l[i].imdb, sizeof l[i].imdb, "%s", v[i][0]);
+    snprintf(l[i].tipo, sizeof l[i].tipo, "%s", v[i][1]);
+    l[i].progresso = 40;
+    l[i].retomadoMs = 1LL << 50;   // mais novo que o carimbo das remocoes anteriores
+  }
+  cat_definir_tudo(l, k, (CatFileira[]){ { .chave = "continue_watching", .ini = 0, .n = k } }, 1);
+}
+static int tem(const char *id, const char *tipo) {
+  for (int r = 0; r < cat_n_fileiras(); r++) {
+    const CatFileira *f = cat_fileira(r);
+    for (int i = f->ini; i < f->ini + f->n; i++)
+      if (!strcmp(cat_item(i)->imdb, id) && !strcmp(cat_item(i)->tipo, tipo)) return 1;
+  }
+  return 0;
+}
+#define JF1 "jf:0a1b2c3d.000000000000000000000000000000a1"
+#define JF2 "jf:0a1b2c3d.000000000000000000000000000000a2"
+static void tirarCasos(void) {
+  static const char *const tm[][2] = { {"tmdb:551:1:1","series"}, {"tmdb:551","movie"}, {"tmdb:552","movie"} };
+  static const char *const sem[][2] = { {"tmdb:551","show"}, {"tmdb:551","movie"}, {"tmdb:551","anime"} };
+  static const char *const outros[][2] = { {JF1,"movie"}, {JF2,"movie"}, {"px:0a1b2c3d.11","movie"},
+    {"px:0a1b2c3d.12","movie"}, {"kitsu:1:3","series"}, {"kitsu:2:3","series"}, {"tt9:1:1","series"}, {"tt9:1:2","series"} };
+  int k;
+  janela(tm, 3);
+  k = desc_tirar_continuar("tmdb:552", 0, 0, "movie");
+  printf("tirar tmdb:552 levou %d card(s)\n", k);
+  assert(k == 1 && tem("tmdb:551:1:1", "series") && tem("tmdb:551", "movie") && !tem("tmdb:552", "movie"));
+  assert(desc_tirar_continuar("tmdb:551:1:1", 1, 1, "series") == 1 && tem("tmdb:551", "movie"));
+  // Sem sufixo de episodio, so o tipo separa; "anime" e palpite de catalogo e segue o id.
+  janela(sem, 3);
+  assert(desc_tirar_continuar("tmdb:551", 0, 0, "movie") == 2 && tem("tmdb:551", "show"));
+  janela(sem, 3);
+  assert(desc_tirar_continuar("tmdb:551", 0, 0, "series") == 2 && tem("tmdb:551", "movie"));
+  janela(outros, 8);
+  assert(desc_tirar_continuar(JF1, 0, 0, "movie") == 1 && tem(JF2, "movie"));
+  assert(desc_tirar_continuar("px:0a1b2c3d.11", 0, 0, "movie") == 1 && tem("px:0a1b2c3d.12", "movie"));
+  assert(desc_tirar_continuar("kitsu:1:3", 0, 3, "series") == 1 && tem("kitsu:2:3", "series"));
+  // IMDb como sempre: os episodios da serie saem juntos.
+  assert(desc_tirar_continuar("tt9:1:2", 1, 2, "series") == 2);
+  // O historico de vistos usa o mesmo id base.
+  cat_historico_definir_id("tmdb:551", "movie", 1);
+  assert(cat_historico_estado_id("tmdb:551", "movie") == 1);
+  assert(cat_historico_estado_id("tmdb:552", "movie") == -1);
+  assert(cat_historico_estado_id("tmdb:551", "series") == -1);
+  cat_historico_definir_id("tmdb:77:2:8", "series", 1);
+  assert(cat_historico_estado_id("tmdb:77", "series") == 1);
+  cat_historico_definir_id(JF1, "movie", 1);
+  assert(cat_historico_estado_id(JF1, "movie") == 1);
+  assert(cat_historico_estado_id(JF2, "movie") == -1);
+}
 int main(void) {
   prog_definir_relogio(relogioTeste);
   // 1. Fonte "Ambas": cada obra uma vez, mesmo com varias gravacoes e chaves de episodio/serie.
@@ -251,10 +305,13 @@ int main(void) {
   fonteTeste = 0; ciclo();
   assert(quantos("tt500") == 1);
   prog_marcar_removido("tt500:1:8");
-  assert(cat_tirar_continuar("tt500:1:8") >= 1);
+  assert(cat_tirar_continuar("tt500:1:8", "series") >= 1);
   assert(quantos("tt500") == 0);
   agora += 10; ciclo();
   assert(quantos("tt500") == 0 && quantos("tt600") == 1);
+  // 6. "tmdb:NNN" e o id inteiro: tirar um nao leva os outros "tmdb:" (nem "jf:", "px:",
+  //    "kitsu:"), e filme e serie com o mesmo numero sao duas obras.
+  tirarCasos();
   puts("cwdup244: tudo ok");
   return 0;
 }
