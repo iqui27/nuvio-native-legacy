@@ -54,6 +54,8 @@ void app_encerrar(void);
 int  app_na_home(void);
 // Home owns the D-pad without keyboard-capturing layers (FPS scene guard).
 int  app_home_recebe_teclas(void);
+// 1 = a Busca e a camada que recebe teclas (leitor de tela, leitor_busca.h).
+int  app_busca_na_frente(void);
 // A tela atual e o login (a abertura dissolve o logo sobre o fundo dele).
 int  app_no_login(void);
 void app_cena_congelar(void); // a tela de agora se dissolve na proxima (sala do Juntos)

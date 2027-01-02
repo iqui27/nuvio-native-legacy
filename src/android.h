@@ -18,6 +18,8 @@ void android_interface_modo(int mobile);
 void android_baixar_registro(const char *arquivo, const char *sucesso, const char *falha);
 // Android device classification captured before SDL starts; never a screen heuristic.
 int android_interface_mobile_auto(void);
+// Entrega a barra da Busca ao no virtual da Activity (leitor_busca.h). Fio SDL.
+void android_leitor_busca(const char *dados);
 #ifdef NV_TOUCH_UI
 #include <SDL2/SDL.h>
 // Sinal do host enfileirado antes do finger UP sintetizado pelo SDL.

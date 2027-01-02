@@ -2722,6 +2722,9 @@ static BuBarra buBarra(GfxRect c, int temVoz, int temComp) {
 
 int busca_botoes_acessiveis(BuscaBotao out[3]) {
   if (!out || !layout_tv_ativo() || celLivre || !buTecladoNativo() || !buCampoVisivel()) return 0;
+  // Outra camada e dona da entrada: teclado/voz do sistema, folha do celular,
+  // Spotlight ou a tela saindo. A barra por baixo nao se anuncia nem age.
+  if (sair || st_estado() != ST_PARADO || celb_aberto() || spot_aberto()) return 0;
   TXT_INI();
   GfxRect campo = buCampoRect();
   int voz = st_voz_disponivel(), celular = buCelDisponivel();
@@ -2745,7 +2748,6 @@ int busca_botoes_acessiveis(BuscaBotao out[3]) {
 
 int busca_acao_acessivel(BuscaAlvo alvo, int ativar) {
   BuscaBotao botoes[3];
-  if (st_estado() != ST_PARADO) return 0;
   int n = busca_botoes_acessiveis(botoes);
   for (int i = 0; i < n; i++) {
     if (botoes[i].alvo != alvo) continue;
