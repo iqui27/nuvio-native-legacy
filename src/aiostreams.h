@@ -238,6 +238,8 @@ typedef struct {
 int aio_url(const char *url, char *origem, size_t n);
 int aio_autorizacao(const char *manifesto, char *dst, size_t n);
 int aio_basic(const char *credentials, char *dst, size_t n);
+// Constroi o manifesto instalavel com a credencial opaca devolvida pela instancia.
+int aio_manifesto_usuario(const char *api, const char *uuid, const char *json, char *dst, size_t n);
 int aio_manifesto(AioSnapshot *s, const char *json);
 void aio_configuracao(AioSnapshot *s, const char *json);
 void aio_resultados(AioSnapshot *s, const char *json);

@@ -85,7 +85,11 @@ for i in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
 tls_base=$(cat "$work/port")
 
 flags=(-O1 -g -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function -Isrc -pthread)
-if [ "$(uname -s)" != Darwin ]; then flags+=(-ldl); fi
+if [ "$(uname -s)" = Darwin ]; then
+  flags+=(-Wl,-dead_strip)
+else
+  flags+=(-ffunction-sections -fdata-sections -Wl,--gc-sections -ldl)
+fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc "${flags[@]}" tests/aio_session.c src/aiostreams.c src/aiojson.c src/rede.c src/redeurl.c src/js.c src/jsw.c -o "$work/test"
 "$work/test" "$tls_base" "$work/cert.pem"

@@ -26,6 +26,15 @@ sessao signedout local-restore
 sessao manual manual
 sessao s1 periodico
 sessao local maounica
+sessao companion instalar
+sessao companion outro-perfil
+sessao companion instalado
+# O cache de cada perfil so tem um dono. Simule a troca de conta em outro
+# diretorio para o novo dono nao substituir a copia do teste de reinicio.
+sessao companion-conta instalar
+sessao companion-conta outra-conta
+sessao companion-limite instalar
+sessao companion-limite companion-cheio
 sessao dedupe duplicata
 sessao boot gravar
 sessao boot reabrir

@@ -14,6 +14,8 @@
 //               O botao "Sincronizar addons" puxa a lista nova na hora.
 //   duplicata   a conta com o mesmo addon duas vezes (heranca do push antigo)
 //               e aplicada uma vez so; o pull repetido nao reinstala.
+//   instalar    o Companion instalou duas instancias sem confirmacao da conta.
+//   instalado   novo processo depois de consultar outro perfil da mesma conta.
 //   gravar      a lista aplicada vira snapshot em disco (contacache,
 //               superficie "addons-aplicados").
 //   reabrir     reinicio com o snapshot ja em disco: o pull identico nao
@@ -85,8 +87,9 @@ const char *dados_cliente_id(void) { return "tv-teste"; }
 
 // ------------------------------------------------------------ perfis dublados
 
-int  perfis_ativo(void)          { return 1; }
-int  perfis_ativo_addons(void)   { return 1; }
+static int perfilAtivo = 1;
+int  perfis_ativo(void)          { return perfilAtivo; }
+int  perfis_ativo_addons(void)   { return perfilAtivo; }
 int  perfis_principal(void)      { return 1; }
 int  perfis_n(void)              { return 1; }
 int  perfis_precisa_escolher(void) { return 0; }
@@ -198,8 +201,9 @@ void rewatch_sujar(void) { }
 char *rewatch_blob_costurar(const char *s) { return s?strdup(s):NULL; }
 int rewatch_blob_ler(const char *s) { (void)s;return 0; }
 static int signedIn=1;
+static const char *usuarioAtivo = "conta-a";
 int  sessao_logada(void)          { return signedIn; }
-const char *sessao_usuario(void)  { return signedIn?"conta-a":""; }
+const char *sessao_usuario(void)  { return signedIn ? usuarioAtivo : ""; }
 int perfis_puxar_sessao(uint64_t s, const char *u, const char *t) { (void)s; (void)u; (void)t; return perfis_puxar(); }
 void perfis_invalidar_sessao(void) {}
 int sessao_token_copiar(char *t, size_t n) { snprintf(t, n, "fixture"); return 1; }
@@ -321,6 +325,9 @@ int  cat_apagar_cache(void) { return 0; }
 int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }
 void contalib_esquecer(void) {}
+int contalib_mantidos_contar(const char *json) { (void)json; return 0; }
+void introcontrib_definir_introdb_conta(const char *txt) { (void)txt; }
+void mdbponte_iniciar(void) {}
 unsigned contalib_vistos_revisao(void) { return 0; }   // #199
 int  simkl_ativo(void) { return 0; }
 void contalib_reconciliar(void) {}
@@ -388,11 +395,25 @@ int main(int argc, char **argv) {
   printf("-- cenario %s%s%s (conta no inicio: %s)\n", cen, argc > 2 ? " " : "", argc > 2 ? argv[2] : "", conta);
 
   if (!strcmp(cen,"local-save")) {
-    confere("signed-out snapshot saved",contacache_gravar(CC_ADDONS_APLICADOS,1,"@local","[{\"url\":\"https://a.exemplo/manifest.json\",\"name\":\"AIOStreams\",\"enabled\":true}]"));
+    signedIn = 0;
+    tvAcrescentar('A');
+    confere("signed-out snapshot saved", sync_guardar_addon_instalado(0));
   } else if (!strcmp(cen,"local-restore")) {
     signedIn=0; sync_iniciar();
     confere("signed-out install survives restart",nTv==1 && !strcmp(tv[0].url,"https://a.exemplo/manifest.json"));
     confere("signed-out restore never pushes",pushes==0);
+  } else if (!strcmp(cen, "companion-cheio")) {
+    cheio = 1; nContaN = 128;
+    for (int i = 0; i < nContaN; i++) contaN[i] = i;
+    sync_iniciar(); ateTerminar();
+    tvLetras(l, sizeof l);
+    confere("teto preserva a ordem e as duas instalacoes pendentes",
+            nTv == 128 && !strcmp(tv[125].nome, "n125") &&
+            !strcmp(tv[126].nome, "C") && !strcmp(tv[127].nome, "D") && !tv[127].ativo);
+    nContaN = 2;
+    proximoCiclo();
+    confere("a conta desocupou espaco sem apagar as instalacoes",
+            nTv == 4 && !strcmp(tv[2].nome, "C") && !strcmp(tv[3].nome, "D") && !tv[3].ativo && !pushes);
   } else if (!strcmp(cen, "cheio")) {
     int i, total = argc > 2 ? atoi(argv[2]) : 100;
     cheio = 1; nContaN = total;
@@ -431,6 +452,37 @@ int main(int argc, char **argv) {
     confere("1o quadro depois de 2 h de player: o ciclo atrasado parte JA", sync_periodico(agora) == 1);
     ateTerminar();
     confere("e o relogio volta a contar a partir dele", sync_ultimo_ok() >= agora - 64);
+  } else if (!strcmp(cen, "instalar")) {
+    snprintf(conta, sizeof conta, "AB"); contaGravar();
+    sync_iniciar(); ateTerminar();
+    tvAcrescentar('C');
+    confere("instalacao salva", sync_guardar_addon_instalado(nTv - 1));
+    confere("indice invalido nao altera o perfil", !sync_guardar_addon_instalado(nTv) && !sync_guardar_addon_instalado(-1));
+    tvAcrescentar('D');
+    confere("segunda instalacao salva", sync_guardar_addon_instalado(nTv - 1));
+    tv[nTv - 1].ativo = 0; sync_sujar_addons(tv[nTv - 1].url);
+    proximoCiclo(); tvLetras(l, sizeof l);
+    confere("resposta antiga mantem as instalacoes e a desativacao", !strcmp(l, "ABCd"));
+    confere("nenhum envio da lista ao guardar", !pushes && !strcmp(conta, "AB"));
+  } else if (!strcmp(cen, "outro-perfil") || !strcmp(cen, "outra-conta")) {
+    if (!strcmp(cen, "outro-perfil")) perfilAtivo = 2;
+    else usuarioAtivo = "conta-b";
+    snprintf(conta, sizeof conta, "B");
+    sync_iniciar(); ateTerminar(); tvLetras(l, sizeof l);
+    confere("instalacao local nao cruza perfil nem conta", !strcmp(l, "B") && !pushes);
+  } else if (!strcmp(cen, "instalado")) {
+    snprintf(conta, sizeof conta, "B");
+    sync_iniciar(); ateTerminar(); tvLetras(l, sizeof l);
+    confere("apos reiniciar, a conta pode remover as demais linhas", !strcmp(l, "BCd"));
+    snprintf(conta, sizeof conta, "CB");
+    proximoCiclo(); tvLetras(l, sizeof l);
+    confere("confirmacao parcial nao duplica e preserva a segunda", !strcmp(l, "CBd"));
+    snprintf(conta, sizeof conta, "DB");
+    proximoCiclo(); tvLetras(l, sizeof l);
+    confere("confirmacao da segunda respeita a desativacao local", !strcmp(l, "dB"));
+    snprintf(conta, sizeof conta, "B");
+    proximoCiclo(); tvLetras(l, sizeof l);
+    confere("remocao posterior da conta vence", !strcmp(l, "B") && !pushes);
   } else if (!strcmp(cen, "maounica")) {
     snprintf(conta, sizeof conta, "AB"); contaGravar();
     sync_iniciar(); ateTerminar();

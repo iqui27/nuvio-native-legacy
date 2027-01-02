@@ -41,6 +41,7 @@ const MIGRACOES = [
   "migracao-026-grupo.sql",
   "migracao-029-companion-avisos.sql",
   "migracao-030-companion-pareamento.sql",
+  "migracao-031-companion-lista-tvs.sql",
 ];
 
 const SEGREDO = "segredo-companion-teste";
@@ -1469,6 +1470,34 @@ test("Companion multi-TV: convidado com escopo perfil nao ve nem vincula TVs da 
 
 const CONTA_TVS = "/v1/companion/conta/tvs";
 const CONTA_VINCULAR = CONTA_TVS + "/vincular";
+
+test("Companion conta: remover uma de 13 TVs iguais respeita a conta, a última atualização e o novo pareamento", async (t) => {
+  const { apiTv, apiPub, sqlite } = cenario(t);
+  const rota = CONTA_TVS + "/remover";
+  const registrar = (tvId) => apiTv("tok-a", "POST", "/v1/companion/tv/sessao",
+    { tvId, perfil: 1, nomeTv: "Nuvio TV", perfilNome: "Ana" });
+  const listar = async () => (await apiTv("tok-a", "POST", CONTA_TVS, {})).body.tvs;
+  for (let i = 1; i <= 13; i++) assert.equal((await registrar(i.toString(16).padStart(32, "0"))).status, 200);
+  const antes = await listar();
+  assert.equal(antes.length, 13);
+  const { tvId, atualizado } = antes[6];
+  const pedido = { tvId, atualizado, conta: "nuvio:aaa" };
+  assert.equal((await apiPub(rota, pedido)).status, 401);
+  assert.equal((await apiTv("tok-b", "POST", rota, pedido)).status, 409);
+  assert.equal((await apiTv("tok-a", "POST", rota, { tvId })).status, 400);
+  assert.equal((await apiTv("tok-a", "POST", rota, { tvId, atualizado: atualizado - 1 })).status, 409);
+  assert.equal((await listar()).length, 13);
+  const r = await apiTv("tok-a", "POST", rota, pedido);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: 1 });
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal((await apiTv("tok-a", "POST", rota, pedido)).status, 409);
+  assert.equal((await registrar(tvId)).status, 200);
+  assert.deepEqual((await listar()).map(t => t.tvId).sort(), antes.filter(t => t.tvId !== tvId).map(t => t.tvId).sort());
+  assert.equal((await apiTv("tok-a", "POST", "/v1/companion/parear/iniciar", { tvId, perfil: 1 })).status, 200);
+  assert.equal((await listar()).length, 13);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM companion_dispositivo").get().n, 0);
+});
 
 test("Companion conta: sem celular pareado, inventario vem do token e nao cria perfil social", async (t) => {
   const { apiTv, apiPub, sqlite, env } = cenario(t);

@@ -46,7 +46,7 @@ const G = {
   sub: nLocal("O resto está nas abas.", "The rest is in the tabs.", "El resto está en las pestañas."),
   fim: nLocal("Começar a usar", "Get started", "Empezar"),
   entendi: nLocal("Entendi", "Got it", "Entendido"),
-  avisos: nLocal("A TV pode chamar você", "Let your TV reach you", "La TV puede avisarte"),
+  avisos: nLocal("Ativar notificações?", "Enable notifications?", "¿Activar notificaciones?"),
   avisosSub: nLocal("Com os avisos, um toque abre a tela certa no celular.", "With notifications, one tap opens the right screen on your phone.", "Con los avisos, un toque abre la pantalla correcta en tu teléfono."),
   porExemplo: nLocal("Uma busca ou um convite para assistir junto", "A search or an invitation to watch together", "Una búsqueda o una invitación para ver algo juntos"),
 };
@@ -110,6 +110,59 @@ function nTempoPar() {
 }
 setInterval(nTempoPar, 1000);
 
+// A escolha vale para esta instalacao, mesmo que o guia seja repetido ou a
+// pessoa mude de TV. Nenhum pedido do sistema acontece durante a abertura.
+const N_AVISOS_INICIO = "nuvio_avisos_inicio_v1";
+let nAvisosInicio = "";
+try { nAvisosInicio = localStorage.getItem(N_AVISOS_INICIO) || ""; } catch {}
+function nGuardarAvisosInicio(escolha) {
+  nAvisosInicio = escolha;
+  try { localStorage.setItem(N_AVISOS_INICIO, escolha); } catch {}
+}
+function nPerguntarAvisos() {
+  if ((nAvisosInicio && !(nAvisosInicio === "instalar" && instalado())) ||
+      st.chamado || st.instalar || st.pareando || st.codigoUrl || st.codigoForm || st.erroParear ||
+      nFolha || nPag || st.tab !== "controle" || nEstado().campoId || nGuia.entrada || nGuia.manual) return false;
+  if (st.cred && (!nAtivo() || !st.vapidPublica || st.ajAvisos || nSub !== "agora" ||
+      ["busy", "ok", "denied"].includes(st.pushEstado))) return false;
+  if (typeof Notification !== "undefined" && Notification.permission !== "default") return false;
+  return EH_IOS && !instalado() || pushSuportado();
+}
+function nOfertaAvisos() {
+  const precisa = EH_IOS && !instalado();
+  const ativar = nLocal("Ativar notificações", "Enable notifications", "Activar notificaciones");
+  const aviso = nLocal("No iPhone, adicione o Companion à Tela de Início e abra pelo ícone para ativar as notificações.",
+    "On iPhone, add Companion to your Home Screen and open it from there to enable notifications.",
+    "En el iPhone, añade Companion a la pantalla de inicio y ábrelo desde el icono para activar las notificaciones.");
+  return { k: "boas-noticias", semAbas: true, esq: (!st.cred ? nCena() : "") + nCh(G.avisos, G.avisosSub),
+    html: nBl(nLin("bell-ringing", T.avTitulo, G.porExemplo)) + (precisa ? '<small>' + esc(aviso) + '</small>' : "") +
+    nFim(nBot(precisa ? T.instalarApp : ativar, nFaz("guia", "ativar"), "pri", precisa ? "export" : "bell"),
+      nBot(T.agoraNao, nFaz("guia", "fechar"))) };
+}
+async function nAtivarPrimeirosAvisos() {
+  if (EH_IOS && !instalado()) {
+    nGuardarAvisosInicio("instalar"); st.instalar = true;
+    return;
+  }
+  if (nAtivo() && st.vapidPublica) return ativarAvisos();
+  // Ainda sem pareamento: solicitar no toque e aguardar a chave da primeira
+  // TV aprovada. O navegador nao deve pedir permissao novamente ao vincular.
+  if (!pushSuportado()) return;
+  try {
+    const permissao = await Notification.requestPermission();
+    if (permissao === "granted") {
+      nGuardarAvisosInicio("aguardaTV");
+      if (nAtivo() && st.vapidPublica) nCompletarPrimeirosAvisos();
+    }
+  } catch { dizer(T.avisosErro); }
+}
+function nCompletarPrimeirosAvisos() {
+  if (nAvisosInicio !== "aguardaTV" || !nAtivo() || !st.vapidPublica ||
+      !pushSuportado() || Notification.permission !== "granted") return false;
+  nGuardarAvisosInicio("aceitou");
+  ativarAvisos();
+  return true;
+}
 function nGuiaPendente() {
   return !!(nGuia.pagina || nGuia.dica || (!nGuia.visto.fim && (!nGuia.visto.olhar || !nGuia.visto.escrever)));
 }
@@ -158,14 +211,6 @@ function nVerGuia() {
       '<small>' + esc(nLocal("Para rever este guia, abra TV e toque em Como usar.", "To replay this guide, open TV and tap How to use.", "Para repetir la guía, abre TV y toca Cómo se usa.")) + '</small>' +
       nFim(nBot(G.fim, nFaz("guia", "fim"), "pri")) };
   }
-  if (nGuia.pagina === "avisos") {
-    const precisa = EH_IOS && !instalado();
-    return { k: "boas-noticias", semAbas: true, esq: nCh(G.avisos, G.avisosSub),
-      html: nBl(nLin("bell-ringing", T.avTitulo, G.porExemplo)) +
-      (precisa ? '<small>' + esc(nLocal("Para receber avisos, abra o Companion pela Tela de Início.", "To get notifications, open Companion from your Home Screen.", "Para recibir avisos, abre Companion desde la pantalla de inicio.")) + '</small>' : "") +
-      nFim(nBot(precisa ? T.instalarApp : T.ativarAvisos, nFaz("guia", "ativar"), "pri", precisa ? "export" : "bell"),
-        nBot(T.agoraNao, nFaz("guia", "fechar"))) };
-  }
   return null;
 }
 function nFimGuia() {
@@ -188,16 +233,11 @@ function nAvancar(p) {
     nGuia.dica = ""; nGuia.pagina = "pronto"; nGuia.origem = nTelaTv(); nSub = "agora";
   } else if (p === "fim") {
     nFimGuia();
-    if (!nGuia.manual && st.vapidPublica && !["ok", "denied", "busy"].includes(st.pushEstado) && (pushSuportado() || EH_IOS && !instalado())) {
-      nGuia.pagina = "avisos"; instalarVisto = true;
-    }
     nGuia.manual = false;
   } else if (p === "ativar" || p === "fechar") {
-    nGuia.pagina = "";
-    if (p === "ativar") {
-      if (EH_IOS && !instalado()) st.instalar = true;
-      else ativarAvisos();
-    }
+    nGuia.pagina = ""; instalarVisto = true;
+    nGuardarAvisosInicio(p === "ativar" ? "aceitou" : "adiou");
+    if (p === "ativar") nAtivarPrimeirosAvisos();
   }
   render();
   if (p === "codigo") $("codInput")?.focus();

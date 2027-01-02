@@ -75,20 +75,26 @@ static void compCofreExecutar(const CompCofre *de, const char *j) {
     js_texto_raiz_em(j, fim, "id", a, sizeof a);
     js_texto_raiz_em(j, fim, "valor", b, sizeof b);
     ok = !strcmp(a, "sense_regra") ? farolgostoui_celular_regra(b) : ajustes_celular_filtro(a, b);
-  } else if (!strcmp(op, "aio")) {
-    a[0] = b[0] = c[0] = 0;
-    js_texto_raiz_em(j, fim, "origem", a, sizeof a);
-    js_texto_raiz_em(j, fim, "uuid", b, sizeof b);
-    js_texto_raiz_em(j, fim, "senha", c, sizeof c);
-    if (strstr(b, "/manifest.json")) ok = addons_adicionar("AIOStreams", b) == 1 ? 2 : 0;
-    else if (!player_aberto()) {
-      if (companionui_aberta()) companionui_fechar();
-      if (central_aberta()) central_fechar();
-      ok = aioui_celular_conectar(a, b, c);
-    } else snprintf(meio, sizeof meio, ",\"player\":1");
-  } else if (!strcmp(op, "aio_estado")) {
-    ok = 1;
-    snprintf(meio, sizeof meio, ",\"e\":%d", aioui_celular_estado());
+  } else if (!strcmp(op, "aio") || !strcmp(op, "aio_abrir")) {
+    if (player_aberto()) snprintf(meio, sizeof meio, ",\"player\":1");
+    else {
+      if (!strcmp(op, "aio_abrir")) {
+        ok = aioui_celular_abrir(js_int(j, fim, "i", -1), (unsigned)js_int(j, fim, "v", -1),
+                                js_int(j, fim, "perfil", -1));
+      } else {
+        a[0] = b[0] = c[0] = 0;
+        js_texto_raiz_em(j, fim, "origem", a, sizeof a);
+        js_texto_raiz_em(j, fim, "uuid", b, sizeof b);
+        js_texto_raiz_em(j, fim, "senha", c, sizeof c);
+        if (strlen(a) < 1024 && strlen(b) < sizeof b - 1 && strlen(c) < 768)
+          ok = aioui_celular_conectar(a, b, c);
+        if (ok) aioui_celular_resumo(meio, sizeof meio, 0);
+      }
+      if (ok && companionui_aberta()) companionui_fechar();
+      if (ok && central_aberta()) central_fechar();
+    }
+  } else if (!strcmp(op, "aio_estado") || !strcmp(op, "aio_lista")) {
+    ok = aioui_celular_resumo(meio, sizeof meio, !strcmp(op, "aio_lista"));
   } else if (!strcmp(op, "registro")) {
     static char lista[COMPCOFRE_TEXTO_MAX - 400];
     int n = registro_celular(js_int(j, fim, "sev", 0), lista, sizeof lista);

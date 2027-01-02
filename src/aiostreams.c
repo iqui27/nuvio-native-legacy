@@ -193,6 +193,31 @@ int aio_basic(const char *credentials,char *dst,size_t n) {
   }
   dst[k] = 0; return 1;
 }
+int aio_manifesto_usuario(const char *api, const char *uuid, const char *json, char *dst, size_t n) {
+  if (!dst || !n) return 0;
+  dst[0] = 0;
+  char normal[1024];
+  if (!api || strncmp(api, "https://", 8) || !aio_api_base(api, normal, sizeof normal) ||
+      strcmp(api, normal) || !uuid || !*uuid || strlen(uuid) >= 128 ||
+      strspn(uuid, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != strlen(uuid)) return 0;
+  const char *data = member(json, "data");
+  const char *user = member(data, "userData");
+  const char *enc = member(data, "encryptedPassword");
+  if (!boolean(json, "success", 0) || !user || *user != '{' || !enc || *enc != '"') return 0;
+  /* Ler somente data.encryptedPassword. Nunca usar a senha digitada ou valores
+   * internos de userData. Um segmento truncado ou com separador e invalido. */
+  const char *end = value_end(enc);
+  if (!end || end <= enc + 2) return 0;
+  size_t len = (size_t)(end - enc - 2);
+  if (len > 1536 || (len <= 2 && strspn(enc + 1, ".") == len)) return 0;
+  for (size_t i = 0; i < len; i++) {
+    unsigned char c = (unsigned char)enc[i + 1];
+    if (!isalnum(c) && !strchr("-_+=.~", c)) return 0;
+  }
+  int w = snprintf(dst, n, "%s/stremio/%s/%.*s/manifest.json", api, uuid, (int)len, enc + 1);
+  if (w < 0 || (size_t)w >= n) { memset(dst, 0, n); return 0; }
+  return 1;
+}
 void aio_capability(AioCapability *capability, int http) {
   *capability = http == 401 || http == 403 ? AIO_RESTRICTED :
     http >= 200 && http < 300 ? AIO_AVAILABLE : AIO_FAILED;

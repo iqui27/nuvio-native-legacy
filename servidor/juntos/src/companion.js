@@ -1374,6 +1374,13 @@ function copiarCredencial(c) {
   };
   if (Number.isInteger(c.perfilDono) && c.perfilDono >= 0 && c.perfilDono <= 32) o.perfilDono = c.perfilDono;
   if (Number.isFinite(c.expira)) o.expira = c.expira;
+  // So a contagem do ultimo perfil confirmado fica no celular. Os links,
+  // identificadores e dados de acesso do AIOStreams ficam fora do cadastro.
+  if (Number.isInteger(c.aioPerfil) && c.aioPerfil >= 1 && c.aioPerfil <= 32 &&
+      Number.isInteger(c.aioTotal) && c.aioTotal >= 0 && c.aioTotal <= 128) {
+    o.aioPerfil = c.aioPerfil;
+    o.aioTotal = c.aioTotal;
+  }
   if (Number.isInteger(c.acentoPerfil) && c.acentoPerfil >= 1 && c.acentoPerfil <= 32) o.acentoPerfil = c.acentoPerfil;
   if (c.acentoImersivo === 1) o.acentoImersivo = 1;
   for (const k of ["acento", "acentoTinta", "acentoMarca"]) {
@@ -2175,7 +2182,7 @@ function aplicarVinculoResgatado(d0, nomeCel) {
 async function listarTvsConta() {
   const conta = typeof nConta !== "undefined" && nConta;
   if (!conta && !st.cred) return { ok: false, status: 0, tvs: [] };
-  const res = conta ? await nApiTvsConta(conta, false) : await postApi("/v1/companion/celular/tvs", credCorpo());
+  const res = conta ? await nApiTvsConta(conta) : await postApi("/v1/companion/celular/tvs", credCorpo());
   const tvs = (Array.isArray(res.dados?.tvs) ? res.dados.tvs : []).slice(0, 100).map((x) => ({
     tvId: typeof x.tvId === "string" ? x.tvId : "",
     nomeTv: typeof x.nomeTv === "string" ? x.nomeTv.slice(0, 80) : "",
@@ -2204,7 +2211,7 @@ async function vincularTvConta(alvoTvId, codigoRaw) {
   render();
   try {
     const dados = { alvoTvId, codigo, nomeCel };
-    const res = conta ? await nApiTvsConta(conta, true, dados)
+    const res = conta ? await nApiTvsConta(conta, "vincular", dados)
       : await postApi("/v1/companion/celular/tvs/vincular", {
         tvId: origem.tvId, celId: origem.celId, celSegredo: origem.celSegredo, ...dados,
       });
@@ -2448,7 +2455,8 @@ function tratarMensagemWs(m) {
       if (Number.isInteger(e.diarioTotal) && e.diarioTotal > 0) {
         st.lb.totalTitulos = e.diarioTotal;
       }
-      if (!swReg && st.vapidPublica) detectarPush();
+      if (st.vapidPublica && !(typeof nCompletarPrimeirosAvisos === "function" && nCompletarPrimeirosAvisos()) &&
+          !swReg && st.pushEstado !== "busy") detectarPush();
       sincronizarPassagem();
       talvezInstalar(nextTela);
     } else {
@@ -3192,6 +3200,8 @@ async function salvarDetalhes(v) {
 
 async function detectarPush() {
   if (!st.cred || !st.vapidPublica) return;
+  if (typeof nAvisosInicio !== "undefined" && nAvisosInicio === "aguardaTV" && !nAtivo()) return;
+  if (typeof nCompletarPrimeirosAvisos === "function" && nCompletarPrimeirosAvisos()) return;
   if (st.snap?.status === "pendente" || pushEmCurso === st.cred) return;
   if (!pushSuportado()) {
     if (EH_IOS && !instalado()) {
@@ -3275,7 +3285,7 @@ async function ativarAvisos() {
   render();
   try {
     // Primeira espera do toque: o iPhone so aceita o pedido logo depois dele.
-    const perm = await Notification.requestPermission();
+    const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
     if (st.cred !== cred) return;
     if (perm !== "granted") {
       st.pushEstado = perm === "denied" ? "denied" : "idle";

@@ -303,6 +303,7 @@ int main(int argc, char **argv) {
 
   const ShotCase cases[] = {
     { AIO_HUB1_SHOT_HV01, "HV-01", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
+    { AIO_HUB1_SHOT_HV01, "HV-01-longo", &sFull, { .hostOverride = "aiostreams-servidor-da-sala.configuracao-da-familia.example.test", .foco = 9, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HV02, "HV-02", &sRestricted, { .hostOverride = "aiostreams.elfhosted.com", .foco = 9, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HV03, "HV-03", &sError,      { .hostOverride = "aiostreams.elfhosted.com", .foco = 10, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HV04, "HV-04", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .skeleton = 1, .clockText = "21:20", .avatarInitial = "M" } },
