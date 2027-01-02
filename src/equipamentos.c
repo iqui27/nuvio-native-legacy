@@ -238,6 +238,7 @@ const char *equip_conexao_nome(EquipConexao c) {
     case EQUIP_CON_OPTICA:      return "Óptica";
     case EQUIP_CON_BLUETOOTH:   return "Bluetooth";
     case EQUIP_CON_USB_DAC:     return "USB";
+    case EQUIP_CON_FIO:         return "Com fio";
     default:                    return "Sem dados";
   }
 }

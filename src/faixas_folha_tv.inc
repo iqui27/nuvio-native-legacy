@@ -16,6 +16,7 @@ static struct {
 #ifdef NV_ATRASO_MEM
   uint64_t atrasoChaveAntes;
   int atrasoPerfilAntes;
+  int somGrupo, somAntes;    // a saída da régua e o valor dela antes
 #endif
   int opcao, nAudio, chaveAudio;     // em foco (-1 = recolhida), tamanho e abertura da lista
   int externa;
@@ -162,6 +163,9 @@ static int hubRegN(void) {
   return hub.regua == HI_VEL ? VEL_N : 21;
 }
 static int hubRegI(void) {
+#ifdef NV_ATRASO_MEM
+  if (hub.regua == HI_AATRASO) return HB_AUDIO_ZERO + hubAtrasoValor() / VIDEO_AUDIO_ATRASO_PASSO_MS;
+#endif
   if (hub.regua == HI_AATRASO) return HB_AUDIO_ZERO + atrasoMs() / VIDEO_AUDIO_ATRASO_PASSO_MS;
   if (hub.regua == HI_VEL) { int v = video_velocidade_atual(); for (int i = 0; i < VEL_N; i++) if (VEL_LISTA[i] == v) return i; return 1; }
   return cacheboost_volume() / 10;
@@ -169,18 +173,63 @@ static int hubRegI(void) {
 static void hubAtrasoTxt(int ms, char *b, size_t n) {
   snprintf(b, n, ms > 0 ? "+%d ms" : "%d ms", ms);
 }
+#ifdef NV_ATRASO_MEM
+static int hubSomNaSaida(void) { return hub.regua == HI_AATRASO && somEscopo && somGrupo; }
+// O número da régua é o do escopo escolhido; sem saída conhecida, o de sempre.
+static int hubAtrasoValor(void) {
+  return somEscopo && somGrupo ? som_atraso(somGrupo) : atrasoTitMs;
+}
+// Guarda o ponto de partida dos dois escopos, para o Voltar e a troca de saída.
+static void hubSomAntes(void) {
+  atrasoSincronizar(atrasoTitulo);
+  hub.atrasoChaveAntes = atrasoChave;
+  hub.atrasoPerfilAntes = perfis_ativo();
+  hub.somGrupo = somGrupo;
+  hub.somAntes = som_atraso(somGrupo);
+  hub.antes = atrasoTitMs;
+}
+static void hubSomDesfazer(void) {
+  som_atraso_definir(hub.somGrupo, hub.somAntes);
+  atrasoAplicar();
+  atrasoSincronizar(atrasoTitulo);
+  if (perfis_ativo() != hub.atrasoPerfilAntes) return;
+  if (atrasoChave == hub.atrasoChaveAntes && atrasoTitMs != hub.antes) aplicarAtrasoAudio(hub.antes);
+  atrasoRepor(hub.atrasoChaveAntes, hub.antes);
+}
+// Fechar a régua sem OK, por qualquer caminho, desfaz.
+static void hubReguaLargar(void) {
+  if (hub.regua != HI_AATRASO) return;
+  hubSomDesfazer();
+  hub.regua = 0;
+}
+// Uma vez por quadro: a saída trocou (ou o valor dela mudou fora daqui) e o
+// atraso novo entra sem parar o vídeo. O não confirmado na anterior é desfeito.
+static void hubSomQuadro(void) {
+  int g = somCanal ? SOM_DESCONHECIDA : som_grupo_atual();
+  int regua = aberta && hub.regua == HI_AATRASO && g != hub.somGrupo;
+  if (regua) hubSomDesfazer();
+  if (g != somGrupo || som_atraso(g) != somMs) atrasoAplicar();
+  if (regua) {
+    if (!hub.somGrupo) somEscopo = atrasoTitMs == 0;
+    hubSomAntes();
+  }
+}
+static void hubSomClique(int escopo, int b) {
+  (void)b;
+  if (aberta && hub.pag && hub.regua == HI_AATRASO) somEscopo = escopo;
+}
+#endif
 static void hubRegTxt(int i, char *b, size_t n) {
   if (hub.regua == HI_AATRASO) { hubAtrasoTxt((i - HB_AUDIO_ZERO) * VIDEO_AUDIO_ATRASO_PASSO_MS, b, n); return; }
   if (hub.regua == HI_VEL) { vel_rotulo(b, n, VEL_LISTA[i]); plrui_decimal(b); } else snprintf(b, n, "%d%%", i * 10);
 }
 static void hubRegVoltar(void) {
   if (hub.regua == HI_AATRASO) {
-    if (!atrasoVisivel()) return;
 #ifdef NV_ATRASO_MEM
-    atrasoSincronizar(atrasoTitulo);
-    if (atrasoChave != hub.atrasoChaveAntes || perfis_ativo() != hub.atrasoPerfilAntes) return;
+    hubSomDesfazer();
+#else
+    if (atrasoVisivel() && atrasoMs() != hub.antes) aplicarAtrasoAudio(hub.antes);
 #endif
-    if (atrasoMs() != hub.antes) aplicarAtrasoAudio(hub.antes);
     return;
   }
   int g = 0;
@@ -203,10 +252,21 @@ static void hubRegua(GfxRect c, float a, float dt) {
   for (int i = 0; hub.regua == HI_VEL && i < VEL_N; i++) if (VEL_LISTA[i] == VEL_NORMAL) pad = i;
   hub.reg = ajustes_animacoes_reduzidas() ? (float)at : anim_mola(hub.reg, (float)at, dt, NV_MOLA_FOCO);
   ajustes_acento_marca(&ar, &ag, &ab);
+#ifdef NV_ATRASO_MEM
+  if (hub.regua == HI_AATRASO) hubAtrasoTxt(hubAtrasoValor(), b, sizeof b);
+#else
   if (hub.regua == HI_AATRASO) hubAtrasoTxt(atrasoMs(), b, sizeof b);
+#endif
   else hubRegTxt(at, b, sizeof b);
   ftv_texto(TXT_ILHA_TITULO, b, cx, c.y + 46, hub.regua == HI_AATRASO ? 260 : 420, 2, 0, 1, a);
-  { char p[24], t[64]; hubRegTxt(pad, p, sizeof p); snprintf(t, sizeof t, "%s  %s", i18n("Padrão"), p); ftv_texto(TXT_G22M, t, cx, c.y + 90, 420, 2, 0, .66f, a); }
+  { char p[24], t[96]; hubRegTxt(pad, p, sizeof p); snprintf(t, sizeof t, "%s  %s", i18n("Padrão"), p);
+#ifdef NV_ATRASO_MEM
+    if (hub.regua == HI_AATRASO && somGrupo) {
+      static const char *const NOME[SOM_N] = { "", "TV", "Fone", "Soundbar" };
+      snprintf(t, sizeof t, "%s \xc2\xb7 %s %s", i18n(NOME[somGrupo]), i18n("Padrão"), p);
+    }
+#endif
+    ftv_texto(TXT_G22M, t, cx, c.y + 90, 420, 2, 0, .66f, a); }
   ftv_icone("pl_chevron-left", cx - 176, c.y + 46, 32, 0, at > 0 ? .92f : .22f, a);
   ftv_icone("pl_chevron-right", cx + 144, c.y + 46, 32, 0, at < n - 1 ? .92f : .22f, a);
   if (a > .99f && ponteiro_ativo()) {
@@ -223,7 +283,22 @@ static void hubRegua(GfxRect c, float a, float dt) {
     if (maior) { hubRegTxt(i, b, sizeof b); ftv_texto(TXT_G20M, b, cx + d, y + 46, hub.regua == HI_AATRASO ? 120 : 90, 2, 0, .66f, a * q); }
   }
   gfx_cor((GfxRect){ cx - 2.5f, y - 28, 5, 56 }, .045f, ar, ag, ab, a);
-  etvAjuda(cx, c.y + 250, a);
+  float ajuda = c.y + 250;
+#ifdef NV_ATRASO_MEM
+  // As duas pílulas: a preenchida diz onde o ajuste grava.
+  if (hub.regua == HI_AATRASO && somGrupo) {
+    static const char *const TODA[SOM_N] = { "", "Toda a TV", "Todo o fone", "Toda a soundbar" };
+    for (int e = 1; e >= 0; e--) {
+      GfxRect p = { e ? cx - 222.0f : cx, c.y + 226, 222, 44 };
+      int sel = somEscopo == e;
+      if (sel) gfx_cor(p, .5f, 1, 1, 1, .17f * a);
+      ftv_texto(sel ? TXT_G20B : TXT_G20M, i18n(e ? TODA[somGrupo] : "Só este vídeo"), p.x + p.w * .5f, p.y + 22, p.w - 24, 2, 0, sel ? 1.0f : .66f, a);
+      if (a > .99f && ponteiro_ativo()) ponteiro_alvo(p.x, p.y, p.w, p.h, NULL, hubSomClique, e, 0);
+    }
+    ajuda = c.y + 310;
+  }
+#endif
+  etvAjuda(cx, ajuda, a);
 }
 
 // --- teclas -------------------------------------------------------------------------
@@ -269,11 +344,12 @@ static void hubAgir(int id) {
     case HI_AATRASO:
       if (!atrasoVisivel()) break;
 #ifdef NV_ATRASO_MEM
-      atrasoSincronizar(atrasoTitulo);
-      hub.atrasoChaveAntes = atrasoChave;
-      hub.atrasoPerfilAntes = perfis_ativo();
-#endif
+      hubSomAntes();
+      somEscopo = atrasoTitMs == 0;   // título com atraso próprio abre nele
+      hub.regua = id; hub.reg = (float)hubRegI(); break;
+#else
       hub.regua = id; hub.antes = atrasoMs(); hub.reg = (float)hubRegI(); break;
+#endif
     case HI_VEL: if (!velFocavel()) break;   // fall through
     case HI_VOL: hub.regua = id; hub.antes = hubRegI(); hub.reg = (float)hub.antes; break;
     case HI_NOITE: { int max = modonoite_capacidade() == MN_CAP_PROCESSA ? 2 : 1; if (ajustes_modo_noite() >= max) passoNoite(-2); else passoNoite(1); break; }
@@ -305,10 +381,12 @@ static void hubTecla(const SDL_Event *e) {
     return;
   }
   if (hub.regua) {
-    if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
-    else if (voltar) { hubRegVoltar(); hub.regua = 0; }
+    if (voltar || (!ok && hub.regua == HI_AATRASO && !atrasoVisivel())) { hubRegVoltar(); hub.regua = 0; }
     else if (ok) hub.regua = 0;
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
+#ifdef NV_ATRASO_MEM
+    else if ((k == SDLK_UP || k == SDLK_DOWN) && hub.regua == HI_AATRASO && somGrupo) somEscopo = !somEscopo;
+#endif
     return;
   }
   if (voltar) {
@@ -584,7 +662,14 @@ static void hubCorpo(GfxRect c, float a) {
 }
 static float hubAltura(void) {
   HubCel c[HB_MAX]; float h, y;
+#ifdef NV_ATRASO_MEM
+  if (hub.regua == HI_AATRASO && !atrasoVisivel()) hubReguaLargar();
+#else
   if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
+#endif
+#ifdef NV_ATRASO_MEM
+  if (hub.regua == HI_AATRASO && somGrupo) return 346.0f;   // + as pílulas
+#endif
   if (hub.regua) return 284.0f;
   if (hub.opcao >= 0) {
     if (hubAudioValido()) return hubAudioJanela() + 36;
