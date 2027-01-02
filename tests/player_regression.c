@@ -51,6 +51,20 @@ static void teclaMenu(SDL_Keycode k) {
   SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.sym=k;menu_evento(&e);
   e.type=SDL_KEYUP;menu_evento(&e);
 }
+static void teclaPainel(SDL_Keycode k) {
+  SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.sym=k;spainel_evento(&e);
+  e.type=SDL_KEYUP;spainel_evento(&e);
+}
+// Painel aberto na aba pedida (0 Salvos, 5 Sense) e com a trava da entrada
+// (280 ms) vencida: antes disso ele ignora tudo menos Voltar.
+static void painelPronto(int aba) {
+  static Uint32 t=1000;   // relogio proprio: dois passos de 300 ms por animacao
+  assert(!spainel_aberto());
+  spainel_atualizar(0.f,t);spainel_atualizar(0.f,t+=300);   // termina a saida anterior
+  spainel_abrir();spainel_ir_aba(aba);
+  spainel_atualizar(0.f,t+=300);
+  assert(spainel_aberto() && spainel_aba_atual()==aba && spainel_foco_indice()==0);
+}
 // A decisao de "visto" de fecharSessao: o fim pela regra do cartao E a prova
 // de reproducao real. As sessoes inteiras (pipeline falso, destinos contados)
 // estao em tests/player_visto_trailer.c; este binario liga o video.c de verdade.
@@ -64,9 +78,13 @@ static void comFonte(void) {
   static const VideoSimulacao sim={.aceita=1,.pronto=1,.duracao=3600};
   video_simular(&sim);player_definir_fonte("https://example.invalid/e.mp4");
 }
-// Serie com fonte pronta (6 acoes F11): Play, Proximo, Legendas e audio.
+// Os controles nascem com o foco NA BARRA (3f523f863): BAIXO abre a fileira e
+// ela comeca em Legendas. Fileira da serie, da esquerda para a direita: Opcoes,
+// Fontes, Episodios, Legendas, Audio, Proximo.
 static void paraLegendas(void) {
-  teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RIGHT);
+  assert(player_controles_visiveis() && player_foco_na_barra());
+  teclaPlayer(SDLK_DOWN);
+  assert(player_controles_visiveis() && !player_foco_na_barra());
 }
 static void testar(void) {
   // #205 NAO PODE REGREDIR O #100. Aqui em cima porque nao dependem de estado.
@@ -85,7 +103,11 @@ static void testar(void) {
     perfil_definir_dados(&pd);
     perfil_definir_carregando(1);
     perfil_definir_erro("rede indisponível");
+    // Limpar os dados leva a Desconectado, que nao tem Tentar. O botao so existe
+    // na falha sem snapshot: primeiro limpa, depois falha.
     perfil_definir_dados(NULL);
+    perfil_definir_erro("rede indisponível");
+    assert(perfil_estado()==PERFIL_ESTADO_ERRO);
   }
   // Sem snapshot, OK na tela inteira pede nova tentativa. (Este trecho cobria
   // o painel lateral "Sua atividade", removido: os tres botoes dele — Fechar,
@@ -103,12 +125,28 @@ static void testar(void) {
   // caminho mais facil de um indice fora da faixa.
   spainel_abrir();
   assert(spainel_aberto() && spainel_visivel());
-  { SDL_Event se={0};se.type=SDL_KEYDOWN;
-    se.key.keysym.sym=SDLK_DOWN;spainel_evento(&se);
-    se.key.keysym.sym=SDLK_RETURN;spainel_evento(&se);
-    assert(salvos_n()>0 || spainel_pediu_abrir()==NULL);
-    se.key.keysym.sym=SDLK_LEFT;spainel_evento(&se);
-    assert(!spainel_aberto()); }
+  assert(salvos_n()==0);
+  // Durante a abertura as teclas ficam travadas, menos Voltar: nada anda,
+  // nada e pedido e o painel segue de pe.
+  { int aba=spainel_aba_atual(),foco=spainel_foco_indice();
+    teclaPainel(SDLK_DOWN);teclaPainel(SDLK_RETURN);teclaPainel(SDLK_LEFT);
+    assert(spainel_aberto() && spainel_aba_atual()==aba && spainel_foco_indice()==foco);
+    assert(spainel_pediu_abrir()==NULL && !spainel_pediu_explorar() && !spainel_pediu_simkl()); }
+  teclaPainel(SDLK_ESCAPE);assert(!spainel_aberto());
+  // Salvos vazio: OK na lista leva a Explorar. Abaixo fica o convite do Simkl,
+  // e OK nele tambem nao inventa titulo.
+  painelPronto(0);teclaPainel(SDLK_RETURN);
+  assert(spainel_pediu_abrir()==NULL && spainel_pediu_explorar() && !spainel_aberto());
+  painelPronto(0);teclaPainel(SDLK_DOWN);assert(spainel_foco_indice()==1);
+  teclaPainel(SDLK_RETURN);
+  assert(spainel_pediu_abrir()==NULL && !spainel_pediu_explorar());
+  teclaPainel(SDLK_ESCAPE);assert(!spainel_aberto());
+  // ESQUERDA na primeira aba (Sense, a que abre num perfil novo) para na ponta;
+  // quem fecha e o Voltar. A passagem entre abas desenha e esta em
+  // tests/fluxo04_dock_shot.c; este trecho roda sem GL.
+  painelPronto(5);teclaPainel(SDLK_LEFT);teclaPainel(SDLK_LEFT);
+  assert(spainel_aberto() && spainel_aba_atual()==5 && spainel_foco_indice()==0);
+  teclaPainel(SDLK_ESCAPE);assert(!spainel_aberto());
   char json[24000];size_t p=0;
   LegendaCue *lc=NULL;
   int nc=legenda_extrair("WEBVTT\n\n00:00:01.000 --> 00:00:03.250\n<i>Olá &amp; bem-vindo</i>\n\n2\n00:00:04,000 --> 00:00:06,000\nSegunda linha\n",&lc);
@@ -176,30 +214,33 @@ static void testar(void) {
   assert(strstr(player_linha_episodio(),"Episódio 24"));
   assert(player_proximo_episodio()&&player_proximo_episodio()->temporada==2&&player_proximo_episodio()->episodio==5);
   paraLegendas();teclaPlayer(SDLK_RETURN);
-  assert(player_pediu_faixas()==2); /* Play, legendas (ordem do Glass UI): sem saltos. */
+  assert(player_pediu_faixas()==2); /* a fileira abre em Legendas */
   assert(player_controles_visiveis());
   teclaPlayer(SDLK_DOWN);assert(!player_controles_visiveis());
   teclaPlayer(SDLK_DOWN);assert(player_controles_visiveis());
   // #305: CIMA na barra (topo, sem trecho pulavel) esconde; a tecla seguinte revela.
   teclaPlayer(SDLK_UP);assert(player_controles_visiveis());   // botoes -> barra
   teclaPlayer(SDLK_UP);assert(!player_controles_visiveis());  // barra -> esconde
-  teclaPlayer(SDLK_UP);assert(player_controles_visiveis());
-  teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RETURN);
-  assert(player_pediu_fontes());   /* legendas e audio -> fontes */
+  teclaPlayer(SDLK_UP);assert(player_controles_visiveis() && player_foco_na_barra());
+  paraLegendas();teclaPlayer(SDLK_LEFT);teclaPlayer(SDLK_LEFT);teclaPlayer(SDLK_RETURN);
+  assert(player_pediu_fontes() && !player_pediu_faixas());   /* legendas -> episodios -> fontes */
   player_encerrar();
   // #109: a tecla que revela os controles decide o foco. Com o foco em
-  // Legendas e os controles escondidos, OK pausa e os controles sobem NO PLAY
-  // — o OK seguinte alterna de novo em vez de abrir a folha de legendas.
+  // Legendas e os controles escondidos, OK pausa e os controles sobem NA BARRA,
+  // onde OK e o Play/Pause — o OK seguinte alterna de novo em vez de abrir a
+  // folha de legendas.
   // Sessao sem URL tambem nao tem video proprio (registro 1518).
   player_abrir(0,NULL);assert(!player_tem_video());player_definir_episodio(2,4);comFonte();
   paraLegendas();      // foco em Legendas
   teclaPlayer(SDLK_DOWN);assert(!player_controles_visiveis());
-  teclaPlayer(SDLK_RETURN);assert(player_controles_visiveis());
-  teclaPlayer(SDLK_RETURN);assert(player_pediu_faixas()==0);
+  assert(!player_pausado());
+  teclaPlayer(SDLK_RETURN);assert(player_controles_visiveis() && player_foco_na_barra() && player_pausado());
+  teclaPlayer(SDLK_RETURN);assert(player_pediu_faixas()==0 && !player_pausado());
   // A tecla fisica Play/Pause (SDLK_PAUSE, traduzida pela casca da Samsung)
   // com os controles EM PE e o foco em Legendas: alterna, nao abre a folha.
   paraLegendas();
-  teclaPlayer(SDLK_PAUSE);teclaPlayer(SDLK_RETURN);assert(player_pediu_faixas()==0);
+  teclaPlayer(SDLK_PAUSE);assert(player_foco_na_barra() && player_pausado());
+  teclaPlayer(SDLK_RETURN);assert(player_pediu_faixas()==0 && !player_pausado());
   player_encerrar();
   // #122: o texto que o AVPlay entrega no onsubtitlechange vira texto puro
   // para o overlay (SRT com tags HTML, ASS com {\tags} e \N).
@@ -221,7 +262,7 @@ static void testar(void) {
   // toque ja anda 10 s. Antes subiam com o foco nos botoes e o toque seguinte
   // trocava de botao em vez de avancar.
   player_abrir(0,NULL);player_definir_episodio(2,4);comFonte();
-  teclaPlayer(SDLK_DOWN);assert(!player_controles_visiveis());
+  paraLegendas();teclaPlayer(SDLK_DOWN);assert(!player_controles_visiveis());
   { float p0=player_posicao_seg();
     teclaPlayer(SDLK_RIGHT);
     assert(player_controles_visiveis() && player_foco_na_barra());
@@ -229,6 +270,7 @@ static void testar(void) {
     // #128: a busca que comeca escondida sobe SO a barra e o tempo, e segue
     // assim enquanto a pessoa so busca.
     assert(player_so_barra());
+    SDL_Delay(120);   // toque a menos de 100 ms do anterior nao conta (seekgesto.h)
     teclaPlayer(SDLK_RIGHT);assert(player_foco_na_barra()&&player_posicao_seg()>p0+15.0f);
     teclaPlayer(SDLK_LEFT);assert(player_foco_na_barra()&&player_posicao_seg()<p0+25.0f);
     assert(player_so_barra()); }
@@ -236,9 +278,16 @@ static void testar(void) {
   // E os controles voltam INTEIROS (#128).
   teclaPlayer(SDLK_DOWN);assert(!player_foco_na_barra()&&player_controles_visiveis());
   assert(!player_so_barra());
-  teclaPlayer(SDLK_RETURN);assert(player_controles_visiveis());   // OK no Play: alterna
+  teclaPlayer(SDLK_UP);assert(player_foco_na_barra());
+  { int pausado=player_pausado();   // OK na barra: alterna
+    teclaPlayer(SDLK_RETURN);
+    assert(player_controles_visiveis()&&player_pediu_faixas()==0&&player_pausado()==!pausado); }
   { float p1=player_posicao_seg();
     paraLegendas();
+    teclaPlayer(SDLK_RIGHT);
+    assert(!player_foco_na_barra()&&player_posicao_seg()==p1);
+    teclaPlayer(SDLK_RETURN);assert(player_pediu_faixas()==1);   // Audio
+    teclaPlayer(SDLK_LEFT);
     assert(!player_foco_na_barra()&&player_posicao_seg()==p1);
     teclaPlayer(SDLK_RETURN);assert(player_pediu_faixas()==2); }   // Legendas
   // Escondido de novo por BAIXO e revelado por BAIXO: fileira, nao barra.
@@ -253,8 +302,11 @@ static void testar(void) {
   // FOCO NA BARRA (pedido do dono, 03/10): a fileira de botoes FECHA e volta
   // quando o foco desce; e CIMA na barra nao faz NADA — abria o Audio.
   player_abrir(0,NULL);player_definir_episodio(2,4);comFonte();
-  assert(player_controles_visiveis()&&!player_foco_na_barra());
+  assert(player_controles_visiveis()&&player_foco_na_barra());
   { Uint32 t0=SDL_GetTicks();int i;
+    for(i=0;i<60;i++)player_atualizar(1.f/60,t0);
+    assert(player_fileira()<0.05f);
+    paraLegendas();
     for(i=0;i<60;i++)player_atualizar(1.f/60,t0);
     assert(player_fileira()>0.95f);
     teclaPlayer(SDLK_UP);assert(player_foco_na_barra());
@@ -262,8 +314,8 @@ static void testar(void) {
     assert(player_fileira()<0.05f);
     teclaPlayer(SDLK_UP);   // #305: CIMA na barra esconde, nao abre o Audio
     assert(player_pediu_faixas()==0&&!player_controles_visiveis());
-    teclaPlayer(SDLK_UP);teclaPlayer(SDLK_UP);
-    assert(player_pediu_faixas()==0&&player_foco_na_barra());
+    teclaPlayer(SDLK_UP);   // e o seguinte traz os controles de volta, na barra
+    assert(player_pediu_faixas()==0&&player_controles_visiveis()&&player_foco_na_barra());
     teclaPlayer(SDLK_DOWN);assert(!player_foco_na_barra()&&player_controles_visiveis());
     for(i=0;i<60;i++)player_atualizar(1.f/60,t0);
     assert(player_fileira()>0.95f); }

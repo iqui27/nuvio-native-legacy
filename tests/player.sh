@@ -13,4 +13,8 @@ cc ${flags[@]+"${flags[@]}"} "${sources[@]}" tests/player_regression.c -Isrc -o 
   -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
   -Wno-deprecated-declarations -Wno-macro-redefined
+# O ASan no macOS restringe a busca da SDL3 carregada pelo sdl2-compat.
+if [ "${SANITIZE:-0}" = 1 ] && [ -f /opt/homebrew/lib/libSDL3.dylib ]; then
+  export DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH:-/usr/local/lib:/usr/lib}:/opt/homebrew/lib"
+fi
 ${TMPDIR:-/tmp}/nuvio-player-tests "$@"
