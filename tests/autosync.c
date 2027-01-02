@@ -236,9 +236,87 @@ static void janela(void) {
   assert(r.estado==AUTOSYNC_REJECTED&&r.motivo==AUTOSYNC_SPARSE&&!r.referenciaInvalida);
   legenda_documento_liberar(a);legenda_documento_liberar(b);casos++;
 }
+// Outro corte que passava pelos portoes (#1624): uma traducao reparte as falas
+// de outro jeito (aqui so ~metade dos inicios coincide) e um trecho longo fica
+// segundos fora. Os casamentos por perto diluiam o trecho e o motor aplicava um
+// offset unico, errado nele inteiro. Aceitar so vale com as falas no lugar.
+static unsigned sorteio;
+static double sortear(void){sorteio=sorteio*1664525u+1013904223u;return (sorteio>>8)/16777216.0;}
+#define CORTE_N 1300
+static void outroCorte(void) {
+  static LegendaCue ref[CORTE_N],ext[CORTE_N];
+  static double verdade[CORTE_N];
+  const struct {double ini,parte,desloca,comum;} c[]={
+    {0,0,0,.55},           /* controle: mesma traducao sem corte */
+    {0,.25,6,.40},{0,.25,-6,.55},{.75,.25,7.5,.75},{0,.25,4.5,.75},{.75,.25,-7.5,.40},{0,.70,6,.55}};
+  for(size_t k=0;k<sizeof c/sizeof *c;k++) {
+    sorteio=7919u+(unsigned)k;double t=40;
+    for(int i=0;i<CORTE_N;i++) {
+      double d=1+sortear()*2.5;
+      ref[i]=(LegendaCue){.inicio=t,.fim=t+d,.cor=-1,.posX=-1,.posY=-1,.ordem=i};
+      snprintf(ref[i].texto,sizeof ref[i].texto,"Reference sentence %d",i);
+      double ruido=sortear()>c[k].comum?(sortear()*2-1)*.9:0;
+      int dentro=i>=(int)(CORTE_N*c[k].ini)&&i<(int)(CORTE_N*(c[k].ini+c[k].parte));
+      verdade[i]=t+ruido;
+      ext[i]=ref[i];ext[i].inicio=t+ruido-2.5+(dentro?c[k].desloca:0);ext[i].fim=ext[i].inicio+d;
+      snprintf(ext[i].texto,sizeof ext[i].texto,"Translated sentence %d",i);
+      t+=d+.15+sortear()*3;
+    }
+    LegendaDocumentoInfo info={.sessao=21,.flags=LEGENDA_DOC_COMPLETO,.identidade="cut-ref"};
+    LegendaDocumento *r=legenda_documento_de_cues(ref,CORTE_N,&info);
+    snprintf(info.identidade,sizeof info.identidade,"cut-ext");
+    LegendaDocumento *e=legenda_documento_de_cues(ext,CORTE_N,&info);
+    assert(r&&e);
+    for(int modo=0;modo<2;modo++) {
+      AutoSyncConfig cfg=autosync_config((AutoSyncModo)modo);AutoSyncMapa *m=NULL;
+      AutoSyncResultado x=autosync_alinhar(e,r,&cfg,NULL,NULL,&m);
+      int fora=0,n=0;const LegendaCue *v=legenda_documento_dados(e,&n);
+      if(x.estado==AUTOSYNC_ACCEPTED) {
+        for(int i=0;i<n;i++) {
+          double s=autosync_mapa_tempo(m,verdade[i]);
+          if(s!=AUTOSYNC_SEM_LEGENDA&&fabs(s-v[i].inicio)>1)fora++;
+        }
+      }
+      printf("outro corte %zu modo=%d: %s offset=%d trechos=%d fora=%d/%d\n",
+        k,modo,autosync_motivo(x.motivo),x.offsetMs,x.trechos,fora,n);fflush(stdout);
+      if(!k)assert(x.estado==AUTOSYNC_ACCEPTED&&x.tipo==AUTOSYNC_T_OFFSET&&abs(x.offsetMs+2500)<=100);
+      else assert(x.estado==AUTOSYNC_ACCEPTED?fora*50<=n:x.motivo==AUTOSYNC_REGION_DISAGREEMENT);
+      autosync_mapa_liberar(m);casos++;
+    }
+    legenda_documento_liberar(r);legenda_documento_liberar(e);
+  }
+}
+// Legenda esparsa (#1624): com os mesmos inicios da referencia, o offset
+// aceito e o exato, sem o degrau de 100 ms da busca.
+static void esparsa(void) {
+  LegendaCue ref[35],ext[35];double t=60;sorteio=35;
+  for(int i=0;i<35;i++) {
+    double d=.8+sortear()*3;
+    ref[i]=(LegendaCue){.inicio=t,.fim=t+d,.cor=-1,.posX=-1,.posY=-1,.ordem=i};
+    snprintf(ref[i].texto,sizeof ref[i].texto,"Sparse reference %d",i);
+    ext[i]=ref[i];ext[i].inicio=t-6.15;ext[i].fim=ext[i].inicio+d*(.5+sortear());
+    snprintf(ext[i].texto,sizeof ext[i].texto,"Sparse translation %d",i);
+    t+=d+30+sortear()*200;
+  }
+  LegendaDocumentoInfo info={.sessao=22,.flags=LEGENDA_DOC_COMPLETO,.identidade="sparse-ref"};
+  LegendaDocumento *r=legenda_documento_de_cues(ref,35,&info);
+  snprintf(info.identidade,sizeof info.identidade,"sparse-ext");
+  LegendaDocumento *e=legenda_documento_de_cues(ext,35,&info);
+  assert(r&&e);
+  for(int modo=0;modo<2;modo++) {
+    AutoSyncMapa *m=NULL;AutoSyncConfig cfg=autosync_config((AutoSyncModo)modo);
+    AutoSyncResultado x=autosync_alinhar(e,r,&cfg,NULL,NULL,&m);
+    assert(x.estado==AUTOSYNC_ACCEPTED&&x.offsetMs==-6150);
+    for(int i=0;i<35;i++)assert(fabs(autosync_mapa_tempo(m,ref[i].inicio)-ext[i].inicio)<=.001);
+    autosync_mapa_liberar(m);casos++;
+  }
+  legenda_documento_liberar(r);legenda_documento_liberar(e);
+}
 int main(void) {
   criarCorpus();
   janela();
+  outroCorte();
+  esparsa();
   LegendaDocumento *ref=documento("embedded","en",0,1,LEGENDA_DOC_COMPLETO,11,0);assert(ref);
   {
     LegendaCue ruim[120]; memcpy(ruim, corpus, sizeof ruim);
