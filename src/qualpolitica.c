@@ -62,7 +62,7 @@ QpAcao qp_rede_lenta(Qp *q, const QpAmostra *a) {
   if (a->restanteS >= 0 && a->restanteS < QP_FIM_S) return QP_DESISTIR;
   if (a->candidato == 0) return QP_PEDIR;
   if (a->candidato == 1) return QP_NADA;
-  if (!cabe(q, a)) return a->podeMenor ? QP_PEDIR : QP_DESISTIR;
+  if (!cabe(q, a)) return a->podeMenor ? QP_PEDIR : a->buscaMenor ? QP_NADA : QP_DESISTIR;
   // Cedo demais para outra troca: espera, como a preventiva. Quem chama tem prazo.
   if (q->ultimaTroca && a->agoraMs - q->ultimaTroca < QP_ENTRE_TROCAS_MS) return QP_NADA;
   if (a->reservaMs < 0 || a->reservaMs >= QP_RESERVA_FRIA_MS) return QP_NADA;

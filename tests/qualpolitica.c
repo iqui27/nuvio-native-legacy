@@ -143,6 +143,7 @@ static void naoCabe(void) {
     }
     assert(pode ? pediu > 0 : !pediu);
     assert(qp_rede_lenta(&q, &a) == (pode ? QP_PEDIR : QP_DESISTIR));
+    a.podeMenor = 0; a.buscaMenor = 1; assert(qp_rede_lenta(&q, &a) == QP_NADA);   // a pergunta ja foi
   }
 }
 

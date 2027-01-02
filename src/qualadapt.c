@@ -129,12 +129,12 @@ static void pedir(void) {
   const char *r = recusar();
   if (r) { recusou = 1; qualRegistrar("sem versao menor: %s", r); return; }
   ped.manter = qm_estado(NULL) == QM_PRONTA;
-  if (ped.manter) menores++;
   ped.altura = bom.altura; ped.dur = bom.dur; ped.audio = bom.audio; ped.nAudio = bom.nAudio; ped.canais = bom.canais;
   ped.vazaoKbps = qp.vazao > 0 ? (int)qp.vazao : 0;
   snprintf(ped.idioma, sizeof ped.idioma, "%s", bom.idioma);
   qualRegistrar("procurando uma versao %smenor no %s", ped.manter ? "ainda " : "", ped.servico == DEBRID_TB ? "TorBox" : ped.servico == DEBRID_RD ? "Real-Debrid" : "provedor do link");
-  if (!qm_pedir(&ped) && !ped.manter) recusou = 1;
+  if (!qm_pedir(&ped)) { if (!ped.manter) recusou = 1; }
+  else if (ped.manter) menores++;
 }
 
 // Add-on sem servico: descobre o provedor assim que toca, nao no aperto.
@@ -160,24 +160,30 @@ static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, i
   prep = PREP_NAO; prepPronto = 0; relogioPediu = 0; falhaDesde = 0;
   segurando = 0;   // a carga segurada morre com o player antigo
   zerarConversao();
+  if (paraMenor) qm_outra_usar(0);   // a que esta em cena nao muda por baixo
   trocas++;
   player_inicio_qualidade(qp_causa_motivo(c));
   host.abrir(ms, alvo, preparado, audio, legenda);
 }
 
-// O estado de agora, para a decisao. O candidato ja vem com a regra do 5.1.
+// O estado de agora, para a decisao. O candidato ja vem com a regra do 5.1 e com
+// o que impede a troca so por enquanto (legenda embutida ligada): passa, e a
+// versao pronta volta a valer.
 static QpAmostra amostra(void) {
   QpAmostra a;
   memset(&a, 0, sizeof a);
   a.agoraMs = vis.agoraMs; a.tocando = vis.tocando && vis.permitido; a.esperando = vis.esperando;
   a.vazaoKbps = prep ? -1 : vis.vazaoKbps; a.reservaMs = vis.reservaMs; a.internet = vis.internet;
+  if (!ativa && !prep && !falhaDesde) qm_outra_usar(1);
   a.kbps = ped.kbps; a.candidato = candidato();
+  if (!ativa && a.candidato == QM_PRONTA && recusar()) a.candidato = QM_RECUSADA;
   if (!ativa && a.candidato == QM_PRONTA && perdeSurround()) {
     a.candidato = QM_RECUSADA;
     if (!avisouSurround) { avisouSurround = 1; qualRegistrar("sem troca preventiva: %d canais viram %d", bom.canais, ver.canais); }
   }
   a.kbpsMenor = a.candidato == QM_PRONTA ? ver.kbps : 0;
-  a.podeMenor = a.candidato == QM_PRONTA && menores < QA_MENORES && qp.vazao > 0 &&
+  a.buscaMenor = a.candidato == QM_PRONTA && qm_outra_procurando();
+  a.podeMenor = a.candidato == QM_PRONTA && !a.buscaMenor && menores < QA_MENORES && qp.vazao > 0 &&
                 (!ped.vazaoKbps || qp.vazao < ped.vazaoKbps * 0.9);
   a.demoraMs = a.candidato == QM_PRONTA && ver.deslocavel ? QA_DEMORA_CONVERSAO_MS : 0;
   a.reservaTetoMs = ver.deslocavel ? QA_RESERVA_SOLTA_MS : 0;
@@ -294,7 +300,10 @@ int qa_falha_real(int travadoMs, int mesmaQualidade) {
   largar();
   if (qp.fase == QP_DESCENDO) qp.fase = QP_ORIGINAL;
   memset(&f, 0, sizeof f);
-  if (!falhaDesde) { falhaDesde = vis.agoraMs ? vis.agoraMs : 1; prepAlvo = falhaPos = vis.pos; relogioPediu = 0; }
+  if (!falhaDesde) {
+    falhaDesde = vis.agoraMs ? vis.agoraMs : 1; prepAlvo = falhaPos = vis.pos; relogioPediu = 0;
+    qm_outra_usar(1);   // se ja chegou; em curso, a falha nao espera: vale a pronta
+  }
   cand = candidato();
   if (cand == QM_PRONTA) {
     double p, corr; int e;
