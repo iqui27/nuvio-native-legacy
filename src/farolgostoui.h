@@ -43,5 +43,6 @@ void farolgostoui_desenhar(Uint32 agora);
 // Bloqueado em perfil infantil e sob trava parental.
 int  farolgostoui_llm_ativo(void);
 int  farolgostoui_llm_definir(int ligado);
+int  farolgostoui_celular_regra(const char *bruto);
 
 #endif
