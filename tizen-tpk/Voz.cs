@@ -93,6 +93,16 @@ namespace NuvioTpk
         uint ultimoTempo;
         string ultimoNome;
 
+        // Ordem das janelas no host de duas janelas (Program.LigaTeclado, #1710).
+        public Action TecladoAbriu, TecladoFechou;
+        public bool Aberto => aberto;
+
+        void Avisar(Action a)
+        {
+            try { a?.Invoke(); }
+            catch (Exception e) { Log("window order: " + e.GetType().Name + ": " + e.Message); }
+        }
+
         public Voz(Action<Action> principal, Action<string> log)
         {
             this.log = log;
@@ -257,6 +267,7 @@ namespace NuvioTpk
                 cursorFalhou = false;
                 aberto = true;
                 viuPainel = false;
+                Avisar(TecladoAbriu);
                 campo.Focusable = true;
                 if (!FocusManager.Instance.SetCurrentFocusView(campo))
                     throw new InvalidOperationException("TextField did not receive focus");
@@ -443,6 +454,7 @@ namespace NuvioTpk
             // A senha nao fica no campo escondido (aberto ja e false: nada vai ao C).
             if (tipoAplicado == TipoSenha) try { campo.Text = ""; } catch { }
             campo.Focusable = false;
+            Avisar(TecladoFechou);
         }
     }
 }
