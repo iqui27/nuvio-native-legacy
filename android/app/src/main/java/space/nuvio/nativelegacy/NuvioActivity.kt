@@ -221,7 +221,6 @@ class NuvioActivity : SDLActivity() {
         if (!mBrokenLibraries) vigia = ArranqueVigia(this).also { it.iniciar() }
         observarRede()
         entregarDeepLink(intent)
-        entregarPerfilLancamento(intent)
 
         // SDLActivity.mLayout e um RelativeLayout com a SDLSurface dentro.
         // O video fica no indice 0 (atras); a SDLSurface fica por cima, em
@@ -324,10 +323,6 @@ class NuvioActivity : SDLActivity() {
     // LINK EXTERNO (docs/deeplink.md): o C valida; aqui so se limita o tamanho.
     private external fun nativeDeepLink(url: String)
 
-    // #1659: lancamento sem link com o extra int "profile" (launcher com
-    // perfis proprios, como o Glassio). O C decide se entra direto.
-    private external fun nativePerfilLancamento(indice: Int)
-
     fun tvHomeSupported(): Boolean = TvHome.supported(this)
     fun tvHomePublish(json: String) = TvHome.publish(this, json)
 
@@ -337,19 +332,10 @@ class NuvioActivity : SDLActivity() {
         if (url.length <= 512) nativeDeepLink(url)
     }
 
-    // #1659: o extra vale em qualquer acao de lancamento (ACTION_VIEW com
-    // link ou o icone do launcher), entao nao se amarra ao ACTION_VIEW.
-    private fun entregarPerfilLancamento(i: Intent?) {
-        if (mBrokenLibraries || i == null) return
-        val indice = i.getIntExtra("profile", 0)
-        if (indice in 1..99) nativePerfilLancamento(indice)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         entregarDeepLink(intent)
-        entregarPerfilLancamento(intent)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

@@ -133,13 +133,6 @@ int deeplink_parse(const char *url, DeepLink *o) {
           // Invalid values are ignored, not rejected: links that worked keep working.
           if (numero(q + 2, z - 2, 99L * 3600, &value)) { o->inicioSeg = (int)value; o->temInicio = 1; }
         }
-        // ?profile=N (#1659): o launcher pede o perfil. Ignorado quando
-        // invalido, nunca rejeitado: "o numero nao existe, ou nao ha
-        // nenhum: exatamente como hoje" — o link abre do mesmo jeito.
-        if (z > 8 && !strncmp(q, "profile=", 8)) {
-          long value;
-          if (numero(q + 8, z - 8, 99, &value) && value >= 1) o->perfil = (int)value;
-        }
         q += z; if (*q == '&') q++;
       }
     }
@@ -200,36 +193,8 @@ int deeplink_pegar(DeepLink *out) {
   return ok;
 }
 
-int deeplink_espiar(DeepLink *out) {
-  int ok;
-  pthread_mutex_lock(&trava);
-  ok = pendente.tipo != DL_NENHUM;
-  if (ok) *out = pendente;
-  pthread_mutex_unlock(&trava);
-  return ok;
-}
-
-// Lancamento sem link com o extra "profile" (Android, #1659). O arranque
-// consome uma vez so; zero e o estado de repouso.
-static volatile int perfilLancamento;
-
-void deeplink_perfil_lancamento(int indice) {
-  if (indice >= 1 && indice <= 99) perfilLancamento = indice;
-}
-
-int deeplink_perfil_lancamento_pegar(void) {
-  int v = perfilLancamento;
-  perfilLancamento = 0;
-  return v;
-}
-
 #ifdef NV_ANDROID
 #include <jni.h>
-JNIEXPORT void JNICALL
-Java_space_nuvio_nativelegacy_NuvioActivity_nativePerfilLancamento(JNIEnv *env, jobject act, jint indice) {
-  (void)env; (void)act;
-  deeplink_perfil_lancamento((int)indice);
-}
 JNIEXPORT void JNICALL
 Java_space_nuvio_nativelegacy_NuvioActivity_nativeDeepLink(JNIEnv *env, jobject act, jstring url) {
   const char *s;

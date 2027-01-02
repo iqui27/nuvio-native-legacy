@@ -7636,8 +7636,6 @@ static void dicaComparar(const char *imdb) {
   }
 }
 
-static int deeplinkPerfilEntra(int indice);
-
 int app_iniciar(const char *dirArte) {
   juntosui_arte(dirArte);
   aioui_arte(dirArte);
@@ -7809,17 +7807,6 @@ int app_iniciar(const char *dirArte) {
     // desta linha, e o laco de atualizacao continua alimentando a home por tras
     // da tela de escolha. A tela e uma CAMADA na frente de uma home pronta, nao
     // uma etapa antes dela.
-    // #1659: lancamento pedindo perfil — pelo link (?profile=N, espiado sem
-    // consumir: o pedido segue para o laco abrir o titulo depois) ou pelo
-    // extra "profile" do launcher Android sem link nenhum. Entrando direto
-    // aqui, perfis_definir_ativo marca a escolha desta sessao e o seletor
-    // nao abre; com PIN ou perfil inexistente, nada muda (a escolha pergunta,
-    // como o seletor faria).
-    { int pedido = deeplink_perfil_lancamento_pegar();
-      DeepLink espiado;
-      if (!pedido && deeplink_espiar(&espiado) && espiado.perfil) pedido = espiado.perfil;
-      if (pedido && pedido != perfis_ativo() && deeplinkPerfilEntra(pedido))
-        perfis_definir_ativo(pedido); }
     if (perfis_precisa_escolher() || (layout_tv_ativo() && perfis_arranque_automatico_pronto())) {
       tela = TELA_ESCOLHA_PERFIL;
       perfilAntes = perfis_ativo();
@@ -7911,26 +7898,8 @@ static int tocarQuandoAplicar(const CatItem *c, int detalheAntes, int detalheAbe
 #ifdef NV_ANDROID
 static DeepLink tvHomePending;
 #endif
-// #1659: o perfil pedido pelo link pode entrar direto? So quando existe na
-// lista e a regra do seletor o deixa entrar sem PIN nem outra trava
-// (PERFIL_ACAO_ENTRAR — perfis_acao). Com PIN ou inexistente o link abre
-// como hoje: o pedido de perfil e ignorado, nunca rejeitado.
-static int deeplinkPerfilEntra(int indice) {
-  int i, n = perfis_n();
-  for (i = 0; i < n; i++) {
-    const ContaPerfil *p = perfis_item(i);
-    if (p && p->indice == indice) return perfis_acao(i) == PERFIL_ACAO_ENTRAR;
-  }
-  return 0;
-}
-
 static void deeplinkAbrir(const DeepLink *d) {
   int k = -1, i;
-  // #1659: ?profile=N — com o app rodando em outro perfil, trocar como quem
-  // escolhe no seletor antes de abrir o link. O arranque frio trata do caso
-  // de nao haver perfil nenhum escolhido ainda em app_iniciar.
-  if (d->perfil && d->perfil != perfis_ativo() && deeplinkPerfilEntra(d->perfil))
-    perfis_definir_ativo(d->perfil);
 #ifdef NV_ANDROID
   tvHomePending.tipo = DL_NENHUM;
   if (d->tvProfile) {
@@ -13118,11 +13087,6 @@ void app_atualizar(float dt, Uint32 agora) {
   { DeepLink dl;
     if (tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL &&
         !desc_titulo_buscando() && deeplink_pegar(&dl)) deeplinkAbrir(&dl); }
-  // #1659: o extra "profile" de um relancamento sem link (app ja aberto) chega
-  // depois do arranque: vale a mesma troca do link, com PIN ou inexistente
-  // ignorado como manda o pedido.
-  { int pl = deeplink_perfil_lancamento_pegar();
-    if (pl && pl != perfis_ativo() && deeplinkPerfilEntra(pl)) perfis_definir_ativo(pl); }
   // Da pagina do titulo, um titulo escolhido no painel de Salvos/avisos TROCA a
   // pagina (a de baixo fecha seca). So esse pedido: os demais seguem de fora.
   abrirTituloDoPainel();

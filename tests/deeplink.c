@@ -45,28 +45,6 @@ int main(void) {
   CHECK(!d.temInicio);
   d = ok("nuvio-legacy://play/movie/tt0111161?start=5");
   CHECK(!d.temInicio);
-  // #1659: ?profile=N — valido preenche; invalido ou ausente e ignorado,
-  // nunca rejeitado (o link abre como hoje).
-  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=2");
-  CHECK(d.tipo == DL_TITULO && d.perfil == 2);
-  d = ok("nuvio-legacy://play/series/tt0944947/1/1?profile=2");
-  CHECK(d.tipo == DL_TOCAR && d.perfil == 2 && d.temporada == 1 && d.episodio == 1);
-  CHECK(!strcmp(d.imdb, "tt0944947"));
-  d = ok("nuvio-legacy://meta/movie/tt0111161");
-  CHECK(d.perfil == 0);
-  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=0");
-  CHECK(d.tipo == DL_TITULO && d.perfil == 0);
-  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=abc");
-  CHECK(d.tipo == DL_TITULO && d.perfil == 0);
-  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=100");
-  CHECK(d.perfil == 0);
-  d = ok("nuvio-legacy://meta/movie/tt0111161?profile=2&tvprofile=3");
-  CHECK(d.perfil == 2 && d.tvProfile == 3);
-  d = ok("nuvio-legacy://meta/movie/tt0111161?tvprofile=3&profile=4&t=10");
-  CHECK(d.perfil == 4 && d.tvProfile == 3 && d.temInicio && d.inicioSeg == 10);
-  // tvprofile nao pode vazar para o parser de profile.
-  d = ok("nuvio-legacy://meta/movie/tt0111161?tvprofile=3");
-  CHECK(d.perfil == 0 && d.tvProfile == 3);
   ruim("nuvio-legacy://play/movie/tt0111161?tvprofile=0");
   ruim("nuvio-legacy://play/movie/tt0111161?tvprofile=abc");
   // Explicit season zero must not silently play the default/resume episode.

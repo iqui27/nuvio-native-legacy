@@ -19,7 +19,6 @@ typedef struct {
   int temporada, episodio;  // so em DL_TOCAR; 0 = nao pedido
   char consulta[96];    // so em DL_BUSCA (UTF-8, sem controles)
   int temInicio, inicioSeg;  // ?t=<segundos> em play: abrir naquele instante
-  int perfil;           // ?profile=N (#1659): profile_index pedido; 0 = ausente/invalido
 } DeepLink;
 
 // 1 = URL valida e `out` preenchido; 0 = lixo (out zerado). Nunca escreve
@@ -30,11 +29,4 @@ int  deeplink_parse(const char *url, DeepLink *out);
 void deeplink_postar(const char *url);
 // Laco principal: 1 e entrega o pedido pendente, uma vez so.
 int  deeplink_pegar(DeepLink *out);
-// Como pegar, mas SEM consumir: o arranque espiando o link de lancamento
-// antes da escolha de perfil (#1659); o pedido segue pendente para o laco.
-int  deeplink_espiar(DeepLink *out);
-// Lancamento sem link (icone no launcher) com o extra int "profile" (#1659):
-// o Android entrega aqui; o arranque consome uma vez so. 0 = nada pendente.
-void deeplink_perfil_lancamento(int indice);
-int  deeplink_perfil_lancamento_pegar(void);
 #endif
