@@ -340,6 +340,7 @@ typedef struct {
 static void truncar(UsbMediaIndex *idx, int bits) { idx->truncado |= bits; }
 
 static int prazoEstourou(const UsbMediaScan *s) {
+  if (s->idx->parar && s->idx->parar(s->idx->u)) return 1;
   return s->prazoMs && SDL_GetTicks() - s->inicio >= s->prazoMs;
 }
 
@@ -461,7 +462,8 @@ static void varrerDir(UsbMediaScan *s, const char *path, int profundidade) {
     }
 #endif
     if (S_ISDIR(st.st_mode)) {
-      if (pastaIgnorada(e->d_name)) {
+      // `Android` na raiz do volume e a area dos apps (Android/data), nao da pessoa.
+      if (pastaIgnorada(e->d_name) || (!profundidade && !strcasecmp(e->d_name, "android"))) {
         s->idx->ignorados++;
         continue;
       }

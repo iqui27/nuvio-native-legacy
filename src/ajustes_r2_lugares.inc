@@ -16,16 +16,18 @@
 #define LG_PASTA   (-470)   // -470 - i: a pasta i
 #define LG_FOTO    (-490)   // -490 - i: a miniatura i
 #define LG_FIM     (-500)
-// O30: OS VIDEOS DO PENDRIVE (usbvideos.h). So leitura. No Android o app nao le os
-// videos da pessoa (sem lista); no .wgt e no .tpk 4.0-5.5 o player nao abre o arquivo
-// (lista sem foco, como a previa de antes).
+// O30: OS VIDEOS DO PENDRIVE (usbvideos.h). So leitura. No Android so na tela de TV e
+// depois da permissao de video, pedida no OK da linha (no celular, como antes); no .wgt
+// e no .tpk 4.0-5.5 o player nao abre o arquivo (lista sem foco, como a previa de antes).
 #include "usbvideos.h"
 #ifdef NV_ANDROID
-#define LG_USB_LISTA 0
+#define LG_USB_LISTA (!ajustes_interface_mobile())
 #else
 #define LG_USB_LISTA 1
 #endif
-#if defined(NV_ANDROID) || defined(__EMSCRIPTEN__) || defined(NV_TPK40)
+#if defined(NV_ANDROID)
+#define LG_USB_TOCA LG_USB_LISTA
+#elif defined(__EMSCRIPTEN__) || defined(NV_TPK40)
 #define LG_USB_TOCA 0
 #else
 #define LG_USB_TOCA 1
@@ -98,6 +100,9 @@ static const char *lgPendrive(char *b, size_t n) {   // o que a linha do pendriv
   P2pmUsbInfo u;
   if (!LG.viu) return "Medindo…";
   if (lgUsb.saiu) return "Nenhum pendrive encontrado";
+#ifdef NV_ANDROID
+  if (LG_USB_LISTA && !perfil_infantil_ativo()) { const char *a = usbvideos_acesso_linha(SDL_GetTicks()); if (a) return a; }
+#endif
   if (LG.l[LUGAR_USB].existe) return lgLivre(&LG.l[LUGAR_USB], b, n);
   p2pmotor_usb_info(&u);
   return u.estado == 2 ? ajUsbRecusa(u.motivo) : "Nenhum pendrive encontrado";
@@ -390,6 +395,11 @@ static void lgUsbAtualizar(float dt, int red) {
   int e, n;
   float alvo;
   if (lgUsb.saiu && (!LG.l[LUGAR_USB].existe || SDL_GetTicks() - lgUsb.saiuEm > 4000u)) lgUsb.saiu = 0;
+#ifdef NV_ANDROID
+  // A resposta do dialogo do sistema: com permissao a lista abre; negada, a linha diz.
+  { int r = usbvideos_acesso_passo();
+    if (r == USBA_ABRIR && psLink == LG_USB) { lugares_medir(1); lgUsbAbrir(); } }
+#endif
   if (!lgUsb.aberta) return;
   if (psLink != LG_USB || perfil_infantil_ativo()) { lgUsbFechar(); return; }
   e = usbvideos_estado();
@@ -498,7 +508,15 @@ static int lgEvento(SDL_Keycode k) {
   if (psLink > LG_USB || psLink <= LG_FIM) return 0;
   if (psLink == LG_USB) {
     lugares_medir(1);
+#ifdef NV_ANDROID
+    if (LG_USB_LISTA) {
+      int r = usbvideos_acesso_ok(perfil_infantil_ativo());
+      if (r == USBA_ABRIR) lgUsbAbrir();
+      else if (r == USBA_NADA) lgUsbFechar();
+    }
+#else
     lgUsbAbrir();
+#endif
     return 1;
   }
   if (psLink <= LG_TN_PAR && psLink > LG_AGENDA) { tnUsar(LG_TN_PAR - psLink); return 1; }

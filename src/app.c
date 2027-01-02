@@ -11845,6 +11845,12 @@ static int guiaFolhaVod(void) {
 // O30: O ARQUIVO DO PENDRIVE QUE TOCA. O ponto fica so nesta TV; a retirada para o
 // video sem trocar de fonte. Nada daqui vai para conta, celular, Discord ou log.
 #define USB_ABRIR_PRAZO_MS 30000u
+// Android: tirar o pendrive com arquivo aberto pode matar o processo sem aviso.
+#ifdef NV_ANDROID
+#define USB_PONTO_MS 10000u
+#else
+#define USB_PONTO_MS 30000u
+#endif
 static struct {
   int ativa, saiu, avisou, pausado, abriu;
   char id[24], cam[USBMEDIA_CAMINHO];
@@ -11882,7 +11888,7 @@ static void usbPasso(Uint32 agora) {
   }
   if (player_ponto_local(&p, &d)) { usbS.pos = p; usbS.dur = d; usbS.abriu = 1; }
   pausado = player_pausado();
-  if (agora - usbS.grava >= 30000u || (pausado && !usbS.pausado)) { usbS.grava = agora; usbGravar(); }
+  if (agora - usbS.grava >= USB_PONTO_MS || (pausado && !usbS.pausado)) { usbS.grava = agora; usbGravar(); }
   usbS.pausado = pausado;
   // Com o arquivo no lugar, o que o aparelho nao toca e o aviso de erro de sempre.
   if (video_pronto()) usbS.abriu = 1;
@@ -11925,8 +11931,9 @@ static void guiaVodEntrada(void) {
       snprintf(item.imdb, sizeof item.imdb, "%s", id);
       snprintf(item.titulo, sizeof item.titulo, "%s", tit);
       snprintf(item.tipo, sizeof item.tipo, "movie");
-      // LG: o mesmo endereco pelo qual o cache do pendrive ja toca (file://).
-#ifdef NV_WEBOS
+      // LG: o mesmo endereco pelo qual o cache do pendrive ja toca (file://). Android
+      // tambem: o Media3 le file:// codificado (%, #, ? e espaco no nome).
+#if defined(NV_WEBOS) || defined(NV_ANDROID)
       usbvideos_url(cam, 1, url, sizeof url);
 #else
       usbvideos_url(cam, 0, url, sizeof url);

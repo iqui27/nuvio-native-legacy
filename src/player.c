@@ -4932,7 +4932,8 @@ int player_abrir_externo(void) {
 static void tocarFonte(const char *url) {
 #ifdef NV_ANDROID
   const CatItem *c = item();   // #501: Interno / Externo / Perguntar sempre
-  if (!juntos_no_player() && extplayer_tentar(url, c ? c->titulo : "", c && artehero_eh_anime(c), tocarFonteInterno, sairParaExterno)) return;
+  // O30: o arquivo do pendrive nao vai para outro app (o caminho e da pessoa).
+  if (!juntos_no_player() && !(c && usbvideos_e_id(c->imdb)) && extplayer_tentar(url, c ? c->titulo : "", c && artehero_eh_anime(c), tocarFonteInterno, sairParaExterno)) return;
 #endif
   tocarFonteInterno(url);
 }

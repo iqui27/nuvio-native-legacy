@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef NV_ANDROID
+#include "android.h"
+#endif
 
 // O volume que a linha "Pendrive" mede (p2pmotor), quando o motor esta no binario.
 extern __attribute__((weak)) int p2pmotor_usb_volume(char *out, size_t n);
@@ -31,6 +34,32 @@ static int pedida;                         // so do fio principal
 static char pedId[24], pedTit[USBMEDIA_TITULO + 24], pedCam[USBMEDIA_CAMINHO];
 static int pediu;
 static char tocRaiz[USBMEDIA_CAMINHO];       // volume do ultimo pedido: a lista pode fechar no filme
+// Volume que o sistema disse que saiu (vem do fio da interface do Android).
+static pthread_mutex_t rtTrava = PTHREAD_MUTEX_INITIALIZER;
+static char rtRaiz[USBMEDIA_CAMINHO];
+static atomic_int rtSaiu;
+
+void usbvideos_retirado(const char *raiz) {
+  if (!raiz || raiz[0] != '/' || !raiz[1]) return;
+  pthread_mutex_lock(&rtTrava);
+  snprintf(rtRaiz, sizeof rtRaiz, "%s", raiz);
+  atomic_store(&rtSaiu, 1);
+  pthread_mutex_unlock(&rtTrava);
+}
+
+static int retirado(const char *caminho) {
+  int r;
+  size_t n;
+  if (!atomic_load(&rtSaiu)) return 0;
+  pthread_mutex_lock(&rtTrava);
+  n = strlen(rtRaiz);
+  r = n && !strncmp(caminho, rtRaiz, n) && (!caminho[n] || caminho[n] == '/');
+  pthread_mutex_unlock(&rtTrava);
+  return r;
+}
+
+// A leitura para entre duas entradas: nenhum diretorio fica aberto no volume que saiu.
+static int lerParar(void *u) { return retirado(((Lista *)u)->raiz); }
 
 static void soltar(Lista *l) {
   for (int i = 0; i < l->n; i++) free(l->v[i].caminho);
@@ -66,14 +95,18 @@ static int volume(char *out, size_t n) {
   const char *e = getenv("NUVIO_USB_MEDIA");
   if (e && *e) return snprintf(out, n, "%s", e) < (int)n;
   if (!getenv("NUVIO_USB_BASES") && p2pmotor_usb_volume && p2pmotor_usb_volume(out, n)) return 1;
+#ifdef NV_ANDROID
+  return android_usb_raiz(out, n);  // StorageManager: /storage nao se lista no Android
+#else
   return usbmedia_volume(out, n);   // tambem o pendrive so para leitura
+#endif
 }
 
 static void *fioLer(void *u) {
   UsbMediaIndex idx;
   (void)u;
   usbmedia_index_iniciar(&idx, NULL, 0);
-  idx.cada = juntar; idx.u = &lendo;
+  idx.cada = juntar; idx.u = &lendo; idx.parar = lerParar;
   if (!volume(lendo.raiz, sizeof lendo.raiz)) lendo.estado = USBV_SEM_PENDRIVE;
   else if (lendo.raiz[0] != '/' || !lendo.raiz[1] || !usbmedia_varrer(lendo.raiz, &idx, USBV_PRAZO_MS)) lendo.estado = USBV_FALHOU;
   else {
@@ -95,6 +128,7 @@ static void comecar(void) {
 
 void usbvideos_ler(void) {
   pedida = 1;
+  atomic_store(&rtSaiu, 0);   // leitura nova: o volume e o que o sistema der agora
   // Um fio em curso e o mesmo pedido: reler no meio so derrubaria a varredura.
   if (atomic_load(&ocupado)) return;
   soltar(&atual);
@@ -278,6 +312,7 @@ static const char *raizDe(const char *caminho) {
 int usbvideos_sumiu(const char *caminho, uint32_t agora) {
   pthread_t t;
   if (!caminho || !*caminho) return 0;
+  if (retirado(caminho)) return 1;
   if (strcmp(vgPede, caminho)) {
     snprintf(vgPede, sizeof vgPede, "%s", caminho);
     vgQuando = 0; vgFalhas = vgFora = vgVale = 0; vgNovo = 1;
@@ -303,3 +338,44 @@ int usbvideos_sumiu(const char *caminho, uint32_t agora) {
   }
   return vgFora;
 }
+
+#ifdef NV_ANDROID
+// --- a permissao (Android) -------------------------------------------------------
+// 0 nenhuma, 1 todos os videos, 2 parte deles (Android 14). -1 = ainda nao olhou.
+static int acPerm = -1, acRaiz, acPedindo, acNegado;
+static uint32_t acVisto;
+
+static void acOlhar(void) {
+  char r[USBMEDIA_CAMINHO];
+  acPerm = android_usb_permissao();
+  acRaiz = android_usb_raiz(r, sizeof r);
+  if (acPerm) acNegado = 0;
+}
+
+int usbvideos_acesso_ok(int infantil) {
+  if (infantil) return USBA_NADA;
+  acOlhar();
+  if (!acRaiz) return USBA_NADA;        // sem volume removivel: como antes, nada se pede
+  if (acPerm == 1) return USBA_ABRIR;
+  if (!android_usb_pedir()) return acPerm ? USBA_ABRIR : USBA_NADA;
+  acPedindo = 1;
+  return USBA_ESPERAR;
+}
+
+int usbvideos_acesso_passo(void) {
+  if (!acPedindo) return USBA_NADA;
+  if (android_usb_pedindo()) return USBA_ESPERAR;
+  acPedindo = 0;
+  acOlhar();
+  acNegado = !acPerm;
+  return acPerm && acRaiz ? USBA_ABRIR : USBA_NADA;
+}
+
+const char *usbvideos_acesso_linha(uint32_t agora) {
+  // Perguntar ao sistema custa: a cada 2 s basta para o desenho da linha.
+  if (acPerm < 0 || agora - acVisto >= 2000u) { acVisto = agora; acOlhar(); }
+  if (!acRaiz) return NULL;
+  if (acNegado) return "Indisponível";
+  return acPerm == 2 ? "Parcial" : NULL;
+}
+#endif

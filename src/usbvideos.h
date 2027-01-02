@@ -45,4 +45,16 @@ void usbvideos_esquecer(void);            // logout
 // exames seguidos com erro de disco). Sem permissao nao conta.
 int  usbvideos_sumiu(const char *caminho, uint32_t agora);
 void usbvideos_vigiar_de_novo(void);   // abertura nova: o exame anterior nao vale
+// O sistema avisou que o volume saiu: usbvideos_sumiu responde 1 na hora, sem abrir
+// mais nada nele, e a leitura em curso para. Vale de qualquer fio; ler de novo limpa.
+void usbvideos_retirado(const char *raiz);
+
+#ifdef NV_ANDROID
+// A PERMISSAO DE LER OS VIDEOS (so leitura). So o OK na linha Pendrive pede.
+enum { USBA_NADA = 0, USBA_ABRIR, USBA_ESPERAR };
+int usbvideos_acesso_ok(int infantil);   // o OK na linha
+int usbvideos_acesso_passo(void);        // por quadro, ate a pessoa responder
+// O que a linha diz alem do de sempre: "Indisponível", "Parcial" ou NULL. Nunca pede.
+const char *usbvideos_acesso_linha(uint32_t agora);
+#endif
 #endif

@@ -69,6 +69,7 @@ PORTABLE_C_TESTS = [
     ("test-diariosimkl", "tests/diariosimkl.sh"),
     ("test-perfilvaga", "tests/perfilvaga.sh"),
     ("test-pendrive-videos", "tests/pendrive_videos.sh"),
+    ("test-pendrive-android", "tests/pendrive_android.sh"),
     ("test-notasfilmes", "tests/notasfilmes.sh"),
     ("test-f07-jornada", "tests/f07_jornada.sh"),
     ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
