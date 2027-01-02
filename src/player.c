@@ -9280,15 +9280,15 @@ static void usbSaiuPont(int a, int b) { (void)a; (void)b; usbSaiuVoltar(1); }
 static void corpoUsbSaiu(GfxRect r, float a, void *u) {
   float x = r.x + 28, y = r.y + 12;
   float w = plrui_botao_video(x, y, i18n("Voltar à lista (OK)"), "aj_arrow-left", 1, a);
-  char t[160];
+  char t[160] = "";
   int s = (int)usbSaiuPos;
   (void)u;
   if (s > 0) {   // sem ponto guardado nao promete continuar
     char m[24];
     if (s >= 3600) snprintf(m, sizeof m, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
     else snprintf(m, sizeof m, "%02d:%02d", s / 60, s % 60);
-    snprintf(t, sizeof t, i18n("Conecte de novo para continuar de %s."), m); }
-  txt_bloco_corta(TXT_ILHA_TEXTO, t, GFX_TOK_BYTES(NV_C_GLASS_FG), x + w + 22, y + 16, r.w - w - 78, 30.0f, a, 1);
+    snprintf(t, sizeof t, i18n("Conecte de novo para continuar de %s."), m);
+    txt_bloco_corta(TXT_ILHA_TEXTO, t, GFX_TOK_BYTES(NV_C_GLASS_FG), x + w + 22, y + 16, r.w - w - 78, 30.0f, a, 1); }
   if (a > .9f) ponteiro_alvo(x, y, w, 60, NULL, usbSaiuPont, 0, 0);
 }
 void player_evento(const SDL_Event *e) {
@@ -10475,7 +10475,7 @@ void player_atualizar(float dt, Uint32 agora) {
       legsync_auto_habilitar(ajustes_legenda_sync_auto());
       legsync_audio_habilitar(ajustes_legenda_sync_audio());
       legsync_audio_dados_moveis(ajustes_legenda_sync_audio_movel());
-      legsync_passo(xtream_url_limitada(video_url_atual()) ? "" : video_url_atual(), posSeg, bf > 0.5 ? bf - (double)posSeg : -1.0,
+      legsync_passo(usbArq() || xtream_url_limitada(video_url_atual()) ? "" : video_url_atual(), posSeg, bf > 0.5 ? bf - (double)posSeg : -1.0,
                     scrubbing || video_bufferando_ms() > 0, agora);
       pfPasso(bf > 0.5 ? bf - (double)posSeg : -1.0); }
     NV_PASSO("player: duracao/miniaturas/resto");

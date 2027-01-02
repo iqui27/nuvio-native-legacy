@@ -6,6 +6,7 @@
 #ifndef NV_REDE_H
 #define NV_REDE_H
 
+#include <strings.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -556,6 +557,12 @@ const char *rede_ultimo_erro(void);
 int rede_aquecer_lote(const char *const *origens, int n, unsigned *ms);
 int rede_aquecer_job(const char *const *origens, int n, unsigned *ms, RedeJob *job);
 const char *rede_url_publica(const char *url, char *dst, unsigned tam);
+
+// Arquivo deste aparelho (caminho puro ou file:). Sonda de rede nenhuma o recebe, e
+// o nome dele e da pessoa: nao vai para log.
+static inline int rede_url_local(const char *u) {
+  return u && ((u[0] == '/' && u[1] != '/') || !strncasecmp(u, "file:", 5));
+}
 
 // URL DE IMAGEM/META PARA LOG, mais util que rede_url_publica mas igualmente
 // segura: mantem esquema, host e os segmentos do caminho que nao podem ser

@@ -5,14 +5,77 @@
 static int espiaDv = -1, espiaMp4 = -1;
 #define video_definir_dv(v)  (espiaDv = (v), video_definir_dv(v))
 #define video_definir_mp4(v) (espiaMp4 = (v), video_definir_mp4(v))
+// O texto de erro que a sonda-depois-da-recusa le (no coto ele e vazio).
+static const char *espiaErro = "";
+#define video_erro_texto() (espiaErro)
 #include "../src/app.c"
+#undef video_erro_texto
 #include <assert.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <stdatomic.h>
+#include "../src/capmkv.h"
+#include "../src/mkv.h"
+#include "../src/mkvass.h"
+#include "../src/seekprobe.h"
+#include "../src/tbburn.h"
 
 static char usb[] = "/tmp/nuvio-pv-usb.XXXXXX";
 static VideoSimulacao sim;
 
+// Toda sonda de rede sai num fio proprio: fio criado = pedido que ia sair.
+static atomic_int fios;
+int __real_pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *u) {
+  atomic_fetch_add(&fios, 1);
+  return __real_pthread_create(t, a, f, u);
+}
+// O que o player entrega a sincronia de legenda (que busca referencia pela rede).
+static int nPassos, passosComEndereco;
+void __real_legsync_passo(const char *, double, double, int, unsigned);
+void __wrap_legsync_passo(const char *url, double pos, double folga, int sensivel, unsigned agora) {
+  nPassos++;
+  if (url && url[0]) passosComEndereco++;
+  __real_legsync_passo(url, pos, folga, sensivel, agora);
+}
+static int escolherNada(const char *const *i, int n, const void *c) { (void)i; (void)n; (void)c; return -1; }
+static void sCap(const char *u) { capmkv_iniciar(u); }
+static void sPre(const char *u) { mkvass_prebuscar(u, (MkvassEscolher)escolherNada, 0.0); mkvass_parar(); }
+static void sAss(const char *u) { mkvass_iniciar(u, 3); mkvass_parar(); }
+static void sOrd(const char *u) { mkvass_iniciar_ordinal(u, 0); mkvass_parar(); }
+static void sSeek(const char *u) { seekprobe_iniciar(u, ""); }
+static void sTbb(const char *u) { tbburn_pedir(u, 0, 0); }
+static void sTbbRe(const char *u) { tbburn_readicionar(u, 0, 0); }
+static void sRecusa(const char *u) { video_tocar(u); espiaErro = "ConnectionFailed"; sondarAposRecusa(); espiaErro = ""; }
+// Cada sonda com o arquivo (caminho puro e file://) nao sai; com http sai (o controle).
+static void sondas(void) {
+  static const struct { const char *nome; void (*f)(const char *); } S[] = {
+    { "capmkv", sCap }, { "mkvass_prebuscar", sPre }, { "mkvass_iniciar", sAss }, { "mkvass_ordinal", sOrd },
+    { "seekprobe", sSeek }, { "tbburn_pedir", sTbb }, { "tbburn_readicionar", sTbbRe }, { "recusa", sRecusa } };
+  char cam[700], uri[800], seg[800];
+  snprintf(cam, sizeof cam, "%s/Filme.Secreto.2021.mkv", usb);
+  snprintf(uri, sizeof uri, "file://%s", cam);
+  for (unsigned i = 0; i < sizeof S / sizeof *S; i++) {
+    char http[64];
+    int antes = atomic_load(&fios);
+    S[i].f(cam); S[i].f(uri);
+    printf("sonda %s: %d pedido(s) com o arquivo\n", S[i].nome, atomic_load(&fios) - antes);
+    assert(atomic_load(&fios) == antes);
+    snprintf(http, sizeof http, "http://127.0.0.1:9/c%u.mkv", i);
+    antes = atomic_load(&fios);
+    S[i].f(http);
+    assert(atomic_load(&fios) > antes);
+    SDL_Delay(100);
+  }
+  assert(!strcmp(rede_url_publica(cam, seg, sizeof seg), "/..."));
+  assert(!strcmp(rede_url_publica(uri, seg, sizeof seg), "file:///..."));
+  assert(!strcmp(rede_url_publica("http://h.invalid/a/b", seg, sizeof seg), "http://h.invalid/..."));
+  // A sonda de MKV direta (a do .tpk) com caminho: a rede recusa, como sempre recusou
+  // para os arquivos do proprio app, e o registro dela nao leva o nome.
+  { MkvFaixa fx[4]; assert(mkv_faixas(cam, fx, 4) == 0 && mkv_faixas(uri, fx, 4) == 0); }
+  fflush(stdout);
+  puts("PASS: nenhuma sonda de rede recebe o arquivo");
+}
 static void quadros(int n) {
   for (int i = 0; i < n; i++) {
     Uint32 agora = SDL_GetTicks();
@@ -78,6 +141,7 @@ int main(void) {
   assert(!strcmp(video_url_atual(), arq));                       // Samsung/desktop: caminho puro
   { CatItem it; int t, e; assert(!player_ultimo_titulo(&it, &t, &e)); }   // nem ilha, nem Sense
   assistir(590.0, 900); video(600.0, 1, 0); quadros(40);
+  assert(nPassos > 0 && passosComEndereco == 0);
   { double p, d; assert(player_ponto_local(&p, &d) && p == 600.0 && d == 3000.0); }
   player_encerrar(); usbPasso(SDL_GetTicks());
   assert(usbvideos_ponto_ler(id, &pos, &dur) && pos == 600.0 && dur == 3000.0);
@@ -181,6 +245,8 @@ int main(void) {
     assert(usbvideos_e_id(cat_item(player_indice())->imdb)); }
   player_encerrar(); usbPasso(SDL_GetTicks());
   usbvideos_esquecer();
+  { FILE *f = fopen(arq, "w"); assert(f); for (int i = 0; i < 4096; i++) fputc('x', f); fclose(f); }
+  sondas();
 
   // O vigia: arquivo sem permissao nao e retirada; uma falha so tambem nao.
   { char longe[640]; uint32_t t = 1000;

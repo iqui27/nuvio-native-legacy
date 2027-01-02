@@ -18,7 +18,7 @@ else
     CFLAGS_O="$cflags" SAIDA="$work" xargs -P 4 -I{} sh -c '${CC:-cc} $CFLAGS_O -c "$1" -o "$SAIDA/$(echo "$1" | tr "/." "__").o"' _ {}
   objs=$(ls "$work"/*.o)
 fi
-${CC:-cc} $cflags -D_GNU_SOURCE -Itests tests/pendrive_videos.c $objs -o "$work/test" $libs
+${CC:-cc} $cflags -D_GNU_SOURCE -Itests tests/pendrive_videos.c $objs -o "$work/test" -Wl,--wrap=pthread_create,--wrap=legsync_passo $libs
 env -i PATH=/usr/bin:/bin HOME="$work" "$work/test" > "$work/log" 2>&1 || { tail -30 "$work/log"; exit 1; }
 grep -E '^(PASS|pendrive_videos)' "$work/log"
 # Nem nome, nem caminho, nem id do arquivo vai para o log.

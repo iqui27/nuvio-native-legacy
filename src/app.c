@@ -4732,7 +4732,7 @@ static void sondarAposRecusa(void) {
   const Stream *s;
   SondaRecusa *p;
   pthread_t t;
-  if (!url || !*url || xtream_url_limitada(url) || !fontesonda_erro_conexao(video_erro_texto())) return;
+  if (!url || !*url || rede_url_local(url) || xtream_url_limitada(url) || !fontesonda_erro_conexao(video_erro_texto())) return;
   if (!strcmp(url, ultima)) return;
   snprintf(ultima, sizeof ultima, "%s", url);
   s = stream_atual() >= 0 ? stream_item(stream_atual()) : NULL;

@@ -18,6 +18,7 @@ static Uint32 ticksTeste(void) { return relogioTeste ? relogioTeste : SDL_GetTic
 #define SDL_GetTicks ticksTeste
 #define pthread_mutex_lock fake_lock
 #define nanosleep fake_sleep
+#define NV_DTS_EDID_PENDING_TEST   // deixa o teste dizer a versao da TV (candidato a DV)
 #include "../src/video.c"
 #undef pthread_mutex_lock
 #undef SDL_GetTicks
@@ -57,7 +58,10 @@ int ajustes_audio_normalizar(void) { return 0; }
 int ajustes_dts_ac3(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
 int ajustes_dts_original(void) { return 0; }
-int ajustes_dv7(void) { return 0; }
+static int dvNaTv;   // O30: liga o DV so no bloco do arquivo do aparelho
+int ajustes_dv7(void) { return dvNaTv; }
+int ajustes_dv_mkv(void) { return dvNaTv; }
+void ilha_avisar(const char *chave, int tipo, const char *icone, const char *texto, unsigned ms, int tecla) { (void)chave;(void)tipo;(void)icone;(void)texto;(void)ms;(void)tecla; }
 int ajustes_dv7_mapping(void) { return 0; }
 int ajustes_dv_audio(void) { return 0; }
 int ajustes_hdr10p_strip(void) { return 0; }
@@ -72,7 +76,7 @@ void dts_playback_next_seamless(int on) { (void)on; }
 void dts_playback_next_audio_route(int t,int f,int o) { (void)t;(void)f;(void)o; }
 /* D's external-audio controller is linked by converter startup and failure
  * paths; these fixtures never request another version (extAtivo stays 0). */
-int dts_playback_enabled(void) { return 0; }
+int dts_playback_enabled(void) { return dvNaTv; }
 int ajustes_audio_externo_auto(void) { return 0; }
 int ajustes_audio_externo_seguir(void) { return 0; }
 int audioext_pedido(const char *u) { (void)u; return 0; }
@@ -1029,6 +1033,31 @@ int main(void) {
   video_janela_fonte(0,0,960,540,0,139,1920,803);
   assert(custom_windows==1 && semUms==1);
   acbJanelaCustom=NULL;acb=0;ligado=0;midia[0]=0;
+
+  /* O30: um arquivo do aparelho nao agenda sonda de rede, nao e candidato a DV e o
+   * que o uMS repete dele nao vai para o registro. http e o controle. */
+  { static const char *const fontes[]={"http://fixture.invalid/movie.mkv","file:///media/usb/Filme.Secreto.mkv","/media/usb/Filme.Secreto.mkv"};
+    char linha[512];
+    for (int i=0;i<3;i++) {
+      snprintf(urlAtual,sizeof urlAtual,"%s",fontes[i]);
+      fonteMp4=0;mkvPendente=0;fioMkvVivo=0;dtsSessao=0;
+      eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"trackNum\":3}]}]}}",sessao);
+      assert(mkvPendente==(i==0));
+      mkvPendente=1;assert((video_mkv_sondado()==2)==(i!=0));mkvPendente=0;
+    }
+    dvPedido=1;dvNaTv=1;nv_dts_edid_test_webos_major=6;
+    assert(video_dv_candidato(fontes[0]));
+    assert(!video_dv_candidato(fontes[1]) && !video_dv_candidato(fontes[2]));
+    dvPedido=0;dvNaTv=0;
+    snprintf(urlAtual,sizeof urlAtual,"%s",fontes[1]);
+    FILE *cap=tmpfile();assert(cap);fflush(stdout);
+    int antes=dup(1);assert(antes>=0 && dup2(fileno(cap),1)==1);
+    eventoPayload("{\"error\":{\"errorText\":\"cannot open file:///media/usb/Filme.Secreto.mkv\",\"errorCode\":7}}",sessao);
+    fflush(stdout);dup2(antes,1);close(antes);rewind(cap);
+    while (fgets(linha,sizeof linha,cap)) { fputs(linha,stdout); assert(!strstr(linha,"Secreto")); }
+    fclose(cap);
+    assert(!strstr(video_erro_texto(),"Secreto"));
+    urlAtual[0]=0; }
 
   puts("webOS ACB dispatch snapshot, stale generations, deferred VIDEO/MSE transitions, overrides and failed-init retry, early webOS 6 exported-window events and replacement pipeline tests passed");
   return 0;

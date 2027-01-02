@@ -52,6 +52,7 @@ const char *rede_url_publica(const char *url, char *dst, unsigned tam) {
   if (!dst || tam == 0) return "";
   dst[0] = 0;
   if (!url || !*url) return dst;
+  if (rede_url_local(url)) { snprintf(dst, tam, "%s", url[0] == '/' ? "/..." : "file:///..."); return dst; }
   e = strstr(url, "://");
   if (!e) { snprintf(dst, tam, "%.*s", (int)tam - 1, url); return dst; }
   h = e + 3;

@@ -268,6 +268,7 @@ void tbburn_fonte_guardada(const char *url, const char *hash, const char *arquiv
 }
 
 void tbburn_fonte(const char *url, const char *hash, const char *arquivo, uint64_t bytes) {
+  if (rede_url_local(url)) url = "";   // arquivo do aparelho: o TorBox nao procura por ele
   pthread_mutex_lock(&trava);
   if (url && url[0] && !strcmp(url, guardada.url) && !(hash && hash[0]) && !(arquivo && arquivo[0]) && !bytes) {
     hash = guardada.hash; arquivo = guardada.arquivo; bytes = guardada.bytes;
@@ -1327,7 +1328,7 @@ static void iniciarPedido(Pedido *p) {
 void tbburn_pedir(const char *url, int sub, int audio) {
   Pedido *p = calloc(1, sizeof *p);
   pthread_t f;
-  if (!p || !url || !url[0]) { free(p); return; }
+  if (!p || !url || !url[0] || rede_url_local(url)) { free(p); return; }
   pthread_mutex_lock(&trava);
   snprintf(p->url, sizeof p->url, "%s", url);
   if (!strcmp(url, fonte.url)) {
@@ -1379,7 +1380,7 @@ int tbburn_item_na_conta(const char *url) {
 void tbburn_readicionar(const char *url, int sub, int audio) {
   Pedido *p = calloc(1, sizeof *p);
   pthread_t f;
-  if (!p || !url || !url[0]) { free(p); return; }
+  if (!p || !url || !url[0] || rede_url_local(url)) { free(p); return; }
   pthread_mutex_lock(&trava);
   snprintf(p->url, sizeof p->url, "%s", url);
   if (!strcmp(url, fonte.url)) {
