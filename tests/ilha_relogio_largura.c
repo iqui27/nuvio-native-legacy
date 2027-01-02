@@ -15,6 +15,8 @@ Uint32 SDL_GetTicks(void) { return 1000; }
 const char *i18n(const char *s) { return s; }
 float gfx_tex_aspect_atual;
 float gfx_card_forcar_cover_atual;
+float gfx_opacidade_grupo = 1.0f;
+int gfx_vidro_camada;
 int txt_pendentes;
 int anim_politica_reduzida;
 // Control Center hold fill (central.c), sem segurar aqui.
@@ -31,6 +33,10 @@ int ajustes_relogio_12h(void) { return 0; }
 int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 int cacheboost_suportado(void) { return 0; }
+int layout_modo_mobile(void) { return 0; }
+int ajustes_relogio_ligado(void) { return 1; }
+int video_ativo(void) { return 0; }
+long memlog_livre_mb(void) { return -1; }
 int gfx_sense_luz(GfxRect r, float rp, float f, const float a[4], const float b[4], const float c[4], const float d[4], float op) {
   (void)r; (void)rp; (void)f; (void)a; (void)b; (void)c; (void)d; (void)op; return 0;
 }
@@ -40,7 +46,7 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   TxtLinha l;
   (void)e; (void)r; (void)g; (void)b; (void)a;
   // Idle UI frames must not be mistaken for the hardware video's frame rate.
-  if (strstr(s, "fps")) assert(strcmp(s, "5 UI fps") == 0);
+  if (strstr(s, "fps") && medidor == DS_MINIMO) assert(strcmp(s, "UI fps") == 0);
   memset(&l, 0, sizeof l);
   l.w = (int)strlen(s) * 10; l.h = 18;
   return l;
@@ -61,6 +67,9 @@ int main(void) {
   assert(dw > 100.0f);
   comMedidor = ilha_relogio_largura();
   assert(fabsf(comMedidor - (base + dw)) < 0.01f);
+  // Fluida ou lenta, com um ou dois algarismos: a reserva nao danca.
+  desempenho_amostra(59.0f, 18.2f, 0, 120, 64.0f, 4, 0, 0, 220.0f);
+  assert(fabsf(desempenho_linha_w(DS_MINIMO) - dw) < 0.01f);
   // A escala de interface amplia a reserva junto.
   escalaUi = 1.5f;
   assert(fabsf(ilha_relogio_largura() - (base + dw) * 1.5f) < 0.01f);
