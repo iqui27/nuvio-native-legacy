@@ -13,6 +13,7 @@
 #include "catalogo.h"
 #include "celular.h"
 #include "celbotao.h"
+#include "debrid.h"
 #include "descoberta.h"
 #include "fileiras.h"
 #include "fontefalha.h"
@@ -632,6 +633,7 @@ typedef struct {
   int cachedDiffN;
   int cachedPendingCount;
   int cachedExcludeUncached;
+  int cachedLeveIdx, cachedLeveLigada, cachedLeveChaves, cachedLimiteGlobal; /* aiostreamsui_leve.inc */
   int cachedCleanResults;
   int cachedPresetActive[AIO_MAX];
   int hasConflict, conflictOp;
@@ -886,7 +888,46 @@ static int editSchemaSecretPath(const char *path) {
   }
   return 0;
 }
+#define LEVE_MARCA "Nuvio: rede fraca"
+static void leveAbrir(void);
+/* Instância que esconde a chave devolve vazio, máscara ou {{modelo}}. */
+static int leveChaveValida(const char *k) {
+  size_t n = strlen(k);
+  if (n < 20 || n >= 199) return 0;
+  for (; *k; k++) if (!isalnum((unsigned char)*k) && *k != '-' && *k != '_') return 0;
+  return 1;
+}
+static void leveRefresh(const AioJsonDoc *d) {
+  const AioJsonNode *a = aiojson_path(d->root, "excludedStreamExpressions");
+  int i = 0, b; int64_t g = 0;
+  if (a && a->type == AIOJSON_ARRAY) for (const AioJsonElem *e = a->u.arr.first; e; e = e->next, i++) {
+    char x[512];
+    const AioJsonNode *o = e->val && e->val->type == AIOJSON_OBJECT ? aiojson_obj_get(e->val, "expression") : e->val;
+    if (!aiojson_node_str(o, x, sizeof x) || !strstr(x, LEVE_MARCA)) continue;
+    b = 1;
+    if (e->val->type == AIOJSON_OBJECT) aiojson_node_bool(aiojson_obj_get(e->val, "enabled"), &b);
+    editState.cachedLeveIdx = i; editState.cachedLeveLigada = b;
+    break;
+  }
+  a = aiojson_path(d->root, "services");
+  if (a && a->type == AIOJSON_ARRAY) for (const AioJsonElem *e = a->u.arr.first; e; e = e->next) {
+    char id[32] = "", k[200] = "";
+    b = 0;
+    if (!e->val || e->val->type != AIOJSON_OBJECT) continue;
+    aiojson_node_str(aiojson_obj_get(e->val, "id"), id, sizeof id);
+    aiojson_node_bool(aiojson_obj_get(e->val, "enabled"), &b);
+    int s = !strcasecmp(id, "realdebrid") ? 1 : !strcasecmp(id, "torbox") ? 2 : 0;
+    if (!b || !s) continue;
+    if (aiojson_node_str(aiojson_path(e->val, "credentials.apiKey"), k, sizeof k) && leveChaveValida(k))
+      editState.cachedLeveChaves |= s;
+    wipeBuf(k, sizeof k);
+  }
+  if (aiojson_node_int64(d, aiojson_path(d->root, "resultLimits.global"), &g) && g > 0 && g < 100000)
+    editState.cachedLimiteGlobal = (int)g;
+}
 static void editRefreshCache(void) {
+  editState.cachedLeveIdx = -1;
+  editState.cachedLeveLigada = editState.cachedLeveChaves = editState.cachedLimiteGlobal = 0;
   editState.cachedPendingCount = 0;
   editState.cachedDiffN = 0;
   editState.cachedExcludeUncached = snap.regraUncached;
@@ -908,6 +949,7 @@ static void editRefreshCache(void) {
     int b = 0;
     if (aiojson_node_bool(aiojson_path(dV.root, "excludeUncached"), &b)) editState.cachedExcludeUncached = b;
     if (aiojson_node_bool(aiojson_path(dV.root, "cleanResults"), &b)) editState.cachedCleanResults = b;
+    leveRefresh(&dV);
     for (int i = 0; i < snap.addons && i < AIO_MAX; i++) {
       if (snap.addon[i].legenda) continue;
       char pPath[48]; snprintf(pPath, sizeof pPath, "presets.%d.enabled", i);
@@ -2130,7 +2172,7 @@ static int nConteudo(void) {
   if(pagina==LINKS) return nLinksVisiveis()+1;
   if(pagina==FILTROS) {
     if(regraSelecionada>=0) { int n=2; for(int i=0;i<snap.detalhes;i++) if(regraPertence(&snap.detalhe[i])) n++; return n; }
-    return 11;
+    return 12;
   }
   if(pagina==SAUDE) return 4 + (histCount > 0 ? histCount : 0);
   if(pagina==AVANCADO) return 14;
@@ -2352,6 +2394,7 @@ static void acao(void) {
     if(regraSelecionada<0 && foco==0) {
       if (editCycleTriBool("excludeUncached")) snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho"));
     } else if(regraSelecionada<0 && foco>=1 && foco<=10) { regraSelecionada=foco-1; foco=0; }
+    else if(regraSelecionada<0 && foco==11) leveAbrir();
     else if(regraSelecionada>=0 && foco==nConteudo()-2) openRegraEditor(regraSelecionada, foco);
     else if(foco==nConteudo()-1) mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
   } else if(pagina==AVANCADO) {
@@ -2726,7 +2769,7 @@ static void eventoHub(const SDL_Event *e) {
     else if(pagina==TITULO) { first=2;total=evidenciaSelecionada?snap.evidencias:snap.resultados; }
     else if(pagina==FONTES) total=hubFontesFechada()?1:(snap.addons-nLegendas()+hubFontesServicosVisiveis()+7);
     else if(pagina==LINKS) total=nConteudo();
-    else if(pagina==FILTROS) total=regraSelecionada>=0?nConteudo()-1:11;
+    else if(pagina==FILTROS) total=regraSelecionada>=0?nConteudo()-1:12;
     else if(pagina==LEGENDAS) total=nConteudo();
     else if(pagina==SAUDE) total=nConteudo();
     else if(pagina==AVANCADO) total=nConteudo();
@@ -4827,6 +4870,7 @@ static void catalogoPreenche(SecLinha *e) {
 #include "aiostreamsui_hub2.inc"
 #include "aiostreamsui_hub3.inc"
 #include "aiostreamsui_hub4.inc"
+#include "aiostreamsui_leve.inc"
 /* Tamanho escrito no nome da fonte ("58 GB", "940 MB"). 0 = nao diz. */
 static float hubTamanhoGb(const char *s) {
   for (const char *p = s; p && *p; p++) {
@@ -5377,11 +5421,19 @@ static void secoes(void) {
       if (i == 0) e->grupoR = i18n("10 grupos");
       e->tipo = SV_SETA;
     }
+    SecLinha *lv = secAdd(11, i18n("REDE"), "aj_gauge", NULL, i18n("Preparar para rede fraca"),
+                          i18n("Mantém fontes leves com som 5.1 na lista"));
+    lv->tipo = SV_TEXTO; lv->h = 76.0f;
+    snprintf(lv->val, sizeof lv->val, "%s", leveEstado());
     secLista(976.0f + HUB_PE);
     secCena(hubCenaFiltro(exUnc));
-    secTopo(foco >= 1 && foco <= 10 ? i18n(gruposNome[foco - 1]) : i18n("Excluir fora de cache"), NULL, NULL, 0,
-            foco >= 1 && foco <= 10 ? i18n("Toque em Editar nativamente para configurar neste aparelho.") :
-            i18n("Ativado: só aparecem fontes já em cache no debrid. Não informado: vale o padrão da instância."));
+    if (foco == 11)
+      secTopo(i18n("Preparar para rede fraca"), NULL, NULL, 0,
+              i18n("Guarda fontes leves para quando a rede cair e copia a chave do debrid para esta TV. Você vê o que muda antes."));
+    else
+      secTopo(foco >= 1 && foco <= 10 ? i18n(gruposNome[foco - 1]) : i18n("Excluir fora de cache"), NULL, NULL, 0,
+              foco >= 1 && foco <= 10 ? i18n("Toque em Editar nativamente para configurar neste aparelho.") :
+              i18n("Ativado: só aparecem fontes já em cache no debrid. Não informado: vale o padrão da instância."));
     char n[16], rp[32];
     snprintf(n, sizeof n, "%d", snap.detalhes); secFato(i18n("Filtros"), n, NULL);
     snprintf(rp, sizeof rp, "%d", editState.cachedPendingCount);
@@ -5659,7 +5711,7 @@ static void workspace(void) {
       const char *k[] = {"OK", "▶", "Voltar"}, *l[] = {"Ligar ou desligar", "Detalhes", "Visão geral"};
       hubDicas(k, l, 3, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
     } else if (pagina == FILTROS && regraSelecionada < 0) {
-      const char *k[] = {"OK", "Voltar"}, *l[] = {foco == 0 ? "Trocar valor" : "Abrir grupo", "Visão geral"};
+      const char *k[] = {"OK", "Voltar"}, *l[] = {foco == 0 ? "Trocar valor" : foco == 11 ? "Preparar" : "Abrir grupo", "Visão geral"};
       hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
     } else if (pagina == SAUDE) {
       const char *k[] = {"OK", "Voltar"}, *l[] = {"Atualizar", "Visão geral"};
@@ -6295,6 +6347,13 @@ void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg) {
       }
       openSub(SUB_AV_PROXY, 0, 0);
       hub3ShotProxy(2);
+      break;
+
+    case AIO_HUB_SHOT_LEVE_LINHA:
+    case AIO_HUB_SHOT_LEVE_PERGUNTA:
+      pagina = FILTROS; regraSelecionada = -1; foco = 11;
+      editState.cachedLeveChaves = 1;
+      if (specId == AIO_HUB_SHOT_LEVE_PERGUNTA) leveAbrir();
       break;
 
     case AIO_HUB_SHOT_HF03:
