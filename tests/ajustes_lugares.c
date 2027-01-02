@@ -3,54 +3,110 @@
 #include "../src/ajustes.c"
 #include <assert.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include "../src/perfilinfantil.h"
 static int item(const PsPagina *p, int op) { for (int i = 0; i < 20 && p->it[i].t; i++) if (p->it[i].op == op) return i; return -1; }
+// O30: a lista de videos do pendrive no cartao do lado.
 static void aguardarVideos(void) {
-  for (int i = 0; i < 400 && atomic_load(&lgVideos.lendo); i++) SDL_Delay(5);
-  assert(!atomic_load(&lgVideos.lendo));
+  int e = usbvideos_estado();
+  for (int i = 0; i < 2000 && e == USBV_LENDO; i++) { SDL_Delay(5); e = usbvideos_estado(); }
+  assert(e != USBV_LENDO);
+}
+static void criar(const char *dir, const char *rel) {
+  char p[700];
+  snprintf(p, sizeof p, "%s/%s", dir, rel);
+  FILE *f = fopen(p, "w"); assert(f); fputs("x", f); fclose(f);
+}
+static void abrirLista(void) {
+  assert(psLink == LG_USB && psEvento(SDLK_RETURN) && lgUsb.aberta && !lgUsb.dentro);
+  aguardarVideos();
+  lgAtualizar(0.016f, 1);
 }
 
-static void testarVideos(const char *dir) {
-  char arq[600], resumo[120];
-  char usb[] = "/tmp/nuvio-aj-usb.XXXXXX";
+static void testarVideos(void) {
+  char resumo[120], p[700], id[24], tit[200], cam[1100];
+  char usb[] = "/tmp/nuvio-aj-usb.XXXXXX", outro[] = "/tmp/nuvio-aj-usb2.XXXXXX";
   unsetenv("NUVIO_USB_MEDIA");
   assert(setenv("NUVIO_USB_BASES", "/nao/existe/nuvio-usb-bases", 1) == 0);
   triIniciar();
   psLink = 0;
   focarOpcao(AJ_ARMAZENAMENTO);
   assert(psQuer() && psEvento(SDLK_DOWN) && psLink == LG_USB);
-  assert(psEvento(SDLK_RETURN) && !lgVideos.aberta);
-  assert(mkdtemp(usb));
-  assert(setenv("NUVIO_USB_BASES", usb, 1) == 0);
-  assert(psEvento(SDLK_RETURN) && lgVideos.aberta);
-  aguardarVideos();
-  assert(lgVideos.ok && !strcmp(lgVideos.raiz, usb));
-  assert(psEvento(SDLK_ESCAPE) && !lgVideos.aberta);
+  abrirLista();                                             // sem pendrive
+  assert(usbvideos_estado() == USBV_SEM_PENDRIVE && !lgUsb.dentro);
+  assert(!lgVideosResumo(resumo, sizeof resumo) && !strcmp(resumo, i18n("Nenhum pendrive encontrado")));
+  assert(psEvento(SDLK_ESCAPE) && !lgUsb.aberta);
   unsetenv("NUVIO_USB_BASES");
-  assert(setenv("NUVIO_USB_MEDIA", dir, 1) == 0);
-  lgLugares();
-  assert(!lgVideos.aberta && !atomic_load(&lgVideos.lendo));
-  assert(psEvento(SDLK_RETURN) && lgVideos.aberta);
-  aguardarVideos();
-  assert(lgVideos.ok && !lgVideosResumo(resumo, sizeof resumo));
-  for (int i = 0; i <= LG_VIDEOS_MAX; i++) {
-    snprintf(arq, sizeof arq, "%s/Serie.S01E%02d.mkv", dir, i + 1);
-    FILE *f = fopen(arq, "w");
-    assert(f);
-    fclose(f);
-  }
-  assert(psEvento(SDLK_RETURN));
-  aguardarVideos();
-  assert(lgVideosResumo(resumo, sizeof resumo) == LG_VIDEOS_MAX);
-  assert(lgVideos.parcial & USBMEDIA_TRUNC_CAPACIDADE);
-  assert(!strcmp(lgVideos.nomes[0].titulo, "Serie") && lgVideos.nomes[0].temporada == 1);
-  assert(psEvento(SDLK_ESCAPE) && !lgVideos.aberta);
-  assert(setenv("NUVIO_USB_MEDIA", "/nao/existe/nuvio-usb", 1) == 0);
-  assert(psEvento(SDLK_RETURN));
-  aguardarVideos();
-  assert(!lgVideos.ok && !lgVideosResumo(resumo, sizeof resumo));
+  assert(mkdtemp(usb));
+  assert(setenv("NUVIO_USB_MEDIA", usb, 1) == 0);
+  abrirLista();                                             // 0 videos: o foco fica na linha
+  assert(usbvideos_n() == 0 && !lgUsb.dentro);
+  assert(!lgVideosResumo(resumo, sizeof resumo) && !strcmp(resumo, i18n("Nenhum resultado")));
+  // 1 video; as pastas do app e o link simbolico nao entram
+  criar(usb, "Cidade.de.Deus.2002.mkv");
+  { static const char *const NOSSAS[] = { "p2p", "wa", "Nuvio", "nuvio-timeshift", ".nuvio" };
+    for (int i = 0; i < 5; i++) {
+      snprintf(p, sizeof p, "%s/%s", usb, NOSSAS[i]); assert(!mkdir(p, 0700));
+      snprintf(p, sizeof p, "%s/%s/Nosso.Filme.2020.mkv", usb, NOSSAS[i]);
+      FILE *f = fopen(p, "w"); assert(f); fclose(f);
+    } }
+  snprintf(p, sizeof p, "%s/Cidade.de.Deus.2002.mkv", usb);
+  { char l[700]; snprintf(l, sizeof l, "%s/Atalho.Filme.2019.mkv", usb); assert(!symlink(p, l)); }
+  abrirLista();
+  assert(usbvideos_n() == 1 && lgUsb.dentro && lgUsb.foco == 0);
+  assert(!strcmp(usbvideos_item(0)->titulo, "Cidade de Deus") && usbvideos_item(0)->ano == 2002);
+  assert(lgVideosResumo(resumo, sizeof resumo) == 1 && strstr(resumo, "1"));
+  assert(psEvento(SDLK_DOWN) && lgUsb.foco == 0 && psEvento(SDLK_UP) && lgUsb.foco == 0);
+  assert(psEvento(SDLK_LEFT) && !lgUsb.dentro && psLink == LG_USB);            // esquerda volta a linha
+  abrirLista();
+  assert(psEvento(SDLK_ESCAPE) && !lgUsb.dentro && psLink == LG_USB);          // Voltar tambem
+  // 40 videos: sem o limite de 6, o foco anda e a lista rola
+  for (int i = 1; i <= 39; i++) { snprintf(p, sizeof p, "Serie.S01E%02d.mkv", i); criar(usb, p); }
+  abrirLista();
+  assert(usbvideos_n() == 40 && lgUsb.dentro);
+  assert(lgVideosResumo(resumo, sizeof resumo) == 40 && strstr(resumo, "40") && !strstr(resumo, i18n("Parcial")));
+  assert(usbvideos_item(1)->temporada == 1 && usbvideos_item(1)->episodio == 1);
+  for (int i = 0; i < 45; i++) assert(psEvento(SDLK_DOWN));
+  assert(lgUsb.foco == 39);
+  { GfxRect c = { 1228, 278, 604, 682 };
+    lgVideosDes(c, c.y + 130.0f);
+    assert(lgUsb.primeiro == 35);                          // cinco linhas a vista
+    lgAtualizar(0.016f, 1);
+    assert(lgUsb.rol == 35 * LG_USB_PASSO);
+    for (int i = 0; i < 45; i++) assert(psEvento(SDLK_UP));
+    lgVideosDes(c, c.y + 130.0f);
+    assert(lgUsb.foco == 0 && lgUsb.primeiro == 0); }
+  // OK toca: o pedido leva id, titulo e caminho
+  assert(psEvento(SDLK_DOWN) && psEvento(SDLK_RETURN));
+  assert(usbvideos_pediu(id, sizeof id, tit, sizeof tit, cam, sizeof cam));
+  assert(usbvideos_e_id(id) && !strcmp(tit, "Serie \xc2\xb7 S01E01") && strstr(cam, "Serie.S01E01.mkv"));
+  assert(!usbvideos_pediu(id, sizeof id, tit, sizeof tit, cam, sizeof cam));
+  // mesmo arquivo noutro volume herda; de mesmo nome e outro tamanho, nao
+  { UsbVideo a = { "/mnt/a/Filme.2020.mkv", "Filme", 2020, 0, 0, 10, 100 }, b = a, c = a;
+    char ia[24], ib[24], ic[24];
+    b.caminho = "/mnt/b/Filme.2020.mkv"; c = b; c.bytes = 11;
+    usbvideos_id(&a, "/mnt/a", ia, sizeof ia); usbvideos_id(&b, "/mnt/b", ib, sizeof ib); usbvideos_id(&c, "/mnt/b", ic, sizeof ic);
+    assert(!strcmp(ia, ib) && strcmp(ia, ic)); }
+  // o endereco: caminho puro, ou file:// codificado
+  usbvideos_url("/mnt/a/O Auto #1?.mkv", 0, p, sizeof p); assert(!strcmp(p, "/mnt/a/O Auto #1?.mkv"));
+  usbvideos_url("/mnt/a/O Auto #1?.mkv", 1, p, sizeof p); assert(!strcmp(p, "file:///mnt/a/O%20Auto%20%231%3F.mkv"));
+  // retirado com a lista aberta
+  snprintf(p, sizeof p, "rm -rf '%s'", usb); assert(!system(p));
+  for (int i = 0; i < 400 && lgUsb.aberta; i++) { SDL_Delay(10); lgAtualizar(0.016f, 1); }
+  assert(!lgUsb.aberta && !lgUsb.dentro && psLink == LG_USB && usbvideos_estado() == USBV_FECHADA);
+  { char b[120]; assert(!strcmp(lgPendrive(b, sizeof b), "Nenhum pendrive encontrado")); }
+  // perfil infantil continua sem acesso
+  assert(mkdtemp(outro)); criar(outro, "Filme.2020.mkv");
+  assert(setenv("NUVIO_USB_MEDIA", outro, 1) == 0);
+  assert(perfil_infantil_definir(perfis_ativo(), 1));
+  assert(psEvento(SDLK_RETURN) && !lgUsb.aberta && usbvideos_estado() == USBV_FECHADA);
+  assert(perfil_infantil_definir(perfis_ativo(), 0));
+  // sair da linha solta a lista
+  abrirLista(); assert(lgUsb.dentro);
   psLink = 0;
   lgAtualizar(0, 1);
-  assert(!lgVideos.aberta);
+  assert(!lgUsb.aberta);
+  snprintf(p, sizeof p, "rm -rf '%s'", outro); assert(!system(p));
   unsetenv("NUVIO_USB_MEDIA");
 }
 
@@ -76,7 +132,7 @@ int main(void) {
   assert(LG.viu && item(lgLugares(), AJ_ARMAZENAMENTO) >= 0 && item(lgLugares(), LG_USB) >= 0);
   assert(!strcmp(lgTam(8ull << 30, b, sizeof b), "8 GB") && strstr(lgTam((1ull << 30) + (103ull << 20), b, sizeof b), "1") && !strcmp(lgTam(620ull << 20, b, sizeof b), "620 MB"));
   assert(!strcmp(lgTam((10ull << 30) - 1, b, sizeof b), "10 GB") && !strcmp(lgTam(2ull << 40, b, sizeof b), "2 TB"));
-  testarVideos(dir);
+  testarVideos();
   psLink = LG_FILMES; assert(lgLugar() == LUGAR_USB);                    // la esta o cache
   LK.tocando = 1; lgEvento(SDLK_RETURN); lgEvento(SDLK_RETURN); assert(!LG.armado && !LK.apagou);   // com video, nao
   LK.tocando = 0; assert(lgEvento(SDLK_RETURN) && LG.armado == LG_FILMES && !LK.apagou);

@@ -325,6 +325,7 @@ static void psPontFoco(int i, int b) {
   float alt;
   int n = psQuer() ? psMontar(psQuer(), psLarg(), al, &alt) : 0;
   (void)b;
+  lgUsb.dentro = 0;
   if (!perguntaSair() && i >= 0 && i < n && psFocavel(&al[i])) { if (r2Nivel() < 3 && r2Menu(focoItem)) triSubEntrar(focoItem); psFocar(&al[i]); }
 }
 // Voltar com a conta em edicao na pagina: fecha a edicao e fica no mesmo campo.
@@ -383,7 +384,8 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
   } else if (t == PS_CAMPO || t == PS_LINHA) {
     const char *rot = i18n(it->a), *val = it->b && !lig ? i18n(it->b) : est[0] ? est : it->b ? i18n(it->b) : "";
     TxtLinha u, v;
-    acNeutraFunda(r, PN_CARTAO_R / r.h, (1.0f - foco) * a);
+    if (al->op == LG_USB && lgUsbNaLista()) pn_placa(r, PN_CARTAO_R, 1, 0, a);   // o caminho ate a lista de videos
+    else acNeutraFunda(r, PN_CARTAO_R / r.h, (1.0f - foco) * a);
     ajIcone(it->ic, r.x + 24.0f, yc - 14.0f, 28.0f, (0.88f + 0.12f * foco) * a);
     u = ajTxtC(t == PS_CAMPO ? TXT_AJ_18 : TXT_G23B, it->a, r.w - 150.0f); (void)rot;
     v = txt_linha_corta_bruta(AJ_TEXTO(t == PS_CAMPO ? TXT_G23B : TXT_AJ_18), val, AJ_TX, r.w - 150.0f);
@@ -490,6 +492,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
   b.w = psLarg();   // o conteudo ja nasce na largura final; a coluna que abre o descobre
   if (psAjuda && ativa) { psAjudaDesenhar(b, 1); gfx_recorte_voltar(ra); gfx_opacidade_grupo = gt; return; }
   n = psMontar(psPag, b.w, al, &alt); f = ativa ? psFoco(al, n) : -1;
+  if (lgUsbNaLista()) f = -1;   // o foco esta no cartao dos videos
   if (!strcmp(p->peca, "perfil")) {
     GfxRect faixa = { b.x + 40, dy + 40, b.w - 80, 184 };
     gfx_cor(faixa, 26.0f / faixa.h, 1, 1, 1, 0.045f);

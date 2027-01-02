@@ -1,4 +1,5 @@
 #include "cenas.h"
+#include "usbvideos.h"
 #include "ajustes.h"
 #include "catalogo.h"
 #include "dados.h"
@@ -112,7 +113,7 @@ int cenas_remover(const char *imdb, int temporada, int episodio, int seg) {
 int cenas_enviar_marca(const MarcaCena *m) {
   const CatItem *ci = cat_item(player_indice());
   char texto[MARCACENA_TEXTO_MAX + 1];
-  if (!m || !marcacena_valida(m)) return 0;
+  if (!m || !marcacena_valida(m) || (ci && usbvideos_e_id(ci->imdb))) return 0;
   if (ci && marcacena_texto(m, texto, sizeof texto) && recenviar_abrir_cena(ci, texto)) return 1;
   player_toast_ex(i18n("Entre na conta e adicione um amigo para enviar cenas"), 3500, "aj_users", PLR_TOM_INFO);
   return 0;
@@ -125,7 +126,7 @@ void cenas_tecla(void) {
   int t = 0, e = 0;
   double pos = player_posicao_filme_seg(), dur = 0.0;
   Uint32 agora = SDL_GetTicks();
-  if (!ajustes_marcar_cena() || !ci || !ci->imdb[0] || strlen(ci->imdb) >= sizeof m.id || !(pos >= 0.0)) return;
+  if (!ajustes_marcar_cena() || !ci || !ci->imdb[0] || usbvideos_e_id(ci->imdb) || strlen(ci->imdb) >= sizeof m.id || !(pos >= 0.0)) return;
   memset(&m, 0, sizeof m);
   memcpy(m.id, ci->imdb, strlen(ci->imdb) + 1);
   m.tipo = !strcmp(ci->tipo, "movie") ? 'm' : 's';

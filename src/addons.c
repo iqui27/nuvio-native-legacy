@@ -1,4 +1,5 @@
 #include "addons.h"
+#include "usbvideos.h"
 #include "addonevent.h"
 #include "farolanel.h"
 #include "plugins.h"
@@ -2720,6 +2721,14 @@ void addons_buscar_legendas(const char *imdb, const char *tipo) {
   int serie, juntar = 0;
   char id[64], tp[16];
   if (!imdb || !*imdb) return; // Clear stale lists; worker never sends opaque ids to addons.
+  if (usbvideos_e_id(imdb)) {   // O30: nem pergunta; a lista do titulo anterior sai
+    pthread_mutex_lock(&legTrava);
+    legId[0] = legTipo[0] = 0; legGeracao++; legManter = 0;
+    memset(&legExt, 0, sizeof legExt);
+    legSubstituirLista(NULL, 0);
+    pthread_mutex_unlock(&legTrava);
+    return;
+  }
   serie = tipo && !strcmp(tipo, "series");
   if (serie && !jfid_e(imdb) && !idbase_tem_episodio(imdb))
     snprintf(id, sizeof id, idbase_e_imdb(imdb) ? "%s:1:1" : "%s:1", imdb);
@@ -2752,7 +2761,7 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   int serie, juntar, manter;
   char id[64], tp[16];
   LegExtras novo;
-  if (!imdb || !*imdb) return;
+  if (!imdb || !*imdb || usbvideos_e_id(imdb)) return;
   serie = tipo && !strcmp(tipo, "series");
   if (serie && !jfid_e(imdb) && !idbase_tem_episodio(imdb))
     snprintf(id, sizeof id, idbase_e_imdb(imdb) ? "%s:1:1" : "%s:1", imdb);
@@ -4706,7 +4715,7 @@ void addons_definir_origem(const char *base) {
 static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   int serie, renovar;
   char id[sizeof alvoId];
-  if (!imdb || !*imdb) return;
+  if (!imdb || !*imdb || usbvideos_e_id(imdb)) return;   // O30: o arquivo do pendrive nao sai da TV
   stream_filtro_tipo(tipo);
   stream_folha_canal(nv_tipo_canal(tipo));
   if (!nv_tipo_canal(tipo)) fontecache_sair_guia();

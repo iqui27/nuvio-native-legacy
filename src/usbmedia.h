@@ -52,6 +52,9 @@ typedef struct {
   size_t videos;
   size_t ignorados;
   int truncado;                 // bits USBMEDIA_TRUNC_*
+  // Opcional: recebe cada video em vez de guardar em `itens`. 0 = nao coube.
+  int (*cada)(const UsbMediaItem *it, void *u);
+  void *u;
 } UsbMediaIndex;
 
 void usbmedia_index_iniciar(UsbMediaIndex *idx, UsbMediaItem *itens, size_t capacidade);

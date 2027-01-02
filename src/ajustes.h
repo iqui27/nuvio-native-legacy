@@ -341,6 +341,7 @@ int  ajustes_foco_estilo(void);
 int  ajustes_lugares_passo(Uint32 agora, int ocupado);
 void ajustes_abrir_no_armazenamento(void);
 int  ajustes_pediu_gravacao(char *id, size_t nid, char *tit, size_t ntit, char *arq, size_t narq);   // tocar uma gravacao
+void ajustes_usb_voltar_lista(void);   // O30: do player de volta a lista do pendrive
 int  ajustes_pediu_celulares(void);      // abrir a tela de Celulares (fora das colunas)
 int  ajustes_celular_pareando(void);     // a pagina Celulares responde ao pedido de pareamento
 void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes

@@ -16,6 +16,20 @@
 #define LG_PASTA   (-470)   // -470 - i: a pasta i
 #define LG_FOTO    (-490)   // -490 - i: a miniatura i
 #define LG_FIM     (-500)
+// O30: OS VIDEOS DO PENDRIVE (usbvideos.h). So leitura. No Android o app nao le os
+// videos da pessoa (sem lista); no .wgt e no .tpk 4.0-5.5 o player nao abre o arquivo
+// (lista sem foco, como a previa de antes).
+#include "usbvideos.h"
+#ifdef NV_ANDROID
+#define LG_USB_LISTA 0
+#else
+#define LG_USB_LISTA 1
+#endif
+#if defined(NV_ANDROID) || defined(__EMSCRIPTEN__) || defined(NV_TPK40)
+#define LG_USB_TOCA 0
+#else
+#define LG_USB_TOCA 1
+#endif
 static int psLink;
 static float psTexto(TxtEstilo e, const char *s, float x, float y, float w, float lh, float a, int linhas);   // ajustes_r2_servicos.inc
 static struct { int armado, viu; char id[96]; Lugar l[LUGAR_N]; } LG;
@@ -79,9 +93,11 @@ static const char *lgDetApagar(int op, uint64_t v, char *o, size_t n) {
   return o;
 }
 #define LG_IT(...) p.it[n++] = (PsItem){ __VA_ARGS__ }
+static struct { int aberta, dentro, quer, foco, primeiro, saiu; Uint32 saiuEm; float rol, rolV; } lgUsb;   // O30
 static const char *lgPendrive(char *b, size_t n) {   // o que a linha do pendrive diz
   P2pmUsbInfo u;
   if (!LG.viu) return "Medindo…";
+  if (lgUsb.saiu) return "Nenhum pendrive encontrado";
   if (LG.l[LUGAR_USB].existe) return lgLivre(&LG.l[LUGAR_USB], b, n);
   p2pmotor_usb_info(&u);
   return u.estado == 2 ? ajUsbRecusa(u.motivo) : "Nenhum pendrive encontrado";
@@ -335,7 +351,7 @@ static const PsPagina *psViva(const char *pc) {
          !strcmp(pc, "gravacao") ? lgGravacoes() : !strcmp(pc, "gravrede") ? lgRede() : !strcmp(pc, "acertar") ? lgAcertar() : !strcmp(pc, "tailnet") ? tnPagina() : !strcmp(pc, "addons") ? lgSemAddons() : NULL;
 }
 // No fim da linha, o que o OK faz: medir de novo ou apagar.
-static const char *lgIcone(int op) { return op == AJ_ARMAZENAMENTO || op == LG_USB ? "aj_refresh-cw" : op == LG_TESTE ? "aj_activity" : op == LG_FILMES || op == LG_IMAGENS || (op <= LG_AGENDA && op > LG_NAS) ? "aj_trash-2" : op == LG_PROC ? "aj_refresh-cw" : NULL; }
+static const char *lgIcone(int op) { return op == LG_USB && LG_USB_TOCA ? "aj_chevron-right" : op == AJ_ARMAZENAMENTO || op == LG_USB ? "aj_refresh-cw" : op == LG_TESTE ? "aj_activity" : op == LG_FILMES || op == LG_IMAGENS || (op <= LG_AGENDA && op > LG_NAS) ? "aj_trash-2" : op == LG_PROC ? "aj_refresh-cw" : NULL; }
 static DvrGravacao lgTocar;
 static int lgTocarPediu;
 int ajustes_pediu_gravacao(char *id, size_t nid, char *tit, size_t ntit, char *arq, size_t narq) {
@@ -344,95 +360,131 @@ int ajustes_pediu_gravacao(char *id, size_t nid, char *tit, size_t ntit, char *a
   snprintf(id, nid, "%s", lgTocar.id); snprintf(tit, ntit, "%s", lgTocar.titulo[0] ? lgTocar.titulo : lgTocar.canalNome); snprintf(arq, narq, "%s", lgTocar.arquivoLocal);
   return 1;
 }
-// #1286: previa experimental de uma raiz explicita, inclusive somente leitura.
-// Apenas OK inicia a leitura. O fio publica os nomes de uma vez, sem caminhos.
-#include "usbmedia.h"
-#define LG_VIDEOS_MAX 6
-static struct {
-  atomic_int lendo;
-  int aberta, ok, parcial, n;
-  char raiz[USBMEDIA_CAMINHO];
-  UsbMediaNome nomes[LG_VIDEOS_MAX];
-} lgVideos;
+// O30: OS VIDEOS DO PENDRIVE no cartao do lado. OK na linha inicia a leitura.
+#define LG_USB_PASSO 92.0f
 
-static void *lgVideosLer(void *u) {
-  UsbMediaItem itens[LG_VIDEOS_MAX];
-  UsbMediaIndex idx;
-  (void)u;
-  usbmedia_index_iniciar(&idx, itens, LG_VIDEOS_MAX);
-  lgVideos.ok = usbmedia_varrer(lgVideos.raiz, &idx, 500);
-  lgVideos.parcial = idx.truncado;
-  lgVideos.n = (int)idx.n;
-  for (int i = 0; i < lgVideos.n; i++) lgVideos.nomes[i] = itens[i].nome;
-  atomic_store(&lgVideos.lendo, 0);
-  return NULL;
+static int lgUsbNaLista(void) { return lgUsb.aberta && lgUsb.dentro; }
+static void lgUsbFechar(void) {
+  if (!lgUsb.aberta) return;
+  lgUsb.aberta = lgUsb.dentro = lgUsb.quer = 0;
+  usbvideos_fechar();
 }
-
-static void lgVideosIniciar(void) {
-  const char *raiz = getenv("NUVIO_USB_MEDIA");
-  char descoberta[USBMEDIA_CAMINHO];
-  pthread_t t;
-  if (perfil_infantil_ativo()) return;
-  if (!raiz || !*raiz) {
-    if (!usbmedia_volume(descoberta, sizeof descoberta)) return;
-    raiz = descoberta;
+static void lgUsbAbrir(void) {
+  if (!LG_USB_LISTA || perfil_infantil_ativo()) return;
+  lgUsb.saiu = 0;
+  lgUsb.aberta = 1;
+  lgUsb.dentro = 0;
+  lgUsb.quer = LG_USB_TOCA;
+  lgUsb.foco = lgUsb.primeiro = 0;
+  lgUsb.rol = lgUsb.rolV = 0;
+  usbvideos_ler();
+  usbvideos_vigiar_de_novo();
+}
+// "Voltar a lista" do player: a pagina ainda esta montada atras dele.
+void ajustes_usb_voltar_lista(void) {
+  psLink = LG_USB;
+  lugares_medir(1);
+  lgUsbAbrir();
+}
+static void lgUsbAtualizar(float dt, int red) {
+  int e, n;
+  float alvo;
+  if (lgUsb.saiu && (!LG.l[LUGAR_USB].existe || SDL_GetTicks() - lgUsb.saiuEm > 4000u)) lgUsb.saiu = 0;
+  if (!lgUsb.aberta) return;
+  if (psLink != LG_USB || perfil_infantil_ativo()) { lgUsbFechar(); return; }
+  e = usbvideos_estado();
+  n = e == USBV_PRONTA ? usbvideos_n() : 0;
+  if (e == USBV_PRONTA) {
+    const UsbVideo *v = usbvideos_item(lgUsb.foco);
+    // Retirado com a lista aberta: ela fecha, a linha avisa e o foco volta a ela.
+    if (usbvideos_sumiu(v ? v->caminho : usbvideos_raiz(), SDL_GetTicks())) {
+      lgUsbFechar();
+      lgUsb.saiu = 1; lgUsb.saiuEm = SDL_GetTicks();
+      lugares_medir(1);
+      return;
+    }
+    if (lgUsb.quer && n > 0) lgUsb.dentro = 1;
   }
-  lgVideos.aberta = 1;
-  // Voltar fecha a previa sem cancelar o fio: o OK seguinte so a reabre,
-  // porque reler no meio derrubaria a varredura em curso.
-  if (atomic_load(&lgVideos.lendo)) return;
-  lgVideos.ok = 0;
-  lgVideos.n = lgVideos.parcial = 0;
-  if (raiz[0] != '/' || !raiz[1] || strlen(raiz) >= sizeof lgVideos.raiz) return;
-  strcpy(lgVideos.raiz, raiz);
-  atomic_store(&lgVideos.lendo, 1);
-  if (pthread_create(&t, NULL, lgVideosLer, NULL)) atomic_store(&lgVideos.lendo, 0);
-  else pthread_detach(t);
+  if (e != USBV_LENDO) lgUsb.quer = 0;
+  if (lgUsb.foco >= n) lgUsb.foco = n > 0 ? n - 1 : 0;
+  alvo = (float)lgUsb.primeiro * LG_USB_PASSO;
+  if (red) { lgUsb.rol = alvo; lgUsb.rolV = 0; } else lgUsb.rol = anim_mola2(&lgUsb.rolV, lgUsb.rol, alvo, dt, NV_MOTION_AJ_PAINEL_W);
 }
 
-// O retorno e a quantidade ja publicada para desenhar neste quadro.
+// O subtitulo do cartao. O retorno e quantas linhas ha para desenhar neste quadro.
 static int lgVideosResumo(char *s, size_t cap) {
-  if (atomic_load(&lgVideos.lendo)) {
-    snprintf(s, cap, "%s", i18n("Buscando…"));
-    return 0;
-  }
-  if (!lgVideos.ok) snprintf(s, cap, "%s", i18n("Indisponível"));
-  else if (!lgVideos.n) snprintf(s, cap, "%s", lgVideos.parcial ? i18n("Parcial") : i18n("Nenhum resultado"));
+  int e = usbvideos_estado(), n = usbvideos_n(), parcial = usbvideos_parcial();
+  if (e == USBV_LENDO) snprintf(s, cap, "%s", i18n("Buscando…"));
+  else if (e == USBV_SEM_PENDRIVE) snprintf(s, cap, "%s", i18n("Nenhum pendrive encontrado"));
+  else if (e != USBV_PRONTA) snprintf(s, cap, "%s", i18n("Indisponível"));
+  else if (!n) snprintf(s, cap, "%s", parcial ? i18n("Parcial") : i18n("Nenhum resultado"));
   else {
     char qtd[64];
-    snprintf(qtd, sizeof qtd, lgVideos.n == 1 ? i18n("%d vídeo") : i18n("%d vídeos"), lgVideos.n);
-    snprintf(s, cap, "%s · %s", lgVideos.parcial ? i18n("Parcial") : i18n("Prévia"), qtd);
+    snprintf(qtd, sizeof qtd, n == 1 ? i18n("%d vídeo") : i18n("%d vídeos"), n);
+    if (parcial || !LG_USB_TOCA) snprintf(s, cap, "%s · %s", parcial ? i18n("Parcial") : i18n("Prévia"), qtd);
+    else snprintf(s, cap, "%s", qtd);
+    return n;
   }
-  return lgVideos.n;
+  return 0;
 }
 
-static void lgVideosDes(float x, float y, float w, float fim) {
-  TxtLinha linha;
-  for (int i = 0; i < lgVideos.n; i++) {
-    const UsbMediaNome *nome = &lgVideos.nomes[i];
-    char detalhe[64] = "";
-    if (nome->temporada) snprintf(detalhe, sizeof detalhe, "S%02dE%02d", nome->temporada, nome->episodio);
-    else if (nome->episodio) snprintf(detalhe, sizeof detalhe, "E%02d", nome->episodio);
-    else if (nome->ano) snprintf(detalhe, sizeof detalhe, "%d", nome->ano);
-    linha = txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), nome->titulo, AJ_TX, w);
-    if (y + linha.h > fim) break;
-    txt_desenhar_alpha(linha, x, y, 1);
-    y += linha.h + NV_SP_ICON_LABEL;
-    if (*detalhe) {
-      linha = txt_linha_bruta(AJ_TEXTO(TXT_AJ_SUB), detalhe, AJ_TX);
-      if (y + linha.h > fim) break;
-      txt_desenhar_alpha(linha, x, y, 0.78f);
-      y += linha.h;
-    }
-    y += NV_SP_BLOCKS;
+static void lgUsbPont(int i, int b) {
+  (void)b;
+  if (!LG_USB_TOCA || perguntaSair() || !lgUsb.aberta || i < 0 || i >= usbvideos_n()) return;
+  lgUsb.dentro = 1; lgUsb.foco = i;
+}
+
+// As linhas: a mesma placa, o mesmo foco e a mesma mola das linhas da pagina.
+static void lgVideosDes(GfxRect c, float y0) {
+  int n = usbvideos_n(), vis = (int)((c.y + c.h - y0 - 24.0f + 8.0f) / LG_USB_PASSO), i, de;
+  GfxRecorteAnt ra;
+  if (vis < 1) vis = 1;
+  if (lgUsb.foco < lgUsb.primeiro) lgUsb.primeiro = lgUsb.foco;
+  if (lgUsb.foco >= lgUsb.primeiro + vis) lgUsb.primeiro = lgUsb.foco - vis + 1;
+  if (lgUsb.primeiro > n - vis) lgUsb.primeiro = n > vis ? n - vis : 0;
+  de = (int)(lgUsb.rol / LG_USB_PASSO);
+  if (de < 0) de = 0;
+  ra = gfx_recorte_dentro(c.x + 8.0f, y0 - 6.0f, c.w - 16.0f, (float)vis * LG_USB_PASSO - 8.0f + 12.0f);
+  for (i = de; i < n && i <= de + vis; i++) {
+    const UsbVideo *v = usbvideos_item(i);
+    GfxRect r = { c.x + 24.0f, y0 + (float)i * LG_USB_PASSO - lgUsb.rol, c.w - 48.0f, 84.0f };
+    R2Foco *fo = r2FocoDe(R2F_PAG + 1000 + i, lgUsb.dentro && i == lgUsb.foco);
+    float f = 0, yc = r.y + r.h * 0.5f;
+    char det[32] = "";
+    TxtLinha t;
+    if (fo) { f = r2FocoV(fo); r2Erguer(r, fo); r2PlacaDesenhar(r, f); r2Tinta = r2TintaDe(f); }
+    acNeutraFunda(r, PN_CARTAO_R / r.h, 1.0f - f);
+    ajIcone("aj_film", r.x + 24.0f, yc - 14.0f, 28.0f, 0.88f + 0.12f * f);
+    if (v->temporada) snprintf(det, sizeof det, "S%02dE%02d", v->temporada, v->episodio);
+    else if (v->episodio) snprintf(det, sizeof det, "E%02d", v->episodio);
+    else if (v->ano) snprintf(det, sizeof det, "%d", v->ano);
+    t = txt_linha_corta_bruta(AJ_TEXTO(TXT_G23B), v->titulo, AJ_TX, r.w - 150.0f);
+    txt_desenhar_alpha(t, r.x + 72.0f, (det[0] ? yc - 14.0f : yc) - t.h * 0.5f, 1.0f);
+    if (det[0]) { t = txt_linha_bruta(AJ_TEXTO(TXT_AJ_18), det, AJ_TX); txt_desenhar_alpha(t, r.x + 72.0f, yc + 15.0f - t.h * 0.5f, 0.62f); }
+    if (LG_USB_TOCA) ajIcone("aj_play", r.x + r.w - 46.0f, yc - 11.0f, 22.0f, 0.5f + 0.5f * f);
+    r2Tinta = 0;
+    if (fo) gfx_sem_transformar();
+    if (LG_USB_TOCA && triNavPonteiroLivre()) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y0, y0 + (float)vis * LG_USB_PASSO, lgUsbPont, NULL, i, 0);
   }
+  gfx_recorte_voltar(ra);
 }
 
 // 1 = a tecla ja foi. O resto segue o caminho das paginas.
 static int lgEvento(SDL_Keycode k) {
   int q = psLink == LG_FILMES ? LUGAR_FILMES : psLink == LG_IMAGENS ? LUGAR_IMAGENS : 0, ok = 1;
-  if (psLink == LG_USB && lgVideos.aberta && uxVoltar(k)) {
-    lgVideos.aberta = 0;
+  if (psLink == LG_USB && lgUsb.dentro) {   // o foco na lista de videos
+    SDL_Keycode seta = pgPnSeta(k);
+    if (uxVoltar(k) || seta == SDLK_LEFT) lgUsb.dentro = 0;   // volta a linha Pendrive
+    else if (seta == SDLK_UP || seta == SDLK_DOWN) {
+      int passo = seta == SDLK_DOWN ? 1 : -1, i = lgUsb.foco + passo;
+      if (i >= 0 && i < usbvideos_n()) lgUsb.foco = i; else r2Bater(passo);
+    } else if (uxOk(k)) {
+      if (!usbvideos_tocar(lgUsb.foco)) uxNotificar("Indisponível");
+    } else if (seta != SDLK_RIGHT) return 0;
+    return 1;
+  }
+  if (psLink == LG_USB && lgUsb.aberta && uxVoltar(k)) {
+    lgUsbFechar();
     return 1;
   }
   if (!uxOk(k)) {
@@ -446,7 +498,7 @@ static int lgEvento(SDL_Keycode k) {
   if (psLink > LG_USB || psLink <= LG_FIM) return 0;
   if (psLink == LG_USB) {
     lugares_medir(1);
-    lgVideosIniciar();
+    lgUsbAbrir();
     return 1;
   }
   if (psLink <= LG_TN_PAR && psLink > LG_AGENDA) { tnUsar(LG_TN_PAR - psLink); return 1; }
@@ -574,7 +626,7 @@ static void lgMapa(GfxRect r) {
 static void lgAtualizar(float dt, int red) {
   const Lugar *l;
   int i;
-  if (lgVideos.aberta && (psLink != LG_USB || perfil_infantil_ativo())) lgVideos.aberta = 0;
+  lgUsbAtualizar(dt, red);
   lgMapaAtualizar(dt, red);
   if (!lgEh(psQuer())) { memset(lgB, 0, sizeof lgB); memset(lgV, 0, sizeof lgV); LG.armado = 0; return; }
   l = &LG.l[lgLugar()];
@@ -605,7 +657,7 @@ static void lgVitrine(GfxRect r) {
   gfx_icone((GfxRect){ x + 20.0f, y + 20.0f, 36.0f, 36.0f }, q == LUGAR_USB ? "aj_usb" : "aj_tv", GFX_TOK_RGB(NV_C_GLASS_FG), 1);
   n = ajTxtC(TXT_G30B, q == LUGAR_USB ? "Pendrive" : "Esta TV", w - 100.0f);
   txt_desenhar_alpha(n, x + 96.0f, y + 22.0f - n.h * 0.5f, 1);
-  int previa = psLink == LG_USB && lgVideos.aberta && !perfil_infantil_ativo();
+  int previa = psLink == LG_USB && lgUsb.aberta && !perfil_infantil_ativo();
   int videos = 0;
   if (previa) videos = lgVideosResumo(s, sizeof s);
   else if (!LG.viu) snprintf(s, sizeof s, "%s", i18n("Medindo…"));
@@ -615,7 +667,7 @@ static void lgVitrine(GfxRect r) {
   txt_desenhar_alpha(n, x + 96.0f, y + 56.0f - n.h * 0.5f, 0.78f);
   y += 98.0f;
   if (previa) {
-    if (videos) lgVideosDes(x, y, w, r.y + r.h - NV_SP_BLOCKS);
+    if (videos) lgVideosDes(r, r.y + 130.0f);
     return;
   }
   gfx_cor((GfxRect){ x, y, w, 40.0f }, 0.30f, 1, 1, 1, 0.08f);

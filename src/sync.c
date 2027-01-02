@@ -2932,6 +2932,7 @@ void sync_esquecer_usuario(void) {
   perfis_esquecer();
   perfil_infantil_esquecer();   // tambem apaga as marcas de ajustes travados
   prog_esquecer_tudo();
+  dados_apagar("usb-pontos.txt");   // O30: o ponto dos arquivos do pendrive sai com a conta
   perfilcont_esquecer();
   psparede_esquecer();   // a parede de cada perfil (fundo "Filmes") e da conta que saiu
   syncprog_esquecer();

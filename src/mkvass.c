@@ -5011,7 +5011,7 @@ fim:
 static int iniciarFioDe(MkvassPreparo *s, const char *url, int numeroFaixa, int herdar, int segurar,
                       MkvassEscolher escolher, double fracIni) {
   Fio *f; pthread_t t;
-  if (!url || !*url || (numeroFaixa == 0 && !escolher && !s->escolherCom)) return 0;
+  if (!url || !*url || rede_url_local(url) || (numeroFaixa == 0 && !escolher && !s->escolherCom)) return 0;
   // ADOCAO: faixas.c pede por ordinal a faixa que a pre-busca desta url ja
   // esta colhendo. Nada de fio novo: o vivo passa a entregar (verAdocao).
   if (!escolher && !s->isolado && !herdar && numeroFaixa < 0) {

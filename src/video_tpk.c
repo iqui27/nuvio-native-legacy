@@ -1706,9 +1706,9 @@ int video_tocar(const char *u) {
   reconPermitida = reconProxima; reconProxima = 0;
   if (reconPermitida) capmkv_iniciar(urlAtual);
   else capmkv_zerar();
-  mkv_geracao_avancar(&mkvGeracao); mkvN = 0; faixasNovas = 0; mkvOlhou = 0; mkvSondarJa = 0; mkvNaoMkv = !reconPermitida;
+  mkv_geracao_avancar(&mkvGeracao); mkvN = 0; faixasNovas = 0; mkvOlhou = 0; mkvSondarJa = 0; mkvNaoMkv = !reconPermitida || rede_url_local(urlAtual);   // arquivo: sem sonda
   // Um fio da fonte anterior ainda na rede ve a geracao mudada e descarta.
-  mkvEstado = urlAtual[0] && reconPermitida ? 1 : 0;
+  mkvEstado = urlAtual[0] && !mkvNaoMkv ? 1 : 0;
   pausaPedida = 0; reconPausa = -1;
   nv_recon_zerar(&recon);
   reconIniciou = 0; reconErroPend = 0; reconLinhaRede = 0;
