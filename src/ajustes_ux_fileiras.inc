@@ -301,10 +301,10 @@ static void desenhaFileiras(void) {
   // CABECALHO DAS COLUNAS (so na aba Na Home)
   if (filAba == 0 && n > 0) {
     float x = cx + cw - 14;
-    x -= m.tamanho; ajCaps(TXT_AJ_CAPS13, "Tamanho", 1.68f, x + 16, topo, 0.38f);
-    x -= m.card; ajCaps(TXT_AJ_CAPS13, "Card", 1.68f, x + 16, topo, 0.38f);
-    x -= m.estado; ajCaps(TXT_AJ_CAPS13, "Estado", 1.68f, x + 16, topo, 0.38f);
-    ajCaps(TXT_AJ_CAPS13, "Fileira", 1.68f, cx + 92, topo, 0.38f);
+    x -= m.tamanho; ajCaps(TXT_AJ_CAPS13, "Tamanho", 1.68f, x + 16, topo, AJ_A_DISCRETO);
+    x -= m.card; ajCaps(TXT_AJ_CAPS13, "Card", 1.68f, x + 16, topo, AJ_A_DISCRETO);
+    x -= m.estado; ajCaps(TXT_AJ_CAPS13, "Estado", 1.68f, x + 16, topo, AJ_A_DISCRETO);
+    ajCaps(TXT_AJ_CAPS13, "Fileira", 1.68f, cx + 92, topo, AJ_A_DISCRETO);
     topo += 17 + 8;
   } else topo += 4;
   if (n < 1) {
@@ -363,8 +363,8 @@ static void desenhaFileiras(void) {
       txt_desenhar(b, cx + 22, y + 14 + 6);
       bx2 = cx + 22 + b.w + 12;
       c = ajTxt(TXT_ILHA_GENERO, q);
-      ajCapsC(TXT_AJ_CAPS13, "entram sozinhas quando abrir vaga", 1.82f, bx2, y + 14 + 6 + b.h - 17, 0.4f, cx + cw - 22 - c.w - 16 - bx2);
-      txt_desenhar_alpha(c, cx + cw - 22 - c.w, y + 14 + 6 + b.h - c.h, 0.38f);
+      ajCapsC(TXT_AJ_CAPS13, "entram sozinhas quando abrir vaga", 1.82f, bx2, y + 14 + 6 + b.h - 17, AJ_A_DISCRETO, cx + cw - 22 - c.w - 16 - bx2);
+      txt_desenhar_alpha(c, cx + cw - 22 - c.w, y + 14 + 6 + b.h - c.h, AJ_A_ROTULO);
       gfx_cor((GfxRect){ cx, y + AJF_SEC_H - 5, cw, 1 }, 0, 1, 1, 1, 0.08f);
       y += AJF_SEC_H;
     }
@@ -377,9 +377,9 @@ static void desenhaFileiras(void) {
       snprintf(qs, sizeof qs, "%d", q);
       b = ajTxt(TXT_AJ_SECAO, ad[0] ? ad : i18n(fil_origem_rotulo(fil_linha_origem(idx))));
       txt_desenhar(b, cx + 22, y + 14 + 6);
-      ajCaps(TXT_AJ_CAPS13, fil_origem_rotulo(fil_linha_origem(idx)), 1.82f, cx + 22 + b.w + 12, y + 14 + 6 + b.h - 17, 0.4f);
+      ajCaps(TXT_AJ_CAPS13, fil_origem_rotulo(fil_linha_origem(idx)), 1.82f, cx + 22 + b.w + 12, y + 14 + 6 + b.h - 17, AJ_A_DISCRETO);
       c = ajTxt(TXT_ILHA_GENERO, qs);
-      txt_desenhar_alpha(c, cx + cw - 22 - c.w, y + 14 + 6 + b.h - c.h, 0.38f);
+      txt_desenhar_alpha(c, cx + cw - 22 - c.w, y + 14 + 6 + b.h - c.h, AJ_A_ROTULO);
       gfx_cor((GfxRect){ cx, y + AJF_SEC_H - 5, cw, 1 }, 0, 1, 1, 1, 0.08f);
       y += AJF_SEC_H;
     }
@@ -410,7 +410,7 @@ static void desenhaFileiras(void) {
         TxtLinha v = ajTxtC(TXT_AJ_VALOR18, heroFonteRotulo(), ajRetrato() ? campos - 32.0f : 480);
         ajIcone("aj_panel-top", x + 30 + 4, yc - 12, 24, 0.6f);
         txt_desenhar_alpha(t, x + 30 + 40, yc - (t.h + 2 + s.h) * 0.5f, foco ? 1.0f : 0.86f);
-        txt_desenhar_alpha(s, x + 30 + 40, yc - (t.h + 2 + s.h) * 0.5f + t.h + 2, 0.42f);
+        txt_desenhar_alpha(s, x + 30 + 40, yc - (t.h + 2 + s.h) * 0.5f + t.h + 2, AJ_A_ROTULO);
         txt_desenhar_alpha(v, cx + cw - 14 - campos + 16, yc - v.h * 0.5f, foco ? 0.85f : 0.55f);
         if (foco) { ajIcone("aj_chevron-right", cx + cw - 14 - 24, yc - 12, 24, 0.7f); }
         y += rh + 4;
@@ -421,7 +421,7 @@ static void desenhaFileiras(void) {
         TxtLinha l;
         snprintf(num, sizeof num, "%d", i);
         l = ajTxt(TXT_ILHA_GENERO, num);
-        txt_desenhar_alpha(l, x + (30 - l.w) * 0.5f, yc - l.h * 0.5f, 0.35f);
+        txt_desenhar_alpha(l, x + (30 - l.w) * 0.5f, yc - l.h * 0.5f, AJ_A_ROTULO);
         x += 30 + 6;
       } else x += 4;
       ic = foco && filPegou ? "aj_arrow-up-down"
@@ -442,7 +442,7 @@ static void desenhaFileiras(void) {
         t = ajTxtC(TXT_AJ_ITEM, fil_titulo(idx)[0] ? fil_titulo(idx) : fil_chave(idx), wt);
         s = ajTxtC(TXT_ILHA_GENERO, sb, wt);
         txt_desenhar_alpha(t, x, yc - (t.h + 2 + s.h) * 0.5f, foco ? 1.0f : 0.86f);
-        txt_desenhar_alpha(s, x, yc - (t.h + 2 + s.h) * 0.5f + t.h + 2, 0.42f); }
+        txt_desenhar_alpha(s, x, yc - (t.h + 2 + s.h) * 0.5f + t.h + 2, AJ_A_ROTULO); }
       if (filAba == 0) {
         int naFila = filSep >= 0 && i >= filSep, aceita = fil_aceita_tipo(idx);
         float xc = cx + cw - 14 - campos;
@@ -474,7 +474,7 @@ static void desenhaFileiras(void) {
       float yy = ry + k * passo + passo * 0.5f;
       if (L[k] == at && filCampo == FIL_CAMPO_REGUA && !filNaBarra) { ajPilulaAcento((GfxRect){ rx + 3, yy - 12, 24, 24 }, 12, 1); txt_desenhar(ajTxtT(TXT_AJ_CAPS13, s), rx + 15 - l.w * 0.5f, yy - l.h * 0.5f); }
       else if (L[k] == at) { ajNeutro((GfxRect){ rx + 3, yy - 12, 24, 24 }, 12, 0.14f, 0.204f, 0.212f, 0.243f, 1); txt_desenhar(l, rx + 15 - l.w * 0.5f, yy - l.h * 0.5f); }
-      else txt_desenhar_alpha(l, rx + 15 - l.w * 0.5f, yy - l.h * 0.5f, 0.3f);
+      else txt_desenhar_alpha(l, rx + 15 - l.w * 0.5f, yy - l.h * 0.5f, AJ_A_ROTULO);
     }
   }
   // AVISO ("Home cheia...", "Adicionada..."): chip no rodape da lista.

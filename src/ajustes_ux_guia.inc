@@ -271,7 +271,7 @@ static float guiaTrilha(const char *onde, float x, float y, float w, float a) {
     }
     if (k) {
       TxtLinha ou = ajTxt(TXT_ILHA_HORA, "ou");
-      txt_desenhar_alpha(ou, xx, y + 4, 0.35f * a);
+      txt_desenhar_alpha(ou, xx, y + 4, AJ_A_ROTULO * a);
       xx += ou.w + 8;
     }
     for (i = 0; i < n; i++) {
@@ -352,13 +352,13 @@ static float guiaFonteLinha(int foco, const char *mk, int pilula, const char *gb
     float cy = yy + 15;
     txt_desenhar_alpha(n, x, cy - n.h * 0.5f, foco ? 1.0f : 0.85f);
     txt_desenhar_alpha(e, x + n.w + 12, cy - e.h * 0.5f + 3, 0.5f);
-    txt_desenhar_alpha(u, x + w - u.w, cy - u.h * 0.5f + 3, 0.45f);
+    txt_desenhar_alpha(u, x + w - u.w, cy - u.h * 0.5f + 3, AJ_A_ROTULO);
     txt_desenhar(g, x + w - u.w - 5 - g.w, cy - g.h * 0.5f); }
   yy += 31 + 10;
   guiaMarcas(b, nb, x, yy + 15, foco ? 0.82f : 0.55f);
   { TxtLinha l = ajTxt(TXT_ILHA_GENERO, ad);
     float xr = x + w - l.w;
-    txt_desenhar_alpha(l, xr, yy + 15 - l.h * 0.5f, 0.42f);
+    txt_desenhar_alpha(l, xr, yy + 15 - l.h * 0.5f, AJ_A_ROTULO);
     if (tag) {
       if (tagAc) {
         char up[16];
@@ -368,17 +368,17 @@ static float guiaFonteLinha(int foco, const char *mk, int pilula, const char *gb
         txt_tracking(TXT_AJ_CAPS13, up, r8, g8, b8, xr - 14 - tw, yy + 15 - 7, 1, 1.3f);
       } else {
         TxtLinha t = ajTxt(TXT_ILHA_GENERO, tag);
-        txt_desenhar_alpha(t, xr - 14 - t.w, yy + 15 - t.h * 0.5f, 0.42f);
+        txt_desenhar_alpha(t, xr - 14 - t.w, yy + 15 - t.h * 0.5f, AJ_A_ROTULO);
       } } }
   yy += 30;
-  if (arq) { TxtLinha l = ajTxt(TXT_ILHA_HORA, arq); txt_desenhar_alpha(l, x, yy + 10, 0.4f); }
+  if (arq) { TxtLinha l = ajTxt(TXT_ILHA_HORA, arq); txt_desenhar_alpha(l, x, yy + 10, AJ_A_ROTULO); }
   return h;
 }
 static float guiaSecFonte(const char *nome, const char *sub, const char *qtd, float x, float y, float w) {
   TxtLinha n = ajTxt(TXT_AJ_SECAO, nome), q = ajTxt(TXT_ILHA_GENERO, qtd);
   txt_desenhar(n, x + 22, y + 13 - n.h * 0.5f);
-  ajCaps(TXT_AJ_CAPS13, sub, 1.82f, x + 22 + n.w + 12, y + 7, 0.4f);
-  txt_desenhar_alpha(q, x + w - 22 - q.w, y + 13 - q.h * 0.5f, 0.38f);
+  ajCaps(TXT_AJ_CAPS13, sub, 1.82f, x + 22 + n.w + 12, y + 7, AJ_A_DISCRETO);
+  txt_desenhar_alpha(q, x + w - 22 - q.w, y + 13 - q.h * 0.5f, AJ_A_ROTULO);
   gfx_cor((GfxRect){ x, y + 36, w, 1 }, 0, 1, 1, 1, 0.08f);
   return 37 + 6;
 }
@@ -491,7 +491,7 @@ static void guiaTextoContorno(TxtEstilo e, int enf, const char *s, int r, int g,
   (void)track;
   for (dy = -esp; dy <= esp; dy += esp) for (dx = -esp; dx <= esp; dx += esp)
     if (dx || dy) txt_desenhar(k, x + dx, y + dy);
-  txt_desenhar_alpha(k, x, y + 6, 0.45f);
+  txt_desenhar_alpha(k, x, y + 6, AJ_A_ROTULO);
   txt_desenhar(f, x, y);
 }
 static void guiaCenaASS(void) {
@@ -527,7 +527,7 @@ static void guiaPainelMaterial(float x, int vidro, const char *nome) {
     if (i == 1) ajFocoLinha(ln, 22, 1, 1);
     ajImg(ajArte(AJA_POSTER, L[i].po), (GfxRect){ ln.x + 18, y + 14, 84, 126 }, 12, 1);
     txt_desenhar_alpha(t, ln.x + 124, y + 77 - t.h - 3, i == 1 ? 1.0f : 0.85f);
-    txt_desenhar_alpha(s, ln.x + 124, y + 77 + 6, 0.5f);
+    txt_desenhar_alpha(s, ln.x + 124, y + 77 + 6, AJ_A_ROTULO);
     y += 158;
   }
   valor[AJ_VIDRO] = salvo;
@@ -677,7 +677,7 @@ static void guiaDesenharIndice(const GuiaVista *v, float a) {
         if (j == GI_NOVO) {
           txt_desenhar_alpha(q, qx, r.y + (54 - q.h) * 0.5f, a);
           gfx_cor((GfxRect){ qx - 14, r.y + 23.5f, 7, 7 }, 0.5f, ar, ag, ab, a);
-        } else txt_desenhar_alpha(q, qx, r.y + (54 - q.h) * 0.5f, (foco ? 0.6f : 0.34f) * a);
+        } else txt_desenhar_alpha(q, qx, r.y + (54 - q.h) * 0.5f, (foco ? 0.6f : AJ_A_DISCRETO) * a);
       } }
     y += 56;
   }
@@ -714,7 +714,7 @@ static void guiaDesenharEnt(int e, float x, float y, float w, int foco, int sel,
     txt_desenhar_alpha(t, tx, y + 20.7f + (28 - t.h) * 0.5f, (foco ? 1.0f : 0.88f) * a);
     if (g->novo && !semNovo && nx + 60 < tx + tw) guiaNovoMarca("Novo", nx, y + 34.7f, a); }
   { TxtLinha s = ajTxtC(TXT_ILHA_GENERO, guiaFrase(guiaTxt(g)), tw);
-    txt_desenhar_alpha(s, tx, y + 53.7f + (21.6f - s.h) * 0.5f, (foco ? 0.62f : 0.45f) * a); }
+    txt_desenhar_alpha(s, tx, y + 53.7f + (21.6f - s.h) * 0.5f, (foco ? 0.62f : AJ_A_DISCRETO) * a); }
   ajChevron(x + w - 22, y + 48, (foco ? 0.7f : 0.32f) * a);
 }
 static float guiaAltItem(int it) { return it < 0 ? 37 + 4 + 18 : GU_GE_H + GU_GE_GAP; }
@@ -753,7 +753,7 @@ static void guiaDesenharLista(const GuiaVista *v, float a) {
   if (guiaTelefone()) {
     TxtLinha k = ajTxtC(TXT_AJ_KBD, kick, fr.w - 48), t = ajTxtC(TXT_AJ_INSP, tit, fr.w - 48);
     TxtLinha s = ajTxtC(TXT_AJ_SUB, sub, fr.w - 48);
-    txt_desenhar_alpha(k, fr.x + 24, fr.y + 20, .45f * a);
+    txt_desenhar_alpha(k, fr.x + 24, fr.y + 20, AJ_A_ROTULO * a);
     txt_desenhar_alpha(t, fr.x + 24, fr.y + 48, a);
     txt_desenhar_alpha(s, fr.x + 24, fr.y + 94, .62f * a);
     topo = fr.y + 144;
@@ -782,7 +782,7 @@ static void guiaDesenharLista(const GuiaVista *v, float a) {
         snprintf(q, sizeof q, "%d", guiaNovosNoCap(c));
         qq = ajTxt(TXT_ILHA_GENERO, q);
         txt_desenhar_alpha(t, x + 22, yy + 13 - t.h * 0.5f, al);
-        txt_desenhar_alpha(qq, x + w - 22 - qq.w, yy + 15 - qq.h * 0.5f, 0.38f * al);
+        txt_desenhar_alpha(qq, x + w - 22 - qq.w, yy + 15 - qq.h * 0.5f, AJ_A_ROTULO * al);
         gfx_cor((GfxRect){ x, yy + 36, w, 1 }, 0, 1, 1, 1, 0.08f * al);
       }
       y += (i ? 18 : 8) + 37 + 4;
@@ -833,11 +833,11 @@ static float guiaTelefoneConteudo(const GuiaVista *v, float x, float y, float w,
   if (a > 0) ajustes_guia_imagem(e, x + (w - pw) * .5f, y, pw, ph);
   y += ph + 24;
   { TxtLinha c = ajTxtC(TXT_AJ_KBD, GUIA_CAPS[g->cap].titulo, w);
-    txt_desenhar_alpha(c, x, y, .45f * a); y += 28; }
+    txt_desenhar_alpha(c, x, y, AJ_A_ROTULO * a); y += 28; }
   y += txt_bloco_corta(TXT_AJ_INSP, g->titulo, 243, 242, 239, x, y, w, 38.4f, a, 0) + 12;
   y += txt_bloco_corta(TXT_AJ_SUB, guiaTxt(g), 243, 242, 239, x, y, w, 28.5f, .66f * a, 0) + 24;
   { TxtLinha c = ajTxtC(TXT_AJ_CAPS13, "Onde fica", w);
-    txt_desenhar_alpha(c, x, y, .45f * a); y += 28; }
+    txt_desenhar_alpha(c, x, y, AJ_A_ROTULO * a); y += 28; }
   y += txt_bloco_corta(TXT_AJ_18, g->onde, 243, 242, 239, x, y, w, 29, .8f * a, 0) + 24;
   for (int i = 0; i < nb; i++) {
     const char *rot = b[i] == GB_EXEMPLO ? "Ver exemplo" : b[i] == GB_AJUSTES ? "Abrir em Ajustes" : guiaRotTela(g->tela);
@@ -892,7 +892,7 @@ static void guiaDesenharInspetor(const GuiaVista *v, float a) {
     int b[3], nb = guiaBotoes(e, b), i;
     ph = guiaVisual(g->visual, e, x, y, w);
     if (ph > 0) y += ph + 24; else y += 4;
-    { float kw = ajCaps(TXT_AJ_KBD, GUIA_CAPS[g->cap].titulo, 1.96f, x, y, 0.45f * a);
+    { float kw = ajCaps(TXT_AJ_KBD, GUIA_CAPS[g->cap].titulo, 1.96f, x, y, AJ_A_DISCRETO * a);
       if (g->novo) guiaNovoMarca("Novo na 2.0", x + kw + 12, y + 8.5f, a); }
     y += 17 + 8;
     y += ajBloco(TXT_AJ_INSP, g->titulo, x, y, w, 38.4f, a, 2);
@@ -901,7 +901,7 @@ static void guiaDesenharInspetor(const GuiaVista *v, float a) {
     y += 18;
     gfx_cor((GfxRect){ x, y, w, 1 }, 0, 1, 1, 1, 0.07f * a);
     y += 17;
-    ajCaps(TXT_AJ_CAPS13, "Onde fica", 1.82f, x, y, 0.45f * a);
+    ajCaps(TXT_AJ_CAPS13, "Onde fica", 1.82f, x, y, AJ_A_DISCRETO * a);
     y += 16 + 8;
     y += guiaTrilha(g->onde, x, y, w, a) - 8;
     if (v->daNov && !strcmp(g->id, "c-guia")) {
@@ -939,7 +939,7 @@ static void guiaDesenharInspetor(const GuiaVista *v, float a) {
     ph = guiaVisual(guiaVisualCap(c), -1, x, y, w);
     if (ph > 0) y += ph + 24; else y += 4;
     snprintf(k, sizeof k, i18n("Capítulo %d de %d"), c + 1, GUIA_NCAPS);
-    ajCaps(TXT_AJ_KBD, k, 1.96f, x, y, 0.45f * a);
+    ajCaps(TXT_AJ_KBD, k, 1.96f, x, y, AJ_A_DISCRETO * a);
     y += 17 + 8;
     y += ajBloco(TXT_AJ_INSP, GUIA_CAPS[c].titulo, x, y, w, 38.4f, a, 2);
     y += 10;
@@ -966,7 +966,7 @@ static void guiaDesenharInspetor(const GuiaVista *v, float a) {
     char t[160];
     ph = guiaVisual(novo ? GV_VIDRO : GV_GUIA, -1, x, y, w);
     if (ph > 0) y += ph + 24; else y += 4;
-    ajCaps(TXT_AJ_KBD, "Guia de uso", 1.96f, x, y, 0.45f * a);
+    ajCaps(TXT_AJ_KBD, "Guia de uso", 1.96f, x, y, AJ_A_DISCRETO * a);
     y += 17 + 8;
     y += ajBloco(TXT_AJ_INSP, novo ? "Novo na 2.0" : "Buscar no guia", x, y, w, 38.4f, a, 2);
     y += 10;
@@ -1082,7 +1082,7 @@ static void guiaInspetorAjustes(GfxRect ir) {
   x += 6.0f; w -= 12.0f;
   y += 26.0f;
   ajIcone("aj_book-open-text", x, y - 1, 20, 0.45f);
-  ajCaps(TXT_MINI, "Abre uma tela", 2.1f, x + 30, y, 0.45f);
+  ajCaps(TXT_MINI, "Abre uma tela", 2.1f, x + 30, y, AJ_A_DISCRETO);
   y += 28.0f;
   y += ajBloco(TXT_AJ_INSP, "Guia de uso", x, y, w, 38.4f, 1, 2);
   y += 12.0f;
