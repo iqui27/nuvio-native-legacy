@@ -19,7 +19,9 @@ int qa_ativa(void) { return ativaTeste; }
 const char *qa_url_player(void) { return ativaTeste ? "https://entrega.invalid/m.m3u8" : NULL; }
 int qa_kbps(void) { return 4500; }
 int qa_correcao_ms(void) { return ativaTeste ? corrTeste : 0; }
-void qa_buscou(double a) { buscou = a; }
+static int recomeca;
+int qa_buscou(double a) { buscou = a; if (recomeca) { corrTeste = 400000; host->abrir(500, a, 0, -1, -1); } return recomeca; }
+void qa_reconectar(double a) { if (ativaTeste) buscou = a; }
 int qa_erro_menor(int semNet) { errosMenor++; (void)semNet; ativaTeste = 0; return 1; }
 void qa_voltar(int a, int l) { voltou++; voltouAudio = a; voltouLeg = l; }
 int juntos_ativo(void) { return 0; }
@@ -90,6 +92,12 @@ int main(void) {
   assert(video_n_audio() == 2 && video_audio_atual() == 1 && video_duracao() == 600.0 && video_pos() == 131.099);
   // Buscar: pedido no tempo do arquivo, entregue no do player.
   video_buscar(300.0); assert(bMs == 299300 && buscou == 300.0 && video_pos() == 300.0);
+  // A conversao recomecou no alvo: o player ja abriu ali, sem outra busca.
+  recomeca = 1; video_buscar(400.5); recomeca = 0;
+  assert(bMs == 299300 && aMs == 500 && !aToken && video_pos() == 400.5 && video_duracao() == 600.0 && video_audio_atual() == 1);
+  N(Evento)(&env, NULL, EV_PRONTO, 200000, 0); N(Evento)(&env, NULL, EV_PRIMEIRO_QUADRO, 0, 0); N(Evento)(&env, NULL, EV_TOCANDO, 0, 0);
+  pos(1500); video_bombear(); assert(video_pos() == 401.5 && video_duracao() == 600.0);
+  corrTeste = 700;
   // Outro audio ou legenda embutida so existem no original.
   video_escolher_audio(1); assert(!voltou);
   video_escolher_audio(0); assert(voltou == 1 && voltouAudio == 0 && voltouLeg == -1);

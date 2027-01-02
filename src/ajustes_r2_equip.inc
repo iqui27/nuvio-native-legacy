@@ -4,6 +4,7 @@
 // Resultados e Origem dos dados) e modais em tela cheia para o teste de canais e
 // confirmacoes. Sem cores hex soltas: usa apenas tokens NV_C_* e auxiliares do app.
 #include "equipamentos.h"
+#include "atrasosaida.h"
 
 enum {
   EQ_PAG_INICIO = 0,
@@ -81,6 +82,59 @@ static EquipConexao eqInferirConexao(const char *nome) {
   return EQUIP_CON_INTERNA;
 }
 
+#ifdef NV_ATRASO_SAIDA
+static int eqSomGrupo[EQUIP_SAIDAS_MAX];   // o grupo de atraso de cada linha
+static unsigned eqSomGeracao;
+
+static EquipConexao eqConexaoTipo(int tipo) {
+  switch (tipo) {
+    case 2: case 24: return EQUIP_CON_INTERNA;
+    case 3: case 4:  return EQUIP_CON_FIO;
+    case 6:          return EQUIP_CON_OPTICA;
+    case 7: case 8: case 23: case 26: case 27: case 30: return EQUIP_CON_BLUETOOTH;
+    case 9:          return EQUIP_CON_HDMI;
+    case 10:         return EQUIP_CON_HDMI_ARC;
+    case 11: case 12: case 22: return EQUIP_CON_USB_DAC;
+    case 29:         return EQUIP_CON_HDMI_EARC;
+    default:         return EQUIP_CON_DESCONHECIDA;
+  }
+}
+
+// A lista do Android, com a saída em uso na primeira linha.
+static void eqSaidasSistema(EquipSonda *s) {
+  int rota = som_rota(), tipo = 0, ativo = -1, n;
+  char nome[96];
+  eqSomGeracao = som_geracao();
+  memset(eqSomGrupo, 0, sizeof eqSomGrupo);
+  n = som_lista(-1, NULL, NULL, 0);
+  for (int i = 0; i < n && ativo < 0; i++) { som_lista(i, &tipo, NULL, 0); if (tipo == rota) ativo = i; }
+  for (int k = -1; k < n && s->saidasN < EQUIP_SAIDAS_MAX; k++) {
+    int i = k < 0 ? ativo : k;
+    if (i < 0 || (k >= 0 && k == ativo)) continue;
+    som_lista(i, &tipo, nome, sizeof nome);
+    EquipSaida *out = &s->saidas[s->saidasN];
+    int g = som_grupo_tipo(tipo);
+    snprintf(out->id, sizeof out->id, "dev-%d", i);
+    out->conexao = eqConexaoTipo(tipo);
+    out->origem = EQUIP_ORIG_SISTEMA;
+    out->ativa = k < 0;
+    if (out->conexao == EQUIP_CON_INTERNA) snprintf(out->nome, sizeof out->nome, "%s", i18n("Alto-falantes da TV"));
+    else if (nome[0]) snprintf(out->nome, sizeof out->nome, "%s", nome);
+    else snprintf(out->nome, sizeof out->nome, "%s", i18n(g == SOM_SOUNDBAR ? "Soundbar" : g == SOM_FONE ? "Fone" : equip_conexao_nome(out->conexao)));
+    eqSomGrupo[s->saidasN++] = g;
+  }
+}
+
+// O grupo da linha em foco nas Saídas; 0 = sem atraso por saída (sem botão).
+static int eqSomFoco(void) {
+  return eqListaFoco >= 0 && eqListaFoco < eqEst.sonda.saidasN ? eqSomGrupo[eqListaFoco] : SOM_DESCONHECIDA;
+}
+static void eqSomTexto(int grupo, char *b, size_t n) {
+  int ms = som_atraso(grupo);
+  snprintf(b, n, ms > 0 ? "+%d ms" : "%d ms", ms);
+}
+#endif
+
 static void eqColetarSonda(EquipSonda *s) {
   int hdr = -1, dv = -1, hevc = -1, av1 = -1;
   int thd = -1, dts = -1, dtshd = -1, eac3 = -1, ac3 = -1;
@@ -140,8 +194,11 @@ static void eqColetarSonda(EquipSonda *s) {
   s->pausado = eqPlayerPausado();
 
   // Saidas de audio detectadas.
+#ifdef NV_ATRASO_SAIDA
+  eqSaidasSistema(s);
+#endif
 #if !defined(AJUSTES_TESTE) && !defined(NV_TESTE_TECLADOCEL) && !defined(__EMSCRIPTEN__)
-  if (SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+  if (!s->saidasN && (SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO) == 0)) {
     int nDev = SDL_GetNumAudioDevices(0);
     for (i = 0; i < nDev && s->saidasN < EQUIP_SAIDAS_MAX; i++) {
       const char *nm = SDL_GetAudioDeviceName(i, 0);
@@ -321,7 +378,11 @@ static int eqListaN(void) {
 static int eqBotoesN(void) {
   switch (eqPag) {
     case EQ_PAG_INICIO:     return 4; // Testar audio, Detectar novamente, Resultados, Origem dos dados
+#ifdef NV_ATRASO_SAIDA
+    case EQ_PAG_SAIDAS:     return eqSomFoco() ? 4 : 3; // + Zerar atraso
+#else
     case EQ_PAG_SAIDAS:     return 3; // Testar audio, Detectar novamente, Voltar
+#endif
     case EQ_PAG_FORMATOS:   return 3; // Testar audio, Resultados, Voltar
     case EQ_PAG_TELA:       return 1; // Voltar
     case EQ_PAG_ACESSORIOS: {
@@ -349,6 +410,25 @@ static void eqModalFechar(void) {
 
 static void eqAtualizar(float dt) {
   if (!eqInit) return;
+#ifdef NV_ATRASO_SAIDA
+  if (eqSomGeracao != som_geracao() && !eqEst.detectando) {   // saída entrou, saiu ou trocou
+    // A linha 0 é sempre a saída em uso: o foco segue o aparelho, não o índice.
+    EquipSaida era = {0};
+    int grupo = eqSomFoco();
+    if (eqListaFoco >= 0 && eqListaFoco < eqEst.sonda.saidasN) era = eqEst.sonda.saidas[eqListaFoco];
+    eqGarantir(1);
+    if (eqPag == EQ_PAG_SAIDAS) {
+      int i = 0;
+      while (i < eqEst.sonda.saidasN && (eqEst.sonda.saidas[i].conexao != era.conexao || eqSomGrupo[i] != grupo ||
+                                         strcmp(eqEst.sonda.saidas[i].nome, era.nome))) i++;
+      if (i < eqEst.sonda.saidasN) eqListaFoco = i;
+      else eqZona = 0;
+      if (eqListaFoco >= eqEst.sonda.saidasN) eqListaFoco = eqEst.sonda.saidasN - 1;
+      if (eqListaFoco < 0) eqListaFoco = 0;
+      if (eqBotaoFoco >= eqBotoesN()) eqBotaoFoco = eqBotoesN() - 1;
+    }
+  }
+#endif
   if (eqEst.detectando) {
     EquipSonda s;
     char hora[32];
@@ -386,6 +466,12 @@ static void eqAcionarBotao(int idx) {
       else if (idx == 3) eqIrPara(EQ_PAG_ORIGEM);
       break;
     case EQ_PAG_SAIDAS:
+#ifdef NV_ATRASO_SAIDA
+      if (eqSomFoco()) {
+        if (idx == 1) { som_atraso_definir(eqSomFoco(), 0); break; }
+        if (idx > 1) idx--;
+      }
+#endif
       if (idx == 0) eqIrPara(EQ_PAG_TESTE);
       else if (idx == 1) { equip_detectar_iniciar(&eqEst); eqIrPara(EQ_PAG_DETECTAR); }
       else eqIrPara(EQ_PAG_INICIO);
@@ -449,6 +535,10 @@ static int eqEvento(SDL_Keycode k) {
     return 0; // deixa voltar para a coluna Esta TV
   }
   if (eqZona == 0) {
+#ifdef NV_ATRASO_SAIDA
+    // OK ou direita na linha: vai aos botões sem perder a saída escolhida.
+    if (eqPag == EQ_PAG_SAIDAS && (k == SDLK_RIGHT || uxOk(k))) { eqZona = 1; eqBotaoFoco = eqSomFoco() ? 1 : 0; return 1; }
+#endif
     if (k == SDLK_UP) {
       if (eqListaFoco > 0) eqListaFoco--;
       else r2Bater(-1);
@@ -489,6 +579,9 @@ static int eqEvento(SDL_Keycode k) {
       return 1;
     }
   } else {
+#ifdef NV_ATRASO_SAIDA
+    if (k == SDLK_UP && eqPag == EQ_PAG_SAIDAS) { eqZona = 0; return 1; }
+#endif
     if (k == SDLK_UP) { eqZona = 0; eqListaFoco = ln > 0 ? ln - 1 : 0; return 1; }
     if (k == SDLK_DOWN) { r2Bater(1); return 1; }
     if (k == SDLK_LEFT) {
@@ -697,11 +790,19 @@ static void eqDesBotoesBarra(GfxRect b, float a) {
         else if (i == 2) { ic = "aj_list-checks"; rot = i18n("Resultados"); }
         else { ic = "aj_info"; rot = i18n("Origem dos dados"); }
         break;
-      case EQ_PAG_SAIDAS:
-        if (i == 0) { ic = "aj_audio-lines"; rot = i18n("Testar áudio"); }
-        else if (i == 1) { ic = "aj_refresh-cw"; rot = i18n("Detectar novamente"); }
+      case EQ_PAG_SAIDAS: {
+        int j = i;
+#ifdef NV_ATRASO_SAIDA
+        if (eqSomFoco()) {
+          if (i == 1) { ic = "aj_rotate-ccw"; rot = i18n("Zerar atraso"); break; }
+          if (i > 1) j = i - 1;
+        }
+#endif
+        if (j == 0) { ic = "aj_audio-lines"; rot = i18n("Testar áudio"); }
+        else if (j == 1) { ic = "aj_refresh-cw"; rot = i18n("Detectar novamente"); }
         else { ic = "aj_arrow-left"; rot = i18n("Voltar"); }
         break;
+      }
       case EQ_PAG_FORMATOS:
         if (i == 0) { ic = "aj_audio-lines"; rot = i18n("Testar áudio"); }
         else if (i == 1) { ic = "aj_list-checks"; rot = i18n("Resultados"); }
@@ -815,7 +916,17 @@ static void eqDesSaidas(GfxRect b, float a) {
     char st[128];
     GfxRect r = { b.x + 40.0f, b.y + 159.0f + 96.0f * (float)i, lw, 88.0f };
     snprintf(st, sizeof st, "%s · %s", i18n(equip_conexao_nome(s->conexao)), i18n(s->ativa ? "Em uso" : "Disponível"));
-    eqDesLinha(b, i, r, s->conexao == EQUIP_CON_BLUETOOTH ? "aj_headphones" : "aj_speaker",
+    int fone = s->conexao == EQUIP_CON_BLUETOOTH;
+#ifdef NV_ATRASO_SAIDA
+    if (eqSomGrupo[i]) {
+      char ms[24];
+      size_t k = strlen(st);
+      fone = eqSomGrupo[i] == SOM_FONE;
+      eqSomTexto(eqSomGrupo[i], ms, sizeof ms);
+      snprintf(st + k, sizeof st - k, " · %s", ms);
+    }
+#endif
+    eqDesLinha(b, i, r, fone ? "aj_headphones" : "aj_speaker",
                s->nome, st, s->ativa ? "aj_check" : "aj_chevron-right", eqZona == 0 && eqListaFoco == i, a);
   }
 
@@ -829,7 +940,17 @@ static void eqDesSaidas(GfxRect b, float a) {
             card.x + 32.0f, card.y + 104.0f, card.w - 64.0f, 28.0f, 0.78f * a, 3);
     eqKvLinha(card.x + 32.0f, card.y + 240.0f, card.w - 64.0f, i18n("Conexão"), i18n(equip_conexao_nome(sel->conexao)), NV_C_GLASS_FG, a);
     eqKvLinha(card.x + 32.0f, card.y + 296.0f, card.w - 64.0f, i18n("Estado"), i18n(sel->ativa ? "Em uso" : "Disponível"), sel->ativa ? NV_C_PRESSURE_OK : NV_C_GLASS_FG, a);
+#ifdef NV_ATRASO_SAIDA
+    // Sem rota do sistema a primeira linha não é "em uso": não afirmar.
+    eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Em uso agora"), at && at->ativa ? at->nome : i18n("Saída não informada"), NV_C_GLASS_FG, a);
+    if (eqSomFoco()) {
+      char ms[24];
+      eqSomTexto(eqSomFoco(), ms, sizeof ms);
+      eqKvLinha(card.x + 32.0f, card.y + 408.0f, card.w - 64.0f, i18n("Atraso do áudio"), ms, NV_C_GLASS_FG, a);
+    }
+#else
     eqKvLinha(card.x + 32.0f, card.y + 352.0f, card.w - 64.0f, i18n("Em uso agora"), at ? at->nome : i18n("Sem dados"), NV_C_GLASS_FG, a);
+#endif
   }
 }
 

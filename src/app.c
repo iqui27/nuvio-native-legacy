@@ -6454,11 +6454,14 @@ static void tentarProximaFonteVOD(void) {
   // qualidade, uma versao menor do MESMO arquivo vem antes de outra fonte. So
   // com o filme aberto, sem erro de decoder e sem saida de mesma qualidade (a
   // mesma fonte que ainda nao foi retentada tambem e uma).
+  // Rede lenta (4) nao e falha: o filme ainda anda. Vale a preventiva, que nao
+  // perde o 5.1; se ela nao serve, a outra fonte da mesma qualidade.
+  if (motivo == 4 && !aposRecuperacao && qa_rede_lenta()) return;
   if ((motivo == 1 || motivo == 3) && !aposRecuperacao && !video_erro_decoder_codigo() &&
       (video_fonte_tocou() || video_quadro_visto() || fonteVODRetentou)) {
     int mesma = fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
-                           : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
-                             (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
+              : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
+                (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
     if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) {
       player_fonte_largada();   // o original falhou de verdade: reabrir pede sonda
       return;
@@ -15945,6 +15948,8 @@ void app_desenhar(Uint32 agora) {
             NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
     ponteiro_camada();
     comecar_desenhar(agora);
+    celb_desenhar();        // "digitar pelo celular" dos destinos do passo 2
+    registro_desenhar();    // o aviso legal da primeira conta de TV
     return;
   }
   relogioFocoValidar();

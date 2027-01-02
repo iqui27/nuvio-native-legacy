@@ -545,7 +545,7 @@ static void ajFolhaDesenhar(void) {
   if (teclado_folha()) p = AF_TECLADO;
   if (!p) { if (triUtil == TRI_U_BUSCA) p = AF_BUSCA; else if (triUtil == TRI_U_PRESETS) p = AF_PRESETS;
     else if (triUtil == TRI_U_REVISAO) p = AF_PRESETS; else if (triUtil == TRI_U_DIF) p = AF_DIF; }
-  if ((p == AF_VINCULO || p == AF_CONTAS || p == AF_FILTROS || p == AF_ORDEM || p == AF_PERMITIDOS) && psCenaTipo()) p = 0;   // a pagina de servico mostra no lugar dela
+  if ((p == AF_VINCULO || p == AF_CONTAS || p == AF_FILTROS || p == AF_ORDEM || p == AF_PERMITIDOS) && !afFora && psCenaTipo()) p = 0;   // a pagina de servico mostra no lugar dela
   if (!p) { tfFechar(&ajFolha); afVista = 0; }
   else if (afSujo || p != afVista || !ajFolha.montou || ++afQuadro % (ponteiro_ativo() ? 3 : 12) == 0) {
     afVista = p; afSujo = 0;
@@ -569,6 +569,6 @@ static void ajFolhaDesenhar(void) {
     }
   }
   afPedido = AF_NADA;
-  if (ajFolha.piso != 2) psCenaDesenhar();
+  if (ajFolha.piso != 2 && !afFora) psCenaDesenhar();
   tfDesenhar(&ajFolha);
 }
