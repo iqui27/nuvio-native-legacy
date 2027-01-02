@@ -1083,8 +1083,10 @@ static void testRedeFraca(int inst) {
   assert(leveConta(mockServerRaw, LEVE_MARCA) == 1);
   assert(editState.cachedLeveIdx == 1 && editState.cachedLeveLigada && !strcmp(leveEstado(), i18n("Pronto")));
   assert(!strstr(mensagem, LEVE_RD) && editUndoAvailable(SDL_GetTicks()));
-  /* Já pronto: o foco nasce em "Remover regra" e a regra da pessoa fica. */
-  mudar(FILTROS); foco = 11; leveConfirmar();
+  /* Já pronto: o foco nasce em "Manter"; remover tira só a nossa regra. */
+  mudar(FILTROS); foco = 11; putsA = mockServerUserPut; leveConfirmar();
+  assert(pagina == FILTROS && mockServerUserPut == putsA && strstr(mockServerRaw, LEVE_MARCA));
+  acao(); navegaModalPerg(1); confirmaModalPerg(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(!strstr(mockServerRaw, LEVE_MARCA) && strstr(mockServerRaw, "minha(streams)") && editState.cachedLeveIdx == -1);
   /* Regra desligada volta a valer sem duplicar; sem a lista, ela nasce. */
   leveCarregar(inst, "{\"excludedStreamExpressions\":[{\"expression\":\"" LEVE_EXPR "\",\"enabled\":false}]}");

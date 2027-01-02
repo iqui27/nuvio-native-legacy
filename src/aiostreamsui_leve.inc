@@ -59,6 +59,7 @@ static void levePerguntaCb(int acao, void *ctx) {
     mudou = editArrRemoveIdx("excludedStreamExpressions", idx);
   } else if (acao == LEVE_ACT_PREPARAR) {
     int falta = leveChavesFaltando(), ok = leveCopiarChaves(falta);
+    if (editState.cachedLeveLigada && !falta) return;   /* "Manter" */
     if (editState.cachedLeveLigada) {
       hub4ToastMostrar(i18n(ok == falta ? "Chave copiada para esta TV." : "Não foi possível agora. Tente novamente."),
                        0, SDL_GetTicks());
@@ -92,7 +93,7 @@ static void leveAbrir(void) {
   if (editState.cachedLeveLigada && !falta) {
     hub4PerguntaAbrirSimples(i18n("Tudo pronto para rede fraca"),
       i18n("Até 3 fontes leves com som 5.1 ficam na lista. Remover tira só a regra do AIOStreams."),
-      NULL, i18n("Remover regra"), i18n("Manter"), 1, levePerguntaCb, NULL);
+      i18n("Manter"), i18n("Remover regra"), NULL, 1, levePerguntaCb, NULL);
     return;
   }
   sub[0] = 0;
