@@ -19,6 +19,7 @@ typedef struct {
   uint64_t agoraMs;
   int permitido;         // filme comum: nem canal, trailer, sala, outro audio ou velocidade
   int tocando, pronto;   // tocando: sem pausa da pessoa
+  int esperando;         // a imagem parou esperando a rede
   double pos, dur;       // tempo do arquivo, s
   int vazaoKbps, reservaMs, internet;   // como em QpAmostra
   int altura, hdr, atmos;

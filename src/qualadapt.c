@@ -14,6 +14,7 @@
 
 #define QA_ESPERA_FALHA_MS 20000u   // (a): o provedor nao respondeu
 #define QA_ESPERA_LENTA_MS 45000u   // rede lenta: depois disto vale outra fonte
+#define QA_MENORES 2                // quantas vezes pede uma ainda menor no mesmo filme
 #define QA_FOLGA_S 4.0              // a troca cai antes de a reserva acabar
 #define QA_DEMORA_CONVERSAO_MS 12000   // Real-Debrid na TCL: 8 a 10 s ate o primeiro quadro pronto
 // O Real-Debrid converte a uns 2x so nos primeiros 55 s; depois, a 1x. Quem pede
@@ -42,6 +43,7 @@ static double prepAlvo, prepCorr;
 static uint64_t prepPediu, amostrou, falhaDesde, lentaDesde, lentaVista;
 static uint64_t friaEm;
 static double falhaPos;
+static int menores;
 static int freada;                   // a menor deslocavel com a carga parada na reserva certa
 static uint64_t convMs, convVisto;   // ha quanto tempo toca desde o ponto da conversao
 static int relogioPediu;             // busca na menor: falta aplicar a correcao
@@ -83,7 +85,7 @@ void qa_abrir(const Stream *s, const char *url, const char *cab) {
   memset(&ped, 0, sizeof ped); memset(&vis, 0, sizeof vis); memset(&bom, 0, sizeof bom);
   bom.legenda = -1;
   elegivel = recusou = ativa = relogioPediu = avisouSurround = 0; corrMs = 0;
-  amostrou = falhaDesde = lentaDesde = lentaVista = destEm = 0; destVezes = 0; urlOrig[0] = 0;
+  menores = 0; amostrou = falhaDesde = lentaDesde = lentaVista = destEm = 0; destVezes = 0; urlOrig[0] = 0;
   { int k; sondaBase = qm_sondas(&k); }
   if (!s || !url || !url[0] || s->url[0] == 0) return;
   servico = tbabrir_servico(s);
@@ -126,11 +128,13 @@ static int perdeSurround(void) { return bom.canais != 1 && bom.canais != 2 && ve
 static void pedir(void) {
   const char *r = recusar();
   if (r) { recusou = 1; qualRegistrar("sem versao menor: %s", r); return; }
+  ped.manter = qm_estado(NULL) == QM_PRONTA;
+  if (ped.manter) menores++;
   ped.altura = bom.altura; ped.dur = bom.dur; ped.audio = bom.audio; ped.nAudio = bom.nAudio; ped.canais = bom.canais;
   ped.vazaoKbps = qp.vazao > 0 ? (int)qp.vazao : 0;
   snprintf(ped.idioma, sizeof ped.idioma, "%s", bom.idioma);
-  qualRegistrar("procurando uma versao menor no %s", ped.servico == DEBRID_TB ? "TorBox" : ped.servico == DEBRID_RD ? "Real-Debrid" : "provedor do link");
-  if (!qm_pedir(&ped)) recusou = 1;
+  qualRegistrar("procurando uma versao %smenor no %s", ped.manter ? "ainda " : "", ped.servico == DEBRID_TB ? "TorBox" : ped.servico == DEBRID_RD ? "Real-Debrid" : "provedor do link");
+  if (!qm_pedir(&ped) && !ped.manter) recusou = 1;
 }
 
 // Add-on sem servico: descobre o provedor assim que toca, nao no aperto.
@@ -165,7 +169,7 @@ static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, i
 static QpAmostra amostra(void) {
   QpAmostra a;
   memset(&a, 0, sizeof a);
-  a.agoraMs = vis.agoraMs; a.tocando = vis.tocando && vis.permitido;
+  a.agoraMs = vis.agoraMs; a.tocando = vis.tocando && vis.permitido; a.esperando = vis.esperando;
   a.vazaoKbps = prep ? -1 : vis.vazaoKbps; a.reservaMs = vis.reservaMs; a.internet = vis.internet;
   a.kbps = ped.kbps; a.candidato = candidato();
   if (!ativa && a.candidato == QM_PRONTA && perdeSurround()) {
@@ -173,6 +177,8 @@ static QpAmostra amostra(void) {
     if (!avisouSurround) { avisouSurround = 1; qualRegistrar("sem troca preventiva: %d canais viram %d", bom.canais, ver.canais); }
   }
   a.kbpsMenor = a.candidato == QM_PRONTA ? ver.kbps : 0;
+  a.podeMenor = a.candidato == QM_PRONTA && menores < QA_MENORES && qp.vazao > 0 &&
+                (!ped.vazaoKbps || qp.vazao < ped.vazaoKbps * 0.9);
   a.demoraMs = a.candidato == QM_PRONTA && ver.deslocavel ? QA_DEMORA_CONVERSAO_MS : 0;
   a.reservaTetoMs = ver.deslocavel ? QA_RESERVA_SOLTA_MS : 0;
   a.restanteS = vis.dur > 0 ? (int)(vis.dur - vis.pos) : -1;

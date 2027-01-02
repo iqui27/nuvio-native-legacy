@@ -412,7 +412,7 @@ static void *procurar(void *u) {
   if (!erro && t->p.canais != 1 && t->p.canais != 2 && !l.canais) erro = QUAL_LOG("nao deu para saber quantos canais de audio chegam");
   pthread_mutex_lock(&M);
   if (t->g == geracao) {
-    estado = erro ? QM_RECUSADA : QM_PRONTA;
+    estado = erro && !t->p.manter ? QM_RECUSADA : QM_PRONTA;
     if (!erro) {
       v->kbps = l.kbps; v->altura = l.altura; v->dur = l.dur; v->canais = l.canais;
       versao = *v;
@@ -420,7 +420,7 @@ static void *procurar(void *u) {
       lista = l.pl; inicios = l.ini; escala = l.esc; pts0 = l.pts0;
       memset(&l, 0, sizeof l);
     }
-    if (erro) qualRegistrar("sem versao menor: %s", erro);
+    if (erro) qualRegistrar(t->p.manter ? "fica a versao menor de antes: %s" : "sem versao menor: %s", erro);
     else qualRegistrar("versao menor pronta: %d kbps, %dp (original %d kbps, %dp)", v->kbps, v->altura, t->p.kbps, t->p.altura);
   }
   pthread_mutex_unlock(&M);
@@ -480,7 +480,7 @@ int qm_pedir(const QmPedido *p) {
   t->p = *p; t->g = geracao; estado = QM_PROCURANDO;
   pthread_mutex_unlock(&M);
   if (lancar(procurar, t)) return 1;
-  pthread_mutex_lock(&M); estado = QM_RECUSADA; pthread_mutex_unlock(&M);
+  pthread_mutex_lock(&M); estado = p->manter ? QM_PRONTA : QM_RECUSADA; pthread_mutex_unlock(&M);
   return 0;
 }
 int qm_estado(QmVersao *v) {

@@ -2045,6 +2045,7 @@ static void qaBombear(double pos) {
                 video_taxa_efetiva() == 100 && !xtream_url_limitada(urlAtual);
   v.pronto = prontoLoad && primeiroQuadro && !falhou;
   v.tocando = !pausaPedida && !falhou && reconIniciou && !nv_recon_ativa(&recon);
+  v.esperando = v.pronto && v.tocando && bufferando;
   v.pos = pos; v.dur = durMs / 1000.0;
   pthread_mutex_lock(&travaStats);
   v.vazaoKbps = statsValido ? qaVazaoKbps : -1;
