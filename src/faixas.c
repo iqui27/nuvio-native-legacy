@@ -630,7 +630,13 @@ static void protegerIdiomaDoTitulo(void) {
   stream_continuidade_audio(idiomaPendenteDoTitulo, 0);
   idiomaPendenteDoTitulo[0] = 0;
 }
+#ifdef NV_ATRASO_MEM
+static void hubReguaLargar(void);
+#endif
 static void reiniciarFaixas(int preservarPrebusca) {
+#ifdef NV_ATRASO_MEM
+  hubReguaLargar();   // antes de zerar a sessão: o não confirmado não fica
+#endif
   trPagina = 0;
   const AudioLembrada *lembrada = audioesc_lembrada();
   snprintf(idiomaPendenteDoTitulo, sizeof idiomaPendenteDoTitulo, "%s",
@@ -651,6 +657,7 @@ static void reiniciarFaixas(int preservarPrebusca) {
   { const CatItem *ci = player_id_canal()[0] ? NULL : cat_item(player_indice());
     const char *id = ci ? ci->imdb : "";
 #ifdef NV_ATRASO_MEM
+    somCanal = player_id_canal()[0] != 0;
     // A saida PCM e a faixa da nova sessao ainda podem ser desconhecidas.
     atrasoReiniciar(id[0] && !strcmp(id, atrasoTitulo));
 #else
@@ -2702,19 +2709,35 @@ static void passoNoite(int d) {
   if (!proc) aplicarNoiteEstereoVivo(novo > 0);
 }
 static void aplicarAtrasoAudio(int v) {
-  video_audio_atraso_definir(v);
 #ifdef NV_ATRASO_MEM
+  atrasoTituloAplicar(v);
   atrasoGuardar(atrasoTitulo, v);
+#else
+  video_audio_atraso_definir(v);
 #endif
 }
+#ifdef NV_ATRASO_MEM
+static int somEscopo;   // régua aberta: 1 = grava na saída, 0 = só neste vídeo
+static int hubSomNaSaida(void);
+static void hubSomQuadro(void); static int hubAtrasoValor(void);
+#endif
 static void passoAtrasoAudio(int d) {
   if (!atrasoVisivel()) return;
 #ifdef NV_ATRASO_MEM
   atrasoSincronizar(atrasoTitulo);
 #endif
-  int v = video_audio_atraso_obter() + d * VIDEO_AUDIO_ATRASO_PASSO_MS;
+#ifdef NV_ATRASO_MEM
+  int naSaida = hubSomNaSaida();
+  int v = naSaida ? som_atraso(somGrupo) : atrasoTitMs;
+#else
+  int v = video_audio_atraso_obter();
+#endif
+  v += d * VIDEO_AUDIO_ATRASO_PASSO_MS;
   if (v < -VIDEO_AUDIO_ATRASO_MAX_MS) v = -VIDEO_AUDIO_ATRASO_MAX_MS;
   if (v > VIDEO_AUDIO_ATRASO_MAX_MS) v = VIDEO_AUDIO_ATRASO_MAX_MS;
+#ifdef NV_ATRASO_MEM
+  if (naSaida) { som_atraso_definir(somGrupo, v); atrasoAplicar(); return; }
+#endif
   aplicarAtrasoAudio(v);
 }
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -3347,6 +3370,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
   ialegtrad_quadro(player_buscando() ? NAN : video_pos());
   trBasePendenteQuadro();
 #ifdef NV_ATRASO_MEM
+  hubSomQuadro();   // antes: a troca de saída desfaz o não confirmado
   atrasoSincronizar(atrasoTitulo);
 #endif
   // The series memory's pick of a later episode skips the add-ons switched off

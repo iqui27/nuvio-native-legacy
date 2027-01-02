@@ -32,7 +32,8 @@ typedef enum {
   EQUIP_CON_HDMI,
   EQUIP_CON_OPTICA,
   EQUIP_CON_BLUETOOTH,
-  EQUIP_CON_USB_DAC
+  EQUIP_CON_USB_DAC,
+  EQUIP_CON_FIO          // fone com fio (Android informa o tipo)
 } EquipConexao;
 
 typedef enum {

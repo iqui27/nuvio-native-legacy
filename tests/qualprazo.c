@@ -11,21 +11,23 @@ int player_precarregar_estado(unsigned token) { (void)token; abort(); }
 void player_precarregar_adotar(unsigned token) { (void)token; abort(); }
 int video_n_audio(void) { return 0; }
 int video_n_legenda(void) { return 0; }
-int video_rede_lenta(void) { return 0; }
+static int lenta, esperaLenta, falhasReais, largadas, esperas;
+int video_rede_lenta(void) { return lenta; }
 int video_quadro_visto(void) { return tocou; }
-void player_fonte_largada(void) {}
+void player_fonte_largada(void) { largadas++; }
 int video_erro_decoder_codigo(void) { return 0; }
 void stream_automatico_erro_decoder(int i, int c, int v) { (void)i; (void)c; (void)v; }
 void video_estatisticas(VideoStats *s) { video_stats_vazio(s); }
 void stream_contexto_guardado(const Stream *fonte) { assert(!fonte); }
-int stream_proxima_mesma(int i) { (void)i; return 0; }
-int stream_falha_proxima_mesma(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return 0; }
+int stream_proxima_mesma(int i) { (void)i; return lenta; }
+int stream_falha_proxima_mesma(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return lenta; }
 
 static unsigned trocas;
 static int menor, originalVivo, erros;
 unsigned qa_trocas(void) { return trocas; }
 int qa_ativa(void) { return menor; }
-int qa_falha_real(int ms, int mesma) { (void)ms; (void)mesma; return 0; }
+int qa_falha_real(int ms, int mesma) { (void)ms; (void)mesma; falhasReais++; return 0; }
+int qa_rede_lenta(void) { esperas++; return esperaLenta; }
 int qa_erro_menor(int semInternet) {
   assert(menor && !semInternet); erros++; menor = 0;
   if (originalVivo) trocas++;   // reabriu o original
@@ -61,6 +63,13 @@ int main(int argc, char **argv) {
   originalVivo = 0; t = comecar(1); tentarProximaFonteVOD();
   agora = t + 120000; tentarProximaFonteVOD(); assert(erros == 1 && worker && paradas == 1);
   concluirWorker(); processarFonteJob();
+  // Rede lenta com o filme andando nao passa pela regra da falha real (que
+  // abre mao do 5.1): espera a preventiva e, sem ela, troca de fonte.
+  comecar(1); menor = 0; tentarProximaFonteVOD();
+  tocou = pronto = 1; carregando = 0; falhasReais = largadas = 0; lenta = esperaLenta = 1;
+  tentarProximaFonteVOD(); assert(esperas == 1 && !worker && !paradas && !largadas);
+  esperaLenta = 0; tentarProximaFonteVOD(); assert(esperas == 2 && worker && !falhasReais);
+  lenta = 0; concluirWorker(); processarFonteJob();
   limparFonteVOD(); puts("qualprazo: ok");
   return 0;
 }

@@ -79,6 +79,16 @@ void ajustes_abrir_no_vidro(void);
 // Capture previews: the next Settings opening starts in category `s`.
 void ajustes_abrir_na_secao(int s);
 void ajustes_abrir_na_tv(void);   // a secao TV ao vivo, vindo do Guia
+// A folha de conta nova de TV por cima de outra tela (o Começar), sem abrir os
+// Ajustes. abrir = 0 no perfil infantil ou sem vaga; aberta inclui a saida.
+int  ajustes_contatv_abrir(void);
+int  ajustes_contatv_aberta(void);
+void ajustes_contatv_evento(const SDL_Event *e);
+void ajustes_contatv_atualizar(float dt, Uint32 agora);
+void ajustes_contatv_desenhar(Uint32 agora);
+#ifdef AJUSTES_TESTE
+GfxRect ajustes_teste_folha(void);
+#endif
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);

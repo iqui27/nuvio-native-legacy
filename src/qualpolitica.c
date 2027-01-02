@@ -20,7 +20,7 @@ const char *qp_causa_nome(QpCausa c) {
   return c == QP_C_NENHUMA ? "nenhuma" : playmotivo_evento(qp_causa_motivo(c));
 }
 
-static void medirDeNovo(Qp *q) { q->vazao = -1; q->deficitMs = 0; q->nHist = 0; }
+static void medirDeNovo(Qp *q) { q->vazao = -1; q->deficitMs = 0; q->nHist = 0; q->travouEm = 0; }
 
 static void entrarMenor(Qp *q, QpCausa causa, uint64_t agora) {
   q->fase = QP_MENOR; q->causa = causa;
@@ -50,6 +50,28 @@ QpAcao qp_falha_real(Qp *q, const QpFalha *f) {
   return QP_DESCER;
 }
 
+// A menor tambem precisa caber, com folga.
+static int cabe(const Qp *q, const QpAmostra *a) {
+  return a->kbpsMenor > 0 && (q->vazao <= 0 || q->vazao >= a->kbpsMenor * 1.3);
+}
+
+QpAcao qp_rede_lenta(Qp *q, const QpAmostra *a) {
+  uint64_t passou = a->agoraMs - q->ultimaTroca;
+  int falta = q->ultimaTroca && passou < QP_ENTRE_TROCAS_MS ? (int)(QP_ENTRE_TROCAS_MS - passou) : 0;
+  if (q->modo < QP_PREVENTIVA || q->fase == QP_MENOR || q->fase == QP_SUBINDO) return QP_DESISTIR;
+  if (q->fase == QP_DESCENDO) return QP_NADA;
+  if (!podeDescer(q) || a->internet == 0 || a->candidato < 0) return QP_DESISTIR;
+  if (a->restanteS >= 0 && a->restanteS < QP_FIM_S) return QP_DESISTIR;
+  // Cedo demais para outra troca: espera, mas so se o intervalo acaba a tempo.
+  if (falta > a->prazoMs) return QP_DESISTIR;
+  if (a->candidato == 0) return QP_PEDIR;
+  if (a->candidato == 1) return QP_NADA;
+  if (!cabe(q, a)) return a->podeMenor ? QP_PEDIR : a->buscaMenor ? QP_NADA : QP_DESISTIR;
+  if (falta || a->reservaMs < 0 || a->reservaMs >= QP_RESERVA_FRIA_MS) return QP_NADA;
+  entrarMenor(q, QP_C_PREVENTIVA, a->agoraMs);
+  return QP_DESCER;
+}
+
 // Reserva de agora menos a de alguns segundos atras.
 static int tendencia(Qp *q, int reserva) {
   int n = (int)(sizeof q->hist / sizeof *q->hist), d;
@@ -70,7 +92,7 @@ static QpAcao largarPreparo(Qp *q, uint64_t agora, QpFase volta) {
 
 // Caso (b): so entra aqui com o modo preventivo.
 static QpAcao passoOriginal(Qp *q, const QpAmostra *a, int dt, QpCausa *causa) {
-  int queda, em_deficit;
+  int queda, em_deficit, travou;
   double vazio;
   if (q->modo < QP_PREVENTIVA || !podeDescer(q) || a->kbps <= 0 || a->reservaMs < 0) return QP_NADA;
   queda = tendencia(q, a->reservaMs) < 0;
@@ -78,23 +100,35 @@ static QpAcao passoOriginal(Qp *q, const QpAmostra *a, int dt, QpCausa *causa) {
   if (a->vazaoKbps >= 0 && a->vazaoKbps * 20 < a->kbps && a->internet != 1) return QP_NADA;
   if (a->vazaoKbps >= 0) q->vazao = q->vazao < 0 ? a->vazaoKbps : q->vazao * 0.7 + a->vazaoKbps * 0.3;
   if (q->vazao < 0) return QP_NADA;
-  em_deficit = queda && q->vazao < a->kbps * 0.95;
+  // "Trava 8 s, toca 3 s": parada, a reserva enche, e isso nao e melhora (TCL,
+  // 02/01/2027: o deficit zerava a cada parada e o filme nunca descia).
+  if (a->esperando) q->travouEm = a->agoraMs;
+  travou = q->travouEm && a->agoraMs - q->travouEm < QP_TRAVOU_MS;
+  em_deficit = (queda || travou) && q->vazao < a->kbps * 0.95;
   if (em_deficit) q->deficitMs += dt;
   else { q->deficitMs -= 2 * dt; if (q->deficitMs < 0) q->deficitMs = 0; }
   if (!em_deficit || q->deficitMs < QP_DEFICIT_PEDIR_MS) return QP_NADA;
   vazio = a->reservaMs * (double)a->kbps / (a->kbps - q->vazao);
   if (vazio >= QP_VAZIO_MS || (a->restanteS >= 0 && a->restanteS < QP_FIM_S)) return QP_NADA;
   if (a->candidato == 0) return QP_PEDIR;
-  if (a->candidato != 2 || a->reservaMs > QP_RESERVA_ALTA_MS) return QP_NADA;
-  if (q->deficitMs < (vazio < QP_URGENTE_MS ? QP_DEFICIT_URGENTE_MS : QP_DEFICIT_PREPARAR_MS)) return QP_NADA;
-  // A menor tambem precisa caber, com folga.
-  if (a->kbpsMenor <= 0 || q->vazao < a->kbpsMenor * 1.3) return QP_NADA;
+  // A rede caiu mais depois da pergunta (TCL, 02/01/2027: a de 12 Mb/s ficou
+  // pronta, a rede foi a 14 e o filme de 29 seguiu travando).
+  if (a->candidato == 2 && !cabe(q, a)) return a->podeMenor ? QP_PEDIR : QP_NADA;
+  if (a->candidato != 2 || a->reservaMs > QP_RESERVA_ALTA_MS + a->demoraMs) return QP_NADA;
+  // Urgente tambem quando a reserva esta para ficar curta demais para aquecer:
+  // num filme de 22 Mb/s a TCL so guarda 22 s.
+  if (q->deficitMs < (vazio < QP_URGENTE_MS + a->demoraMs / 2 ||
+                      (a->demoraMs && a->reservaMs < QP_RESERVA_MINIMA_MS + a->demoraMs + QP_URGENTE_FOLGA_MS)
+                        ? QP_DEFICIT_URGENTE_MS : QP_DEFICIT_PREPARAR_MS)) return QP_NADA;
   if (q->ultimaTroca && a->agoraMs - q->ultimaTroca < QP_ENTRE_TROCAS_MS) return QP_NADA;
   if (a->reservaMs < QP_RESERVA_FRIA_MS) {
     entrarMenor(q, QP_C_PREVENTIVA, a->agoraMs);
     *causa = QP_C_PREVENTIVA;
     return QP_DESCER;
   }
+  // Sem reserva para esperar a conversao, aquecer so gastaria o que resta (TCL,
+  // 02/01/2027: com 8 s, largou). Toca ate QP_RESERVA_FRIA_MS e troca direto.
+  if (a->reservaMs < QP_RESERVA_MINIMA_MS + a->demoraMs * 3 / 4) return QP_NADA;
   q->fase = QP_DESCENDO; q->faseEm = a->agoraMs;
   return QP_PREPARAR;
 }
@@ -111,7 +145,8 @@ static QpAcao passoMenor(Qp *q, const QpAmostra *a) {
       q->sondaIntervalo = q->sondaIntervalo * 2 > QP_SONDA_TETO_MS ? QP_SONDA_TETO_MS : q->sondaIntervalo * 2;
     }
   }
-  if (a->reservaMs < QP_VOLTA_RESERVA_MS) return QP_NADA;
+  if (a->reservaMs < (a->reservaTetoMs > 0 && a->reservaTetoMs < QP_VOLTA_RESERVA_MS ? a->reservaTetoMs : QP_VOLTA_RESERVA_MS))
+    return QP_NADA;
   if (q->sondasBoas >= QP_SONDAS_BOAS) {
     q->fase = QP_SUBINDO; q->faseEm = a->agoraMs;
     return QP_PREPARAR_VOLTA;

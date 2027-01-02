@@ -51,6 +51,7 @@ static struct { int screen, selected; } history[16];
 static int nHistory, keepHistory, backward, pageDir = 1, freshSetup, libraryRetry;
 static unsigned libraryVersion;
 static Uint32 okEm;   // OK sinks the item first; the action runs when it lands
+static int soConectar;   // aberta pelo Começar: nao ha Biblioteca para abrir
 static int sfPag, esperaRede;   // hosted by the Settings page; a discovery waiting for the previous worker
 #define SP_LIBS 12
 static char spLib[SP_LIBS][5][NV_ARTE_URL_MAX];   // posters shown on each library card
@@ -393,7 +394,7 @@ static Folha sf;
 // The first step of a service: inside the Settings page there is no "how" step, because
 // the code page already offers the other ways (svODf).
 static int primeira(void) { return sfPag ? provider == 1 ? DISCOVER : provider ? CONNECT_CODE : CODE : sfTv() ? HOW : provider ? DISCOVER : CODE; }
-static void sfEntrar(void) { sfPag = sfTv() && ajustes_pagina(NULL, NULL, NULL); sf.aberta = sf.montou = sf.desliza = 0; esperaRede = 0; memset(spLib, 0, sizeof spLib); spEsquecer(); }
+static void sfEntrar(void) { soConectar = 0; sfPag = sfTv() && ajustes_pagina(NULL, NULL, NULL); sf.aberta = sf.montou = sf.desliza = 0; esperaRede = 0; memset(spLib, 0, sizeof spLib); spEsquecer(); }
 // Leaving a code page: its worker may still be winding down.
 static void sfBuscar(void) { if (!startWorker(JOB_DISCOVER)) esperaRede = 1; }
 int srvsetup_aberto(void) { return opened || (sfPag ? sf.aberta : sfTv() ? tfVisivel(&sf) : entry > .002f); }
@@ -435,6 +436,7 @@ void srvsetup_abrir_servidor(int p) {
     sfBuscar();
   }
 }
+void srvsetup_so_conectar(void) { soConectar = 1; }
 // Settings page: the servers list with this one selected.
 void srvsetup_gerir(int p) {
   srvsetup_abrir(-2);
@@ -626,7 +628,7 @@ static void activate(void) {
         if (ok) { ajustes_definir_servidores(1); change(READY); } else snprintf(message, sizeof message, "%s", i18n("Falhou"));
       } else back(); break;
     case READY:
-      if (!selected) { srvsetup_fechar(); biblioteca_servidor_filtrar(provider); }
+      if (!selected) { srvsetup_fechar(); if (!soConectar) biblioteca_servidor_filtrar(provider); }
       else { change(ROWS); librariesLoad(); } break;
     case ROWS:
       if (selected < nLibraries) { rowChoice = selected; rowStyle = 0; }
@@ -1445,7 +1447,7 @@ void srvsetup_desenhar(Uint32 now) {
       text(TXT_ILHA_NOME_L,labels[i],280,486+i*99,243,620);
       txt_bloco(TXT_ILHA_SUB_L,descs[i],155,155,155,px(280),sy(530+i*99),pw(638),27,1,2);
     }
-    button(0,"Abrir Biblioteca",232,782,215); button(1,"Adicionar fileira ao Início",459,782,300);
+    button(0,soConectar?"Concluir":"Abrir Biblioteca",232,782,215); button(1,"Adicionar fileira ao Início",459,782,300);
     text(TXT_V2_GRUPO,"Personalize seu Início",1020,406,243,680);
     paragraph("Adicione biblioteca, coleção, playlist ou Adicionados recentemente pelo editor.",1020,470,780);
     txt_bloco(TXT_ILHA_SUB_L,i18n("Títulos não identificados ficam na Biblioteca do servidor. O Início mostra filmes e séries identificados."),155,155,155,px(1020),sy(562),pw(780),28,1,3);
@@ -1470,7 +1472,7 @@ void srvsetup_desenhar(Uint32 now) {
     if(!recoveryAuth) paragraph("O catálogo salvo continua disponível na Biblioteca filtrada.",232,660,680);
     text(TXT_V2_GRUPO,recoveryAuth?"Continuar no Nuvio":"Continuar navegando",recoveryAuth?1052:1020,420,243,740);
     if(recoveryAuth) paragraph("Títulos salvos continuam na Biblioteca. Fontes de complementos continuam disponíveis.",1052,478,740);
-    button(2,recoveryAuth?"Voltar à Biblioteca":"Abrir a Biblioteca",recoveryAuth?1052:1020,recoveryAuth?566:470,260);
+    if(!soConectar) button(2,recoveryAuth?"Voltar à Biblioteca":"Abrir a Biblioteca",recoveryAuth?1052:1020,recoveryAuth?566:470,260);
     if(!recoveryAuth) button(3,"Seus servidores",1020,548,380);
 
   }

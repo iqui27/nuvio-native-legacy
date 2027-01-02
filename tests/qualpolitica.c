@@ -7,7 +7,7 @@
 
 #define KBPS 20000
 #define KBPS_MENOR 5000
-#define RESERVA_TETO 50000   // ms
+static int RESERVA_TETO = 50000;   // ms
 
 typedef struct { int kbps, internet, menor; } Rede;   // menor: vazao do servidor da versao menor; 0 = a mesma
 typedef Rede (*Cena)(int s);
@@ -31,13 +31,15 @@ static Rede ruido(int s)      { (void)s; return (Rede){ 14000 + azar(16000), 1 }
 
 typedef struct {
   int trocas, desceu, desceuFalha, subiu, travadoS, travadas, menorS, pedidos, sondas, desistiu, primeiraDescida;
+  int frias;            // descidas sem aquecer
   int minutoTrocas;     // menor distancia entre duas trocas, s
 } Res;
 
 // Um player minimo: a reserva enche com a rede e esvazia tocando.
+static int conversaoS;   // segundos ate a menor comecar a chegar
 static Res rodar(Cena rede, QpModo modo, int dur, int prov) {
   Qp q; Res r; double reserva = 0, aquecido = 0;
-  int menor = 0, candidato = 0, candEm = 0, aquecendo = 0, ponto = 0, sondaEm = -1, sondas = 0, sondaK = 0, pos = 0;
+  int preparoEm = 0, menor = 0, candidato = 0, candEm = 0, aquecendo = 0, ponto = 0, sondaEm = -1, sondas = 0, sondaK = 0, pos = 0;
   int parado = 1, travaDesde = 0, ultima = -1000, falhouS = 0;
   memset(&r, 0, sizeof r); r.primeiraDescida = -1; r.minutoTrocas = 100000;
   sorteio = 7; qp_zerar(&q, modo);
@@ -47,9 +49,10 @@ static Res rodar(Cena rede, QpModo modo, int dur, int prov) {
     int kMenor = n.menor ? n.menor : n.kbps, kAgora = menor ? kMenor : n.kbps;
     double chega = 1000.0 * kAgora / atual;
     // aquecendo, a conexao e do preparo
-    cheia = reserva >= RESERVA_TETO;
+    cheia = reserva >= (menor && conversaoS ? 13000 : RESERVA_TETO);
     vazao = aquecendo || cheia ? -1 : kAgora;
-    if (aquecendo) aquecido += menor ? 1000.0 * n.kbps / KBPS : 1000.0 * kMenor / KBPS_MENOR;
+    if (aquecendo && !menor && s - preparoEm <= conversaoS) ;
+    else if (aquecendo) aquecido += menor ? 1000.0 * n.kbps / KBPS : 1000.0 * kMenor / KBPS_MENOR;
     else if (!cheia) { reserva += chega; if (reserva > RESERVA_TETO) reserva = RESERVA_TETO; }
     if (parado && reserva >= 5000) { parado = 0; travaDesde = 0; }
     if (!parado) {
@@ -60,8 +63,9 @@ static Res rodar(Cena rede, QpModo modo, int dur, int prov) {
     if (menor) r.menorS++;
     if (candidato == 1 && s - candEm >= 3) candidato = !n.internet ? -1 : prov;
     if (sondaEm > 0 && s > sondaEm) { sondaEm = -1; sondas++; sondaK = n.kbps; }
-    QpAmostra m = { .agoraMs = (uint64_t)s * 1000, .tocando = 1, .vazaoKbps = vazao, .reservaMs = (int)reserva,
+    QpAmostra m = { .agoraMs = (uint64_t)s * 1000, .tocando = 1, .esperando = parado && s > 5, .vazaoKbps = vazao, .reservaMs = (int)reserva,
       .kbps = KBPS, .kbpsMenor = candidato == 2 ? KBPS_MENOR : 0, .internet = n.internet, .restanteS = dur - s,
+      .demoraMs = candidato == 2 && conversaoS ? 12000 : 0, .reservaTetoMs = conversaoS ? 10000 : 0,
       .candidato = candidato, .preparo = !aquecendo ? 0 : aquecido >= 2500 ? 2 : 1, .noPonto = aquecendo && pos >= ponto,
       .sondas = sondas, .sondaKbps = sondaK };
     a = qp_passo(&q, &m, &c);
@@ -78,10 +82,10 @@ static Res rodar(Cena rede, QpModo modo, int dur, int prov) {
       case QP_PEDIR: assert(!candidato); candidato = 1; candEm = s; r.pedidos++; break;
       case QP_PREPARAR: case QP_PREPARAR_VOLTA:
         assert(a == QP_PREPARAR ? modo == QP_PREVENTIVA && !menor : menor);
-        aquecendo = 1; aquecido = 0; ponto = pos + (int)(reserva / 1000) - 4; break;
+        aquecendo = 1; aquecido = 0; preparoEm = s; ponto = pos + (int)(reserva / 1000) - 4; break;
       case QP_DESCER:
         assert(!menor && candidato == 2); assert(c == QP_C_FALHA || modo == QP_PREVENTIVA);
-        menor = 1; r.desceu++; r.desceuFalha += c == QP_C_FALHA; trocou = 1;
+        menor = 1; r.desceu++; r.desceuFalha += c == QP_C_FALHA; r.frias += !aquecendo; trocou = 1;
         if (r.primeiraDescida < 0) r.primeiraDescida = s;
         reserva = aquecendo ? aquecido > 5000 ? 5000 : aquecido : 0; if (!aquecendo) parado = 1;
         aquecendo = 0; falhouS = 0; travaDesde = 0; break;
@@ -125,6 +129,51 @@ static void falhaReal(void) {
   assert(qp_menor_falhou(&q, 6000) == QP_NADA);
 }
 
+// Pronta, mas a rede caiu mais e ela nao cabe: pede outra, se ainda vale pedir.
+static void naoCabe(void) {
+  for (int pode = 0; pode < 2; pode++) {
+    Qp q; int pediu = 0;
+    QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = 9000, .podeMenor = pode, .internet = 1, .restanteS = 3000,
+                    .candidato = 2, .vazaoKbps = 10000, .reservaMs = 26000 };
+    qp_zerar(&q, QP_PREVENTIVA);
+    for (int s = 1; s < 50; s++) {
+      a.agoraMs = (uint64_t)s * 1000; a.reservaMs -= 500;
+      QpAcao r = qp_passo(&q, &a, NULL);
+      assert(r == QP_NADA || (pode && r == QP_PEDIR)); pediu += r == QP_PEDIR;
+    }
+    assert(pode ? pediu > 0 : !pediu);
+    assert(qp_rede_lenta(&q, &a) == (pode ? QP_PEDIR : QP_DESISTIR));
+    a.podeMenor = 0; a.buscaMenor = 1; assert(qp_rede_lenta(&q, &a) == QP_NADA);   // a pergunta ja foi
+  }
+}
+
+// Rede lenta depois de uma troca: espera o intervalo se ele acaba no prazo; senao, outra fonte ja.
+static void lentaCedo(void) {
+  Qp q; QpAmostra a = { .agoraMs = 100000, .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1,
+                       .restanteS = 3000, .candidato = 2, .reservaMs = 2000, .prazoMs = 50000 };
+  qp_zerar(&q, QP_PREVENTIVA); q.trocas = 2; q.ultimaTroca = 90000;
+  assert(qp_rede_lenta(&q, &a) == QP_NADA && q.trocas == 2);
+  a.prazoMs = 49999;   // faltam 50 s
+  for (a.candidato = 0; a.candidato <= 2; a.candidato++) assert(qp_rede_lenta(&q, &a) == QP_DESISTIR);
+  a.prazoMs = 50000; a.candidato = 0; assert(qp_rede_lenta(&q, &a) == QP_PEDIR);       // a pergunta ja pode ir
+  a.candidato = -1; assert(qp_rede_lenta(&q, &a) == QP_DESISTIR);   // sem versao menor nao ha o que esperar
+  a.candidato = 2; a.agoraMs = 90000 + QP_ENTRE_TROCAS_MS; a.prazoMs = 0;
+  assert(qp_rede_lenta(&q, &a) == QP_DESCER && q.causa == QP_C_PREVENTIVA);
+}
+
+// O ciclo visto na TCL: trava 8 s (a reserva enche), toca 4 s. Devolve quando desceu.
+static int cicloTravado(int avisa) {
+  Qp q; QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1, .restanteS = 3000,
+                       .candidato = 2, .vazaoKbps = KBPS * 9 / 10, .demoraMs = 12000 };
+  qp_zerar(&q, QP_PREVENTIVA);
+  for (int s = 1; s < 300; s++) {
+    int f = s % 12;
+    a.agoraMs = (uint64_t)s * 1000; a.esperando = avisa && f < 8; a.reservaMs = f < 8 ? 500 + f * 500 : 4500 - (f - 7) * 1000;
+    if (qp_passo(&q, &a, NULL) == QP_DESCER) return s;
+  }
+  return 0;
+}
+
 // Aquecendo e a internet cai: larga e fica no original.
 static void cairAquecendo(void) {
   Qp q; QpAmostra a = { .tocando = 1, .kbps = KBPS, .kbpsMenor = KBPS_MENOR, .internet = 1, .restanteS = 3000,
@@ -140,7 +189,7 @@ static void cairAquecendo(void) {
 int main(void) {
   Res r, z;
   setvbuf(stdout, NULL, _IONBF, 0);
-  falhaReal(); cairAquecendo();
+  falhaReal(); lentaCedo(); naoCabe(); assert(!cicloTravado(0) && cicloTravado(1) > 0 && cicloTravado(1) <= 15); cairAquecendo();
   assert(!strcmp(qp_causa_nome(QP_C_FALHA), "adaptavel_apos_falha"));
   assert(!strcmp(qp_causa_nome(QP_C_PREVENTIVA), "adaptavel_preventiva"));
   assert(!strcmp(qp_causa_nome(QP_C_ESTAVEL), "adaptavel_volta") && !strcmp(qp_causa_nome(QP_C_MENOR_FALHOU), "adaptavel_volta"));
@@ -153,6 +202,27 @@ int main(void) {
   }
   z = caso("deficit constante", fraca, 0, 2); r = caso("deficit constante", fraca, 1, 2); assert(!r.desceu);
   r = caso("deficit constante", fraca, 2, 2); assert(r.desceu == 1 && !r.subiu && !r.travadas && z.travadoS > 0);
+  // A conversao leva 8 s: comeca mais cedo e ainda entra antes da travada.
+  conversaoS = 8;
+  r = caso("deficit, conversao", fraca, 2, 2); assert(r.desceu == 1 && !r.desistiu && !r.travadas);
+  r = caso("volta, conversao", lentaVolta, 2, 2); assert(r.desceu == 1 && r.subiu == 1 && !r.travadas);
+  // A primeira queda chega com a reserva pela metade. Esperar para ver se passa
+  // custaria a chance de aquecer: desce uma vez, sem corte, e nao fica trocando.
+  r = caso("oscila 20 s, conversao", oscila, 2, 2); assert(r.trocas <= 1 && !r.frias && !r.travadas);
+  r = caso("quedas, conversao", quedas, 2, 2); assert(!r.trocas && !r.travadas);
+  r = caso("ruido, conversao", ruido, 2, 2); assert(!r.trocas);
+  // Arquivo pesado: a TCL so guarda 22 s de um filme de 22 Mb/s.
+  RESERVA_TETO = 22000;
+  r = caso("deficit, reserva curta", fraca, 2, 2); assert(r.desceu == 1 && !r.frias && !r.desistiu && !r.travadas);
+  r = caso("volta, reserva curta", lentaVolta, 2, 2); assert(r.desceu == 1 && r.subiu == 1 && !r.frias && !r.travadas);
+  r = caso("quedas, reserva curta", quedas, 2, 2); assert(!r.trocas && !r.travadas);
+  r = caso("ruido, reserva curta", ruido, 2, 2); assert(!r.trocas);
+  r = caso("oscila, reserva curta", oscila, 2, 2); assert(r.trocas <= 1 && !r.frias && !r.travadas);
+  // Nem isso: com 12 s aquecer nao cabe. Troca direta, sem gastar a reserva antes.
+  RESERVA_TETO = 12000;
+  r = caso("deficit, sem reserva", fraca, 2, 2); assert(r.desceu == 1 && r.frias == 1 && !r.desistiu);
+  RESERVA_TETO = 50000;
+  conversaoS = 0;
   z = caso("oscila 20 s", oscila, 0, 2); r = caso("oscila 20 s", oscila, 2, 2); assert(!r.trocas && !z.travadas);
   z = caso("oscila 240 s", oscilaLonga, 0, 2); r = caso("oscila 240 s", oscilaLonga, 2, 2); assert(r.travadoS < z.travadoS && r.trocas <= 3);
   z = caso("origem lenta e volta", lentaVolta, 0, 2); r = caso("origem lenta e volta", lentaVolta, 2, 2);
