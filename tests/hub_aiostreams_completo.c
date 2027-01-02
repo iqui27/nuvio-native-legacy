@@ -46,6 +46,8 @@ static char capturedText[65536];
 static char mockServerRaw[24576], mockCookie[256];
 static int mockPuts;
 static int mockPutFalha = 0, mockPutSegura = 0;
+/* Como o servidor: Authorization vence o cookie. 1 recusa a senha; 2 recusa a sessão. */
+static int mockCredencial = 0, mockCredPuts = 0;
 static int mockPutConflict = 0, mockHealth429 = 0, mockHealthRetryAfter = 30;
 static int reqTotal, reqStatus, reqHealth, reqCommunity, reqPut, reqGetUser;
 static AddonRemoto mockAddons[4];
@@ -409,6 +411,14 @@ int rede_aio_sessao_cabecalho(const char *e, const char *u, char *dst, size_t n)
 }
 void rede_aio_sessao_limpar(const char *e) { (void)e; mockCookie[0] = 0; }
 
+static int mockRecusa(const RedePedido *p) {
+  int escopo = 0;
+  for (const char *const *h = (const char *const *)p->cabecalhos; h && *h; h++) {
+    if (!strncmp(*h, "Authorization:", 14)) return mockCredencial == 1 ? 401 : 0;
+    if (!strncmp(*h, "X-Nuvio-Aio-Scope:", 18)) escopo = 1;
+  }
+  return escopo && mockCookie[0] && mockCredencial == 1 ? 0 : 400;
+}
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
   reqTotal++;
   memset(r, 0, sizeof *r);
@@ -482,7 +492,11 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
       "{\"id\":\"tmpl-blocked\",\"name\":\"Protected Only\",\"version\":\"1.0\",\"category\":\"templates\","
       "\"description\":\"Only protected keys\",\"userData\":{\"proxy\":{\"enabled\":true,\"credentials\":\"EVIL\"},\"parentConfig\":\"EVIL\"}}"
       "]}}");
+  } else if (mockCredencial && strstr(p->url, "/api/v1/user") && mockRecusa(p)) {
+    r->status = mockRecusa(p);
+    r->corpo = strdup("{\"success\":false}");
   } else if (strstr(p->url, "/api/v1/user")) {
+    if (mockCredencial && p->metodo && !strcmp(p->metodo, "PUT")) mockCredPuts++;
     if (p->metodo && !strcmp(p->metodo, "PUT")) {
       reqPut++;
       if (mockPutSegura) SDL_Delay(120);
@@ -1317,6 +1331,22 @@ static void testRedeFraca(int inst) {
   assert(pagina == REVISAR && hub4PerguntaAberta() && strstr(gHub4Perg.cfg.titulo, "1"));
   sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(strstr(mockServerRaw, LEVE_MARCA) && !strcmp(leveEstado(), i18n("Pronto")));
+  /* Login pelo celular: a senha cifrada do manifesto não pode ir junto da
+   * sessão (401); sessão morta no servidor cai para a senha. */
+  for (int modo = 1; modo <= 2; modo++) {
+    leveCarregar(inst, "{\"excludeUncached\":false}");
+    snprintf(configAuth, sizeof configAuth, "%s", "Authorization: Basic dTpw");
+    snprintf(configOrigin, sizeof configOrigin, "%s", host);
+    snprintf(configApiBase, sizeof configApiBase, "%s", apiBase[0] ? apiBase : host);
+    assert(sessScope[0]);
+    snprintf(mockCookie, sizeof mockCookie, "%s", "hubsess");
+    mockCredencial = modo; mockCredPuts = 0;
+    leveConfirmar();
+    mockCredencial = 0;
+    assert(mockCredPuts == 1 && strstr(mockServerRaw, LEVE_MARCA) && !strcmp(leveEstado(), i18n("Pronto")));
+    assert(!!mockCookie[0] == (modo == 1));
+    mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth);
+  }
   /* Filha que herda os filtros ignora a própria regra: não se oferece. */
   #define LEVE_PAI "{\"parentConfig\":{\"uuid\":\"u\",\"password\":\"p\""
   static const struct { const char *cfg; int herda; } H[] = {

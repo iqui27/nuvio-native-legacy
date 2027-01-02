@@ -1128,6 +1128,14 @@ static void pedirJson(const char *metodo, const char *u, const char *auth, const
   if (bodyOut && r.erro == REDE_OK && r.status >= 200 && r.status < 300 && r.corpo) { *bodyOut = r.corpo; r.corpo = NULL; }
   rede_resposta_limpar(&r);
 }
+/* O servidor le o Authorization antes do cookie e responde 401 sem olhar a
+ * sessao: o manifesto traz a senha cifrada, que /user recusa. Com login pelo
+ * celular vai so a sessao, como na leitura. */
+static void credencialSessao(const char *url, const char *scope, const char **auth) {
+  char cookie[512] = "";
+  if (scope && *scope && rede_aio_sessao_cabecalho(scope, url, cookie, sizeof cookie)) *auth = NULL;
+  wipeBuf(cookie, sizeof cookie);
+}
 static int manifestConfig(AioSnapshot *s, const char *manifest) {
   char *expanded = nv_longa_expandir(manifest);
   const char *u = expanded ? expanded : manifest, *path = strstr(u, "://");
@@ -1299,7 +1307,14 @@ static void *worker(void *arg) {
       const char *scopeUse = (p->scope[0] && !strncmp(ep, "https://", 8)) ? p->scope : NULL;
       snprintf(url, sizeof url, "%s/api/v1/user?raw=true", ep);
       int st = 0, rt = 0;
+      const char *authBasic = authUse;
+      credencialSessao(url, scopeUse, &authUse);
       pedirJson("GET", url, authUse, scopeUse, NULL, 0, &st, &rt, &body, NULL);
+      if (authBasic && !authUse && (st == 400 || st == 401 || st == 403)) {
+        rede_aio_sessao_limpar(p->scope);
+        authUse = authBasic; scopeUse = NULL;
+        pedirJson("GET", url, authUse, NULL, NULL, 0, &st, &rt, &body, NULL);
+      }
       s->http[2] = st; s->retry[2] = rt;
       char *r1Data = NULL; size_t r1DataLen = 0;
       if (body && extractRawUserData(body, strlen(body), &r1Data, &r1DataLen, &wParent, &wVariants, wVarSum, sizeof wVarSum)) {
@@ -1404,6 +1419,7 @@ static void *worker(void *arg) {
                 built = aiojson_build_user_data_body(&qa, ud, udLen, &reqBody, &reqLen);
             }
             if (built && reqBody) {
+              credencialSessao(url, scopeUse, &authUse);
               pedirJson("POST", url, authUse, scopeUse, reqBody, reqLen, &wOpHttp, &wOpRetry, &body, NULL);
               if (body) {
                 if (p->op == AIO_OP_FETCH_CATALOGS) {
