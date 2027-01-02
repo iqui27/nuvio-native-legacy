@@ -26,12 +26,17 @@ static int t_iniciar(int casa) {
 static int t_confirmar(const char *id, int sim) {
   (void)id; resposta = sim; servidor.estado = sim ? COMP_PAR_CONFIRMADO : COMP_PAR_RECUSADO; return 1;
 }
+// Os dois botoes de sempre; os tres (Celular de visita) estao em celular_visita.c.
+#include "celbotao.h"
+static int t_celdig(void) { return 0; }
+#define celb_digitar_disponivel t_celdig
 #define companion_iniciar_pareamento t_iniciar
 #define companion_confirmar_pareamento t_confirmar
 #define companion_estado_pareamento(out) (*(out) = servidor)
 #define companion_cancelar_pareamento() (cancelados++, servidor.estado = COMP_PAR_NENHUM)
 #define companion_recarregar_dispositivos() ((void)0)
 #include "../src/companionui.c"
+#undef celb_digitar_disponivel
 
 static SDL_Window *janela;
 static const char *saida;

@@ -17,8 +17,11 @@ else
 fi
 # Objetos uma vez (6 por vez, com ccache onde houver): as duas telas so mudam o link.
 for source in src/*.c src/dts/*.c; do
-  [ "$source" = "src/main.c" ] || echo "$source"
+  # companionui.c entra por celular_visita_folha.c, com o pareamento de mentira
+  case "$source" in src/main.c|src/companionui.c) ;; *) echo "$source" ;; esac
 done | xargs -P6 -I{} bash -c 'cc -c "$1" -o "$2/$(basename "${1%.c}").o" -DNV_CEL_TEST_LOOPBACK -Isrc -O1 -w $3' _ {} "$tmp" "$CFLAGS"
+# shellcheck disable=SC2086
+cc -c tests/celular_visita_folha.c -o "$tmp/folha.o" -Isrc -O1 -g -w $CFLAGS
 for tela in busca spotlight; do
   def=""; [ "$tela" = spotlight ] && def="-DSPOT"
   objs=()

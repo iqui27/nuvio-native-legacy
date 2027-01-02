@@ -1806,6 +1806,7 @@ static int uiNDisps = 0;
 static char uiQrUrl[COMP_URL_MAX];
 static int uiQrSolto;
 void celb_qr_soltar(void) { uiQrSolto++; }
+int celb_digitar_disponivel(void) { return 0; }   // folha de dois botoes; tres em celular_visita.c
 static float uiScrimAlpha = -1.0f;
 static int uiClockOverlap = 0;
 static int uiCarregando, uiPedidos, uiListagens, uiAlvos;

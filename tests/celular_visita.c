@@ -1,8 +1,8 @@
 // CELULAR DE VISITA (digitarcel.h + celbotao.c), na Busca e, com -DSPOT, no Spotlight:
 // dois ou tres botoes na ilha, setas nas duas linhas, token novo e so em memoria, o
 // endereco da casa intocado, um envio, expiracao e o texto no campo. O servidor e o
-// de verdade, em 127.0.0.1; o companion e de mentira. Com um argumento, grava as
-// capturas <arg>-*.bmp.
+// de verdade, em 127.0.0.1; o companion e de mentira. A folha "Conectar celular"
+// (celular_visita_folha.c) vem no fim. Com um argumento, grava as capturas <arg>-*.bmp.
 #include "celbotao.h"
 #include "celular.h"
 #include "companion.h"
@@ -10,8 +10,10 @@
 #include "ajustes.h"
 #include "catalogo.h"
 #include "dados.h"
+#include "idiomacod.h"
 #include "gfx.h"
 #include "ilha.h"
+#include "ponteiro.h"
 #include "text.h"
 #include "tex_cache.h"
 #include <SDL2/SDL.h>
@@ -26,7 +28,12 @@
 #include <sys/time.h>
 #include <unistd.h>
 static int celular = 1, cancelados, chamados;
-static int t_celdig(void) { return celular; }
+int t_celdig(void) { return celular; }
+extern CompPareamentoInfo t_par;
+extern int t_par_cancelados;
+int t_folha_col(void);
+int t_folha_botoes(GfxRect *r, int max);
+void t_folha_ponteiro(int b, int ok);
 static int t_disp(CompDispositivo *d, int max) {
   (void)max;
   memset(d, 0, sizeof *d); strcpy(d->nome, "Pixel 8"); strcpy(d->celId, "p"); d->online = 1;
@@ -71,11 +78,15 @@ static const char *saida;
 static void quadro(void) {
   SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(12); gfx_novo_quadro(); anim_dt_quadro = 1 / 60.f;
   ATUALIZAR(1 / 60.f, SDL_GetTicks());
+  companionui_atualizar(1 / 60.f, SDL_GetTicks());
   celb_atualizar(1 / 60.f);
   glClearColor(.12f, .10f, .16f, 1); glClear(GL_COLOR_BUFFER_BIT);
   DESENHAR(SDL_GetTicks());
   ilha_relogio_visivel(1); ilha_desenhar(SDL_GetTicks());
+  ponteiro_quadro(SDL_GetTicks());
+  companionui_desenhar(SDL_GetTicks());
   celb_desenhar();
+  ponteiro_desenhar();
   SDL_GL_SwapWindow(janela);
 }
 // Cada quadro vale no maximo 50 ms do prazo: um quadro lento (texturas, fontes; 1 a 2 s
@@ -96,14 +107,19 @@ static void foto(const char *n) {
   for (int y = 0; y < 1080; y++) memcpy((char *)s->pixels + y * s->pitch, p + (1079 - y) * 7680, 7680);
   snprintf(arq, sizeof arq, "%s-" NOME "-%s.bmp", saida, n); SDL_SaveBMP(s, arq); SDL_FreeSurface(s); free(p);
 }
-// A ilha aberta le a tecla antes da tela, como no app.
+// Cartao, folha de conectar e ilha aberta leem a tecla antes da tela, como no app.
+static void entregar(const SDL_Event *e) {
+  if (celb_evento(e)) return;
+  if (companionui_aberta()) { companionui_evento(e); return; }
+  if (!ilha_evento(e)) EVENTO(e);
+}
 static void tecla(SDL_Keycode k) {
   SDL_Event e = { 0 };
   e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
-  if (!celb_evento(&e) && !ilha_evento(&e)) EVENTO(&e);
+  entregar(&e);
   quadro();
   e.type = SDL_KEYUP;
-  if (!celb_evento(&e) && !ilha_evento(&e)) EVENTO(&e);
+  entregar(&e);
   quadro();
 }
 // Um pedido HTTP em 127.0.0.1; devolve o codigo (0 = ninguem escutando).
@@ -132,6 +148,88 @@ static void abrirIlha(void) {
   assert(ilha_modal_aberto() && ilha_modal_teste_foco() == 0);
 }
 static char *casaNoDisco(void) { return dados_ler("celular_lan_token.txt"); }
+#ifdef SPOT
+#define ONDE "Spotlight"
+#else
+#define ONDE "Buscar"
+#endif
+static void abrirFolha(void) {
+  companionui_abrir_digitar(i18n(ONDE)); espera(1700);
+  assert(companionui_aberta() && t_par.estado == COMP_PAR_PRONTO && t_folha_col() == 0);
+}
+static int noBotao(int col) { return t_folha_col() == col; }
+// A folha "Conectar celular" (sem celular pareado): o terceiro botao.
+static void folha(void) {
+  GfxRect r[4];
+  char url[96], chave[96];
+  int antes;
+  ponteiro_iniciar(); ponteiro_teste_toque(1);
+  ABRIR(); espera(600);
+  (void)chave;
+
+  // sem como digitar pelo celular: a folha de sempre, dois botoes e sem volta
+  celular = 0; abrirFolha();
+  assert(t_folha_botoes(r, 4) == 2);
+  tecla(SDLK_RIGHT); assert(noBotao(1)); tecla(SDLK_RIGHT); assert(noBotao(1));
+  tecla(SDLK_LEFT); assert(noBotao(0)); tecla(SDLK_LEFT); assert(noBotao(0));
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); espera(800);
+  assert(!companionui_aberta() && !companionui_digitar_visita() && !celb_aberto());
+
+  // tres botoes: Gerar, visita, Voltar
+  celular = 1; abrirFolha();
+  assert(t_folha_botoes(r, 4) == 3 && r[0].x < r[1].x && r[1].x < r[2].x);
+  espera(400); foto("folha-gerar");
+  tecla(SDLK_RIGHT); assert(noBotao(1)); espera(400); foto("folha-visita");
+  tecla(SDLK_RIGHT); assert(noBotao(2)); espera(400); foto("folha-voltar");
+  tecla(SDLK_RIGHT); assert(noBotao(2));
+  tecla(SDLK_LEFT); assert(noBotao(1)); tecla(SDLK_LEFT); assert(noBotao(0)); tecla(SDLK_LEFT); assert(noBotao(0));
+  t_folha_ponteiro(2, 0); assert(noBotao(2));
+  t_folha_ponteiro(1, 0); assert(noBotao(1));
+  // o botao fica nos outros estados
+  { static const CompParEstado est[] = { COMP_PAR_CRIANDO, COMP_PAR_EXPIRADO, COMP_PAR_RECUSADO, COMP_PAR_BLOQUEADO, COMP_PAR_ERRO };
+    static const char *nome[] = { "folha-criando", "folha-venceu", "folha-recusado", "folha-bloqueado", "folha-erro" };
+    for (int i = 0; i < 5; i++) {
+      t_par.estado = est[i]; espera(500);
+      assert(t_folha_botoes(r, 4) == 3 && noBotao(0));
+      tecla(SDLK_RIGHT); espera(400); assert(noBotao(1)); foto(nome[i]);
+      tecla(SDLK_LEFT);
+    } }
+  // Voltar (agora o terceiro) so fecha
+  antes = t_par_cancelados;
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); espera(800);
+  assert(!companionui_aberta() && t_par_cancelados == antes + 1 && !companionui_digitar_visita() && !celb_aberto());
+
+  // a visita: fecha a folha, encerra o pareamento e abre o QR para quem abriu a folha
+  abrirFolha(); antes = t_par_cancelados;
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  assert(t_par_cancelados == antes + 1);
+  assert(companionui_digitar_visita() && !companionui_digitar_visita());
+  digitarcel_visita(DONO, TITULO); espera(1200);   // o que o app.c faz com o aviso
+  assert(!companionui_aberta() && celb_dono() == DONO); endereco(url, sizeof url); assert(http(url, NULL) == 200);
+  foto("folha-qr");
+  tecla(SDLK_ESCAPE); assert(!celb_aberto()); espera(400);
+  // o clique do ponteiro faz o mesmo
+  abrirFolha(); t_folha_ponteiro(1, 1); espera(800);
+  assert(!companionui_aberta() && companionui_digitar_visita());
+
+#ifndef SPOT   // a folha e a mesma nas duas telas: medir uma vez basta
+  // a linha cabe ate o desenho do celular (folha.x + 1000 = 1220) em todos os idiomas
+  { float pior = 0; int pidi = 0, fora = 0;
+    for (int k = 0; k < IDIOMA_N; k++) {
+      ajustes_idioma_passo(1); abrirFolha();
+      tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); espera(600);
+      assert(t_folha_botoes(r, 4) == 3);
+      { float fim = r[2].x + r[2].w;
+        if (fim > pior) { pior = fim; pidi = ajustes_idioma(); }
+        if (fim > 1220.0f) { printf("NAO CABE idioma %d (%s): %.0f\n", ajustes_idioma(), ajustes_idioma_nome(), fim); fora++; } }
+      if (ajustes_idioma() == IDIOMA_DE) foto("folha-de");
+      if (ajustes_idioma() == IDIOMA_RU) foto("folha-ru");
+      companionui_fechar_imediato();
+    }
+    printf("linha mais larga: idioma %d, fim em %.0f de 1220\n", pidi, pior);
+    assert(!fora); }
+#endif
+}
 
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -217,5 +315,7 @@ int main(int argc, char **argv) {
   dados_apagar("celular_lan_token.txt");
   ABRIR(); espera(300);
   digitarcel_visita(DONO, TITULO); assert(celb_aberto()); assert(!casaNoDisco()); celb_fechar();
+  celb_fechar(); SAIR(); espera(600);
+  folha();
   puts("PASS celular_visita " NOME); return 0;
 }
