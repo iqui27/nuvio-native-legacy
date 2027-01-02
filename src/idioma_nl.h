@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · je hebt %d van de %d gezien"),
   T("%s é a opção mais curta, com %s.", "%s is met %s de kortste optie."),
   T("%s é o mais recente", "%s is de meest recente"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · begint over %d u %d min"),
   T("%s – %s · começa em %ld min", "%s – %s · begint over %ld min"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — stap %d van 5 wordt op deze tv uitgevoerd."),

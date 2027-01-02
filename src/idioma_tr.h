@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · izledikleriniz: %d / %d"),
   T("%s é a opção mais curta, com %s.", "En kısa seçenek %s: %s."),
   T("%s é o mais recente", "%s en yenisidir"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · %d sa %d dk sonra başlıyor"),
   T("%s – %s · começa em %ld min", "%s – %s · %ld dk sonra başlıyor"),
   T("%s — T%dE%d%s%s", "%s — S%dB%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — 5 adımdan %d. adım bu TV'de çalışıyor."),

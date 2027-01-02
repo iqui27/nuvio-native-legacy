@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · 已觀看 %d / %d 部"),
   T("%s é a opção mais curta, com %s.", "%s 是最短的選擇，片長 %s。"),
   T("%s é o mais recente", "%s 是最新的"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · %d 小時 %d 分鐘後開始"),
   T("%s – %s · começa em %ld min", "%s – %s · %ld 分鐘後開始"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — 正在這台電視上執行第 %d 步，共 5 步。"),

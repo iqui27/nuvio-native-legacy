@@ -806,7 +806,7 @@ static void gd_heroi_montar(GDHeroi *h,GVCh *c){
     if(futuro&&m<60)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %ld min"),hi,hf,m);
     /* De uma hora para cima em horas, como o bloco em foco: «118 min» no
      * destaque e «1 h 58 min» no bloco pareciam duas coisas. */
-    else if(futuro){char q[96];snprintf(q,sizeof q,i18n("Começa em %d h %d min"),(int)(m/60),(int)(m%60));snprintf(h->tempo,sizeof h->tempo,"%s – %s · %s",hi,hf,q);}
+    else if(futuro)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %d h %d min"),hi,hf,(int)(m/60),(int)(m%60));
     else snprintf(h->tempo,sizeof h->tempo,"%s – %s · %s",hi,hf,i18n(guia_canal_arquivo_tem(c->id,p->ini)?"OK assiste do arquivo":"O canal não guardou"));
     int pi=(int)(p-c->p);EpgProg *nx=pi+1<c->np?&c->p[pi+1]:NULL;
     if(nx){gd_hora(nx->ini,hi,sizeof hi);snprintf(h->depois,sizeof h->depois,i18n("Depois · %s · %s"),hi,nx->titulo);}

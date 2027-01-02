@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · вы посмотрели %d из %d"),
   T("%s é a opção mais curta, com %s.", "%s: самый короткий вариант, %s."),
   T("%s é o mais recente", "%s — самый последний"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · начнётся через %d ч %d мин"),
   T("%s – %s · começa em %ld min", "%s – %s · начнётся через %ld мин"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — на этом телевизоре выполняется шаг %d из 5."),

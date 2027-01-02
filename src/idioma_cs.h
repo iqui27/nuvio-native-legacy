@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · viděli jste %d z %d"),
   T("%s é a opção mais curta, com %s.", "%s je nejkratší možnost: %s."),
   T("%s é o mais recente", "%s je nejnovější"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · začíná za %d h %d min"),
   T("%s – %s · começa em %ld min", "%s – %s · začíná za %ld min"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — na této televizi probíhá krok %d z 5."),

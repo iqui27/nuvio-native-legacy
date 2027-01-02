@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · megtekintve: %d / %d"),
   T("%s é a opção mais curta, com %s.", "%s a legrövidebb: %s."),
   T("%s é o mais recente", "%s a legújabb"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · %d ó %d p múlva kezdődik"),
   T("%s – %s · começa em %ld min", "%s – %s · %ld perc múlva kezdődik"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — az 5 lépésből a(z) %d. fut ezen a tévén."),

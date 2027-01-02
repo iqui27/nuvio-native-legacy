@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · 視聴済み %d / %d"),
   T("%s é a opção mais curta, com %s.", "%sが最短で、%sです。"),
   T("%s é o mais recente", "%s は最新のものです"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · あと %d時間%d分で開始"),
   T("%s – %s · começa em %ld min", "%s – %s · あと %ld 分で開始"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — このテレビでステップ %d / 5 を実行中です。"),

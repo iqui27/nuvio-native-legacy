@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · ați văzut %d din %d"),
   T("%s é a opção mais curta, com %s.", "%s e cea mai scurtă opțiune, cu %s."),
   T("%s é o mais recente", "%s este cel mai recent"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · începe în %d h %d min"),
   T("%s – %s · começa em %ld min", "%s – %s · începe în %ld min"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — se execută pasul %d din 5 pe acest televizor."),

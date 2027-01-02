@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · Anda telah menonton %d dari %d"),
   T("%s é a opção mais curta, com %s.", "%s adalah opsi terpendek, dengan %s."),
   T("%s é o mais recente", "%s adalah yang terbaru"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · mulai dalam %d j %d mnt"),
   T("%s – %s · começa em %ld min", "%s – %s · mulai dalam %ld mnt"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — menjalankan langkah %d dari 5 di TV ini."),

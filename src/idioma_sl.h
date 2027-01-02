@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · videli ste %d od %d"),
   T("%s é a opção mais curta, com %s.", "%s je najkrajša možnost: %s."),
   T("%s é o mais recente", "%s je najnovejši"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · začne se čez %d h %d min"),
   T("%s – %s · começa em %ld min", "%s – %s · začne se čez %ld min"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — na tem televizorju poteka korak %d od 5."),

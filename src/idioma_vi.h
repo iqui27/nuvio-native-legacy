@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · bạn đã xem %d trên %d"),
   T("%s é a opção mais curta, com %s.", "%s là lựa chọn ngắn nhất, dài %s."),
   T("%s é o mais recente", "%s là gần đây nhất"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · bắt đầu sau %d g %d ph"),
   T("%s – %s · começa em %ld min", "%s – %s · bắt đầu sau %ld phút"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — TV này đang thực hiện bước %d/5."),

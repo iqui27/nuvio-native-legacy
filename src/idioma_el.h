@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · είδατε %d από %d"),
   T("%s é a opção mais curta, com %s.", "%s είναι η πιο σύντομη επιλογή, με %s."),
   T("%s é o mais recente", "Το %s είναι το πιο πρόσφατο"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · ξεκινά σε %d ώ %d λ"),
   T("%s – %s · começa em %ld min", "%s – %s · ξεκινά σε %ld λεπ."),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — εκτελείται το βήμα %d από 5 σε αυτή την τηλεόραση."),

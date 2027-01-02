@@ -820,7 +820,10 @@ static void trocaCorpo(float a) {
                              GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 420.0f)
      : txt_linha_corta(txt_papel_vod(18, 500), t->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, 420.0f);
   { float quer = 78.0f + (num[0] ? (float)ld.w + 28.0f : 0.0f) + (float)ln.w + 14.0f + relW;
-    w = quer < AV_TR_W ? AV_TR_W : quer > AV_TR_WMAX ? AV_TR_WMAX : quer; }
+    /* Numero ainda incompleto: a ilha abraca os digitos e so cresce quando o
+     * canal aparece. Nos 540 da prancha o meio ficava vazio. */
+    float min = !t->zap && ln.w <= 0 ? 0.0f : AV_TR_W;
+    w = quer < min ? min : quer > AV_TR_WMAX ? AV_TR_WMAX : quer; }
   // Outro nome ou a linha do zapping com a ilha ja aberta: a caixa vai em mola.
   if (trocaW <= 0.0f || trocaReduzida()) { trocaW = w; trocaH = h; }
   else {

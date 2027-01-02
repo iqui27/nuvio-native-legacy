@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · du såg %d av %d"),
   T("%s é a opção mais curta, com %s.", "%s är kortaste alternativet, %s."),
   T("%s é o mais recente", "%s är den senaste"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · börjar om %d tim %d min"),
   T("%s – %s · começa em %ld min", "%s – %s · börjar om %ld min"),
   T("%s — T%dE%d%s%s", "%s — S%dA%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — kör steg %d av 5 på den här tv:n."),

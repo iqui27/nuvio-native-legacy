@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · شاهدت %d من %d"),
   T("%s é a opção mais curta, com %s.", "%s هو الخيار الأقصر، ومدته %s."),
   T("%s é o mais recente", "%s هو الأحدث"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · يبدأ بعد %d س %d د"),
   T("%s – %s · começa em %ld min", "%s – %s · يبدأ بعد %ld د"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — يجري تنفيذ الخطوة %d من 5 على هذا التلفاز."),

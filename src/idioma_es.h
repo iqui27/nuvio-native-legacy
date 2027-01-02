@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · viste %d de %d"),
   T("%s é a opção mais curta, com %s.", "%s es la opción más corta, con %s."),
   T("%s é o mais recente", "%s es el más reciente"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · empieza en %d h %d min"),
   T("%s – %s · começa em %ld min", "%s – %s · empieza en %ld min"),
   T("%s — T%dE%d%s%s", "%s — T%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — ejecutando el paso %d de 5 en este televisor."),

@@ -852,6 +852,7 @@
   T("%s · você viu %d de %d", "%s · vous avez vu %d sur %d"),
   T("%s é a opção mais curta, com %s.", "%s est l'option la plus courte, avec %s."),
   T("%s é o mais recente", "%s est le plus récent"),
+  T("%s – %s · começa em %d h %d min", "%s – %s · commence dans %d h %d min"),
   T("%s – %s · começa em %ld min", "%s – %s · commence dans %ld min"),
   T("%s — T%dE%d%s%s", "%s — S%dE%d%s%s"),
   T("%s — rodando etapa %d de 5 nesta TV.", "%s — exécution de l'étape %d sur 5 sur cette TV."),
