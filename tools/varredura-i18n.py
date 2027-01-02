@@ -635,6 +635,9 @@ def dentro_chamada_busca_ux(ctx):
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem
 # virar teste ela nao impede a proxima regressao.
 IGNORAR = {
+    # Unidade tecnica do medidor de desempenho, igual em todos os idiomas. Ja era
+    # desenhada assim, dentro de "%s UI fps".
+    "UI fps",
     "real-debrid.com", "alldebrid.com",
     # stream_parse.c: hostnames comparados ao analisar externalUrl; nunca rotulos.
     "youtube.com", "youtube-nocookie.com",

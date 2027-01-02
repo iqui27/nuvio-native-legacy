@@ -105,7 +105,7 @@ static void desenhaTravaPagina(float a, int ptr) {
   if (a <= .002f) return;
   if (ptr) { ponteiro_camada(); ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0); }
   f07_social_fundo(a);
-  f07_cena_desenhar(&cena, strcmp(arte, poster) ? arte : "", 1.1f, anim_dt_quadro, a);
+  f07_cena_desenhar(&cena, "", 1.1f, anim_dt_quadro, a);
   float dy = (1.f - a) * NV_MOTION_ENTER_DY;
   fita_cartaz((GfxRect){ 96, 226 + dy, 360, 540 }, poster, 1, 1, a);
   if (novo) snprintf(cab, sizeof cab, i18n("Assistir %s com quem?"), titulo);

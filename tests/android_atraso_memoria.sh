@@ -11,7 +11,7 @@ else
   flags=(-I/usr/include/SDL2 -I"$jdk/include/linux" -Wl,--gc-sections)
 fi
 cc -O1 -Isrc -I"$jdk/include" -ffunction-sections -fdata-sections "${flags[@]}" \
-  tests/android_atraso_memoria.c src/video_modo.c src/farolerro.c src/farolanel.c src/fontesonda.c \
+  tests/android_atraso_memoria.c src/video_modo.c src/farolerro.c src/farolanel.c src/fontesonda.c src/atrasosaida.c \
   -lpthread -lm -o "$dir/test"
 cd "$dir"
 ./test gravar

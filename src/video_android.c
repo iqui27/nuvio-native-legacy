@@ -34,6 +34,7 @@
 #include "janela_recorte.h"
 #include "video.h"
 #include "atrasoaudio.h"
+#include "atrasosaida.h"
 #include "trailer.h"
 #include "player.h"
 #include "mediaurl.h"
@@ -1753,11 +1754,12 @@ static double qaReabrindo = -1;  // o alvo, enquanto o player reabre
 static int abrirSessao(int inicioMs, int fracao) {
   unsigned preparado = preparoAdotar;
 #if NV_QUALIDADE_ADAPTAVEL
-  const char *menor = qa_url_player();
+  const char *menor;
   int faixasA = nAudio, faixasL = nLeg, faixaA = audioAtual, faixaL = legAtual, durArquivo = durMs;
   if (qaPlayerMs >= 0) inicioMs = qaPlayerMs;
-  else if (menor && inicioMs > 0) { qa_buscou(inicioMs / 1000.0); inicioMs = NV_PLAYER_MS(inicioMs); }
+  else if (qa_ativa()) { qa_reconectar(inicioMs / 1000.0); inicioMs = NV_PLAYER_MS(inicioMs); }
   qaPlayerMs = -1;
+  menor = qa_url_player();
 #endif
   preparoAdotar = 0;
   JNIEnv *env;
@@ -2043,6 +2045,7 @@ static void qaBombear(double pos) {
                 video_taxa_efetiva() == 100 && !xtream_url_limitada(urlAtual);
   v.pronto = prontoLoad && primeiroQuadro && !falhou;
   v.tocando = !pausaPedida && !falhou && reconIniciou && !nv_recon_ativa(&recon);
+  v.esperando = v.pronto && v.tocando && bufferando;
   v.pos = pos; v.dur = durMs / 1000.0;
   pthread_mutex_lock(&travaStats);
   v.vazaoKbps = statsValido ? qaVazaoKbps : -1;
@@ -2267,7 +2270,7 @@ void video_buscar(double s) {
   // Kotlin tambem descarta os cues adiados, NvPlayer.buscar).
   if (travaLeg) { SDL_LockMutex(travaLeg); legTexto[0] = 0; legAte = 0; SDL_UnlockMutex(travaLeg); }
 #if NV_QUALIDADE_ADAPTAVEL
-  qa_buscou(posMs / 1000.0);
+  if (qa_buscou(posMs / 1000.0)) return;
 #endif
   kInt(mBuscar, NV_PLAYER_MS(posMs));
   terminou = 0;
@@ -2648,6 +2651,33 @@ void video_audio_atraso_definir(int ms) {
 JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioAtrasoMs(JNIEnv *env, jclass cls) {
   (void)env; (void)cls;
   return nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
+}
+// Saída de som (SaidaSom.kt): o que está ligado e por onde o áudio sai. Os
+// nomes dos aparelhos não vão para o log.
+JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaRota(JNIEnv *env, jclass cls, jint tipo) {
+  (void)env; (void)cls;
+  som_rota_definir((int)tipo);
+}
+JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidas(JNIEnv *env, jclass cls,
+    jintArray tipos, jobjectArray nomes, jint rota) {
+  (void)cls;
+  int t[SOM_SAIDAS_MAX * 2];
+  char txt[SOM_SAIDAS_MAX * 2][96];
+  const char *p[SOM_SAIDAS_MAX * 2];
+  jint bruto[SOM_SAIDAS_MAX * 2];
+  int n = tipos ? (int)(*env)->GetArrayLength(env, tipos) : 0;
+  if (n > SOM_SAIDAS_MAX * 2) n = SOM_SAIDAS_MAX * 2;
+  if (n > 0) (*env)->GetIntArrayRegion(env, tipos, 0, n, bruto);
+  for (int i = 0; i < n; i++) {
+    jstring js = nomes ? (jstring)(*env)->GetObjectArrayElement(env, nomes, i) : NULL;
+    const char *c = js ? (*env)->GetStringUTFChars(env, js, NULL) : NULL;
+    t[i] = (int)bruto[i];
+    snprintf(txt[i], sizeof txt[i], "%s", c ? c : "");
+    p[i] = txt[i];
+    if (c) (*env)->ReleaseStringUTFChars(env, js, c);
+    if (js) (*env)->DeleteLocalRef(env, js);
+  }
+  som_lista_definir(t, p, n, (int)rota);
 }
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaReset(JNIEnv *env, jclass cls, jint geracao) {
   (void)env; (void)cls;

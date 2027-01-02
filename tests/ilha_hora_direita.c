@@ -93,6 +93,17 @@ int main(int argc, char **argv) {
     capturar(DS[f], "Ilha"); conferir(DS[f]);
   }
 
+  // A interface lenta: a palavra e as leituras mudam, a hora nao sai do lugar.
+  static const char *const LENTA[] = {"", "medidor-lenta-minimo", "medidor-lenta-menor", "medidor-lenta-grande"};
+  static const float PIOR[36] = {17,18,17,19,17,17,21,18,17,17,18,20,17,17,18,17,24,18,17,22,19,28,41,30,24,36,22,19,29,46,38,27,35,52,44,62};
+  desempenho_amostra(38.f, 62.f, 7, 47, 96.f, 18, 12, 3, 184.f);
+  desempenho_teste_serie(PIOR, 36);
+  for (int f = DS_MINIMO; f <= DS_GRANDE; f++) {
+    cena(azul); assentar(); desempenho_teste_forma(f); assentar();
+    capturar(LENTA[f], "Ilha"); conferir(LENTA[f]);
+  }
+  cena(clara); assentar(); capturar("medidor-lenta-grande-clara", "Ilha");
+
   plrilha_shot_hora(__wrap_time(NULL)); fundo = azul;
   comRelogio = 1;
   player(DS_DESLIGADO, 150, NULL, "hora-8-player-repouso"); ler(base);

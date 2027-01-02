@@ -133,15 +133,16 @@ GLuint tex_obter_larg_qualquer(const char *url, float w) { (void)url; (void)w; r
 static CatItem tituloTeste;
 static uint64_t faixaTeste;
 static char disco[ATRASOS_BYTES + 1];
+static char discoSaida[256];   // atraso-saida.txt, separado do arquivo por título
 uint64_t video_audio_atraso_faixa(void) { return faixaTeste; }
 char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEstado *estado) {
-  (void)nome; (void)max; (void)tam;
+  (void)max; (void)tam;
   *estado = DADOS_LER_OK;
-  return strdup(disco);
+  return strdup(strcmp(nome, "atraso-saida.txt") ? disco : discoSaida);
 }
 int dados_gravar(const char *nome, const char *buf) {
-  (void)nome;
-  snprintf(disco, sizeof disco, "%s", buf);
+  if (!strcmp(nome, "atraso-saida.txt")) snprintf(discoSaida, sizeof discoSaida, "%s", buf);
+  else snprintf(disco, sizeof disco, "%s", buf);
   return 1;
 }
 #endif
@@ -650,6 +651,97 @@ static void testarIdentidadeTv(void) {
   tecla(SDLK_ESCAPE);
   arqF_[0] = f0; arqF_[1] = f1;
 }
+#ifdef NV_ATRASO_MEM
+static int quadroSom(void) { hubSomQuadro(); atrasoSincronizar(atrasoTitulo); return mockAtrasoMs; }
+static void abrirRegua(void) {
+  faixas_abrir_em(0); hub.foco = HI_AATRASO; tecla(SDLK_RETURN);
+}
+// O29: o atraso da saída soma com o do título; a régua grava no escopo das pílulas.
+static void testarSaida(void) {
+  atrasoCarregar(perfis_ativo());
+  CHECA(!nAtrasos && !mockAtrasoMs && !discoSaida[0], "start clean");
+  // Saída não informada: régua de hoje, só por vídeo.
+  abrirRegua();
+  CHECA(hub.regua == HI_AATRASO && !somGrupo && hubAltura() == 284.0f, "unknown output: no pills");
+  tecla(SDLK_UP); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  CHECA(mockAtrasoMs == 50 && !discoSaida[0] && atrasoIndice() >= 0, "unknown output stores per title");
+  abrirRegua(); tecla(SDLK_LEFT); tecla(SDLK_RETURN);
+  CHECA(!mockAtrasoMs && atrasoIndice() < 0, "title back to zero");
+
+  som_rota_definir(10);   // HDMI ARC
+  CHECA(quadroSom() == 0, "a zero output value changes nothing");
+  abrirRegua();
+  CHECA(somGrupo == SOM_SOUNDBAR && somEscopo == 1 && hubAltura() == 346.0f, "opens on the whole soundbar");
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  CHECA(mockAtrasoMs == 100 && som_atraso(SOM_SOUNDBAR) == 100 && atrasoIndice() < 0 && hubAtrasoValor() == 100,
+        "output scope writes only the output");
+  tecla(SDLK_DOWN);
+  CHECA(somEscopo == 0 && hubAtrasoValor() == 0 && mockAtrasoMs == 100, "switching scope changes no value");
+  tecla(SDLK_RIGHT);
+  CHECA(mockAtrasoMs == 150 && hubAtrasoValor() == 50 && atrasos[atrasoIndice()].ms == 50, "title adds to output");
+  tecla(SDLK_UP);
+  CHECA(somEscopo == 1 && hubAtrasoValor() == 100 && mockAtrasoMs == 150, "no double sum");
+  tecla(SDLK_ESCAPE);
+  CHECA(!mockAtrasoMs && !som_atraso(SOM_SOUNDBAR) && atrasoIndice() < 0, "Back undoes both touched scopes");
+
+  abrirRegua(); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  CHECA(som_atraso(SOM_SOUNDBAR) == 100 && strstr(discoSaida, "3 100"), "OK keeps the output delay");
+  abrirRegua(); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  abrirRegua();
+  CHECA(somEscopo == 0 && hubAtrasoValor() == 50, "title with own delay opens on this video");
+  tecla(SDLK_UP); tecla(SDLK_RIGHT);
+  CHECA(som_atraso(SOM_SOUNDBAR) == 150 && mockAtrasoMs == 200, "unconfirmed output step");
+  // Liga o fone com a régua aberta: desfaz o não confirmado e mostra a nova saída.
+  som_rota_definir(8);
+  CHECA(quadroSom() == 50 && hub.regua == HI_AATRASO && somGrupo == SOM_FONE && hubAtrasoValor() == 0,
+        "switch applies the new group and keeps the ruler");
+  CHECA(som_atraso(SOM_SOUNDBAR) == 100, "previous output keeps only what was confirmed");
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  CHECA(som_atraso(SOM_FONE) == 50 && mockAtrasoMs == 100, "adjusts the new output");
+  // Troca sem régua: só aplica.
+  som_rota_definir(10);
+  CHECA(quadroSom() == 150, "switch back applies soundbar plus title");
+  som_atraso_definir(SOM_SOUNDBAR, 0);   // Zerar atraso nos Ajustes
+  CHECA(quadroSom() == 50, "reset in Settings reaches the player, title untouched");
+  // Limite da soma.
+  som_atraso_definir(SOM_SOUNDBAR, 5000);
+  CHECA(quadroSom() == 5000 && atrasos[atrasoIndice()].ms == 50, "sum is clamped, title intact");
+  // Canal ao vivo: sem atraso de saída.
+  somCanal = 1;
+  CHECA(quadroSom() == 50, "live channel ignores the output delay");
+  somCanal = 0;
+  som_atraso_definir(SOM_SOUNDBAR, 0); som_atraso_definir(SOM_FONE, 0);
+  abrirRegua(); tecla(SDLK_DOWN); tecla(SDLK_UP); tecla(SDLK_DOWN);
+  tecla(SDLK_LEFT); tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
+  som_rota_definir(0);
+  CHECA(quadroSom() == 0 && atrasoIndice() < 0, "leave clean");
+  // A régua fecha sem OK (suporte cai, nova sessão): o não confirmado não fica na saída.
+  som_rota_definir(10); quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  abrirRegua(); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  mockAtrasoSup = 0; (void)hubAltura(); som_rota_definir(8); quadroSom();
+  CHECA(!hub.regua && som_atraso(SOM_SOUNDBAR) == 100 && strstr(discoSaida, "3 100"), "lost support undoes on draw");
+  mockAtrasoSup = 1; som_rota_definir(10); quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT); mockAtrasoSup = 0; tecla(SDLK_ESCAPE);
+  CHECA(!hub.regua && som_atraso(SOM_SOUNDBAR) == 100, "Back undoes without support");
+  mockAtrasoSup = 1; quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT); mockAtrasoSup = 0; tecla(SDLK_RIGHT);
+  CHECA(!hub.regua && som_atraso(SOM_SOUNDBAR) == 100, "any key closing without support undoes");
+  mockAtrasoSup = 1; quadroSom();
+  abrirRegua(); tecla(SDLK_DOWN); tecla(SDLK_RIGHT);
+  { int i = atrasoIndice(); CHECA(i >= 0 && atrasos[i].ms == 50, "unconfirmed title step"); }
+  uint64_t chave = atrasoChave, faixa = faixaTeste;
+  mockAtrasoSup = 0; faixaTeste = 0; (void)hubAltura();
+  atrasoChave = chave;
+  CHECA(!hub.regua && atrasoIndice() < 0, "title undone even with the track gone");
+  mockAtrasoSup = 1; faixaTeste = faixa; quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT);
+  faixas_reiniciar();
+  CHECA(som_atraso(SOM_SOUNDBAR) == 100 && strstr(discoSaida, "3 100"), "a new session undoes");
+  som_atraso_definir(SOM_SOUNDBAR, 0); som_rota_definir(0); mockAtrasoSup = 1; quadroSom();
+  OK("9b. per-output delay: sum, scopes, switch, undo, reset");
+}
+#endif
 static void testarCartoesTv(void) {
   SDL_Event voltarLG = {0};
   osdNovoTeste = 1; arqAtual_ = 1;
@@ -818,6 +910,9 @@ int main(void) {
     tecla(SDLK_RETURN); mockAtrasoSup = 0; tecla(SDLK_RIGHT);
     CHECA(!hub.regua && !mockAtrasoMs, "unsupported output closes the ruler safely");
     tecla(SDLK_ESCAPE); mockAtrasoSup = 1;
+#ifdef NV_ATRASO_MEM
+    testarSaida();
+#endif
   }
   osdNovoTeste = velocidadeTeste = mockAtrasoSup = 0;
 #ifdef NV_ATRASO_MEM
