@@ -2226,6 +2226,7 @@ int video_tpk_fundo(double alvoPlayer);
 int video_tpk_retomada_evento(void);
 void video_tpk_tela_publicar(int tela);
 void mkvfix_memoria_soltar(const char *porque);    // mkvfix.c
+int  mkvfix_video_mpeg4p2(void);                    // mkvfix.c (#315)
 void glem_aviso_curto(const char *texto);   // guialembrete.c
 #endif
 #ifdef NV_WEBOS
@@ -2772,6 +2773,14 @@ static void erroFonteSemFailover(void) {
   erroSondaTexto[0] = 0;
   pthread_mutex_unlock(&erroSondaTrava);
   erroTitulo[0] = erroDica[0] = 0; erroDicaGeral = 0;   // erro sem motivo nao herda o do anterior
+  // #315: a sonda PROVOU XviD/DivX (MPEG-4 Parte 2) dentro do AVI — o cartao
+  // explica em vez do generico. "Muitas TVs" e o que se sabe: ninguem mediu
+  // uma copia em MP4 na TV de cada relato. Os motivos especificos
+  // (player_erro_fonte_motivo) escrevem por cima, como deve ser.
+  if (mkvfix_video_mpeg4p2()) {
+    snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n("Vídeo em codec antigo (XviD/DivX)"));
+    snprintf(erroDica, sizeof erroDica, "%s", i18n("Muitas TVs não decodificam esse formato. Tente outra fonte, de preferência em H.264 ou HEVC."));
+  }
   resolverregra_falha_registrar(RES_T_FONTE, i18n("Não foi possível abrir a fonte"), "", linhaEp, (long)time(NULL));
   // FAROL: a causa classificada e o codigo normalizado; nunca a URL nem o titulo.
   // Ao anel so vai cod da lista fechada (farolcod_anel): um nome recortado de

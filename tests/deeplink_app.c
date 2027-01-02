@@ -1,5 +1,6 @@
 // Harness for the real deeplinkAbrir body, extracted by deeplink.sh.
 #include "deeplink.h"
+#include "perfis.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -100,6 +101,20 @@ static void detail_mostrar_pessoa(long tmdb, const char *nome, const char *arte)
   (void)tmdb; (void)nome; (void)arte;
 }
 
+// #1659: mesa de perfis do harness — 1 sem PIN (ativo no arranque), 2 sem
+// PIN, 3 com PIN. perfis_acao devolve ENTRAR so para quem nao tem PIN.
+static ContaPerfil mesaPerfis[3] = {
+  { .indice = 1, .temPin = 0 },
+  { .indice = 2, .temPin = 0 },
+  { .indice = 3, .temPin = 1 }
+};
+static int perfilAtivo = 1, perfilTrocas;
+int perfis_n(void) { return 3; }
+const ContaPerfil *perfis_item(int i) { return &mesaPerfis[i]; }
+PerfilAcao perfis_acao(int i) { return mesaPerfis[i].temPin ? PERFIL_ACAO_PIN : PERFIL_ACAO_ENTRAR; }
+int perfis_ativo(void) { return perfilAtivo; }
+void perfis_definir_ativo(int indice) { perfilAtivo = indice; perfilTrocas++; }
+
 static void tocarPagina(int t, int e, int inicio) {
   if (t >= 0 && e > 0) { cwTocarT = t; cwTocarE = e; }
   cwEspera = 0; cwRewatch = -1; (void)inicio;
@@ -160,6 +175,29 @@ int main(int argc, char **argv) {
   deeplinkAbrir(&replacement);
   assert(cenaSeg == 754 && cenaEp == 3 && imdbPedido == 1);
   assert(!strcmp(tocarQuando.id, "tt12637874") && tocarQuando.t == 1 && tocarQuando.e == 3);
+
+  // #1659: ?profile=N troca o perfil antes de abrir quando o perfil existe
+  // e entra direto; com PIN ou inexistente, o link abre sem trocar.
+  perfilAtivo = 1; perfilTrocas = 0;
+  assert(deeplink_parse("nuvio-legacy://meta/movie/tt0111161?profile=2", &replacement));
+  deeplinkAbrir(&replacement);
+  assert(perfilAtivo == 2 && perfilTrocas == 1);
+  assert(deeplink_parse("nuvio-legacy://meta/movie/tt0111161?profile=3", &replacement));
+  deeplinkAbrir(&replacement);
+  assert(perfilAtivo == 2 && perfilTrocas == 1);   // com PIN: sem troca
+  assert(deeplink_parse("nuvio-legacy://meta/movie/tt0111161?profile=9", &replacement));
+  deeplinkAbrir(&replacement);
+  assert(perfilAtivo == 2 && perfilTrocas == 1);   // inexistente: sem troca
+  assert(deeplink_parse("nuvio-legacy://meta/movie/tt0111161?profile=2", &replacement));
+  deeplinkAbrir(&replacement);
+  assert(perfilAtivo == 2 && perfilTrocas == 1);   // ja e o ativo: sem re-troca
+  assert(deeplink_parse("nuvio-legacy://meta/movie/tt0111161", &replacement));
+  deeplinkAbrir(&replacement);
+  assert(perfilTrocas == 1);                       // sem profile=: como hoje
+  perfilAtivo = 1; perfilTrocas = 0;
+  imdbPedido = 1;   // restaura a contagem de antes deste bloco: os meta de
+                    // tt0111161 acima tambem pedem descoberta e os testes
+                    // abaixo medem o acumulado desde o caso do ?t=
 
   // An uncached TMDB series keeps season, episode and Play intent for the
   // asynchronous discovery completion instead of opening only the title page.
