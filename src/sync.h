@@ -16,7 +16,9 @@
 //     Nada daqui sobe — sync_push_addons e a pendencia de edicao local de
 //     addons deixaram de existir: o push substituia a lista inteira do perfil
 //     e era a origem das duplicatas e remocoes cruzadas do relato. A mudanca
-//     local vale nesta TV ate o proximo pull.
+//     local comum vale nesta TV ate o proximo pull. A instalacao explicita do
+//     AIOStreams envia so a nova linha. A copia local a conserva ate o primeiro
+//     pull que a confirmar. A lista inteira nunca e enviada.
 //
 // MEDIDO na conta do dono: sync_pull_provider_credentials devolve animeskip,
 // debrid:premiumize, debrid:realdebrid, debrid:torbox, introdb, mdblist e tmdb
@@ -89,6 +91,8 @@ void sync_sujar_progresso(void);
 // The user toggled the addon at `url`: queue that flag for a row-level write
 // and keep it across restart. Membership and order remain the account's.
 void sync_sujar_addons(const char *url);
+// Save a newly installed row on this TV. Never sends a request.
+int sync_guardar_addon_instalado(int indice);
 
 // Ultimo instante em que um ciclo terminou bem (SDL_GetTicks); 0 se nunca.
 unsigned sync_ultimo_ok(void);

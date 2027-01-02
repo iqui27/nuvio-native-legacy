@@ -3,7 +3,11 @@
 // Vem logo depois de JS_NOVO, no mesmo <script>: sem crase nem interpolacao.
 export const JS_FUNCOES = String.raw`
 const X_TEXTOS = {
-  pt: { digitar: "Digitar", canais: "Canais", trilha: "Trilha", fonte: "Fonte de TV ao vivo", fonteSub: "Xtream ou lista M3U", aio: "AIOStreams", aioSub: "Conectar sua instância",
+  pt: { digitar: "Digitar", canais: "Canais", trilha: "Trilha", fonte: "Fonte de TV ao vivo", fonteSub: "Xtream, lista M3U ou Stalker", aio: "AIOStreams", aioSub: "Conectar sua instância",
+    debrid: "Serviços de Debrid", debridSub: "Real-Debrid, TorBox, Premiumize e AllDebrid", debridTit: "Chaves de Debrid", debridDet: "A chave vai cifrada e fica só nesta TV.", debridChave: "Chave da API", debridOk: "Chave salva e em teste na TV", debridRuim: "A TV não aceitou essa chave.", debridAtivo: "Configurada", debridVazio: "Sem chave", salvar: "Salvar na TV", salvando: "Salvando",
+    srv: "Servidores pessoais", srvSub: "Jellyfin, Emby e pasta na rede", srvTit: "Conectar servidor", srvDet: "Envie endereço, usuário e senha juntos para a TV.", srvUrl: "Endereço do servidor", srvPasta: "Pasta na rede", srvOk: "Servidor enviado para a TV", srvRuim: "A TV não aceitou os dados do servidor.",
+    p2: "Chaves de API e links", p2Sub: "Gemini, RPDB, fontes, kits e filtros", p2Tit: "Chaves, links e filtros", p2Det: "Cole tokens, URLs longas ou regex no celular e envie direto para a TV.", p2Chaves: "Chaves", p2Links: "Links", p2Filtros: "Filtros", p2Valor: "Valor ou chave", p2Url: "Endereço (URL)", p2Texto: "Texto ou regex", p2Ok: "Aplicado na TV", p2Ruim: "A TV não aceitou esse valor.",
+    stalker: "Stalker", portal: "Portal Stalker", mac: "Endereço MAC", stalkerOk: "Portal Stalker salvo na TV",
     registro: "Registro da TV", registroSub: "O que aconteceu, para suporte", recibo: "Pedir ajuda", reciboSub: "Envia o registro e gera um código", outra: "Conectar a outra TV", outraSub: "Leia o QR ou digite o código",
     antiga: "Atualize o Nuvio na TV", antigaSub: "A versão dela ainda não tem digitar, canais e fontes pelo celular.", semResp: "A TV não respondeu. Tente de novo.", semLib: "Não deu para preparar a conexão segura. Confira a internet.",
     semCampo: "Nenhum campo aberto", semCampoSub: "Escolha um campo de texto na TV. Ele aparece aqui na hora.", campoSub: "O que você escrever vai cifrado para a TV.", escreva: "Escreva ou cole aqui", colar: "Colar", limpar: "Limpar",
@@ -12,7 +16,7 @@ const X_TEXTOS = {
     mais: "Mostrar mais", nenhum: "Nada com esse filtro", nomeCanal: "Nome no Guia", topo: "Levar ao topo", ocultar: "Ocultar da TV", mostrarC: "Mostrar na TV", mover: "Mover {n}", descartar: "Descartar", mudar1: "Enviar 1 mudança", mudarN: "Enviar {n} mudanças", guiaOk: "Guia atualizado na TV", guiaErro: "A TV não aplicou as mudanças.",
     fonteTit: "De onde vêm seus canais?", fonteDet: "A TV guarda a fonte e testa a conexão.", lista: "Lista M3U", nome: "Nome (opcional)", servidor: "Servidor", usuario: "Usuário", senha: "Senha", urlLista: "Endereço da lista", epg: "Guia XMLTV (opcional)", conectar: "Conectar", testando: "Testando conexão", falta: "Preencha os campos obrigatórios.",
     fonteOk: "Conectado: {n} canais", f1: "O servidor não respondeu.", f2: "O servidor recusou o usuário ou a senha.", f3: "O endereço respondeu com uma página, não com a lista.", f4: "O servidor respondeu com erro {n}.", fonteSalva: "A fonte ficou salva na TV. Para corrigir, abra as fontes nos Ajustes dela.", fonteDemora: "A TV ainda está carregando. Os canais aparecem quando terminar.", fonteRuim: "A TV não aceitou esses dados. Confira o endereço.",
-    aioTit: "Conecte sua instância", aioDet: "A instância confere a senha e a TV sincroniza.", aioId: "UUID ou link de configuração", aioOrigem: "Endereço da instância (opcional)", aioOk: "AIOStreams sincronizado", aioSenha: "A instância recusou a senha.", aioRuim: "A TV não conseguiu conectar. Confira os dados.", aioPlayer: "Feche o vídeo na TV antes de conectar.", aioFaz: "A TV está sincronizando", aioDemora: "A TV ainda está sincronizando. Acompanhe por lá.",
+    aioTit: "Conecte sua instância", aioDet: "Cole o link de instalação ou use o UUID e a senha. Para uma instância própria, informe o endereço.", aioId: "UUID ou link do AIOStreams", aioOrigem: "Endereço da instância (opcional)", aioOk: "AIOStreams sincronizado", aioAcesso: "Acesso recusado. Confira o endereço da instância, o UUID e a senha.", aioRuim: "A TV não conseguiu conectar. Confira os dados.", aioPlayer: "Feche o vídeo na TV antes de conectar.", aioFaz: "A TV está sincronizando", aioDemora: "A TV ainda está sincronizando. Acompanhe por lá.",
     trilhaVazia: "Abra um filme ou série na TV para ver a trilha.", trilhaNada: "Não achamos a trilha deste título.", trilhaErro: "A busca da trilha falhou.", ouvir: "Ouvir em", procura: "Procurando a trilha", deNovo: "Tentar de novo",
     tudo: "Tudo", avisosL: "Avisos", erros: "Falhas", filtraL: "Filtrar linhas", semLinhas: "Nenhuma linha com esse filtro", semReg: "O registro não está disponível nesta TV.", copiar: "Copiar", copiado: "Copiado", baixar: "Baixar .txt",
     recTit: "Mande o registro para o suporte", recDet: "A TV envia o que aconteceu nela, sem senhas, e devolve um código. Mande o código no seu pedido de ajuda.", recBtn: "Enviar registro", recFaz: "A TV está enviando", recOk: "Relatório recebido", recOkSub: "Mande este código no pedido de ajuda. Vale por 30 dias.", recCod: "Copiar código", recErro: "O envio falhou. Tente de novo em instantes.", recRede: "A TV está sem internet. Ela envia sozinha quando a rede voltar.", recConta: "Entre na sua conta na TV para enviar.",
@@ -32,7 +36,11 @@ const X_TEXTOS = {
     vinculando: "Vinculando…", vinculandoTitulo: "Conectando à TV", vinculandoSub: "Estamos enviando o pedido para {n}.", vinculandoDica: "A TV atual continua salva mesmo depois da aprovação.",
     codigoInvalido: "Código não encontrado ou vencido. Confira os números na TV.", tvIndisponivel: "Essa TV não está disponível para vincular agora.", erroVincular: "Não foi possível vincular. Confira o código e tente de novo.",
     abrirNaTvTitulo: "Abra Celulares na TV", abrirNaTvSub: "Em {n}, abra Perfil e Stats › Celulares › Conectar celular. Depois volte aqui com os 6 números.", jaAbri: "Já abri, digitar código", tentarNovamente: "Tentar de novo" },
-  en: { digitar: "Type", canais: "Channels", trilha: "Soundtrack", fonte: "Live TV source", fonteSub: "Xtream or M3U playlist", aio: "AIOStreams", aioSub: "Connect your instance",
+  en: { digitar: "Type", canais: "Channels", trilha: "Soundtrack", fonte: "Live TV source", fonteSub: "Xtream, M3U playlist or Stalker", aio: "AIOStreams", aioSub: "Connect your instance",
+    debrid: "Debrid services", debridSub: "Real-Debrid, TorBox, Premiumize & AllDebrid", debridTit: "Debrid keys", debridDet: "Encrypted and stored only on this TV.", debridChave: "API key", debridOk: "Key saved and testing on TV", debridRuim: "The TV didn’t accept this key.", debridAtivo: "Configured", debridVazio: "Not set", salvar: "Save on TV", salvando: "Saving",
+    srv: "Personal servers", srvSub: "Jellyfin, Emby & network folder", srvTit: "Connect server", srvDet: "Send address, username and password together to the TV.", srvUrl: "Server address", srvPasta: "Network folder", srvOk: "Server sent to TV", srvRuim: "The TV didn’t accept these server details.",
+    p2: "API keys & links", p2Sub: "Gemini, RPDB, fonts, kits & filters", p2Tit: "Keys, links & filters", p2Det: "Paste tokens, long URLs or regex on your phone and send to TV.", p2Chaves: "Keys", p2Links: "Links", p2Filtros: "Filters", p2Valor: "Key or value", p2Url: "Address (URL)", p2Texto: "Text or regex", p2Ok: "Applied on TV", p2Ruim: "The TV didn’t accept this value.",
+    stalker: "Stalker", portal: "Stalker portal", mac: "MAC address", stalkerOk: "Stalker portal saved on TV",
     registro: "TV log", registroSub: "What happened, for support", recibo: "Get help", reciboSub: "Sends the log and gives you a code", outra: "Connect to another TV", outraSub: "Scan the QR or type the code",
     antiga: "Update Nuvio on the TV", antigaSub: "Its version cannot take typing, channels or sources from the phone yet.", semResp: "The TV did not answer. Try again.", semLib: "Could not set up the secure connection. Check your internet.",
     semCampo: "No open field", semCampoSub: "Pick a text field on the TV. It shows up here right away.", campoSub: "What you write goes encrypted to the TV.", escreva: "Write or paste here", colar: "Paste", limpar: "Clear",
@@ -41,7 +49,7 @@ const X_TEXTOS = {
     mais: "Show more", nenhum: "Nothing matches", nomeCanal: "Name in the Guide", topo: "Move to top", ocultar: "Hide on TV", mostrarC: "Show on TV", mover: "Move {n}", descartar: "Discard", mudar1: "Send 1 change", mudarN: "Send {n} changes", guiaOk: "Guide updated on the TV", guiaErro: "The TV did not apply the changes.",
     fonteTit: "Where do your channels come from?", fonteDet: "The TV saves the source and tests the connection.", lista: "M3U playlist", nome: "Name (optional)", servidor: "Server", usuario: "Username", senha: "Password", urlLista: "Playlist address", epg: "XMLTV guide (optional)", conectar: "Connect", testando: "Testing connection", falta: "Fill in the required fields.",
     fonteOk: "Connected: {n} channels", f1: "The server did not answer.", f2: "The server refused the username or password.", f3: "The address returned a web page, not a playlist.", f4: "The server answered with error {n}.", fonteSalva: "The source was saved on the TV. To fix it, open sources in its Settings.", fonteDemora: "The TV is still loading. Channels show up when it finishes.", fonteRuim: "The TV did not accept these details. Check the address.",
-    aioTit: "Connect your instance", aioDet: "The instance checks the password and the TV syncs.", aioId: "UUID or configuration link", aioOrigem: "Instance address (optional)", aioOk: "AIOStreams synced", aioSenha: "The instance refused the password.", aioRuim: "The TV could not connect. Check the details.", aioPlayer: "Close the video on the TV before connecting.", aioFaz: "The TV is syncing", aioDemora: "The TV is still syncing. Follow it there.",
+    aioTit: "Connect your instance", aioDet: "Paste your install link or use your UUID and password. For a custom instance, include its address.", aioId: "UUID or AIOStreams link", aioOrigem: "Instance address (optional)", aioOk: "AIOStreams synced", aioAcesso: "Access denied. Check the instance address, UUID, and password.", aioRuim: "The TV could not connect. Check the details.", aioPlayer: "Close the video on the TV before connecting.", aioFaz: "The TV is syncing", aioDemora: "The TV is still syncing. Follow it there.",
     trilhaVazia: "Open a movie or series on the TV to see its soundtrack.", trilhaNada: "We found no soundtrack for this title.", trilhaErro: "The soundtrack search failed.", ouvir: "Listen on", procura: "Looking for the soundtrack", deNovo: "Try again",
     tudo: "All", avisosL: "Warnings", erros: "Failures", filtraL: "Filter lines", semLinhas: "No lines match", semReg: "The log is not available on this TV.", copiar: "Copy", copiado: "Copied", baixar: "Download .txt",
     recTit: "Send the log to support", recDet: "The TV sends what happened on it, without passwords, and returns a code. Include the code when you ask for help.", recBtn: "Send log", recFaz: "The TV is sending", recOk: "Report received", recOkSub: "Include this code when you ask for help. Valid for 30 days.", recCod: "Copy code", recErro: "Sending failed. Try again in a moment.", recRede: "The TV is offline. It will send by itself when the network returns.", recConta: "Sign in on the TV to send.",
@@ -61,7 +69,11 @@ const X_TEXTOS = {
     vinculando: "Linking…", vinculandoTitulo: "Connecting to TV", vinculandoSub: "We’re sending the request to {n}.", vinculandoDica: "The current TV stays saved even after the new TV approves.",
     codigoInvalido: "Code not found or expired. Check the digits on the TV.", tvIndisponivel: "This TV is unavailable to link right now.", erroVincular: "Could not link. Check the code and try again.",
     abrirNaTvTitulo: "Open Phones on the TV", abrirNaTvSub: "On {n}, open Profile and Stats › Phones › Connect phone. Then come back here with the 6 digits.", jaAbri: "I opened it, type the code", tentarNovamente: "Try again" },
-  es: { digitar: "Escribir", canais: "Canales", trilha: "Banda sonora", fonte: "Fuente de TV en vivo", fonteSub: "Xtream o lista M3U", aio: "AIOStreams", aioSub: "Conectar tu instancia",
+  es: { digitar: "Escribir", canais: "Canales", trilha: "Banda sonora", fonte: "Fuente de TV en vivo", fonteSub: "Xtream, lista M3U o Stalker", aio: "AIOStreams", aioSub: "Conectar tu instancia",
+    debrid: "Servicios de Debrid", debridSub: "Real-Debrid, TorBox, Premiumize y AllDebrid", debridTit: "Claves de Debrid", debridDet: "La clave viaja cifrada y queda solo en esta TV.", debridChave: "Clave de API", debridOk: "Clave guardada y probando en la TV", debridRuim: "La TV no aceptó esta clave.", debridAtivo: "Configurada", debridVazio: "Sin clave", salvar: "Guardar en la TV", salvando: "Guardando",
+    srv: "Servidores personales", srvSub: "Jellyfin, Emby y carpeta en red", srvTit: "Conectar servidor", srvDet: "Envía dirección, usuario y contraseña juntos a la TV.", srvUrl: "Dirección del servidor", srvPasta: "Carpeta en red", srvOk: "Servidor enviado a la TV", srvRuim: "La TV no aceptó los datos del servidor.",
+    p2: "Claves de API y enlaces", p2Sub: "Gemini, RPDB, fuentes, kits y filtros", p2Tit: "Claves, enlaces y filtros", p2Det: "Pega tokens, URLs largas o regex en el teléfono y envíalos a la TV.", p2Chaves: "Claves", p2Links: "Enlaces", p2Filtros: "Filtros", p2Valor: "Clave o valor", p2Url: "Dirección (URL)", p2Texto: "Texto o regex", p2Ok: "Aplicado en la TV", p2Ruim: "La TV no aceptó este valor.",
+    stalker: "Stalker", portal: "Portal Stalker", mac: "Dirección MAC", stalkerOk: "Portal Stalker guardado en la TV",
     registro: "Registro de la TV", registroSub: "Lo que pasó, para soporte", recibo: "Pedir ayuda", reciboSub: "Envía el registro y genera un código", outra: "Conectar a otra TV", outraSub: "Lee el QR o escribe el código",
     antiga: "Actualiza Nuvio en la TV", antigaSub: "Su versión aún no permite escribir, canales ni fuentes desde el teléfono.", semResp: "La TV no respondió. Inténtalo de nuevo.", semLib: "No se pudo preparar la conexión segura. Revisa internet.",
     semCampo: "Ningún campo abierto", semCampoSub: "Elige un campo de texto en la TV. Aparece aquí al instante.", campoSub: "Lo que escribas va cifrado a la TV.", escreva: "Escribe o pega aquí", colar: "Pegar", limpar: "Borrar",
@@ -70,7 +82,7 @@ const X_TEXTOS = {
     mais: "Mostrar más", nenhum: "Nada con ese filtro", nomeCanal: "Nombre en la Guía", topo: "Llevar arriba", ocultar: "Ocultar de la TV", mostrarC: "Mostrar en la TV", mover: "Mover {n}", descartar: "Descartar", mudar1: "Enviar 1 cambio", mudarN: "Enviar {n} cambios", guiaOk: "Guía actualizada en la TV", guiaErro: "La TV no aplicó los cambios.",
     fonteTit: "¿De dónde vienen tus canales?", fonteDet: "La TV guarda la fuente y prueba la conexión.", lista: "Lista M3U", nome: "Nombre (opcional)", servidor: "Servidor", usuario: "Usuario", senha: "Contraseña", urlLista: "Dirección de la lista", epg: "Guía XMLTV (opcional)", conectar: "Conectar", testando: "Probando conexión", falta: "Completa los campos obligatorios.",
     fonteOk: "Conectado: {n} canales", f1: "El servidor no respondió.", f2: "El servidor rechazó el usuario o la contraseña.", f3: "La dirección devolvió una página, no la lista.", f4: "El servidor respondió con error {n}.", fonteSalva: "La fuente quedó guardada en la TV. Para corregirla, abre las fuentes en sus Ajustes.", fonteDemora: "La TV sigue cargando. Los canales aparecen al terminar.", fonteRuim: "La TV no aceptó esos datos. Revisa la dirección.",
-    aioTit: "Conecta tu instancia", aioDet: "La instancia verifica la contraseña y la TV sincroniza.", aioId: "UUID o enlace de configuración", aioOrigem: "Dirección de la instancia (opcional)", aioOk: "AIOStreams sincronizado", aioSenha: "La instancia rechazó la contraseña.", aioRuim: "La TV no pudo conectar. Revisa los datos.", aioPlayer: "Cierra el video en la TV antes de conectar.", aioFaz: "La TV está sincronizando", aioDemora: "La TV sigue sincronizando. Síguelo allí.",
+    aioTit: "Conecta tu instancia", aioDet: "Pega el enlace de instalación o usa el UUID y la contraseña. Si usas otra instancia, indica también su dirección.", aioId: "UUID o enlace de AIOStreams", aioOrigem: "Dirección de la instancia (opcional)", aioOk: "AIOStreams sincronizado", aioAcesso: "Acceso denegado. Revisa la dirección de la instancia, el UUID y la contraseña.", aioRuim: "La TV no pudo conectar. Revisa los datos.", aioPlayer: "Cierra el video en la TV antes de conectar.", aioFaz: "La TV está sincronizando", aioDemora: "La TV sigue sincronizando. Síguelo allí.",
     trilhaVazia: "Abre una película o serie en la TV para ver su banda sonora.", trilhaNada: "No encontramos la banda sonora de este título.", trilhaErro: "Falló la búsqueda de la banda sonora.", ouvir: "Escuchar en", procura: "Buscando la banda sonora", deNovo: "Intentar de nuevo",
     tudo: "Todo", avisosL: "Avisos", erros: "Fallos", filtraL: "Filtrar líneas", semLinhas: "Ninguna línea con ese filtro", semReg: "El registro no está disponible en esta TV.", copiar: "Copiar", copiado: "Copiado", baixar: "Descargar .txt",
     recTit: "Envía el registro a soporte", recDet: "La TV envía lo que pasó en ella, sin contraseñas, y devuelve un código. Incluye el código en tu pedido de ayuda.", recBtn: "Enviar registro", recFaz: "La TV está enviando", recOk: "Informe recibido", recOkSub: "Incluye este código en tu pedido de ayuda. Vale 30 días.", recCod: "Copiar código", recErro: "El envío falló. Inténtalo en un momento.", recRede: "La TV no tiene internet. Lo enviará sola cuando vuelva la red.", recConta: "Inicia sesión en la TV para enviar.",
@@ -144,7 +156,7 @@ function nRecebeCofre(m) {
 
 // ---- Estado das telas ---------------------------------------------------------
 let nPag = "", nVezPag = 0, nOcupado = "", nRuim = "";
-const nFormularios = () => ({ campo: { id: 0, texto: "", ver: "" }, fonte: { tipo: "1", nome: "", a: "", b: "", senha: "" }, aio: { uuid: "", origem: "", senha: "" } });
+const nFormularios = () => ({ campo: { id: 0, texto: "", ver: "" }, fonte: { tipo: "1", nome: "", a: "", b: "", senha: "" }, aio: { uuid: "", origem: "", senha: "" }, debrid: { serv: "realdebrid", chave: "", lista: null }, srv: { tipo: "1", url: "", pasta: "", usuario: "", senha: "" }, p2: { aba: "1", item: "gemini", valor: "" } });
 const nCanaisVazios = () => ({ l: null, base: new Map(), ordem: 0, filtro: "", ate: 60, edita: "" });
 let nF = nFormularios(), nC = nCanaisVazios(), nR = { l: null, sev: 0, filtro: "", fora: false };
 const nM = { id: "", d: null, onde: "spotify" };
@@ -156,6 +168,8 @@ const nChip = (rot, at, on) => '<button class="c" ' + at + (on === undefined ? "
 
 // Nenhum gesto, formulario ou pedido pendente pode atravessar uma troca de perfil ou TV.
 function nLimpaSessao() {
+  nAio = null; nAioForm = false;
+  nDeve = false; nCancelarAba();
   nLimparCelular();
   nCancelarLogin();
   nSessao++; nVezPag++; nOutra = null;
@@ -229,28 +243,40 @@ async function nAbrirContaTv() {
   if (!a.d) $("nContaCod")?.focus();
 }
 function nAbre(p) {
+  nSairAio();
   nOutra = p === "conta" ? { d: "", erro: "", busca: false } : null;
   nPag = p; nRuim = ""; nOcupado = ""; nFolha = ""; nVezPag++;
   st.tab = "controle"; nSub = "tv";
   if (p !== "fonte") nF.fonte.senha = "";
-  if (p !== "aio") nF.aio.senha = "";
+  if (p === "aio") nPrepararAio(true);
+  if (p !== "debrid") nF.debrid.chave = "";
+  if (p !== "servidor") nF.srv.senha = "";
+  if (p !== "chaves") nF.p2.valor = "";
   if (p === "canais" && !nMudou()) nLeCanais();
+  if (p === "debrid") nLeDebrid();
   if (p === "registro") { nR.l = null; nR.fora = false; nLeRegistro(); }
   if (p === "recibo") nRec = { e: 0 };
   if (p === "trilha") nLeTrilha();
   render();
 }
 const nPagina = (e) => (!nPag ? null : nPag === "conta" && nOutra ? nVerContaTv() : nPag === "trilha" ? nVerTrilha(e) : !nChave() ? null
-  : { digitar: nVerCampo, canais: nVerCanais, fonte: nVerFonte, aio: nVerAio, registro: nVerRegistro, recibo: nVerRecibo }[nPag]?.(e));
+  : { digitar: nVerCampo, canais: nVerCanais, fonte: nVerFonte, aio: nVerAio, debrid: nVerDebrid, servidor: nVerServidor, chaves: nVerP2, registro: nVerRegistro, recibo: nVerRecibo }[nPag]?.(e));
 // A TV chamou por um texto: volta ao controle, onde o campo aberto aparece. Nao apaga o que ja foi escrito.
-function nLargaPagina() { nOutra = null; nPag = ""; nFolha = ""; nRuim = ""; st.tab = "controle"; nSub = "agora"; }
+function nLargaPagina() {
+  nSairAio();
+  nOutra = null; nPag = ""; nFolha = ""; nRuim = ""; st.tab = "controle"; nSub = "agora";
+}
 // Linhas da aba TV; uma TV antiga nao tem a chave e recebe so o convite a atualizar.
 function nMenuTv() {
   const quad = (icone, rot, p) => '<button class="quad" ' + nFaz("pag", p) + '>' + ph(icone) + esc(rot) + '</button>';
-  if (!nAtivo() || st.snap.tvOnline === 0) return "";
+  if (!nAtivo()) return "";
+  if (st.snap.tvOnline === 0 || st.wsStatus !== "online")
+    return nTotalAio() ? nBl(nLin("stack", N.aio, nResumoAio() + " · " + nLocal("TV offline", "TV offline", "TV sin conexión"))) : "";
   if (!nChave()) return nBl(nLin("television-simple", N.antiga, N.antigaSub));
   return '<div class="lado">' + quad("keyboard", N.digitar, "digitar") + quad("list-dashes", N.canais, "canais") + quad("music-notes", N.trilha, "trilha") + '</div>' +
-    nBl(nLin("broadcast", N.fonte, N.fonteSub, nFaz("pag", "fonte")), nLin("stack", N.aio, N.aioSub, nFaz("pag", "aio")),
+    nBl(nLin("broadcast", N.fonte, N.fonteSub, nFaz("pag", "fonte")), nLin("stack", N.aio, nResumoAio(), nFaz("pag", "aio")),
+      nLin("lock-key", N.debrid, N.debridSub, nFaz("pag", "debrid")), nLin("plugs-connected", N.srv, N.srvSub, nFaz("pag", "servidor")),
+      nLin("squares-four", N.p2, N.p2Sub, nFaz("pag", "chaves")),
       nLin("lock-key", nContaTitulo, nContaSub, nFaz("pag", "conta")));
 }
 
@@ -258,7 +284,7 @@ function nMenuTv() {
 const nTemContaTvs = () => !!nConta || (!nOcultarConta && nAtivo() && Array.isArray(st.recursos) && st.recursos.includes("tvs_conta_v1"));
 const nChaveContaTvs = () => nConta ? "conta|" + nConta.chave : st.cred ? st.cred.tvId + "|" + st.cred.celId : "";
 function nPrepararTvs() {
-  if (!nTemContaTvs()) return;
+  if (!nTemContaTvs() || nTvsUi.remocaoConta) return;
   const c = nTvsUi.conta;
   if (c.carregando && c.chave === nChaveContaTvs()) return;
   if (c.chave !== nChaveContaTvs()) { nCarregaTvsConta(false, false); return; }
@@ -320,13 +346,37 @@ function nTvsLocaisHtml() {
   });
   return nBl(...linhas);
 }
+function nNomeTvConta(tv) {
+  const nome = tv.nomeTv || T.tvPadrao;
+  const iguais = (nTvsUi.conta.lista || []).filter(t => (t.nomeTv || T.tvPadrao) === nome);
+  return iguais.length > 1 ? nome + " " + (1 + iguais.findIndex(t => t.tvId === tv.tvId)) : nome;
+}
+function nDataTvConta(tv) {
+  const d = new Date(tv.atualizado * 1000);
+  if (!tv.atualizado || !Number.isFinite(d.getTime())) return "";
+  return d.toLocaleString(document.documentElement.lang || "pt", {
+    year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit"
+  });
+}
 function nTvContaItem(tv, locais) {
-  const nome = tv.nomeTv || T.tvPadrao, local = locais.has(tv.tvId);
+  const nome = nNomeTvConta(tv), local = locais.has(tv.tvId);
   const atual = local && tv.tvId === st.cred?.tvId;
   const base = local ? (atual ? nStatusTvAtual().detalhe : N.salvaNesteCelular)
     : !tv.podeVincular ? (tv.inf ? N.perfilInfantilTv : N.indisponivelVincular)
     : tv.pareamentoAberto ? N.pareamentoAberto : N.abrirPareamento;
   const detalhe = base + (tv.perfilNome ? " · " + fmt(N.perfilTv, { n: tv.perfilNome }) : "");
+  if (!local && nConta && tv.atualizado) {
+    const rotulo = tv.pareamentoAberto ? N.vincular : N.comoVincular;
+    const info = [tv.perfilNome && fmt(N.perfilTv, { n: tv.perfilNome }), nDataTvConta(tv)].filter(Boolean).join(" · ");
+    const corpo = '<div><b>' + esc(nome) + '</b><small>' + esc(info) + '</small><small>' +
+      esc(tv.podeVincular ? rotulo : base) + '</small></div>';
+    const item = tv.podeVincular ? '<button class="nTvEscolher" ' +
+      nFaz(tv.pareamentoAberto ? "vincularTv" : "abrirVincularTv", tv.tvId) + '>' + corpo + ph("caret-right") + '</button>' : corpo;
+    const remover = nLocal("Remover da lista", "Remove from list", "Quitar de la lista") + " · " + nome + " · " + info;
+    return '<div class="li">' + ph("television-simple") + item +
+      '<button class="r pq nTira" ' + nFaz("removerTvConta", tv.tvId) + ' aria-label="' + esc(remover) + '" title="' +
+      esc(remover) + '">' + ph("x") + '</button></div>';
+  }
   let acao = "";
   if (local && tv.tvId === st.cred?.tvId) {
     const status = nStatusTvAtual();
@@ -462,6 +512,52 @@ function nUsarTv(tvId) {
   nSub = "tv"; st.tab = "controle";
   nFolha = "";
   render();
+}
+function nAbrirRemoverTvConta(tvId) {
+  const c = nTvsUi.conta, tv = c.lista?.find(t => t.tvId === tvId);
+  if (!nConta || c.chave !== nChaveContaTvs() || !tv?.atualizado || estadoTvs.vinculos[tvId] || nTvsUi.remocaoConta) return;
+  nTvsUi.remocaoConta = { tv, chave: c.chave, nome: nNomeTvConta(tv), volta: nFolha, erro: "", enviando: false };
+  nFolha = "tv-remover-conta"; render();
+}
+function nVerRemoverTvConta() {
+  const p = nTvsUi.remocaoConta;
+  if (!p || !nConta || p.chave !== nChaveContaTvs()) return "";
+  const titulo = nLocal("Remover da lista da conta?", "Remove from your account list?", "¿Quitar de la lista de tu cuenta?");
+  const sub = nLocal("Os celulares já vinculados continuam funcionando. Para a TV voltar à lista, abra Conectar celular nela.",
+    "Paired phones will keep working. To list this TV again, open Connect phone on it.",
+    "Los teléfonos vinculados seguirán funcionando. Para volver a mostrar esta TV, abre Conectar teléfono en ella.");
+  const detalhe = [p.tv.perfilNome, nLocal("Última atualização", "Last update", "Última actualización") + " · " + nDataTvConta(p.tv)].filter(Boolean).join(" · ");
+  const confirmar = nLocal("Remover da lista", "Remove from list", "Quitar de la lista");
+  return nFolhaHtml("tv-remover-conta", titulo,
+    '<div class="ch"><h2>' + esc(titulo) + '</h2><p>' + esc(sub) + '</p></div>' +
+    nBl(nLin("television-simple", p.nome, detalhe)) + nErro(p.erro) +
+    nFim(nBot(confirmar, nFaz("removerTvContaConfirmar") + (p.enviando ? " disabled" : ""), "per", p.enviando ? "circle-notch" : "x"),
+      nBot(T.cancelar, nFaz("fecha") + (p.enviando ? " disabled" : ""))));
+}
+async function nConfirmarRemoverTvConta() {
+  const p = nTvsUi.remocaoConta;
+  if (!p || p.enviando || nFolha !== "tv-remover-conta" || !nConta || p.chave !== nChaveContaTvs()) return;
+  const { tvId, atualizado } = p.tv;
+  const mudou = nLocal("A lista mudou. Confira a TV antes de remover.", "The list changed. Check the TV before removing it.",
+    "La lista cambió. Revisa la TV antes de quitarla.");
+  const atualizar = () => { nFecha(); dizer(mudou); nCarregaTvsConta(true); };
+  if (estadoTvs.vinculos[tvId] || !nTvsUi.conta.lista?.some(t => t.tvId === tvId && t.atualizado === atualizado)) return atualizar();
+  p.enviando = true; p.erro = ""; render();
+  let r;
+  try { r = await nApiTvsConta(nConta, "remover", { tvId, atualizado }); } catch {}
+  if (p !== nTvsUi.remocaoConta || p.chave !== nChaveContaTvs()) return;
+  p.enviando = false;
+  if (r?.status === 409) return atualizar();
+  if (!r?.ok || r.dados?.ok !== 1) {
+    p.erro = r?.status === 429 ? T.muitasTentativas :
+      nLocal("Não foi possível remover. Tente de novo.", "Could not remove. Try again.", "No se pudo quitar. Inténtalo de nuevo.");
+    render(); return;
+  }
+  const c = nTvsUi.conta;
+  // Invalida leituras iniciadas antes da remocao, inclusive em outra folha.
+  nTvsUi.conta = { ...c, lista: c.lista?.filter(t => t.tvId !== tvId) || [], em: Date.now(), carregando: false };
+  nFecha();
+  dizer(nLocal("TV removida da lista", "TV removed from list", "TV eliminada de la lista"));
 }
 function nAbrirRemoverTv(tvId) {
   if (!estadoTvs.vinculos[tvId]) return;
@@ -603,25 +699,38 @@ async function nMandaCanais() {
 
 // ---- Fonte de TV ao vivo ----------------------------------------------------------
 function nVerFonte() {
-  const m3u = nF.fonte.tipo === "2";
+  const t = nF.fonte.tipo, m3u = t === "2", stk = t === "3";
+  const cls = "segm tres" + (m3u ? " p2" : stk ? " p3" : "");
+  const campos = m3u
+    ? nInp("fonte.a", N.urlLista, "url", 'placeholder="http://"') + nInp("fonte.b", N.epg, "url")
+    : stk
+    ? nInp("fonte.a", N.portal, "url", 'placeholder="portal.exemplo.tv:8080/c/"') + nInp("fonte.b", N.mac, "text", 'placeholder="00:1a:79:xx:xx:xx" maxlength="17"')
+    : nInp("fonte.a", N.servidor, "url", 'placeholder="http://"') + nInp("fonte.b", N.usuario) + nInp("fonte.senha", N.senha, "password");
   return { k: "fonte", esq: nCh(N.fonteTit, N.fonteDet), html:
-    '<div class="segm ' + (m3u ? "dois" : "") + '"><i></i><button class="' + (m3u ? "" : "on") + '" ' + nFaz("tipo", 1) + ' aria-pressed="' + !m3u + '">Xtream</button><button class="' + (m3u ? "on" : "") + '" ' + nFaz("tipo", 2) + ' aria-pressed="' + m3u + '">' + esc(N.lista) + '</button></div>' +
-    '<div class="campos">' + (m3u ? nInp("fonte.a", N.urlLista, "url", 'placeholder="http://"') + nInp("fonte.b", N.epg, "url") : nInp("fonte.a", N.servidor, "url", 'placeholder="http://"') + nInp("fonte.b", N.usuario) + nInp("fonte.senha", N.senha, "password")) + nInp("fonte.nome", N.nome, "text", 'maxlength="40"') + '</div>' + nErro(nRuim) +
+    '<div class="' + cls + '"><i></i><button class="' + (!m3u && !stk ? "on" : "") + '" ' + nFaz("tipo", 1) + ' aria-pressed="' + (!m3u && !stk) + '">Xtream</button><button class="' + (m3u ? "on" : "") + '" ' + nFaz("tipo", 2) + ' aria-pressed="' + m3u + '">' + esc(N.lista) + '</button><button class="' + (stk ? "on" : "") + '" ' + nFaz("tipo", 3) + ' aria-pressed="' + stk + '">' + esc(N.stalker) + '</button></div>' +
+    '<div class="campos">' + campos + nInp("fonte.nome", N.nome, "text", 'maxlength="40"') + '</div>' + nErro(nRuim) +
     nFim(nPri(N.conectar, N.testando, nFaz("fonte"), "plugs-connected")) };
 }
 async function nMandaFonte() {
-  const f = nF.fonte, m3u = f.tipo === "2", vez = nVezPag, url = (u) => { u = u.trim(); return u && !/^https?:\/\//i.test(u) ? "http://" + u : u; };
+  const f = nF.fonte, m3u = f.tipo === "2", stk = f.tipo === "3", vez = nVezPag, url = (u) => { u = u.trim(); return u && !/^https?:\/\//i.test(u) ? "http://" + u : u; };
   if (nOcupado) return;
-  if (!f.a.trim() || (!m3u && (!f.b.trim() || !f.senha))) { nRuim = N.falta; render(); return; }
+  if (!f.a.trim() || (stk && f.b.trim().length !== 17) || (!m3u && !stk && (!f.b.trim() || !f.senha))) { nRuim = N.falta; render(); return; }
   nOcupado = "fonte"; nRuim = ""; render();
-  const r = await nPedir("fonte", { tipo: m3u ? 2 : 1, nome: f.nome.trim(), a: url(f.a), b: m3u ? url(f.b) : f.b.trim(), senha: m3u ? "" : f.senha });
+  const tipoNum = stk ? 3 : m3u ? 2 : 1;
+  const r = await nPedir("fonte", { tipo: tipoNum, nome: f.nome.trim(), a: stk ? f.a.trim().replace(/^https?:\/\//i, "") : url(f.a), b: m3u ? url(f.b) : f.b.trim(), senha: m3u || stk ? "" : f.senha });
   let fim = "";
   if (r && !r.ok) fim = N.fonteRuim;
+  if (r && r.ok && stk) {
+    Object.assign(f, { nome: "", a: "", b: "", senha: "" });
+    dizer(N.stalkerOk);
+    if (vez === nVezPag) { nOcupado = ""; nC.l = null; nC.ordem = 0; nAbre("canais"); }
+    return;
+  }
   if (r && r.ok) {
     for (let i = 0; i < 25 && !fim && vez === nVezPag; i++) {
       await nEspera(1500);
       if (vez !== nVezPag) return;
-      const e = await nPedir("fonte_estado", { id: r.id, tipo: m3u ? 2 : 1 }, true);
+      const e = await nPedir("fonte_estado", { id: r.id, tipo: tipoNum }, true);
       if (vez !== nVezPag) return;
       if (e && e.total > 0) {
         Object.assign(f, { nome: "", a: "", b: "", senha: "" });
@@ -637,39 +746,282 @@ async function nMandaFonte() {
   nOcupado = ""; nRuim = fim; render();
 }
 
+// ---- Servicos de Debrid -----------------------------------------------------------
+const nDebProvs = [["realdebrid", "Real-Debrid", "real-debrid.com/apitoken"], ["torbox", "TorBox", "torbox.app/settings"], ["premiumize", "Premiumize", "premiumize.me/account"], ["alldebrid", "AllDebrid", "alldebrid.com/apikeys"]];
+async function nLeDebrid() {
+  const vez = nVezPag;
+  const r = await nPedir("debrid_lista", {}, true);
+  if (vez !== nVezPag) return;
+  if (r && r.ok && Array.isArray(r.l)) { nF.debrid.lista = r.l; render(); }
+}
+function nVerDebrid() {
+  const d = nF.debrid, mapa = new Map((d.lista || []).map((x) => [x.id, x]));
+  const atual = nDebProvs.find((p) => p[0] === d.serv) || nDebProvs[0];
+  const linhas = nDebProvs.map(([id, nome]) => {
+    const it = mapa.get(id), sub = it && it.orig > 0 ? N.debridAtivo + (it.m ? " · " + it.m : "") : N.debridVazio;
+    return nLin("lock-key", nome, sub, nFaz("debServ", id), id === d.serv ? '<span class="nTag ok">' + esc(nome) + '</span>' : "");
+  });
+  return { k: "debrid", esq: nCh(N.debridTit, N.debridDet), html:
+    nBl(...linhas) +
+    '<div class="campos">' + nInp("debrid.chave", atual[1] + " · " + N.debridChave, "password", 'placeholder="' + esc(atual[2]) + '"') + '</div>' + nErro(nRuim) +
+    nFim(nPri(N.salvar, N.salvando, nFaz("debrid"), "lock-key")) };
+}
+async function nMandaDebrid() {
+  const d = nF.debrid, vez = nVezPag;
+  if (nOcupado) return;
+  if (!d.chave.trim()) { nRuim = N.falta; render(); return; }
+  nOcupado = "debrid"; nRuim = ""; render();
+  const r = await nPedir("debrid_salvar", { servico: d.serv, chave: d.chave.trim() });
+  if (vez !== nVezPag) return;
+  nOcupado = "";
+  if (r && r.ok) { d.chave = ""; dizer(N.debridOk); nLeDebrid(); }
+  else nRuim = N.debridRuim;
+  render();
+}
+
+// ---- Servidores pessoais (Jellyfin, Emby e WebDAV) --------------------------------
+function nVerServidor() {
+  const s = nF.srv, t = s.tipo, emby = t === "2", webdav = t === "3";
+  const cls = "segm tres" + (emby ? " p2" : webdav ? " p3" : "");
+  const phUrl = webdav ? "https://192.168.1.10:5006" : "http://192.168.1.5:8096";
+  return { k: "servidor", esq: nCh(N.srvTit, N.srvDet), html:
+    '<div class="' + cls + '"><i></i><button class="' + (!emby && !webdav ? "on" : "") + '" ' + nFaz("srvTipo", 1) + ' aria-pressed="' + (!emby && !webdav) + '">Jellyfin</button><button class="' + (emby ? "on" : "") + '" ' + nFaz("srvTipo", 2) + ' aria-pressed="' + emby + '">Emby</button><button class="' + (webdav ? "on" : "") + '" ' + nFaz("srvTipo", 3) + ' aria-pressed="' + webdav + '">WebDAV</button></div>' +
+    '<div class="campos">' + nInp("srv.url", N.srvUrl, "url", 'placeholder="' + phUrl + '"') +
+    (webdav ? nInp("srv.pasta", N.srvPasta, "text", 'placeholder="Gravacoes/Nuvio"') : "") +
+    nInp("srv.usuario", N.usuario) + nInp("srv.senha", N.senha, "password") + '</div>' + nErro(nRuim) +
+    nFim(nPri(N.conectar, N.salvando, nFaz("servidor"), "plugs-connected")) };
+}
+async function nMandaServidor() {
+  const s = nF.srv, vez = nVezPag, t = Number(s.tipo) || 1;
+  if (nOcupado) return;
+  if (!s.url.trim()) { nRuim = N.falta; render(); return; }
+  nOcupado = "servidor"; nRuim = ""; render();
+  const r = await nPedir("servidor_salvar", { tipo: t, url: s.url.trim(), pasta: t === 3 ? s.pasta.trim() : "", usuario: s.usuario.trim(), senha: s.senha });
+  if (vez !== nVezPag) return;
+  nOcupado = "";
+  if (r && r.ok) { Object.assign(s, { url: "", pasta: "", usuario: "", senha: "" }); dizer(N.srvOk); nPag = ""; }
+  else nRuim = N.srvRuim;
+  render();
+}
+
+// ---- Chaves de API, links e filtros (P2) ------------------------------------------
+const nP2Itens = {
+  "1": [
+    ["gemini", "Gemini", "aistudio.google.com/apikey", "password"],
+    ["rpdb", "RPDB", "ratingposterdb.com", "password"],
+    ["sp_token", "SpatialPosters · Token", "Token ou manifest", "password"],
+    ["sp_url", "SpatialPosters · Servidor", "posters.meudominio.com", "url"],
+    ["sp_params", "SpatialPosters · Parâmetros", "bs=vetro&side=right", "text"],
+    ["fanart", "fanart.tv", "fanart.tv/get-an-api-key", "password"],
+    ["introdb", "TheIntroDB", "theintrodb.org", "password"],
+    ["animeskip", "Anime-Skip", "anime-skip.com", "text"],
+    ["seekr", "Seekr", "seekr.tv", "password"],
+    ["openseek_url", "OpenSeek · Servidor", "192.168.1.5:8787", "url"],
+    ["openseek_codigo", "OpenSeek · Parear", "XXXX-XXXX", "text"]
+  ],
+  "2": [
+    ["fonte_ttf", "Fonte TTF/OTF", "https://…/fonte.ttf", "url"],
+    ["kit_home", "Kit de Home", "https://…/kit.json", "url"],
+    ["selos", "Pacote de selos", "https://…/selos.json", "url"],
+    ["curadoria", "Curadoria", "https://…/curadoria.json", "url"],
+    ["plugin_repo", "Repositório de plugins", "https://…/manifest.json", "url"],
+    ["p2p", "Servidor P2P", "192.168.1.5:11470", "url"],
+    ["nuvio_url", "Servidor Nuvio", "https://seu-servidor", "url"]
+  ],
+  "3": [
+    ["regex", "Padrão de regex", "ESP|Latino|Castellano", "text"],
+    ["grupos", "Grupos excluídos", "YTS, EZTV, RARBG", "text"],
+    ["sense_regra", "Regra do Sense", "Sem terror depois das 22h", "text"]
+  ]
+};
+function nVerP2() {
+  const p = nF.p2, aba = p.aba, itens = nP2Itens[aba] || nP2Itens["1"];
+  const atual = itens.find((x) => x[0] === p.item) || itens[0];
+  const cls = "segm tres" + (aba === "2" ? " p2" : aba === "3" ? " p3" : "");
+  const rot = aba === "2" ? N.p2Url : aba === "3" ? N.p2Texto : N.p2Valor;
+  return { k: "chaves", esq: nCh(N.p2Tit, N.p2Det), html:
+    '<div class="' + cls + '"><i></i><button class="' + (aba === "1" ? "on" : "") + '" ' + nFaz("p2Aba", 1) + ' aria-pressed="' + (aba === "1") + '">' + esc(N.p2Chaves) + '</button><button class="' + (aba === "2" ? "on" : "") + '" ' + nFaz("p2Aba", 2) + ' aria-pressed="' + (aba === "2") + '">' + esc(N.p2Links) + '</button><button class="' + (aba === "3" ? "on" : "") + '" ' + nFaz("p2Aba", 3) + ' aria-pressed="' + (aba === "3") + '">' + esc(N.p2Filtros) + '</button></div>' +
+    '<div class="chips">' + itens.map((x) => nChip(x[1], nFaz("p2Item", x[0]), x[0] === atual[0])).join("") + '</div>' +
+    '<div class="campos">' + nInp("p2.valor", atual[1] + " · " + rot, atual[3], 'placeholder="' + esc(atual[2]) + '"') + '</div>' + nErro(nRuim) +
+    nFim(nPri(N.salvar, N.salvando, nFaz("p2Salvar"), "plugs-connected")) };
+}
+async function nMandaP2() {
+  const p = nF.p2, aba = p.aba, itens = nP2Itens[aba] || nP2Itens["1"];
+  const atual = itens.find((x) => x[0] === p.item) || itens[0], vez = nVezPag;
+  if (nOcupado) return;
+  nOcupado = "p2"; nRuim = ""; render();
+  const op = aba === "2" ? "link_salvar" : aba === "3" ? "filtro_salvar" : "chave_api";
+  const corpo = aba === "2" ? { id: atual[0], url: p.valor.trim() } : { id: atual[0], valor: p.valor.trim() };
+  const r = await nPedir(op, corpo);
+  if (vez !== nVezPag) return;
+  nOcupado = "";
+  if (r && r.ok) { p.valor = ""; dizer(N.p2Ok); }
+  else nRuim = N.p2Ruim;
+  render();
+}
+
 // ---- AIOStreams -------------------------------------------------------------------
+let nAio = null, nAioForm = false;
+function nSairAio() {
+  if (nPag === "aio") { nVezPag++; nOcupado = ""; }
+  nF.aio = nFormularios().aio;
+  nAioForm = false;
+}
+const nEscopoAio = () => [nSessao, st.cred?.tvId, st.cred?.celId, st.snap?.perfil, nChave()].join("|");
+const nListaAio = () => nAio?.escopo === nEscopoAio() ? nAio.lista : null;
+function nTotalAio() {
+  const l = nListaAio();
+  if (l) return l.length;
+  return st.cred?.aioPerfil && st.cred.aioPerfil === st.snap?.perfil ? st.cred.aioTotal : 0;
+}
+function nResumoAio() {
+  const n = nTotalAio();
+  if (!n) return N.aioSub;
+  if (n === 1) return nLocal("1 instância neste perfil", "1 instance on this profile", "1 instancia en este perfil");
+  return n + nLocal(" instâncias neste perfil", " instances on this profile", " instancias en este perfil");
+}
+// A lista sempre vem da TV. Uma resposta tardia nunca substitui a de outra TV,
+// perfil ou tentativa. TVs anteriores a aio_lista ainda aceitam o formulario.
+async function nPrepararAio(forcar = false) {
+  if (!nAtivo() || st.wsStatus !== "online" || st.snap.tvOnline === 0 || !nChave()) return;
+  const escopo = nEscopoAio(), anterior = nAio?.escopo === escopo ? nAio : null;
+  if (!forcar && anterior && (anterior.lendo || Date.now() - anterior.em < 30000)) return;
+  const a = nAio = { ...anterior, escopo, lendo: true, em: Date.now() };
+  const r = await nPedir("aio_lista", {}, true);
+  if (nAio !== a || nEscopoAio() !== escopo) return;
+  a.lendo = false;
+  if (!nAtivo() || !r?.ok || !Array.isArray(r.l) || r.l.length > 128 || !Number.isInteger(r.v) ||
+      !Number.isInteger(r.perfil) || r.perfil < 1 || r.perfil > 32 || r.perfil !== st.snap.perfil ||
+      !r.l.every(x => Number.isInteger(x?.i) && x.i >= 0 && x.i < 128)) return;
+  a.lista = r.l.map(x => ({ i: x.i, ativa: x.a === 1 }));
+  a.perfil = r.perfil; a.v = r.v; a.aberta = r.aberta;
+  if (st.cred.aioPerfil !== r.perfil || st.cred.aioTotal !== a.lista.length) {
+    Object.assign(st.cred, { aioPerfil: r.perfil, aioTotal: a.lista.length });
+    salvarCredencial(st.cred);
+  }
+  if (nAba() === "tv" && (!nPag || nPag === "aio")) render();
+}
 function nVerAio() {
-  const link = /\/manifest\.json/.test(nF.aio.uuid);
-  return { k: "aio", tv: nTvLisa("aio", ph("stack", 1) + '<b>AIOStreams</b>'), esq: nCh(N.aioTit, N.aioDet), html:
-    '<div class="campos">' + nInp("aio.uuid", N.aioId) + nInp("aio.senha", N.senha, "password", link ? "disabled" : "") + nInp("aio.origem", N.aioOrigem, "url", 'placeholder="https://"') + '</div>' + nErro(nRuim) +
-    nFim(nPri(N.conectar, N.aioFaz, nFaz("aio"), "plugs-connected")) };
+  const lista = nListaAio() || [], tem = lista.length > 0;
+  const soLink = nF.aio.soLink;
+  const form = soLink || !tem || nAioForm || nF.aio.uuid || nF.aio.origem || nF.aio.senha || nOcupado === "aio";
+  const perfil = [st.cred?.nomeTv || T.tvPadrao, st.snap?.perfilNome].filter(Boolean).join(" · ");
+  const link = /\/manifest\.json(?:\?|$)/.test(nF.aio.uuid.trim());
+  const abrir = nLocal("Abrir na TV", "Open on TV", "Abrir en la TV");
+  const linhas = tem && !form ? nBl(...lista.map((x, k) => {
+    const tit = N.aio + (lista.length > 1 ? " " + (k + 1) : "");
+    const sub = x.ativa ? nLocal("Ativa", "Enabled", "Activa") : nLocal("Desativada", "Disabled", "Desactivada");
+    const aberta = nAio.aberta === x.i;
+    const rotulo = aberta ? nLocal("Aberta na TV", "Open on TV", "Abierta en la TV") : abrir;
+    const acao = nFaz("aioAbrir", x.i) + (aberta ? ' aria-current="true"' : "") + (nOcupado ? " disabled" : "");
+    return nLin("stack", tit, sub, acao, '<span class="nTag' + (aberta ? " ok" : "") + '">' + esc(rotulo) + '</span>');
+  })) : "";
+  const titulo = soLink ? nLocal("Login aceito", "Signed in", "Acceso aceptado") : N.aioTit;
+  const instrucao = soLink ? nLocal("Cole o link de instalação para salvar a instância na TV.",
+    "Paste the installation link to save the instance on the TV.", "Pega el enlace de instalación para guardar la instancia en la TV.") : N.aioDet;
+  const conectar = soLink ? nLocal("Salvar instância", "Save instance", "Guardar instancia") : N.conectar;
+  const id = soLink ? nLocal("Link de instalação", "Installation link", "Enlace de instalación") : N.aioId;
+  const campos = '<div class="campos">' + nInp("aio.uuid", id, soLink ? "url" : "text") + (soLink || link ? "" :
+    nInp("aio.senha", N.senha, "password") + nInp("aio.origem", N.aioOrigem, "url")) + '</div>';
+  const outra = nLocal("Conectar outra instância", "Connect another instance", "Conectar otra instancia");
+  return { k: "aio", esq: nCh(form ? titulo : N.aio, perfil) + (form ? nBl(nLin("stack", N.aio, instrucao)) : ""),
+    html: linhas + (form ? campos : "") + nErro(nRuim) + nFim(form ?
+      nPri(conectar, N.aioFaz, nFaz("aio"), "plugs-connected") : nBot(outra, nFaz("aioOutra", "nova"), "pri", "plus-square"),
+      tem && form && !nOcupado ? nBot(T.cancelar, nFaz("aioOutra", "cancelar")) : "") };
+}
+async function nAbrirAio(i) {
+  if (nOcupado || !nListaAio()?.some(x => x.i === i)) return;
+  const vez = nVezPag, { escopo, v, perfil } = nAio;
+  nOcupado = "aioAbrir"; nRuim = ""; render();
+  const r = await nPedir("aio_abrir", { i, v, perfil });
+  if (vez !== nVezPag || escopo !== nEscopoAio()) return;
+  nOcupado = "";
+  if (!r?.ok) nRuim = r?.player ? N.aioPlayer : nLocal("Não foi possível abrir. Confira a lista e tente de novo.",
+    "Could not open. Check the list and try again.", "No se pudo abrir. Revisa la lista e inténtalo de nuevo.");
+  else nAio.aberta = i;
+  nPrepararAio(true); render();
+}
+// O caminho antes de /stremio ou /configure faz parte da instancia.
+function nDadosAio(f) {
+  let uuid = f.uuid.trim().replace(/^stremio:\/\//i, "https://");
+  let origem = f.origem.trim().replace(/\/+$/, "");
+  const valido = u => u.protocol === "https:" && !u.username && !u.password;
+  const id = /^[a-z0-9_-]{1,127}$/i;
+  try {
+    if (/^https:\/\//i.test(uuid)) {
+      const u = new URL(uuid);
+      if (!valido(u)) return null;
+      if (u.pathname.endsWith("/manifest.json") && !u.hash)
+        return { origem: "", uuid: u.href, senha: "" };
+      const achou = /\/(?:stremio\/|configure\/|u\/)?([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/|$)/i.exec(u.pathname);
+      uuid = achou?.[1] || u.searchParams.get("uuid") || u.hash.slice(1);
+      const prefixo = (achou ? u.pathname.slice(0, achou.index) : u.pathname).replace(/\/(?:stremio\/)?configure\/?$/, "").replace(/\/+$/, "");
+      const base = u.origin + prefixo;
+      if (origem && new URL(origem).href.replace(/\/+$/, "") !== base) return null;
+      origem = base;
+    }
+    if (origem) {
+      const u = new URL(origem);
+      if (!valido(u) || u.search || u.hash) return null;
+      origem = u.href.replace(/\/+$/, "");
+    }
+    if (f.soLink || !id.test(uuid) || !f.senha || /[\u0000-\u001f]/.test(f.senha)) return null;
+    return { origem, uuid, senha: f.senha };
+  } catch { return null; }
 }
 async function nMandaAio() {
-  const f = nF.aio, vez = nVezPag;
-  let uuid = f.uuid.trim(), origem = f.origem.trim();
-  const direto = /\/manifest\.json/.test(uuid), m = /^(https?:\/\/[^\/?#]+)\S*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(uuid);
-  if (!direto && m) { origem ||= m[1]; uuid = m[2]; }
   if (nOcupado) return;
-  if (!uuid || (!direto && !f.senha)) { nRuim = N.falta; render(); return; }
-  nOcupado = "aio"; nRuim = ""; render();
-  const r = await nPedir("aio", { origem, uuid, senha: direto ? "" : f.senha });
-  let fim = "", feito = r && r.ok === 2;
-  if (r && !r.ok) fim = r.player ? N.aioPlayer : N.aioRuim;
-  if (r && r.ok === 1) {
-    for (let i = 0; i < 30 && !fim && !feito && vez === nVezPag; i++) {
-      await nEspera(1200);
-      if (vez !== nVezPag) return;
-      const e = await nPedir("aio_estado", {}, true);
-      if (e && e.e === 2) feito = true;
-      else if (e && e.e === 3) fim = N.aioSenha;
-      else if (e && e.e === 0 && i > 1) fim = N.aioRuim;
-    }
-    if (!feito) fim ||= N.aioDemora;
+  const f = nF.aio, vez = nVezPag, escopo = nEscopoAio();
+  const dados = nDadosAio(f);
+  if (!dados) {
+    nRuim = f.soLink ? nLocal("Cole um link de instalação válido.", "Paste a valid installation link.", "Pega un enlace de instalación válido.") :
+      !f.uuid.trim() || !f.senha && !f.uuid.includes("/manifest.json") ? N.falta :
+      nLocal("Confira o UUID, o link e o endereço HTTPS da instância.", "Check the UUID, link and HTTPS instance address.", "Revisa el UUID, el enlace y la dirección HTTPS de la instancia.");
+    render(); return;
   }
-  if (vez !== nVezPag) return;
-  if (feito) { Object.assign(f, { uuid: "", origem: "", senha: "" }); dizer(N.aioOk); }
+  const atual = () => vez === nVezPag && escopo === nEscopoAio() && f === nF.aio;
+  nOcupado = "aio"; nRuim = ""; render();
+  const r = await nPedir("aio", dados);
+  if (!atual()) return;
+  let fim = "", feito = r?.ok === 2, salvo = 0, pedirLink = false;
+  if (r && !r.ok) fim = r.player ? N.aioPlayer : N.aioRuim;
+  if (r?.ok === 1) {
+    for (let i = 0; i < 30 && !fim && !feito; i++) {
+      await nEspera(1200);
+      if (!atual()) return;
+      const e = await nPedir("aio_estado", {}, true);
+      if (!atual()) return;
+      if (e && r.tentativa && e.tentativa !== r.tentativa) fim = N.aioRuim;
+      // TVs sem o resultado da tentativa deduziam 2 ou 3 a partir da senha
+      // em memória, que também é apagada quando a sessão foi aceita.
+      else if (!r.tentativa && e?.salvo == null && (e?.e === 2 || e?.e === 3)) {
+        f.senha = "";
+        if (!dados.senha) f.uuid = "";
+        fim = nLocal("Confira se a configuração abriu na TV. Atualize o app da TV para ver suas instâncias aqui.",
+          "Check whether settings opened on the TV. Update the TV app to see your instances here.",
+          "Comprueba si se abrió la configuración en la TV. Actualiza la app de la TV para ver tus instancias aquí.");
+      } else if (e?.e === 2) { feito = true; salvo = e.salvo; }
+      else if (e?.e === 3) fim = N.aioAcesso;
+      else if (e?.http === 429 && e.e !== 1) fim = nLocal("A instância pediu uma pausa. Tente de novo em alguns minutos.",
+        "Too many requests. Try again in a few minutes.", "La instancia pidió una pausa. Inténtalo en unos minutos.");
+      else if (e?.e === 4) { pedirLink = true; break; }
+      else if (e?.e === 0 && (r.tentativa || i > 1)) fim = N.aioRuim;
+    }
+    if (!feito && !pedirLink) fim ||= N.aioDemora;
+  }
+  if (!atual()) return;
   nOcupado = ""; nRuim = fim;
-  if (feito) nPag = "";
+  if (pedirLink) {
+    nF.aio = { ...nFormularios().aio, soLink: true };
+  } else if (feito) {
+    nSairAio();
+    dizer(salvo === 3 ? N.aioOk : salvo === 2 ?
+      nLocal("Salvo na TV. A conta não sincronizou.", "Saved on TV. Account sync failed.", "Guardado en la TV. La cuenta no se sincronizó.") :
+      salvo === 5 ? nLocal("Aberto só nesta sessão. Não foi possível salvar.", "Open for this session only. Could not save.", "Solo en esta sesión. No se pudo guardar.") :
+      nLocal("AIOStreams conectado na TV", "AIOStreams connected on TV", "AIOStreams conectado en la TV"));
+    nPag = "";
+    nPrepararAio(true);
+  }
   render();
 }
 
@@ -866,6 +1218,18 @@ function nFuncao(f, v) {
   else if (f === "tipo") { Object.assign(nF.fonte, { tipo: v, b: "", senha: "" }); nRuim = ""; render(); }
   else if (f === "fonte") nMandaFonte();
   else if (f === "aio") nMandaAio();
+  else if (f === "aioAbrir") nAbrirAio(Number(v));
+  else if (f === "aioOutra" && !nOcupado) {
+    nAioForm = v === "nova";
+    nF.aio = nFormularios().aio; nRuim = ""; render();
+  }
+  else if (f === "debServ") { nF.debrid.serv = v; nF.debrid.chave = ""; nRuim = ""; render(); }
+  else if (f === "debrid") nMandaDebrid();
+  else if (f === "srvTipo") { Object.assign(nF.srv, { tipo: v, pasta: "", senha: "" }); nRuim = ""; render(); }
+  else if (f === "servidor") nMandaServidor();
+  else if (f === "p2Aba") { const l = nP2Itens[v] || nP2Itens["1"]; Object.assign(nF.p2, { aba: v, item: l[0][0], valor: "" }); nRuim = ""; render(); }
+  else if (f === "p2Item") { nF.p2.item = v; nF.p2.valor = ""; nRuim = ""; render(); }
+  else if (f === "p2Salvar") nMandaP2();
   else if (f === "olho" && c) { c.oculto = c.oculto ? 0 : 1; render(); }
   else if (f === "editar" && c) { nC.edita = v; nFolha = "canal"; render(); }
   else if (f === "topo" && c) { nLeva(v, 0); nFolha = ""; render(); }
@@ -895,6 +1259,8 @@ function nFuncao(f, v) {
   else if (f === "vincularTvCodigo") nVincularTvCodigo();
   else if (f === "cancelarVincular") nCancelarVincularTv();
   else if (f === "removerTv") nAbrirRemoverTv(v);
+  else if (f === "removerTvConta") nAbrirRemoverTvConta(v);
+  else if (f === "removerTvContaConfirmar") nConfirmarRemoverTvConta();
   else if (f === "removerTvConfirmar") nConfirmarRemoverTv();
 }
 function nFolhaCanal() {

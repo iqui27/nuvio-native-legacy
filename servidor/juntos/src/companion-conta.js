@@ -75,6 +75,8 @@ function nDefinirConta(s, avisar = false) {
   nConta = s;
   if (outra) {
     nPerfisConta = new Map(); nPerfilPrincipal = 0; nErroPerfis = false;
+    nTvsUi.remocaoConta = null;
+    if (nFolha === "tv-remover-conta") nFolha = "";
     nTvsUi.conta = { chave: "", lista: null, carregando: false, erro: "", sub: "", em: 0 };
     nOcultarConta = !s;
     try {
@@ -195,8 +197,9 @@ async function nComConta(s, enviar) {
   }
   return r;
 }
-function nApiTvsConta(s, vincular, dados = {}) {
-  return nComConta(s, (acesso) => nPostConta(API_BASE + "/v1/companion/conta/tvs" + (vincular ? "/vincular" : ""),
+function nApiTvsConta(s, acao, dados = {}) {
+  const sufixo = acao === "remover" ? "/remover" : acao === "vincular" ? "/vincular" : "";
+  return nComConta(s, (acesso) => nPostConta(API_BASE + "/v1/companion/conta/tvs" + sufixo,
     dados, { authorization: "Bearer " + acesso, "x-nuvio-auth": "nuvio" }));
 }
 // Como perfis.c, usar primeiro a imagem enviada e depois o avatar oficial.

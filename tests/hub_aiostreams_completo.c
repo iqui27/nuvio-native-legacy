@@ -14,7 +14,8 @@ static int mockPthreadCreate(pthread_t *thread, const pthread_attr_t *attr,
 /* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
 #include "aiohub_pecas.h"
 static int cenaTipo;
-void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+static GfxRect cenaRect;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { cenaRect = r; (void)a; cenaTipo = p->tipo; }
 void hubpeca_assistente(const HubPeca *v, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a) { (void)v; (void)p; (void)r; (void)t; (void)tl; (void)tp; (void)red; (void)a; }
 int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
 void ajustes_ui_fundo(void) {}
@@ -167,9 +168,16 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   captureText(s);
   return (TxtLinha){0};
 }
+static int mockGlyphWidth, mockHostWidth;
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
   (void)e; (void)r; (void)g; (void)b; (void)a; (void)w;
   captureText(s);
+  if (mockGlyphWidth && s) {
+    int width = (int)fminf(w, (float)(strlen(s) * mockGlyphWidth));
+    /* The instance name also appears in the smaller account card. */
+    if (e == hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT) && !strcmp(s, host)) mockHostWidth = width;
+    return (TxtLinha){.w = width};
+  }
   return (TxtLinha){0};
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
@@ -231,17 +239,22 @@ int addons_exportar(AddonRemoto *v, int n) {
 }
 int perfis_ativo_addons(void) { return activeProfile; }
 const char *perfis_dono(void) { return "hub-user"; }
-int contacache_gravar(const char *s, int p, const char *u, const char *c) { (void)s; (void)p; (void)u; (void)c; return 1; }
+int sync_guardar_addon_instalado(int indice) { (void)indice; return 1; }
 unsigned addons_versao(void) { return 1u; }
 const char *addons_nome(int i) { return (i >= 0 && i < mockAddonsN) ? mockAddons[i].nome : ""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
 const char *addons_base(int i) { return (i >= 0 && i < mockAddonsN) ? mockAddons[i].url : ""; }
 const char *sessao_usuario(void) { return "hub-user"; }
 int sessao_logada(void) { return 0; }
-int sessao_token_copiar(char *dst, size_t n) { (void)dst; (void)n; return 0; }
+int addons_perfil_da_lista(void) { return 0; }
+int addons_ativo(int i) { (void)i; return 1; }
+int sessao_identidade_local_copiar(char *user, size_t nu, char *dst, size_t n) {
+  (void)user; (void)nu; (void)dst; (void)n; return 0;
+}
 void sessao_token_recusado(const char *tok) { (void)tok; }
 int nuvem_pronta(void) { return 0; }
 char *nuvem_post(const char *c, const char *b, const char *t, int *s) { (void)c; (void)b; (void)t; (void)s; return NULL; }
+void teclado_contexto(const char *kicker) { (void)kicker; }
 void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) {
   (void)d; (void)m; (void)a;
   snprintf(lastKeyboardTitle, sizeof lastKeyboardTitle, "%s", t ? t : "");
@@ -620,6 +633,50 @@ static void seedInstance(void) {
 }
 
 #ifndef WAVE_HUB_WGT
+static void testHubCompanionLayout(void) {
+  char original[sizeof host];
+  memcpy(original, host, sizeof host);
+  int valida = snap.valida, configurada = snap.configurada;
+  /* Larger than the available width, short enough for the domain buffer. */
+  memset(host, 'a', 120);
+  host[120] = 0;
+  float right = HUB_LIST_X + HUB_WIDE_W - 36.0f;
+  for (mockGlyphWidth = 12; mockGlyphWidth <= 24; mockGlyphWidth += 12) {
+    snap.valida = snap.configurada = 1;
+    navigationCount = mockHostWidth = 0;
+    dashboard();
+    float left = right;
+    int found = 0;
+    for (int i = 0; i < navigationCount; i++) {
+      GfxRect r = navigationRects[i];
+      if (r.y != 164.0f) continue;
+      assert(r.w > 72.0f && r.x + r.w <= left + 0.01f);
+      left = r.x - 12.0f;
+      found++;
+    }
+    assert(found == 3 && mockHostWidth >= 160);
+    float badge = (float)strlen(i18n("Conectado")) * mockGlyphWidth + 42.0f;
+    assert(DASH_X + 84.0f + mockHostWidth + 16.0f + badge <= left + 0.01f);
+    snap.configurada = 0;
+    navigationCount = found = 0;
+    dashboard();
+    for (int i = 0; i < navigationCount; i++) {
+      GfxRect r = navigationRects[i];
+      if (r.y != 264.0f) continue;
+      assert(r.x + r.w <= right - 20.0f);
+      found++;
+    }
+    assert(found == 1);
+  }
+  mockGlyphWidth = navigationCount = 0;
+  memcpy(host, original, sizeof host);
+  snap.valida = valida; snap.configurada = configurada;
+  hubCenaDesenhar(hubPeca(HP_HISTORICO), 1.0f);
+  assert(cenaRect.x + cenaRect.w <= HUB_INSP_X + HUB_INSP_W - HUB_INSP_PAD);
+  assert(fabsf(cenaRect.w / cenaRect.h - HP_W / HP_H) < 0.001f);
+  assert(fabsf(hubInspY - (cenaRect.y + cenaRect.h) - 24.0f) < 0.01f);
+}
+
 static void testHub1GapsAndMotion(void) {
   /* 1. fechar() / tentarFechar() with pending draft opens hub4PerguntaAbrirSaidaRascunho */
   assert(editPendingCount() == 0);
@@ -1980,6 +2037,7 @@ int main(void) {
   testReadOnlyWgt();
   puts("hub_aiostreams_completo (.wgt read-only): HUB-1..4 guards PASS");
 #else
+  testHubCompanionLayout();
   testHub1GapsAndMotion();
   testHub2MarketplaceAndResources();
   testHub3PickerNntpProxyHealth();

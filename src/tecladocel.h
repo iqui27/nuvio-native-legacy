@@ -10,6 +10,7 @@
 #define NV_TECLADOCEL_H
 void tecladocel_ligar(void);                    // app.c, uma vez
 int  tecladocel_aberta(void);
+int  tecladocel_conectado(void);                // 1 = celular pareado pronto para receber texto
 void tecladocel_remetente(const char *nome);    // quem mandou o proximo texto
 #ifdef NV_TESTE_TECLADOCEL
 const char *tecladocel_teste_fase(void);

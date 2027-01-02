@@ -26,35 +26,75 @@ static void compCofreExecutar(const CompCofre *de, const char *j) {
     ok = g5ui_celular_aplicar(j);
   } else if (!strcmp(op, "fonte")) {
     unsigned id;
+    int t = js_int(j, fim, "tipo", 0);
     a[0] = b[0] = c[0] = 0;
     js_texto_raiz_em(j, fim, "nome", nome, sizeof nome);
     js_texto_raiz_em(j, fim, "a", a, sizeof a);
     js_texto_raiz_em(j, fim, "b", b, sizeof b);
     js_texto_raiz_em(j, fim, "senha", c, sizeof c);
-    id = ajustes_celular_fonte(js_int(j, fim, "tipo", 0) == 2 ? IPTV_M3U : IPTV_XTREAM, nome, a, b, c);
+    id = ajustes_celular_fonte(t == 3 ? IPTV_STALKER : t == 2 ? IPTV_M3U : IPTV_XTREAM, nome, a, b, c);
     ok = id != 0;
     snprintf(meio, sizeof meio, ",\"id\":%u", id);
   } else if (!strcmp(op, "fonte_estado")) {
     unsigned id = (unsigned)js_num(j, fim, "id", 0);
-    int http = 0, m3u = js_int(j, fim, "tipo", 0) == 2;
-    int falha = m3u ? 0 : xtream_fonte_estado(id, &http);
+    int t = js_int(j, fim, "tipo", 0);
+    int http = 0, m3u = t == 2, stk = t == 3;
+    int falha = (m3u || stk) ? 0 : xtream_fonte_estado(id, &http);
     ok = id != 0;
     snprintf(meio, sizeof meio, ",\"total\":%d,\"falha\":%d,\"http\":%d",
-             m3u ? m3u_fonte_total(id) : xtream_fonte_total(id), falha, http);
-  } else if (!strcmp(op, "aio")) {
+             stk ? (stalker_fonte_configurado(id) ? 1 : 0) : m3u ? m3u_fonte_total(id) : xtream_fonte_total(id), falha, http);
+  } else if (!strcmp(op, "debrid_lista")) {
+    static char lista[1024];
+    ok = ajustes_debrid_celular_lista(lista, sizeof lista);
+    if (ok) snprintf(meio, sizeof meio, ",\"l\":[%s]", lista);
+  } else if (!strcmp(op, "debrid_salvar")) {
+    a[0] = b[0] = 0;
+    js_texto_raiz_em(j, fim, "servico", a, sizeof a);
+    js_texto_raiz_em(j, fim, "chave", b, sizeof b);
+    ok = ajustes_debrid_celular(a, b);
+  } else if (!strcmp(op, "servidor_salvar")) {
+    int t = js_int(j, fim, "tipo", 0);
     a[0] = b[0] = c[0] = 0;
-    js_texto_raiz_em(j, fim, "origem", a, sizeof a);
-    js_texto_raiz_em(j, fim, "uuid", b, sizeof b);
+    js_texto_raiz_em(j, fim, "url", a, sizeof a);
+    js_texto_raiz_em(j, fim, "pasta", nome, sizeof nome);
+    js_texto_raiz_em(j, fim, "usuario", b, sizeof b);
     js_texto_raiz_em(j, fim, "senha", c, sizeof c);
-    if (strstr(b, "/manifest.json")) ok = addons_adicionar("AIOStreams", b) == 1 ? 2 : 0;
-    else if (!player_aberto()) {
-      if (companionui_aberta()) companionui_fechar();
-      if (central_aberta()) central_fechar();
-      ok = aioui_celular_conectar(a, b, c);
-    } else snprintf(meio, sizeof meio, ",\"player\":1");
-  } else if (!strcmp(op, "aio_estado")) {
-    ok = 1;
-    snprintf(meio, sizeof meio, ",\"e\":%d", aioui_celular_estado());
+    ok = ajustes_celular_servidor(t, a, nome, b, c);
+  } else if (!strcmp(op, "chave_api")) {
+    a[0] = b[0] = 0;
+    js_texto_raiz_em(j, fim, "id", a, sizeof a);
+    js_texto_raiz_em(j, fim, "valor", b, sizeof b);
+    ok = ajustes_celular_chave_api(a, b);
+  } else if (!strcmp(op, "link_salvar")) {
+    a[0] = b[0] = 0;
+    js_texto_raiz_em(j, fim, "id", a, sizeof a);
+    js_texto_raiz_em(j, fim, "url", b, sizeof b);
+    ok = ajustes_celular_link(a, b);
+  } else if (!strcmp(op, "filtro_salvar")) {
+    a[0] = b[0] = 0;
+    js_texto_raiz_em(j, fim, "id", a, sizeof a);
+    js_texto_raiz_em(j, fim, "valor", b, sizeof b);
+    ok = !strcmp(a, "sense_regra") ? farolgostoui_celular_regra(b) : ajustes_celular_filtro(a, b);
+  } else if (!strcmp(op, "aio") || !strcmp(op, "aio_abrir")) {
+    if (player_aberto()) snprintf(meio, sizeof meio, ",\"player\":1");
+    else {
+      if (!strcmp(op, "aio_abrir")) {
+        ok = aioui_celular_abrir(js_int(j, fim, "i", -1), (unsigned)js_int(j, fim, "v", -1),
+                                js_int(j, fim, "perfil", -1));
+      } else {
+        a[0] = b[0] = c[0] = 0;
+        js_texto_raiz_em(j, fim, "origem", a, sizeof a);
+        js_texto_raiz_em(j, fim, "uuid", b, sizeof b);
+        js_texto_raiz_em(j, fim, "senha", c, sizeof c);
+        if (strlen(a) < 1024 && strlen(b) < sizeof b - 1 && strlen(c) < 768)
+          ok = aioui_celular_conectar(a, b, c);
+        if (ok) aioui_celular_resumo(meio, sizeof meio, 0);
+      }
+      if (ok && companionui_aberta()) companionui_fechar();
+      if (ok && central_aberta()) central_fechar();
+    }
+  } else if (!strcmp(op, "aio_estado") || !strcmp(op, "aio_lista")) {
+    ok = aioui_celular_resumo(meio, sizeof meio, !strcmp(op, "aio_lista"));
   } else if (!strcmp(op, "registro")) {
     static char lista[COMPCOFRE_TEXTO_MAX - 400];
     int n = registro_celular(js_int(j, fim, "sev", 0), lista, sizeof lista);

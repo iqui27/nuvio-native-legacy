@@ -478,7 +478,9 @@ static int ok2xx(const char *r, int st) { return r && st >= 200 && st < 300; }
 
 // Destination and long-URL buffer belong to the caller. The drawing thread
 // can restore B's cache while A's account worker still owns its staged reply.
-static int lerAddonsPara(const char *r, AddonRemoto *saida, char *url) {
+// Only the applied snapshot owns the local-install marker. Never take it
+// from an account response, a toggle or a package list.
+static int lerAddonsPara(const char *r, AddonRemoto *saida, char *url, unsigned char *locais) {
   const char *p;
   int k = 0, fora = 0;
   for (p = js_raiz_array(r); p && k < SY_ADD_MAX; p = js_prox(js_fim(p))) {
@@ -513,6 +515,7 @@ static int lerAddonsPara(const char *r, AddonRemoto *saida, char *url) {
     // causa de um campo que o servidor nao mandou e pior que um a mais.
     saida[k].ativo = js_bruto(p, f, "enabled", b, sizeof b)
                          ? (strcmp(b, "false") != 0) : 1;
+    if (locais) locais[k] = js_bruto(p, f, "aguarda_conta", b, sizeof b) && !strcmp(b, "true");
     k++;
   }
   // O TETO CORTAVA EM SILENCIO (#203): o laco para em SY_ADD_MAX sem contar o
@@ -529,7 +532,7 @@ static int lerAddonsPara(const char *r, AddonRemoto *saida, char *url) {
 
 static int lerAddons(const char *r) {
   static char url[SY_URL_LEITURA]; // worker-only staging
-  return lerAddonsPara(r, addonsRem, url);
+  return lerAddonsPara(r, addonsRem, url, NULL);
 }
 
 // A lista aplicada fica separada da resposta recebida: so aplicar confirma
@@ -557,8 +560,9 @@ static int addonsAchar(const AddonRemoto *lista, int n, const char *url) {
   return -1;
 }
 
-static void addonsGuardar(const char *superficie, const AddonRemoto *lista, int n,
-                          int perfil, const char *usuario, unsigned geracao) {
+static int addonsGuardar(const char *superficie, const AddonRemoto *lista, int n,
+                         int perfil, const char *usuario, unsigned geracao,
+                         const unsigned char *locais, const char *anterior) {
   Jsw w;
   jsw_iniciar(&w); jsw_arr_ini(&w);
   for (int i = 0; i < n; i++) {
@@ -567,12 +571,15 @@ static void addonsGuardar(const char *superficie, const AddonRemoto *lista, int 
     jsw_cs(&w, "url", longa ? longa : lista[i].url);
     jsw_cs(&w, "name", lista[i].nome);
     jsw_cb(&w, "enabled", lista[i].ativo);
+    if (locais && locais[i]) jsw_cb(&w, "aguarda_conta", 1);
     jsw_obj_fim(&w);
   }
   jsw_arr_fim(&w);
   const char *txt = jsw_texto_final(&w);
-  if (txt) contacache_gravar_geracao(superficie, perfil, usuario, txt, geracao);
+  int ok = txt && ((anterior && !strcmp(anterior, txt)) ||
+                   contacache_gravar_geracao(superficie, perfil, usuario, txt, geracao));
   jsw_livre(&w);
+  return ok;
 }
 
 // Pending flags are durable, account/profile scoped, and never change membership.
@@ -587,7 +594,7 @@ static void addonsEnviarToggles(const AddonRemoto *remotos, int nr) {
   pthread_mutex_lock(&addonsToggleTrava);
   saved = contacache_ler(CC_ADDONS_TOGGLES, perfilDoCiclo, usuarioDoCiclo, NULL);
   pthread_mutex_unlock(&addonsToggleTrava);
-  int n = saved ? lerAddonsPara(saved, pend, url) : 0;
+  int n = saved ? lerAddonsPara(saved, pend, url, NULL) : 0;
   for (int i = 0; i < n && perfilDoCicloAtual(); i++) {
     clock_gettime(CLOCK_MONOTONIC, &agora);
     long long restante = fim - ((long long)agora.tv_sec * 1000 + agora.tv_nsec / 1000000);
@@ -620,7 +627,7 @@ static void addonsEnviarToggles(const AddonRemoto *remotos, int nr) {
   char *current = contacache_ler(CC_ADDONS_TOGGLES, perfilDoCiclo, usuarioDoCiclo, NULL);
   if (saved && current && !strcmp(saved, current) && perfilDoCicloAtual())
     addonsGuardar(CC_ADDONS_TOGGLES, pend, restantes, perfilDoCiclo,
-                  usuarioDoCiclo, copiaGeracaoDoCiclo);
+                  usuarioDoCiclo, copiaGeracaoDoCiclo, NULL, NULL);
   free(current);
   pthread_mutex_unlock(&addonsToggleTrava);
   free(saved); free(pend); free(url);
@@ -632,9 +639,6 @@ static int nAddonsTogglesRem;
 static int addonsAplicar(void) {
   static AddonRemoto local[SY_ADD_MAX];
   int n = addons_exportar(local, SY_ADD_MAX), mudou = 0, i;
-  char *anterior;
-  const char *txt;
-  Jsw w;
   // Lista vazia da conta nao substitui a local (addons_definir_lista recusa)
   // nem vira snapshot: gravar "[]" apagaria a ultima lista boa do arranque.
   if (!nAddonsRem) return 0;
@@ -648,7 +652,7 @@ static int addonsAplicar(void) {
   pthread_mutex_lock(&addonsToggleTrava);
   char *c = contacache_ler(CC_ADDONS_TOGGLES, perfilDoCiclo, usuarioDoCiclo, NULL);
   pthread_mutex_unlock(&addonsToggleTrava);
-  int np = c ? lerAddonsPara(c, pend, buf) : 0;
+  int np = c ? lerAddonsPara(c, pend, buf, NULL) : 0;
   free(c);
   int donoLista = addons_perfil_da_lista();
   int preservarFlags = !donoLista || donoLista == perfis_ativo();
@@ -658,24 +662,43 @@ static int addonsAplicar(void) {
     else if (preservarFlags && (j = addonsAchar(local, n, addonsRem[i].url)) >= 0)
       addonsRem[i].ativo = local[j].ativo;
   }
-  if (!addonsListaIgual(local, n, addonsRem, nAddonsRem))
-    mudou = addons_definir_lista(addonsRem, nAddonsRem);
-  jsw_iniciar(&w); jsw_arr_ini(&w);
-  for (i = 0; i < nAddonsRem; i++) {
-    const char *longa = nv_longa_bruto(addonsRem[i].url);
-    jsw_obj_ini(&w);
-    jsw_cs(&w, "url", longa ? longa : addonsRem[i].url);
-    jsw_cs(&w, "name", addonsRem[i].nome);
-    jsw_cb(&w, "enabled", addonsRem[i].ativo);
-    jsw_obj_fim(&w);
+  // A pull can predate the single-row install or its POST can fail. Keep
+  // just those new rows, in this account and addon profile, until the first
+  // matching pull. Once acknowledged, removal from the account wins again.
+  int total = nAddonsRem;
+  unsigned char locais[SY_ADD_MAX] = {0};
+  char *anterior = contacache_ler(CC_ADDONS_APLICADOS, addonsPerfilCiclo, usuarioDoCiclo, NULL);
+  if (anterior && strstr(anterior, "\"aguarda_conta\"")) {
+    unsigned char antes[SY_ADD_MAX];
+    int na = lerAddonsPara(anterior, pend, buf, antes);
+    for (i = 0; i < na; i++) {
+      if (!antes[i]) continue;
+      int k = addonsAchar(addonsRem, total, pend[i].url);
+      if (k < 0 && total == SY_ADD_MAX) {
+        // Reserve room for pending installs even on a full pull. Drop the
+        // last unrelated remote row locally, retaining the order of the rest.
+        int tail = total - 1;
+        while (tail >= 0) {
+          int j = addonsAchar(pend, na, addonsRem[tail].url);
+          if (j < 0 || !antes[j]) break;
+          tail--;
+        }
+        if (tail < 0) continue;
+        total--;
+        memmove(addonsRem + tail, addonsRem + tail + 1, (total - tail) * sizeof *addonsRem);
+        memmove(locais + tail, locais + tail + 1, total - tail);
+      }
+      if (k < 0) {
+        locais[total] = 1;
+        addonsRem[total++] = pend[i];
+      } else if (k >= 0 && addonsCiclo == 1) locais[k] = 1;
+    }
   }
-  jsw_arr_fim(&w);
-  txt = jsw_texto_final(&w);
-  anterior = contacache_ler(CC_ADDONS_APLICADOS, addonsPerfilCiclo, usuarioDoCiclo, NULL);
-  if (txt && (!anterior || strcmp(anterior, txt)))
-    contacache_gravar_geracao(CC_ADDONS_APLICADOS, addonsPerfilCiclo, usuarioDoCiclo,
-                              txt, copiaGeracaoDoCiclo);
-  free(anterior); jsw_livre(&w);
+  if (!addonsListaIgual(local, n, addonsRem, total))
+    mudou = addons_definir_lista(addonsRem, total);
+  addonsGuardar(CC_ADDONS_APLICADOS, addonsRem, total, addonsPerfilCiclo, usuarioDoCiclo,
+                copiaGeracaoDoCiclo, locais, anterior);
+  free(anterior);
   return mudou;
 }
 static char addonsRestauradosUsuario[80];
@@ -688,7 +711,7 @@ static void addonsRestaurar(void) {
   if (c) {
     static AddonRemoto local[SY_ADD_MAX], guardados[SY_ADD_MAX];
     static char url[SY_URL_LEITURA]; // drawing-thread cache restoration
-    int n = addons_exportar(local, SY_ADD_MAX), k = lerAddonsPara(c, guardados, url);
+    int n = addons_exportar(local, SY_ADD_MAX), k = lerAddonsPara(c, guardados, url, NULL);
     if (!addonsListaIgual(local, n, guardados, k)) addons_definir_lista(guardados, k);
     addons_marcar_da_conta(perfis_ativo());
     free(c);
@@ -2431,38 +2454,58 @@ void sync_sujar_progresso(void) {
 //    It wins every merge and survives restart; nothing else is ever queued.
 //  - CC_ADDONS_APLICADOS, keyed by the addon profile: last merged list. A
 //    toggle updates only that flag, and only when the snapshot already exists,
-//    so a package or foreign list never seeds membership.
-void sync_sujar_addons(const char *url) {
+//    so a package or foreign list never seeds membership. An explicit new
+//    install also saves the list for offline startup, marking only new rows.
+static int guardarEdicaoAddon(const char *url, int instalado) {
   static AddonRemoto local[SY_ADD_MAX], lista[SY_ADD_MAX];
   static char buf[SY_URL_LEITURA];
   char usuario[80];
+  int salvo = 0;
   int perfil = perfis_ativo(), perfilAddons = perfis_ativo_addons();
   unsigned geracao = contacache_geracao();
-  if (!url || !sessao_logada()) return;
+  if (instalado < 0 && (!url || !sessao_logada())) return 0;
   // A list left in memory by another profile is not this profile's state.
   int donoLista = addons_perfil_da_lista();
-  if (donoLista && donoLista != perfil) return;
-  snprintf(usuario, sizeof usuario, "%s", sessao_usuario());
+  if (donoLista && donoLista != perfil) return 0;
+  const char *user = sessao_usuario();
+  snprintf(usuario, sizeof usuario, "%s", *user ? user : "@local");
   pthread_mutex_lock(&addonsToggleTrava);
   int n = addons_exportar(local, SY_ADD_MAX);
-  int i = addonsAchar(local, n, url);
-  if (i >= 0) {
+  int i = instalado >= 0 ? instalado : addonsAchar(local, n, url);
+  if (i >= 0 && i < n && instalado < 0) {
     char *c = contacache_ler(CC_ADDONS_TOGGLES, perfil, usuario, NULL);
-    int np = c ? lerAddonsPara(c, lista, buf) : 0, k = addonsAchar(lista, np, url);
+    int np = c ? lerAddonsPara(c, lista, buf, NULL) : 0, k = addonsAchar(lista, np, url);
     free(c);
     if (k < 0 && np < SY_ADD_MAX) k = np++;
     if (k >= 0) lista[k] = local[i];
-    addonsGuardar(CC_ADDONS_TOGGLES, lista, np, perfil, usuario, geracao);
-    c = contacache_ler(CC_ADDONS_APLICADOS, perfilAddons, usuario, NULL);
-    int nb = c ? lerAddonsPara(c, lista, buf) : 0;
-    free(c);
-    if ((k = addonsAchar(lista, nb, url)) >= 0) {
-      lista[k].ativo = local[i].ativo;
-      addonsGuardar(CC_ADDONS_APLICADOS, lista, nb, perfilAddons, usuario, geracao);
+    addonsGuardar(CC_ADDONS_TOGGLES, lista, np, perfil, usuario, geracao, NULL, NULL);
+  }
+  if (i >= 0 && i < n) {
+    unsigned char antes[SY_ADD_MAX];
+    char *c = contacache_ler(CC_ADDONS_APLICADOS, perfilAddons, usuario, NULL);
+    int nb = c ? lerAddonsPara(c, lista, buf, antes) : 0;
+    if (instalado >= 0) {
+      unsigned char locais[SY_ADD_MAX] = {0};
+      for (int j = 0; j < nb; j++) if (antes[j]) {
+        int k = addonsAchar(local, n, lista[j].url);
+        if (k >= 0) locais[k] = 1;
+      }
+      locais[i] = 1;
+      salvo = addonsGuardar(CC_ADDONS_APLICADOS, local, n, perfilAddons, usuario, geracao, locais, c);
+    } else {
+      int k = addonsAchar(lista, nb, url);
+      if (k >= 0) {
+        lista[k].ativo = local[i].ativo;
+        salvo = addonsGuardar(CC_ADDONS_APLICADOS, lista, nb, perfilAddons, usuario, geracao, antes, c);
+      }
     }
+    free(c);
   }
   pthread_mutex_unlock(&addonsToggleTrava);
+  return salvo;
 }
+void sync_sujar_addons(const char *url) { guardarEdicaoAddon(url, -1); }
+int sync_guardar_addon_instalado(int indice) { return guardarEdicaoAddon(NULL, indice); }
 // Provedor que o servidor recusou com "Unsupported provider credential": o
 // servidor de hoje nao guarda trakt/simkl, e a resposta nao muda ate o app
 // reiniciar. Perguntar de novo a cada renovacao do token era um 400 no log por
