@@ -155,13 +155,26 @@ int  prog_oculto_soltar(const char *imdb, long long instanteMs);
 
 // "ADIAR POR 7 DIAS": so esconde o cartao de Continuar, nesta TV e neste
 // perfil (cwadiado.txt). Nao apaga o ponto, nao avisa as contas nem o Farol.
-// Enquanto vale, prog_removido_vence e prog_oculto_vence respondem 1. Volta ao
+// Enquanto vale, prog_oculto_vence responde 1; NAO e remocao
+// (prog_removido_vence nao muda), entao o ponto segue valendo. Volta ao
 // vencer o prazo, ao assistir aqui ou com progresso mais novo; episodio que so
 // estreou nao traz. `vistoMs` e o instante do cartao na tela (0 = sem).
 // Devolve o instante da volta, ou 0 se nao gravou.
 #define PROG_ADIAR_MS (7LL * 24 * 60 * 60 * 1000)
 long long prog_adiar_continuar(const char *imdb, long long vistoMs);
 void prog_adiar_desfazer(const char *imdb);
+// 1 = o cartao de Continuar continua adiado para um item deste instante.
+int  prog_adiado_vence(const char *imdb, long long instanteMs);
+// O que o cartao mostrava: o ponto remoto (Trakt, Simkl, Jellyfin) nao tem
+// registro local, e as outras copias do titulo o herdam daqui (catalogo.c).
+typedef struct {
+  char obra[48];
+  long long visto, pontoMs;
+  int pct, restanteMin, restanteSeg, temporada, episodio;
+} ProgAdiado;
+int  prog_adiar_ler(const char *imdb, ProgAdiado *saida);
+void prog_adiar_guardar(const char *imdb, const ProgAdiado *ponto);
+int  prog_adiados_validos(ProgAdiado *saida, int max);   // com ponto e no prazo
 
 // QUEM QUER SABER quando a pessoa tira algo do Continuar (prog_marcar_
 // removido ou prog_ocultar_continuar), chamado no fio de quem gesturou, fora

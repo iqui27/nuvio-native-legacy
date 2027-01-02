@@ -90,6 +90,12 @@ extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 
 // "ADIAR POR 7 DIAS": sem confirmacao, o Desfazer da ilha devolve o card.
 typedef struct { int perfil, pos; CatItem item; } AdiadoCtx;
+static AdiadoCtx adiadoFeito;   // o card guardado: Desfazer e Detalhes
+const CatItem *ctx_adiado_item(const char *imdb) {
+  const AdiadoCtx *g = &adiadoFeito;
+  return imdb && g->item.titulo[0] && g->perfil == perfis_ativo() &&
+         !strcmp(g->item.imdb, imdb) ? &g->item : NULL;
+}
 static char adiadoPedido[64];   // para o app soltar a faixa e o cartao da ilha
 int ctx_pediu_adiado(char *imdb, size_t tam) {
   if (!adiadoPedido[0]) return 0;
@@ -104,7 +110,8 @@ static void desfazerAdiado(const void *p) {
   desc_continuar_repor(&c->item, c->pos);
 }
 static void adiarContinuar(const CatItem *ci) {
-  static AdiadoCtx c;
+  AdiadoCtx c;
+  ProgAdiado ponto;
   IlhaAcao a;
   char imdb[sizeof ci->imdb], tit[sizeof ci->titulo], capa[sizeof ci->poster];
   char linha[160] = "", volta[96], falta[48] = "";
@@ -119,12 +126,22 @@ static void adiarContinuar(const CatItem *ci) {
     snprintf(linha, sizeof linha, "S%d E%d%s%s", ci->temporada, ci->episodio, falta[0] ? " \xc2\xb7 " : "", falta);
   else if (ci->progresso > 0 && falta[0]) snprintf(linha, sizeof linha, "%s", falta);
   else ilhaobra_linha(ci, linha, sizeof linha);
+  memset(&c, 0, sizeof c);
   c.perfil = perfis_ativo();
   c.pos = desc_continuar_copiar(imdb, &c.item);
   if (c.pos < 0) snprintf(c.item.imdb, sizeof c.item.imdb, "%s", imdb);
   // Sem desc_tirar_continuar: o ponto fica, e nada vai as contas nem ao Farol.
   voltaMs = prog_adiar_continuar(imdb, c.pos >= 0 ? c.item.retomadoMs : 0);
   if (!voltaMs) return;
+  memset(&ponto, 0, sizeof ponto);
+  ponto.pontoMs = c.item.retomadoMs;
+  ponto.pct = c.item.progresso;
+  ponto.restanteMin = c.item.restanteMin;
+  ponto.restanteSeg = c.item.restanteSeg;
+  ponto.temporada = c.item.temporada;
+  ponto.episodio = c.item.episodio;
+  prog_adiar_guardar(imdb, &ponto);
+  adiadoFeito = c;
   cat_tirar_continuar(imdb);
   snprintf(adiadoPedido, sizeof adiadoPedido, "%s", imdb);
   desc_adiado_volta(voltaMs, volta, sizeof volta);

@@ -228,6 +228,8 @@ float ctx_veu(void);
 int  ctx_pediu_reproduzir(int *indiceOut);
 // "Adiar por 7 dias" feito: o id do titulo, uma vez.
 int  ctx_pediu_adiado(char *imdb, size_t tam);
+// O card adiado por ultimo, se for este id (a folha abre o titulo a partir dele).
+const CatItem *ctx_adiado_item(const char *imdb);
 void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
 int  ctx_f06_ativo(void);
 int  ctx_f06_foco(void);

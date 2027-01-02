@@ -1903,6 +1903,8 @@ static void abrirDaFolha(void) {
     return;
   }
   int k = cat_indice_por_imdb(alvo);
+  // Adiado: o card saiu do catalogo e o id pode nem ser IMDb.
+  if (k < 0) { const CatItem *g = ctx_adiado_item(alvo); if (g) k = cat_acrescentar(g); }
   if (detail_aberto()) detail_fechar_seco();
   if (k >= 0) abrirPorIndice(k);
   else desc_pedir_titulo(alvo);
@@ -7312,10 +7314,13 @@ static void cwAdiadoSoltar(void) {
   idbase_copiar(ilhacart_vivo_imdb(), v, sizeof v);
   idbase_copiar(home_retomar_imdb(), r, sizeof r);
   if (strcmp(a, v) && strcmp(a, r)) return;
+  ProgAdiado antes;
+  int tinha = prog_adiar_ler(id, &antes);
   player_descartar_retido();
   if (!strcmp(a, v)) ilhacart_dispensar(ILHA_VIVO);
   if (!strcmp(a, r)) home_retomar_dispensar();
-  prog_adiar_continuar(id, 0);
+  prog_adiar_continuar(id, tinha ? antes.visto : 0);
+  if (tinha) prog_adiar_guardar(id, &antes);
 }
 
 static void guiaComCanalNoAr(void) {

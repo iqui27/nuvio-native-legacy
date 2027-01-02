@@ -17,15 +17,17 @@ static int slot(const char *n, int criar) {
   return -1;
 }
 char *dados_ler(const char *n) { int i = slot(n, 0); return i >= 0 && arqs[i] ? strdup(arqs[i]) : NULL; }
-int dados_gravar(const char *n, const char *c) { int i = slot(n, 1); free(arqs[i]); arqs[i] = strdup(c); return 1; }
+static int semDisco;
+int dados_gravar(const char *n, const char *c) { if (semDisco) return 0; int i = slot(n, 1); free(arqs[i]); arqs[i] = strdup(c); return 1; }
 int dados_apagar(const char *n) { int i = slot(n, 0); if (i >= 0) { free(arqs[i]); arqs[i] = NULL; } return 1; }
 int perfis_ativo(void) { return perfil; }
 static long long relogio(void) { return agora; }
 static void sinal(const char *imdb) { (void)imdb; sinais++; }   // o Farol
 
 static int escondido(const char *id, long long ms) {
-  int a = prog_oculto_vence(id, ms), b = prog_removido_vence(id, ms);
-  assert(a == b);   // as duas portas que a fileira consulta
+  int a = prog_oculto_vence(id, ms);
+  assert(a == prog_adiado_vence(id, ms));
+  assert(!prog_removido_vence(id, ms));   // adiar nao e remover
   return a;
 }
 
@@ -107,6 +109,32 @@ int main(void) {
       assert(prog_adiar_continuar(id, 0));
     }
     assert(!escondido("tt1000", 0) && escondido("tt1001", 0) && escondido("tt1064", 0)); }
+  // Id longo de addon: duas obras com o mesmo comeco nao se confundem.
+  agora = t0;
+  assert(prog_adiar_continuar("catalogo:minha-serie-favorita-a", 0));
+  assert(escondido("catalogo:minha-serie-favorita-a", 0));
+  assert(!escondido("catalogo:minha-serie-favorita-b", 0));
+  prog_invalidar(); assert(escondido("catalogo:minha-serie-favorita-a", 0));
+  agora = t0 + 10;
+  assert(prog_gravar_local("catalogo:minha-serie-favorita-a", 0, 0, 100.0, 5000.0, 1));
+  assert(!escondido("catalogo:minha-serie-favorita-a", 0));
+  // Adiar de novo sem instante (app.c soltando a faixa) nao perde o que foi
+  // visto do servidor adiantado, nem o ponto.
+  { ProgAdiado p;
+    assert(prog_adiar_continuar("tt500", agora + 30000));
+    memset(&p, 0, sizeof p);
+    p.pct = 40; p.restanteMin = 60; p.pontoMs = agora + 30000;
+    prog_adiar_guardar("tt500", &p);
+    assert(prog_adiar_continuar("tt500", 0));
+    assert(escondido("tt500", agora + 30000));
+    prog_invalidar();
+    assert(prog_adiar_ler("tt500", &p) && p.visto == agora + 30000 && p.pct == 40 &&
+           p.restanteMin == 60 && p.pontoMs == agora + 30000); }
+  // Disco cheio: nada fica adiado nem na memoria.
+  semDisco = 1;
+  assert(!prog_adiar_continuar("tt600", 0));
+  assert(!escondido("tt600", 0));
+  semDisco = 0;
   // Logout apaga tudo.
   prog_esquecer_tudo();
   assert(!escondido("tt1064", 0));

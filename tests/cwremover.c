@@ -415,6 +415,38 @@ int main(void) {
     conferirLista(); }
   puts("ok  adiar por 7 dias tira o card, segura a refacao e o desfazer repoe no lugar");
 
+  // 8. PONTO SO REMOTO: adiar nao apaga o "Retomar" da copia em outra fileira,
+  //    nem depois de um lote novo (reabrir o app).
+  { CatItem lote[2], salvo; CatFileira fs[2]; ProgAdiado p; long long volta; int volta2;
+    memset(lote, 0, sizeof lote); memset(fs, 0, sizeof fs);
+    for (volta2 = 0; volta2 < 2; volta2++) {
+      snprintf(lote[volta2].imdb, sizeof lote[0].imdb, "tt7777");
+      snprintf(lote[volta2].tipo, sizeof lote[0].tipo, "movie");
+    }
+    lote[0].progresso = 40; lote[0].restanteMin = 70; lote[0].retomadoMs = agora - 1000;
+    snprintf(fs[0].chave, sizeof fs[0].chave, "continue_watching"); fs[0].n = 1;
+    snprintf(fs[1].chave, sizeof fs[1].chave, "lista"); fs[1].ini = 1; fs[1].n = 1;
+    cat_definir_tudo(lote, 2, fs, 2);
+    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 40);
+    adiar("tt7777", &salvo, &volta);
+    memset(&p, 0, sizeof p);
+    p.pct = salvo.progresso; p.restanteMin = salvo.restanteMin; p.pontoMs = salvo.retomadoMs;
+    prog_adiar_guardar("tt7777", &p);   // a releitura do disco e do cwadiado.c
+    lote[0] = lote[1];
+    lote[0].progresso = 40; lote[0].restanteMin = 70; lote[0].retomadoMs = agora - 1000;
+    // O lote do arranque: com o card remoto ainda na fileira, e sem ele.
+    cat_definir_tudo(lote, 2, fs, 2);
+    assert(!naContinuar("tt7777"));
+    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 40);
+    cat_definir_tudo(&lote[1], 1, (fs[1].ini = 0, &fs[1]), 1);
+    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 40);
+    assert(cat_item(fileiraPorChave("lista")->ini)->restanteMin == 70);
+    // "Tirar" depois: o ponto guardado nao ressuscita.
+    prog_marcar_removido("tt7777");
+    cat_definir_tudo(&lote[1], 1, &fs[1], 1);
+    assert(cat_item(fileiraPorChave("lista")->ini)->progresso == 0); }
+  puts("ok  adiar ponto so remoto: a copia segue com o Retomar");
+
   puts("cwremover: tudo ok");
   return 0;
 }
