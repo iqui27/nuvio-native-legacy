@@ -176,6 +176,21 @@ char *rede_baixar_trecho64_vigiado_retry(const char *url,const char *headers,
     int64_t start,int64_t end,long *size,int64_t *total,int *status,
     volatile int *cancelled,char *final,int *cross,volatile int *urgent,
     unsigned idle_ms,int *stalled,void (*retry)(void *,int),void *retry_arg);
+/* Lets another thread read a body while it is still arriving. `lock` wraps each
+ * change of the buffer (1 before, 0 after); inside it `body` gives the validated
+ * 206 bytes from `start` so far. body(NULL,0) means the pointer is gone: it comes
+ * once when the transfer ends, before the buffer is returned, freed or retried. */
+typedef struct {
+  void *arg;
+  void (*lock)(void *arg,int on);
+  void (*body)(void *arg,const char *data,long size);
+} RedeAoVivo;
+/* Same as _vigiado_retry; `live` is optional. */
+char *rede_baixar_trecho64_aovivo(const char *url,const char *headers,
+    int64_t start,int64_t end,long *size,int64_t *total,int *status,
+    volatile int *cancelled,char *final,int *cross,volatile int *urgent,
+    unsigned idle_ms,int *stalled,void (*retry)(void *,int),void *retry_arg,
+    const RedeAoVivo *live);
 /* One streaming read "bytes=start-" for the Samsung converter: the body goes to
  * sink(opaque, data, n) as it arrives (return 0 to stop; it may block). Same
  * redirect and header rules as rede_baixar_trecho64_final. No limit on the

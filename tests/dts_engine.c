@@ -1,5 +1,6 @@
 /* Actual DTS pipeline fixture driver; local file transport models strict 206 IO. */
 #include "../src/dts/dts_engine.h"
+#include "../src/rede.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +42,12 @@ char *rede_baixar_trecho64_vigiado_retry(const char *u,const char *h,int64_t s,i
  int64_t *t,int *status,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
  void (*retry)(void *,int),void *arg) {
  (void)retry;(void)arg;return rede_baixar_trecho64_vigiado(u,h,s,e,n,t,status,c,f,x,urgent,idle,stalled);
+}
+char *rede_baixar_trecho64_aovivo(const char *u,const char *h,int64_t s,int64_t e,long *n,
+    int64_t *t,int *status,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
+    void (*retry)(void *,int),void *arg,const RedeAoVivo *live) {
+  (void)live;
+  return rede_baixar_trecho64_vigiado_retry(u,h,s,e,n,t,status,c,f,x,urgent,idle,stalled,retry,arg);
 }
 char *rede_baixar_trecho64_final(const char *url,const char *headers,int64_t start,int64_t end,long *size,int64_t *total,int *status,volatile int *cancelled,char *final,int *cross) {
   if(final) final[0]=0;
