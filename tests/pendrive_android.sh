@@ -4,11 +4,15 @@
 #   bash tests/pendrive_android.sh
 set -eu
 cd "$(dirname "$0")/.."
-work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-pa-t.XXXXXX")
-trap 'rm -rf "$work" /tmp/nuvio-pa.??????' EXIT
-${CC:-cc} -DNV_ANDROID -O1 -g -Isrc -Wall -Werror=implicit-function-declaration $(pkg-config --cflags sdl2) \
-  tests/pendrive_android.c src/usbvideos.c src/usbmedia.c -o "$work/test" $(pkg-config --libs sdl2) -lpthread
-"$work/test"
+if pkg-config --exists sdl2 2>/dev/null; then
+  work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-pa-t.XXXXXX")
+  trap 'rm -rf "$work" /tmp/nuvio-pa.??????' EXIT
+  ${CC:-cc} -DNV_ANDROID -O1 -g -Isrc -Wall -Werror=implicit-function-declaration $(pkg-config --cflags sdl2) \
+    tests/pendrive_android.c src/usbvideos.c src/usbmedia.c -o "$work/test" $(pkg-config --libs sdl2) -lpthread
+  "$work/test"
+else
+  echo "pendrive_android: sem SDL2 neste host; parte em C pulada"
+fi
 m=android/app/src/main/AndroidManifest.xml
 if [ -f "$m" ]; then
   if grep -E 'uses-permission.*(MANAGE_EXTERNAL|WRITE_EXTERNAL|READ_MEDIA_(AUDIO|IMAGES))' "$m"; then echo "FAIL: permissao alem de ler video"; exit 1; fi
