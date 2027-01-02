@@ -179,6 +179,9 @@ int  mkvfix_estado(void);
 enum { MKVFIX_CONT_DESCONHECIDO = 0, MKVFIX_CONT_MKV, MKVFIX_CONT_MP4, MKVFIX_CONT_TS, MKVFIX_CONT_M2TS,
        MKVFIX_CONT_AVI, MKVFIX_CONT_OUTRO };
 int  mkvfix_conteiner(void);   // of the current probe; 0 while unknown
+// #315: 1 quando a sonda do arquivo em reproducao PROVOU video em MPEG-4
+// Parte 2 (XviD/DivX) dentro do AVI. Sem prova, 0 — e nada de mensagem nova.
+int  mkvfix_video_mpeg4p2(void);
 static inline int mkvfix_conteiner_de(const unsigned char *b, long n) {
   static const char *const caixas[] = { "ftyp", "moov", "mdat", "free", "wide", "skip", "styp" };
   if (n >= 4 && b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3) return MKVFIX_CONT_MKV;
@@ -187,6 +190,54 @@ static inline int mkvfix_conteiner_de(const unsigned char *b, long n) {
   if (n >= 197 && b[4] == 0x47 && b[196] == 0x47) return MKVFIX_CONT_M2TS;
   if (n >= 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "AVI ", 4)) return MKVFIX_CONT_AVI;
   return n > 0 ? MKVFIX_CONT_OUTRO : MKVFIX_CONT_DESCONHECIDO;
+}
+// O codec de video de um AVI, provado pelos bytes (#315). AVI quase sempre
+// e XviD/DivX (MPEG-4 Parte 2), que muitas TVs nao decodificam — e a resposta
+// certa na tela e explicar, nao o generico "nao foi possivel abrir a fonte".
+// Le o RIFF pedaco a pedaco (cada pedaco ocupa um numero PAR de bytes) ate o
+// 'strh' do fluxo de video ('vids') e devolve 1 quando o fccHandler e um
+// FourCC de MPEG-4 Parte 2. 0 = nao provado (outro codec, arquivo cortado ou
+// nao e AVI): sem prova, sem mensagem.
+static inline unsigned mkvfix_tam4(const unsigned char *b) {
+  return (unsigned)b[0] | ((unsigned)b[1] << 8) | ((unsigned)b[2] << 16) | ((unsigned)b[3] << 24);
+}
+static inline int mkvfix_avi_mpeg4p2(const unsigned char *b, long n) {
+  static const char *const p2[] = { "XVID", "XVIX", "DIVX", "DX50", "DIV3", "DIV4", "DIV5", "DIV6",
+                                    "FMP4", "MP4V", "MP41", "MP42", "MP43", "MP4S", NULL };
+  long p;
+  if (n < 12 || memcmp(b, "RIFF", 4) || memcmp(b + 8, "AVI ", 4)) return 0;
+  for (p = 12; p + 12 <= n;) {
+    unsigned tam = mkvfix_tam4(b + p + 4);
+    long dados = p + 8, fim = dados + tam < n ? dados + tam : n, h;
+    if (dados + 4 > fim) return 0;
+    if (!memcmp(b + p, "LIST", 4) && !memcmp(b + dados, "movi", 4)) return 0;
+    if (!memcmp(b + p, "LIST", 4) && !memcmp(b + dados, "hdrl", 4)) {
+      // Dentro do hdrl: 'avih' e um LIST 'strl' por fluxo; no strl, o 'strh'
+      // abre com fccType/fccHandler (8 bytes: o minimo que interessa aqui).
+      for (h = dados + 4; h + 12 <= fim;) {
+        unsigned ht = mkvfix_tam4(b + h + 4);
+        long hdados = h + 8, hfim = hdados + ht < fim ? hdados + ht : fim, q;
+        if (hdados + 4 > hfim) break;
+        if (!memcmp(b + h, "LIST", 4) && !memcmp(b + hdados, "strl", 4)) {
+          for (q = hdados + 4; q + 16 <= hfim;) {
+            unsigned qt = mkvfix_tam4(b + q + 4);
+            if (!memcmp(b + q, "strh", 4) && qt >= 8 && !memcmp(b + q + 8, "vids", 4)) {
+              char fc[5] = { (char)b[q + 12], (char)b[q + 13], (char)b[q + 14], (char)b[q + 15], 0 };
+              int i;
+              for (i = 0; p2[i]; i++) if (!strcmp(fc, p2[i])) return 1;
+              return 0;   // codec de video lido e nao e MPEG-4 Parte 2
+            }
+            if ((long)qt > hfim - q - 8) break;
+            q += 8 + qt + (qt & 1);
+          }
+        }
+        if ((long)ht > fim - h - 8) break;
+        h += 8 + ht + (ht & 1);
+      }
+    }
+    p += 8 + tam + (tam & 1);
+  }
+  return 0;
 }
 static inline const char *mkvfix_conteiner_nome(int k) {
   switch (k) {

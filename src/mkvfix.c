@@ -597,6 +597,7 @@ void mkvfix_arquivo_atualizar(const char *u, int usenet, int item, int file) {
 }
 int  mkvfix_estado(void) { return MKVFIX_NADA; }
 int  mkvfix_conteiner(void) { return MKVFIX_CONT_DESCONHECIDO; }
+int  mkvfix_video_mpeg4p2(void) { return 0; }
 int  mkvfix_ocultas(void) { return 0; }
 void mkvfix_modo_ass(int m) { (void)m; }
 int  mkvfix_modo_ass_atual(void) { return MKVFIX_ASS_ESCONDER; }
@@ -691,6 +692,7 @@ typedef struct {
   int nVazia;                      // publicado antes do estado final
   atomic_int estado;
   atomic_int conteiner;   // MKVFIX_CONT_*: what the start of the file is
+  atomic_int aviMpeg4p2;  // #315: sonda provou XviD/DivX (MPEG-4 Parte 2) no AVI
   volatile int cancelar;
   atomic_int refs;
   atomic_uint pedidos;
@@ -923,6 +925,10 @@ static void *fioSonda(void *u) {
     char hx[64]; size_t u = 0;
     for (int i = 0; i < 16 && i < n && u + 4 < sizeof hx; i++) u += (size_t)snprintf(hx + u, sizeof hx - u, "%02x", b[i]);
     atomic_store(&s->conteiner, k);
+    if (k == MKVFIX_CONT_AVI && mkvfix_avi_mpeg4p2(b, n)) {
+      atomic_store(&s->aviMpeg4p2, 1);
+      printf("[mkvfix] avi com video em MPEG-4 Parte 2 (XviD/DivX): codec que muitas TVs nao decodificam\n");
+    }
     printf("[mkvfix] container: %s (first bytes %s)\n", mkvfix_conteiner_nome(k), hx);
     fflush(stdout);
     if (s->relay) s->total = total; definirEstado(s, MKVFIX_NORMAL, "not a Matroska file: nothing to do"); goto fim;
@@ -1067,6 +1073,13 @@ int mkvfix_conteiner(void) {
   int e;
   pthread_mutex_lock(&G);
   e = atual ? atomic_load(&atual->conteiner) : MKVFIX_CONT_DESCONHECIDO;
+  pthread_mutex_unlock(&G);
+  return e;
+}
+int mkvfix_video_mpeg4p2(void) {
+  int e;
+  pthread_mutex_lock(&G);
+  e = atual ? atomic_load(&atual->aviMpeg4p2) : 0;
   pthread_mutex_unlock(&G);
   return e;
 }

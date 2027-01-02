@@ -293,6 +293,46 @@ int main(void) {
         ok(j > 0 && j <= 4000000000000000000LL, "window: absurd values stay in range (no int64 overflow)"); } }
   }
 
+  // #315: o codec de video do AVI pelos bytes — XviD/DivX (MPEG-4 Parte 2)
+  // provado; H.264 em AVI, arquivo cortado e nao-AVI nunca provam nada.
+  { // constroi um AVI minimo por memcpy passo a passo (sem macro: mais legivel)
+    unsigned char a[512]; long x = 0, n_avi; int i;
+    unsigned tam;
+    memset(a, 0, sizeof a);
+    memcpy(a + x, "RIFF    AVI ", 12); x += 12;   // tam do RIFF preenchido no fim
+    // LIST hdrl
+    memcpy(a + x, "LIST    hdrl", 12); long hdrlTamPos = x + 4, hdrlIni = x + 12; x += 12;
+    // avih (56 bytes de zeros)
+    memcpy(a + x, "avih", 4); tam = 56; a[x+4]=tam; x += 8 + tam;
+    // LIST strl
+    memcpy(a + x, "LIST    strl", 12); long strlTamPos = x + 4, strlIni = x + 12; x += 12;
+    // strh: fccType 'vids' + fccHandler (4 bytes) + resto
+    memcpy(a + x, "strh", 4); tam = 56; a[x+4]=tam;
+    memcpy(a + x + 8, "vids", 4); x += 8;
+    long fccPos = x + 4;   // onde o FourCC vai (varia por caso)
+    x += tam;
+    // strf
+    memcpy(a + x, "strf", 4); tam = 40; a[x+4]=tam; x += 8 + tam;
+    // fecha strl e hdrl
+    { unsigned tt = (unsigned)(x - strlIni); a[strlTamPos]=tt&0xFF; a[strlTamPos+1]=(tt>>8)&0xFF; }
+    { unsigned tt = (unsigned)(x - hdrlIni); a[hdrlTamPos]=tt&0xFF; a[hdrlTamPos+1]=(tt>>8)&0xFF; }
+    // LIST movi (vazia)
+    memcpy(a + x, "LIST    movi", 12); x += 12;
+    n_avi = x;
+    struct { const char *fcc; int quer; } casos[] = {
+      { "XVID", 1 }, { "DX50", 1 }, { "DIV5", 1 }, { "FMP4", 1 }, { "H264", 0 }, { "WMV3", 0 }, { "MJPG", 0 }
+    };
+    for (i = 0; i < 7; i++) {
+      memcpy(a + fccPos, casos[i].fcc, 4);
+      char m[80]; snprintf(m, sizeof m, "avi mpeg4p2: %s -> %d", casos[i].fcc, casos[i].quer);
+      ok(mkvfix_avi_mpeg4p2(a, n_avi) == casos[i].quer, m);
+    }
+    ok(mkvfix_avi_mpeg4p2(a, n_avi / 2) == 0, "avi mpeg4p2: arquivo cortado no meio nao prova nada");
+    ok(mkvfix_avi_mpeg4p2(a, 0) == 0, "avi mpeg4p2: vazio nao prova nada");
+    memcpy(a, "WEBM", 4);
+    ok(mkvfix_avi_mpeg4p2(a, n_avi) == 0, "avi mpeg4p2: nao-RIFF-AVI nao prova nada");
+  }
+
   printf(falhas ? "mkvfix: %d FAIL(S)\n" : "mkvfix: ok\n", falhas);
   return falhas != 0;
 }
