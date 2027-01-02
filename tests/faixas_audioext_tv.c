@@ -738,6 +738,26 @@ static void testarSaida(void) {
   abrirRegua(); tecla(SDLK_RIGHT);
   faixas_reiniciar();
   CHECA(som_atraso(SOM_SOUNDBAR) == 100 && strstr(discoSaida, "3 100"), "a new session undoes");
+  // Régua aberta antes da faixa: ao reconhecer um título com atraso próprio,
+  // abre em "Só este vídeo"; quem já mexeu ou trocou de opção fica onde está.
+  mockAtrasoSup = 1; quadroSom();
+  abrirRegua(); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  faixa = faixaTeste;
+  for (int caso = 0; caso < 4; caso++) {
+    faixas_reiniciar(); faixaTeste = 0; quadroSom();
+    abrirRegua();
+    CHECA(somEscopo == 1 && !atrasoChave, "unknown track opens on the output");
+    if (caso == 1) tecla(SDLK_RIGHT);
+    if (caso == 2) { tecla(SDLK_DOWN); tecla(SDLK_UP); }
+    if (caso == 3) hubSomClique(1, 0);
+    faixaTeste = faixa; quadroSom();
+    CHECA(hub.regua == HI_AATRASO && atrasoTitMs == 50, "track recognized with its own delay");
+    CHECA(somEscopo == (caso != 0), "scope follows the opening rule only when untouched");
+    CHECA(hubAtrasoValor() == (caso == 0 ? 50 : caso == 1 ? 150 : 100), "value of the shown scope");
+    tecla(SDLK_ESCAPE);
+    CHECA(som_atraso(SOM_SOUNDBAR) == 100 && atrasos[atrasoIndice()].ms == 50, "Back keeps what was stored");
+  }
+  aplicarAtrasoAudio(0);
   som_atraso_definir(SOM_SOUNDBAR, 0); som_rota_definir(0); mockAtrasoSup = 1; quadroSom();
   OK("9b. per-output delay: sum, scopes, switch, undo, reset");
 }

@@ -459,7 +459,7 @@ static void eqAtualizar(float dt) {
     }
   }
   if (eqModal == EQ_MOD_TESTE && eqEst.teste.estado == EQUIP_TS_TOCANDO) {
-    const EquipSaida *at = equip_saida_ativa(&eqEst);
+    const EquipSaida *at = eqEmUso();   // sem rota não há "saída mudou"
     if (equip_teste_passo(&eqEst, dt, at ? at->id : NULL)) {
       eqModalFoco = 0;
     }

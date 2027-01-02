@@ -258,7 +258,45 @@ static void testarChaveAntiga(void) {
   remove(arq);
 }
 
+// Sem rota, o resultado e a conexão da primeira da lista não valem.
+static void testarSemRota(void) {
+  EquipEstado e;
+  EquipSonda s;
+  equip_iniciar(&e);
+  memset(&s, 0, sizeof s);
+  s.saidasN = 1;
+  strcpy(s.saidas[0].id, "s2-1-abc");
+  strcpy(s.saidas[0].nome, "Soundbar");
+  s.saidas[0].conexao = EQUIP_CON_HDMI_EARC;
+  s.saidas[0].ativa = 1;
+  equip_aplicar_sonda(&e, &s, "agora");
+  equip_teste_preparar(&e, EQUIP_TESTE_51, 0, 0);
+  assert(equip_teste_comecar(&e));
+  while (e.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&e, 1, "agora");
+  assert(e.formatos[EQUIP_FMT_PCM51].saidaTv == EQUIP_SUP_SIM);
+  assert(e.formatos[EQUIP_FMT_PCM51].receptor == EQUIP_SUP_CONFIRMADO);
+
+  s.saidas[0].ativa = 0;
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(!equip_resultado_atual(&e));
+  assert(e.formatos[EQUIP_FMT_PCM51].saidaTv == EQUIP_SUP_SEM_DADOS);
+  assert(e.formatos[EQUIP_FMT_PCM51].receptor == EQUIP_SUP_SEM_DADOS);
+
+  // Teste feito sem rota: entrada própria, sem tocar na do aparelho.
+  equip_teste_preparar(&e, EQUIP_TESTE_51, 0, 0);
+  assert(!e.teste.saidaIniChave[0]);
+  assert(equip_teste_comecar(&e));
+  while (e.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&e, 0, "depois");
+  assert(e.resN == 2 && !strcmp(e.res[1].saidaChave, "padrao") && e.res[1].c51Ouvidos == 0);
+  assert(!strcmp(e.res[0].saidaChave, "s2-1-abc") && e.res[0].c51Ouvidos == 6);
+
+  s.saidas[0].ativa = 1;
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(equip_resultado_atual(&e) && equip_resultado_atual(&e)->c51Ouvidos == 6);
+}
+
 int main(void) {
+  testarSemRota();
   testarChaveAntiga();
   testarMatrizFormatos();
   testarDeteccao4Etapas();

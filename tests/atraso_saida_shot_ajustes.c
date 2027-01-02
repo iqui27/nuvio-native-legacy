@@ -107,6 +107,15 @@ int main(int argc, char **argv) {
     som_lista_definir(t2, n2, 2, 29); eqAtualizar(0);
     assert(!strcmp(eqEst.sonda.saidas[0].id, soundbar) && !strcmp(eqEst.sonda.saidas[1].id, fone)); }
 
+  // Um teste salvo na soundbar: sem rota, ele não pode aparecer como desta saída.
+  { const int t[] = { 29, 2, 8 };
+    const char *n[] = { "Soundbar da sala", "", "Fone Bluetooth" };
+    som_lista_definir(t, n, 3, 29); eqAtualizar(0);
+    equip_teste_preparar(&eqEst, EQUIP_TESTE_51, 0, 0);
+    assert(equip_teste_comecar(&eqEst));
+    while (eqEst.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&eqEst, 1, "01/01 21:00");
+    equip_teste_fechar(&eqEst); }
+
   // Sem rota informada: nenhuma saída em uso, em nenhuma página.
   { const int t[] = { 29, 2, 8 };
     const char *n[] = { "Soundbar da sala", "", "Fone Bluetooth" };
@@ -124,6 +133,8 @@ int main(int argc, char **argv) {
   eqIrPara(EQ_PAG_ACESSORIOS); quadros(40); salvar(dir, "O29-2-sem-rota-acessorios");
   eqIrPara(EQ_PAG_FORMATOS); quadros(40); salvar(dir, "O29-2-sem-rota-formatos");
   eqIrPara(EQ_PAG_TESTE); quadros(40); salvar(dir, "O29-2-sem-rota-testar");
+  assert(!equip_resultado_atual(&eqEst));
+  eqIrPara(EQ_PAG_RESULTADOS); quadros(40); salvar(dir, "O29-2-sem-rota-resultados");
   // Lista vazia e sem rota: a linha de reserva também não fica "em uso".
   { const int t[] = { 2 };
     const char *n[] = { "" };

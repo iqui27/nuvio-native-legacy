@@ -107,7 +107,7 @@ static EquipResultadoSaida *eqResBuscar(EquipEstado *e, const char *chave, const
 const EquipResultadoSaida *equip_resultado_atual(const EquipEstado *e) {
   const EquipSaida *s = equip_saida_ativa(e);
   int i;
-  if (!e || !s) return NULL;
+  if (!e || !s || !s->ativa) return NULL;   // sem rota não há resultado desta saída
   for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, s->id)) return &e->res[i];
   return eqResAntigo(e, s->nome);
 }
@@ -136,6 +136,7 @@ static void eqRecalcularFormatos(EquipEstado *e) {
   const EquipSonda *s = &e->sonda;
   const EquipSaida *at = equip_saida_ativa(e);
   const EquipResultadoSaida *res = equip_resultado_atual(e);
+  if (at && !at->ativa) at = NULL;
   int estimado = at && at->origem == EQUIP_ORIG_MODELO;
   int modoCompat = e->prefs.modoAudio == EQUIP_MODO_COMPAT;
   int modoDireto = e->prefs.modoAudio == EQUIP_MODO_DIRETO;
@@ -477,7 +478,7 @@ void equip_teste_preparar(EquipEstado *e, EquipTesteTipo tipo, int playerTocando
   e->teste.pausouPlayer = playerTocando && !playerPausado ? 1 : 0;
   e->teste.estavaPausado = playerPausado ? 1 : 0;
   at = equip_saida_ativa(e);
-  if (at) {
+  if (at && at->ativa) {   // sem rota o teste não é de nenhum aparelho da lista
     eqCopia(e->teste.saidaIniChave, sizeof e->teste.saidaIniChave, at->id);
     eqCopia(e->teste.saidaIniNome, sizeof e->teste.saidaIniNome, at->nome);
   }

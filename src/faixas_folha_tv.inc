@@ -17,6 +17,7 @@ static struct {
   uint64_t atrasoChaveAntes;
   int atrasoPerfilAntes;
   int somGrupo, somAntes;    // a saída da régua e o valor dela antes
+  int somTocou;              // já ajustou ou trocou de opção nesta régua
   int somTemp;               // o pedido sem faixa de quando a régua abriu
 #endif
   int opcao, nAudio, chaveAudio;     // em foco (-1 = recolhida), tamanho e abertura da lista
@@ -199,6 +200,7 @@ static void hubSomReconhecer(void) {
   hub.atrasoChaveAntes = atrasoChave;
   hub.antes = atrasoTitMs;
   atrasoTemporario = hub.somTemp;
+  if (!hub.somTocou) somEscopo = atrasoTitMs == 0;   // a regra de abertura
 }
 static void hubSomDesfazer(void) {
   som_atraso_definir(hub.somGrupo, hub.somAntes);
@@ -229,7 +231,7 @@ static void hubSomQuadro(void) {
 }
 static void hubSomClique(int escopo, int b) {
   (void)b;
-  if (aberta && hub.pag && hub.regua == HI_AATRASO) somEscopo = escopo;
+  if (aberta && hub.pag && hub.regua == HI_AATRASO) { somEscopo = escopo; hub.somTocou = 1; }
 }
 #endif
 static void hubRegTxt(int i, char *b, size_t n) {
@@ -249,7 +251,12 @@ static void hubRegVoltar(void) {
   while (hubRegI() != hub.antes && g++ < 30) { if (hub.regua == HI_VEL) passoVelocidade(hub.antes > hubRegI() ? 1 : -1); else passoVolume(hub.antes > hubRegI() ? 1 : -1); }
 }
 static void hubRegPasso(int d) {
-  if (hub.regua == HI_AATRASO) passoAtrasoAudio(d);
+  if (hub.regua == HI_AATRASO) {
+    passoAtrasoAudio(d);
+#ifdef NV_ATRASO_MEM
+    hub.somTocou = 1;   // depois do passo, que ainda pode reconhecer a faixa
+#endif
+  }
   else if (hub.regua == HI_VEL) passoVelocidade(d);
   else if (hub.regua == HI_VOL) passoVolume(d);
 }
@@ -359,6 +366,7 @@ static void hubAgir(int id) {
 #ifdef NV_ATRASO_MEM
       hubSomAntes();
       somEscopo = atrasoTitMs == 0;   // título com atraso próprio abre nele
+      hub.somTocou = 0;
       hub.regua = id; hub.reg = (float)hubRegI(); break;
 #else
       hub.regua = id; hub.antes = atrasoMs(); hub.reg = (float)hubRegI(); break;
@@ -398,7 +406,7 @@ static void hubTecla(const SDL_Event *e) {
     else if (ok) hub.regua = 0;
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
 #ifdef NV_ATRASO_MEM
-    else if ((k == SDLK_UP || k == SDLK_DOWN) && hub.regua == HI_AATRASO && somGrupo) somEscopo = !somEscopo;
+    else if ((k == SDLK_UP || k == SDLK_DOWN) && hub.regua == HI_AATRASO && somGrupo) { somEscopo = !somEscopo; hub.somTocou = 1; }
 #endif
     return;
   }
