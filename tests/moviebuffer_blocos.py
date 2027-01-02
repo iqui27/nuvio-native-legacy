@@ -111,6 +111,21 @@ try:
     print('PASS capped ranges: exact bytes',flush=True)
 finally:close(p)
 
+# A jump into a block already on its way keeps the blocks ahead of it.
+p,url,log=daemon('/movie.mkv')
+try:
+    with open_at(url,0) as f:read_equal(f,0,200*1024)
+    with lock:assert {r[0] for r in requests if r[1]-r[0]>255}>={BLOCK,2*BLOCK},requests
+    with open_at(url,5*1024*1024) as f:read_equal(f,5*1024*1024,19*1024*1024)
+    with lock:
+        ahead=[r[0] for r in requests if r[1]-r[0]>255 and r[0]>=BLOCK]
+        lost=[a for a in aborted if a>=BLOCK]
+    assert len(ahead)==len(set(ahead)),('block downloaded twice after the jump',sorted(ahead))
+    assert not lost,('download ahead thrown away',lost)
+    assert not [l for l in log if l.startswith('[range-reset]')],[l for l in log if 'range-reset' in l]
+    print(f'PASS jump into the next block: {len(ahead)} blocks ahead, none twice',flush=True)
+finally:close(p)
+
 # Jumps over blocks in flight.
 p,url,log=daemon('/movie.mkv')
 try:

@@ -396,6 +396,8 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhi
                            int (*cancelado)(void *), void *ctx,
                            int *indice, int *servico, char *url, unsigned tam);
 // origemCurta = índice na lista do pedido, ou -1 para o fluxo normal.
+// FONTE_LEVE_SO: o filme segue tocando, entao so as leves entram na fila.
+#define FONTE_LEVE_SO (-4)
 int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
                                   int (*cancelado)(void *), void *ctx,
                                   int *indice, int *servico, char *url, unsigned tam, int origemCurta);
