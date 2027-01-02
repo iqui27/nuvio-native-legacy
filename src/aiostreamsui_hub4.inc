@@ -986,24 +986,24 @@ HUB4_API float hub4ToastLargura(const HubToastVisual *vis) {
 
 /* O aviso chega já traduzido: compara com a tradução de cada falha, até o "%". */
 static int hub4AvisoErro(const char *msg) {
-  static const char *const falha[] = {
-    "O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo.",
-    "Aguarde antes de tentar de novo (%d s).",
-    "Não foi possível agora. Tente novamente.", "Não foi possível atualizar. Tente novamente.",
-    "Regra salva. A chave não foi copiada para esta TV.",
-    "Esta configuração herda os filtros de outra. Prepare na principal.", "Precisa do AIOStreams 2.24 ou mais novo.",
-    "Conflito detectado: configuração mudou no servidor.", "Prazo de 15 min para desfazer expirado.",
-    "Salvo localmente; não foi possível sincronizar na conta Nuvio.",
-    "Manifesto indisponível, inválido ou ainda exige configuração.", "Acesso recusado. Confira UUID e senha.",
-    "AIOStreams já instalado ou lista cheia.", "Mínimo de caracteres inválido para senha.",
-    "URL inválida. Use apenas a origem HTTP ou HTTPS, sem credenciais.", "URL inválida.", "endereço inválido",
-    "ID do título inválido.", "Link inválido. Copie o manifesto em Salvar e instalar no AIOStreams.",
-    "Valor numérico inválido.", "Conexões inválidas. Use um valor entre 1 e 50.",
-    "Porta inválida. Use um valor entre 1 e 65535.", "Desativado pela instância",
-    "Bloqueado pela instância (proxy.forced).", "Escopo global não pode ser herdado.",
-    "Item sem bloco de configuração importável." };
+  const char *falha[] = {
+    i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."),
+    i18n("Aguarde antes de tentar de novo (%d s)."),
+    i18n("Não foi possível agora. Tente novamente."), i18n("Não foi possível atualizar. Tente novamente."),
+    i18n("Regra salva. A chave não foi copiada para esta TV."),
+    i18n("Esta configuração herda os filtros de outra. Prepare na principal."), i18n("Precisa do AIOStreams 2.24 ou mais novo."),
+    i18n("Conflito detectado: configuração mudou no servidor."), i18n("Prazo de 15 min para desfazer expirado."),
+    i18n("Salvo localmente; não foi possível sincronizar na conta Nuvio."),
+    i18n("Manifesto indisponível, inválido ou ainda exige configuração."), i18n("Acesso recusado. Confira UUID e senha."),
+    i18n("AIOStreams já instalado ou lista cheia."), i18n("Mínimo de caracteres inválido para senha."),
+    i18n("URL inválida. Use apenas a origem HTTP ou HTTPS, sem credenciais."), i18n("URL inválida."), i18n("endereço inválido"),
+    i18n("ID do título inválido."), i18n("Link inválido. Copie o manifesto em Salvar e instalar no AIOStreams."),
+    i18n("Valor numérico inválido."), i18n("Conexões inválidas. Use um valor entre 1 e 50."),
+    i18n("Porta inválida. Use um valor entre 1 e 65535."), i18n("Desativado pela instância"),
+    i18n("Bloqueado pela instância (proxy.forced)."), i18n("Escopo global não pode ser herdado."),
+    i18n("Item sem bloco de configuração importável.") };
   for (size_t i = 0; i < sizeof falha / sizeof *falha; i++) {
-    const char *t = i18n(falha[i]);
+    const char *t = falha[i];
     size_t n = strcspn(t, "%");
     if (t[n] ? n && !strncmp(msg, t, n) : !strcmp(msg, t)) return 1;
   }
