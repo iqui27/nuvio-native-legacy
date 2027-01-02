@@ -216,6 +216,8 @@ static void nova(int modo, int item) {
 }
 // Um segundo de filme; a rede de mentira e a reserva quem diz e o teste.
 static void seg(int n) { while (n-- > 0) { v0.agoraMs += 1000; v0.pos += 1; qa_bombear(&v0); usleep(3000); } }
+// A pergunta do destino roda noutro fio: espera ate 2 s por ela.
+static int perguntou(int n) { for (int i = 0; i < 2000 && urlFinalPedidos < n; i++) usleep(1000); return urlFinalPedidos == n; }
 static void deficit(void) {
   v0.vazaoKbps = 12000; v0.reservaMs = 24000;
   for (int i = 0; i < 40 && !h.segura && !h.abriu; i++) { v0.reservaMs -= 400; seg(1); }
@@ -301,7 +303,7 @@ static void deslocada(int semServico) {
   // Sem conta no Real-Debrid, um link sem servico nao pergunta nada.
   // O destino e descoberto cedo; a pergunta que falha repete, e quem nao converte nem pergunta.
   nova(2, 1); servico = -1; contaRd = 1; snprintf(fonte->url, sizeof fonte->url, "https://addon.example/DOIS"); qa_abrir(fonte, fonte->url, "");
-  urlFinalPedidos = 0; urlFinalFalha = 1; seg(3); assert(urlFinalPedidos == 1); seg(12); assert(urlFinalPedidos == 2);
+  urlFinalPedidos = 0; urlFinalFalha = 1; seg(3); assert(perguntou(1)); usleep(20000); seg(12); assert(perguntou(2));
   urlFinalFalha = 100; deficit(); assert(h.segura && urlFinalPedidos == 2); urlFinalFalha = 0;
   nova(2, 1); servico = -1; snprintf(fonte->url, sizeof fonte->url, "https://a.debrid.it/DOIS"); qa_abrir(fonte, fonte->url, "");
   urlFinalPedidos = 0; seg(30); deficit(); assert(!h.segura && !h.abriu && urlFinalPedidos == 1);
@@ -330,11 +332,50 @@ static void falhaReal(void) {
   nova(0, 1); deficit(); assert(!qa_falha_real(0, 0) && !h.abriu && !h.preparos);
 }
 
+// Rede lenta com o filme andando: a preventiva, nunca a regra da falha.
+static int pedirLenta(void) { int i; QmVersao v; for (i = 0; i < 2000 && qa_rede_lenta() && qm_estado(&v) != QM_PRONTA; i++) usleep(1000); return qa_rede_lenta(); }
+static void redeLenta(void) {
+  int i;
+  nova(1, 1); seg(3); assert(!qa_rede_lenta() && !h.abriu);              // so falha real: a outra fonte
+  nova(2, 1); v0.canais = 6; v0.reservaMs = 2000; seg(3);                // o 5.1 nao se perde
+  assert(!pedirLenta() && !h.abriu && !qa_ativa());
+  nova(2, 1); v0.legenda = 0; seg(3); assert(!qa_rede_lenta());
+  nova(2, 1); v0.internet = 0; seg(3); assert(!qa_rede_lenta());
+  // Com reserva espera a preventiva, mas nao para sempre.
+  nova(2, 1); seg(3); assert(pedirLenta());
+  for (i = 0; i < 90 && qa_rede_lenta(); i++) seg(1);
+  assert(i > 30 && i < 60 && !h.abriu && !h.segura);
+  // Sem reserva troca direto, na posicao de agora e com o aviso de rede lenta.
+  nova(2, 1); seg(3); assert(pedirLenta()); v0.reservaMs = 4000; seg(1);
+  assert(qa_rede_lenta() && !h.abriu); usleep(100000);
+  v0.pos += 4; v0.agoraMs += 4000; qa_bombear(&v0);
+  assert(h.abriu == 1 && !h.preparado && fabs(h.alvo - v0.pos) < 0.01 && motivoPlay == PM_ADAPT_PREVENTIVA);
+  assert(abs(h.ms + qa_correcao_ms() - (int)(h.alvo * 1000)) <= 2);
+  // Buscar nesse intervalo vale: nem volta ao ponto velho, nem perde a troca.
+  nova(2, 1); v0.pos = 200; seg(3); assert(pedirLenta()); v0.reservaMs = 4000; seg(1);
+  assert(qa_rede_lenta()); qa_buscou(190); usleep(100000);
+  v0.agoraMs += 1000; qa_bombear(&v0);                                   // o player ainda diz a posicao velha
+  assert(h.abriu == 1 && qa_ativa() && h.alvo >= 190 && h.alvo <= 191);
+  // Aquecendo e com o aviso de rede lenta ao mesmo tempo: um preparo so, aproveitado.
+  nova(2, 1); deficit(); assert(h.segura); v0.vazaoKbps = -1;
+  for (i = 0; i < 20 && !h.abriu; i++) { assert(qa_rede_lenta()); v0.reservaMs -= 1000; seg(1); }
+  assert(h.abriu == 1 && h.preparado && h.preparos == 1 && !h.cancelou && motivoPlay == PM_ADAPT_PREVENTIVA);
+  // Busca durante a espera de uma falha real: o ponto novo.
+  nova(2, 1); seg(3); v0.reservaMs = 0; v0.tocando = 0; qa_bombear(&v0); assert(qa_falha_real(0, 0));
+  qa_buscou(300); v0.pos = 300;
+  for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
+  assert(h.abriu == 1 && h.alvo == 300 && motivoPlay == PM_ADAPT_FALHA);
+  // Falhou, voltou a andar sozinho e falhou de novo: o ponto da segunda.
+  nova(2, 1); seg(3); assert(qa_falha_real(0, 0)); seg(5);
+  for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
+  assert(h.abriu == 1 && h.alvo == v0.pos);
+}
+
 int main(int argc, char **argv) {
   assert(argc > 1); setvbuf(stdout, NULL, _IONBF, 0);
   porta = atoi(argv[1]); snprintf(base, sizeof base, "http://127.0.0.1:%d", porta);
   fonte = calloc(1, sizeof *fonte);
-  puro(); puroRd(); transporte(); preventiva(); falhaReal(); deslocada(0); deslocada(1);
+  puro(); puroRd(); transporte(); preventiva(); falhaReal(); redeLenta(); deslocada(0); deslocada(1);
   qa_abrir(NULL, NULL, NULL); free(fonte);
   puts("qualmenor: ok");
   return 0;
