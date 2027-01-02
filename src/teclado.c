@@ -324,6 +324,7 @@ static GfxRect f06Ancora;            // botão que abriu o teclado/balão (w > 0
 void teclado_ancora(GfxRect r) { f06Ancora = r; }
 static int   celFocoPend;            // campo novo: o foco comeca no celular, se ele puder
 void teclado_ligar_celular(const TecladoCel *c) { folhaCel = c; }
+int  teclado_celular_conectado(void) { return folhaCel && folhaCel->conectado && folhaCel->conectado(); }
 static int   aberturas;    // numero da abertura atual (teclado_campo_id)
 // SENHA (#216): o campo mostra pontos, nunca o texto. A modal fica na tela e
 // a tela vira foto.
@@ -776,7 +777,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   memset(focoAnim, 0, sizeof focoAnim);
   memset(animBarra, 0, sizeof animBarra);
   celRecebido = 0;
-  celFocoPend = folhaTv;
+  celFocoPend = folhaTv || (!modoF06 && !fluxo00 && layout_tv_ativo());
   animQr = 0.0f;
 #ifdef NV_TOUCH_UI
   tePhoneFoco=TE_P_CAMPO;tePhoneOffset=0;tePhoneRol=(ToqueRolagem){0};
@@ -1062,7 +1063,7 @@ static int celSoRede;
 static void okBarra(void) {
   if (coluna == TE_B_CAMPO && teCursorApp()) { sairBarra(); return; }   // OK volta as letras
   if (coluna == TE_B_MASCARA) { mascarar = !mascarar; medido = 0; return; }
-  if (coluna == TE_B_CEL && folhaTv && folhaCel && !celSoRede && folhaCel->pode() && folhaCel->abrir(kickerAtual[0] ? i18n(kickerAtual) : "", i18n(tituloAtual), ehSenha || mascarar)) {
+  if (coluna == TE_B_CEL && (folhaTv || (!modoF06 && !fluxo00 && layout_tv_ativo())) && folhaCel && !celSoRede && folhaCel->pode() && folhaCel->abrir(kickerAtual[0] ? i18n(kickerAtual) : "", i18n(tituloAtual), ehSenha || mascarar)) {
     celb_fechar_dono(CELB_TECLADO); st_fechar(ST_TECLADO);
     return;
   }
@@ -1602,7 +1603,7 @@ int teclado_campo_receber(int id, const char *t, int pronto) {
   celb_fechar_dono(CELB_TECLADO);
   definirDoSistema(t);
   celRecebido = 1;
-  if ((folhaTv || modoF06) && folhaCel && folhaCel->recebeu()) {
+  if (folhaCel && folhaCel->recebeu()) {
     if (!modoF06) { fileira = nFileiras - 1; coluna = colunaPronto(); }
     return 1;
   }   // a pessoa confere na TV
@@ -2495,16 +2496,23 @@ static void tePhoneDesenhar(Uint32 agora) {
 void teclado_evento(const SDL_Event *e) {
   if (teNativo()) return;
   if (e->type == SDL_KEYDOWN) celFocoPend = 0;
-  if ((folhaTv || modoF06) && aberto && folhaCel && folhaCel->evento(e)) return;
+  if (aberto && folhaCel && folhaCel->evento(e)) return;
   TXT_INI(); teclado_evento_(e); TXT_FIM();
 }
 void teclado_atualizar(float dt, Uint32 agora) {
   if (teNativo()) return;
   if (folhaCel) folhaCel->atualizar(dt);
-  if (modoF06 && tfVisivel(&teCelFolha)) tfAtualizar(&teCelFolha, dt);
+  if (!folhaTv && tfVisivel(&teCelFolha)) tfAtualizar(&teCelFolha, dt);
   if (celFocoPend) {   // o tipo do campo (senha, e-mail) chega logo depois da abertura
     celFocoPend = 0;
-    if (aberto && folhaTv && !tePin() && !n && fileira == 0 && !coluna && folhaCel && celOk() && folhaCel->pode()) { fileira = -1; coluna = TE_B_CEL; }
+    if (aberto && !tePin() && !n && fileira == 0 && !coluna && folhaCel && celOk() && folhaCel->pode()) {
+      if (folhaTv) { fileira = -1; coluna = TE_B_CEL; }
+      if (folhaCel->conectado && folhaCel->conectado() && ajustes_busca_celular() != 2) {
+        if (folhaCel->abrir(kickerAtual[0] ? i18n(kickerAtual) : "", i18n(tituloAtual), ehSenha || mascarar)) {
+          celb_fechar_dono(CELB_TECLADO); st_fechar(ST_TECLADO);
+        }
+      }
+    }
   }
   TXT_INI(); teclado_atualizar_(dt, agora); TXT_FIM();
 }
@@ -2641,7 +2649,14 @@ void teclado_desenhar(Uint32 agora) {
     int acentoAnterior = ajustes_acento_entrada(1);
     teSpecDesenhar();
     ajustes_acento_entrada(acentoAnterior);
-  } else teDesenhar(agora);
+  } else if (aberto && layout_tv_ativo() && folhaCel && folhaCel->montar(&teCelFolha, 9601)) {
+    teCelFolha.escala = ajustes_tamanho_ajustes();
+    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.0f, 0.56f);
+    tfDesenhar(&teCelFolha);
+  } else {
+    if (tfVisivel(&teCelFolha)) tfSumir(&teCelFolha);
+    teDesenhar(agora);
+  }
   TXT_FIM();
 }
 

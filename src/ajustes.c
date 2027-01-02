@@ -3275,18 +3275,22 @@ static void dvrSmbAtivar(int op) {
   ajDvrSmbInfo(host, sizeof host, share, sizeof share, user, sizeof user, &temPass);
   if (op == AJ_DVR_SMB_HOST) {
     stCampo = op;
+    teclado_contexto("Gravações na rede");
     teclado_abrir_com("Servidor na rede", "Ex.: https://192.168.1.10:5006", 120,
                       DVR_ALFA_SMB, host[0] ? host : NULL);
   } else if (op == AJ_DVR_SMB_SHARE) {
     stCampo = op;
+    teclado_contexto("Gravações na rede");
     teclado_abrir_com("Pasta na rede", "Ex.: Gravacoes/Nuvio", 120,
                       DVR_ALFA_SMB, share[0] ? share : NULL);
   } else if (op == AJ_DVR_SMB_USER) {
     stCampo = op;
+    teclado_contexto("Gravações na rede");
     teclado_abrir_com("Usuário na rede", "Vazio usa acesso convidado.", 95,
                       JF_ALFA_SENHA, user[0] ? user : NULL);
   } else if (op == AJ_DVR_SMB_PASS) {
     stCampo = op;
+    teclado_contexto("Gravações na rede");
     teclado_abrir_com("Senha na rede", "Vazio remove a senha salva.", 120,
                       JF_ALFA_SENHA, NULL);
     teclado_tipo(TECLADO_TIPO_SENHA);
@@ -6707,6 +6711,7 @@ static void debDefinir(int op, const char *txt) {
   } else uxNotificar(i18n("Não foi possível agora. Tente novamente."));
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
 }
+static void adTesteIniciar(int servico);
 int ajustes_debrid_celular(const char *servico, const char *chave) {
   DebridConta conta;
   char nome[128], nova[200];
@@ -6722,8 +6727,25 @@ int ajustes_debrid_celular(const char *servico, const char *chave) {
   if (!debGravarEm(nome, &conta)) { memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova); return 0; }
   snprintf(debLocal[i], sizeof debLocal[i], "%s", nova);
   debrid_aplicar_chaves_locais(&conta);
-  { int sv = debrid_servico_por_nome(DEB_SERV[i]); debTesteResetar(sv); }
+  { int sv = debrid_servico_por_nome(DEB_SERV[i]); debTesteResetar(sv); adTesteIniciar(sv); }
   memset(&conta, 0, sizeof conta); memset(nova, 0, sizeof nova);
+  return 1;
+}
+int ajustes_debrid_celular_lista(char *out, size_t n) {
+  static const int ORD[4] = { 2, 3, 4, 0 };   // realdebrid, torbox, premiumize, alldebrid
+  size_t w = 0;
+  if (!out || n < 4) return 0;
+  out[0] = 0;
+  for (int idx = 0; idx < 4; idx++) {
+    const char *serv = DEB_SERV[ORD[idx]];
+    char m[24] = "";
+    int orig = debrid_origem(serv);
+    if (orig > 0) debrid_chave_mascarada(serv, m, sizeof m);
+    int k = snprintf(out + w, n - w, "%s{\"id\":\"%s\",\"orig\":%d,\"m\":\"%s\"}",
+                     idx ? "," : "", serv, orig, m);
+    if (k < 0 || (size_t)k >= n - w) return 0;
+    w += (size_t)k;
+  }
   return 1;
 }
 static const char *debValor(int op) {
@@ -6884,6 +6906,10 @@ static void debFolhaExecutar(int item) {
   if (!debFolhaOp || !nv_perfil_sessao_atual(debFolhaSessao)) { debFolhaFechar(); return; }
   if (item != 3) debRemoverArmado = 0;
   if (item == 0) {
+    if (teclado_celular_conectado() && ajustes_busca_celular() != 2) {
+      debFolhaExecutar(1);
+      return;
+    }
     if (celb_embutido(CELB_ADDON)) { celb_fechar_dono(CELB_ADDON); return; }
     if (!celb_abrir_embutido(CELB_ADDON, debQrTitulo(debFolhaOp)))
       uxNotificar("QR indisponível nesta plataforma; use Digitar na TV.");
@@ -10030,6 +10056,7 @@ static void jfAtivar(int op) {
   e = jellyfin_estado(NULL, 0);
   if (op == AJ_JF_SERVIDOR) {
     stCampo = op;
+    teclado_contexto("Jellyfin");
     teclado_abrir_com("Endereço do Jellyfin",
                       "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://",
                       120, JF_ALFA_URL, jellyfin_servidor_curto()[0] ? jellyfin_servidor_curto() : NULL);
@@ -10044,6 +10071,7 @@ static void jfAtivar(int op) {
   if (jellyfin_qc_permitido() == 1 && jellyfin_entrar_quick_connect()) return;
   stCampo = AJ_JF_ENTRAR;
   jfUsuario[0] = 0;
+  teclado_contexto("Jellyfin");
   teclado_abrir_com("Usuário do Jellyfin", "", 64, XT_ALFA_CONTA, NULL);
 }
 
@@ -10095,6 +10123,7 @@ static void emAtivar(int op) {
   e = emby_estado(NULL, 0);
   if (op == AJ_EM_SERVIDOR) {
     stCampo = op;
+    teclado_contexto("Emby");
     teclado_abrir_com("Endereço do Emby",
                       "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://",
                       120, JF_ALFA_URL, emby_servidor_curto()[0] ? emby_servidor_curto() : NULL);
@@ -10107,7 +10136,95 @@ static void emAtivar(int op) {
   if (e == JF_EST_SEM_SERVIDOR || e == JF_EST_VERIFICANDO) return;
   stCampo = AJ_EM_ENTRAR;
   jfUsuario[0] = 0;
+  teclado_contexto("Emby");
   teclado_abrir_com("Usuário do Emby", "", 64, XT_ALFA_CONTA, NULL);
+}
+
+int ajustes_celular_servidor(int tipo, const char *url, const char *pasta, const char *usuario, const char *senha) {
+  if (pfTravado() || !url || !*url) return 0;
+  if (tipo == 1 || tipo == 2) {
+    char s[256];
+    int ok;
+    if (!ajustes_jellyfin_ligado()) return 0;
+    ok = tipo == 2 ? emby_definir_servidor(url) : jellyfin_definir_servidor(url);
+    if (!ok) return 0;
+    if (usuario && *usuario && senha && *senha) {
+      snprintf(s, sizeof s, "%s", senha);
+      ok = tipo == 2 ? emby_entrar_senha(usuario, s) : jellyfin_entrar_senha(usuario, s);
+      compcofre_apagar(s, sizeof s);
+    }
+    return ok ? 1 : 0;
+  }
+  if (tipo == 3) {
+    int ok = ajDvrSmbDefinirCampo(0, url);
+    if (!ok) return 0;
+    if (pasta) ajDvrSmbDefinirCampo(1, pasta);
+    if (usuario) ajDvrSmbDefinirCampo(2, usuario);
+    if (senha) ajDvrSmbDefinirCampo(3, senha);
+    return 1;
+  }
+  return 0;
+}
+
+int ajustes_celular_chave_api(const char *id, const char *valor) {
+  const char *v = valor ? valor : "";
+  if (pfTravado() || !id || !*id) return 0;
+  if (!strcmp(id, "gemini")) { geminiDefinir(v); return 1; }
+  if (!strcmp(id, "rpdb")) { pstDefinir(AJ_POSTER_CHAVE, v); return 1; }
+  if (!strcmp(id, "sp_url")) { pstDefinir(AJ_POSTER_INST, v); return 1; }
+  if (!strcmp(id, "sp_token")) { pstDefinir(AJ_POSTER_TOKEN, v); return 1; }
+  if (!strcmp(id, "sp_params")) { pstDefinir(AJ_POSTER_EXTRA, v); return 1; }
+  if (!strcmp(id, "fanart")) { fanartDefinir(v); return 1; }
+  if (!strcmp(id, "animeskip")) { animeskipDefinir(v); return 1; }
+  if (!strcmp(id, "introdb")) {
+    introcontrib_definir_introdb_local(v);
+    introcontrib_introdb_testar();
+    return 1;
+  }
+  if (!strcmp(id, "seekr")) {
+    seekrDefinir(v);
+    atomic_store_explicit(&skTeste, 0, memory_order_release);
+    return 1;
+  }
+  if (!strcmp(id, "openseek_url")) return openseek_definir_endereco(v) ? 1 : 0;
+  if (!strcmp(id, "openseek_codigo")) return openseek_parear(v) ? 1 : 0;
+  return 0;
+}
+
+int ajustes_celular_link(const char *id, const char *url) {
+  const char *u = url ? url : "";
+  if (pfTravado() || !id || !*id) return 0;
+  if (!strcmp(id, "fonte_ttf")) {
+#ifndef NV_ANDROID
+    return u[0] && legfontes_pedir_url(0, u) ? 1 : 0;
+#else
+    return 0;
+#endif
+  }
+  if (!strcmp(id, "kit_home")) { homekit_importar(u); return 1; }
+  if (!strcmp(id, "selos")) { if (!u[0]) return 0; spAdicionar(u); return 1; }
+  if (!strcmp(id, "curadoria")) return curadoria_definir_url(u) ? 1 : 0;
+  if (!strcmp(id, "plugin_repo")) return u[0] && plugins_adicionar_repo(u) > 0 ? 1 : 0;
+  if (!strcmp(id, "p2p")) return ajustes_definir_p2p_url(u) ? 1 : 0;
+  if (!strcmp(id, "nuvio_url")) {
+    int ok = nvbackend_definir_url(u);
+    if (ok && u[0]) nvbackend_descobrir_iniciar(u);
+    return ok ? 1 : 0;
+  }
+  return 0;
+}
+
+static void ffGruposDefinir(const char *texto);
+int ajustes_celular_filtro(const char *id, const char *valor) {
+  const char *v = valor ? valor : "";
+  if (pfTravado() || !id || !*id) return 0;
+  if (!strcmp(id, "regex")) {
+    int ok = fonteregra_definir_regex(v);
+    protegerLocais();
+    return ok >= 0 ? 1 : 0;
+  }
+  if (!strcmp(id, "grupos")) { ffGruposDefinir(v); return 1; }
+  return 0;
 }
 
 // QR DO LOGIN DOS SERVIDORES (F1): o mesmo cartao do Trakt. Quick Connect do

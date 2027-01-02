@@ -3095,3 +3095,64 @@ test("Imersiva: em TV antiga, a arte que chega depois de fechar o player ainda �
   await b.drenar();
   assert.equal(b.cores["--acento"],"#6468d9");
 });
+
+test("Companion P1: Stalker em Fonte de TV ao vivo, Serviços de Debrid e Servidores pessoais", async () => {
+  const { ctx, rodar } = contextoUiTvs();
+  rodar(`st.snap.estado.chave = "${"A".repeat(43)}=";
+    globalThis.__pedidos = [];
+    nPedir = async (op, corpo) => {
+      globalThis.__pedidos.push({ op, corpo });
+      if (op === "debrid_lista") return { ok: 1, l: [{ id: "realdebrid", orig: 2, m: "••••7F9K" }] };
+      if (op === "fonte") return { ok: 1, id: 42 };
+      return { ok: 1 };
+    };`);
+  const menu = rodar("nMenuTv()");
+  assert.match(menu, /Serviços de Debrid/);
+  assert.match(menu, /Servidores pessoais/);
+
+  // Stalker na aba Fonte de TV ao vivo
+  rodar('nAbre("fonte"); nFuncao("tipo", "3");');
+  const htmlStalker = rodar("nVerFonte().html");
+  assert.match(htmlStalker, /Portal Stalker/);
+  assert.match(htmlStalker, /00:1a:79:xx:xx:xx/);
+  rodar('Object.assign(nF.fonte, { nome: "Sala", a: "http://portal.tv:8080/c/", b: "00:1a:79:11:22:33" });');
+  await vm.runInContext("nMandaFonte()", ctx);
+  const pFonte = rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'fonte').corpo)");
+  assert.deepEqual(JSON.parse(pFonte), { tipo: 3, nome: "Sala", a: "portal.tv:8080/c/", b: "00:1a:79:11:22:33", senha: "" });
+
+  // Serviços de Debrid
+  rodar('nAbre("debrid");');
+  await Promise.resolve();
+  const htmlDeb = rodar("nVerDebrid().html");
+  assert.match(htmlDeb, /••••7F9K/);
+  rodar('nFuncao("debServ", "torbox"); nF.debrid.chave = "TB_KEY_1234";');
+  await vm.runInContext("nMandaDebrid()", ctx);
+  const pDeb = rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'debrid_salvar').corpo)");
+  assert.deepEqual(JSON.parse(pDeb), { servico: "torbox", chave: "TB_KEY_1234" });
+  assert.equal(rodar("nF.debrid.chave"), "");
+
+  // Servidores pessoais (WebDAV)
+  rodar('nAbre("servidor"); nFuncao("srvTipo", "3");');
+  const htmlSrv = rodar("nVerServidor().html");
+  assert.match(htmlSrv, /Pasta na rede/);
+  rodar('Object.assign(nF.srv, { url: "https://192.168.1.10:5006", pasta: "Gravacoes/Nuvio", usuario: "henrique", senha: "seg" });');
+  await vm.runInContext("nMandaServidor()", ctx);
+  const pSrv = rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'servidor_salvar').corpo)");
+  assert.deepEqual(JSON.parse(pSrv), { tipo: 3, url: "https://192.168.1.10:5006", pasta: "Gravacoes/Nuvio", usuario: "henrique", senha: "seg" });
+  assert.equal(rodar("nF.srv.senha"), "");
+
+  // P2: Chaves de API, Links de personalização e Filtros/Regex
+  assert.match(menu, /Chaves de API e links/);
+  rodar('nAbre("chaves"); nFuncao("p2Item", "rpdb"); nF.p2.valor = "t0-rpdb-secret";');
+  await vm.runInContext("nMandaP2()", ctx);
+  assert.deepEqual(JSON.parse(rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'chave_api').corpo)")), { id: "rpdb", valor: "t0-rpdb-secret" });
+  assert.equal(rodar("nF.p2.valor"), "");
+
+  rodar('nFuncao("p2Aba", "2"); nFuncao("p2Item", "plugin_repo"); nF.p2.valor = "https://raw.githubusercontent.com/u/r/main/manifest.json";');
+  await vm.runInContext("nMandaP2()", ctx);
+  assert.deepEqual(JSON.parse(rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'link_salvar').corpo)")), { id: "plugin_repo", url: "https://raw.githubusercontent.com/u/r/main/manifest.json" });
+
+  rodar('nFuncao("p2Aba", "3"); nFuncao("p2Item", "regex"); nF.p2.valor = "ESP|Latino";');
+  await vm.runInContext("nMandaP2()", ctx);
+  assert.deepEqual(JSON.parse(rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'filtro_salvar').corpo)")), { id: "regex", valor: "ESP|Latino" });
+});

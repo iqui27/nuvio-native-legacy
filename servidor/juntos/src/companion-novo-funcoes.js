@@ -3,7 +3,11 @@
 // Vem logo depois de JS_NOVO, no mesmo <script>: sem crase nem interpolacao.
 export const JS_FUNCOES = String.raw`
 const X_TEXTOS = {
-  pt: { digitar: "Digitar", canais: "Canais", trilha: "Trilha", fonte: "Fonte de TV ao vivo", fonteSub: "Xtream ou lista M3U", aio: "AIOStreams", aioSub: "Conectar sua instância",
+  pt: { digitar: "Digitar", canais: "Canais", trilha: "Trilha", fonte: "Fonte de TV ao vivo", fonteSub: "Xtream, lista M3U ou Stalker", aio: "AIOStreams", aioSub: "Conectar sua instância",
+    debrid: "Serviços de Debrid", debridSub: "Real-Debrid, TorBox, Premiumize e AllDebrid", debridTit: "Chaves de Debrid", debridDet: "A chave vai cifrada e fica só nesta TV.", debridChave: "Chave da API", debridOk: "Chave salva e em teste na TV", debridRuim: "A TV não aceitou essa chave.", debridAtivo: "Configurada", debridVazio: "Sem chave", salvar: "Salvar na TV", salvando: "Salvando",
+    srv: "Servidores pessoais", srvSub: "Jellyfin, Emby e pasta na rede", srvTit: "Conectar servidor", srvDet: "Envie endereço, usuário e senha juntos para a TV.", srvUrl: "Endereço do servidor", srvPasta: "Pasta na rede", srvOk: "Servidor enviado para a TV", srvRuim: "A TV não aceitou os dados do servidor.",
+    p2: "Chaves de API e links", p2Sub: "Gemini, RPDB, fontes, kits e filtros", p2Tit: "Chaves, links e filtros", p2Det: "Cole tokens, URLs longas ou regex no celular e envie direto para a TV.", p2Chaves: "Chaves", p2Links: "Links", p2Filtros: "Filtros", p2Valor: "Valor ou chave", p2Url: "Endereço (URL)", p2Texto: "Texto ou regex", p2Ok: "Aplicado na TV", p2Ruim: "A TV não aceitou esse valor.",
+    stalker: "Stalker", portal: "Portal Stalker", mac: "Endereço MAC", stalkerOk: "Portal Stalker salvo na TV",
     registro: "Registro da TV", registroSub: "O que aconteceu, para suporte", recibo: "Pedir ajuda", reciboSub: "Envia o registro e gera um código", outra: "Conectar a outra TV", outraSub: "Leia o QR ou digite o código",
     antiga: "Atualize o Nuvio na TV", antigaSub: "A versão dela ainda não tem digitar, canais e fontes pelo celular.", semResp: "A TV não respondeu. Tente de novo.", semLib: "Não deu para preparar a conexão segura. Confira a internet.",
     semCampo: "Nenhum campo aberto", semCampoSub: "Escolha um campo de texto na TV. Ele aparece aqui na hora.", campoSub: "O que você escrever vai cifrado para a TV.", escreva: "Escreva ou cole aqui", colar: "Colar", limpar: "Limpar",
@@ -32,7 +36,11 @@ const X_TEXTOS = {
     vinculando: "Vinculando…", vinculandoTitulo: "Conectando à TV", vinculandoSub: "Estamos enviando o pedido para {n}.", vinculandoDica: "A TV atual continua salva mesmo depois da aprovação.",
     codigoInvalido: "Código não encontrado ou vencido. Confira os números na TV.", tvIndisponivel: "Essa TV não está disponível para vincular agora.", erroVincular: "Não foi possível vincular. Confira o código e tente de novo.",
     abrirNaTvTitulo: "Abra Celulares na TV", abrirNaTvSub: "Em {n}, abra Perfil e Stats › Celulares › Conectar celular. Depois volte aqui com os 6 números.", jaAbri: "Já abri, digitar código", tentarNovamente: "Tentar de novo" },
-  en: { digitar: "Type", canais: "Channels", trilha: "Soundtrack", fonte: "Live TV source", fonteSub: "Xtream or M3U playlist", aio: "AIOStreams", aioSub: "Connect your instance",
+  en: { digitar: "Type", canais: "Channels", trilha: "Soundtrack", fonte: "Live TV source", fonteSub: "Xtream, M3U playlist or Stalker", aio: "AIOStreams", aioSub: "Connect your instance",
+    debrid: "Debrid services", debridSub: "Real-Debrid, TorBox, Premiumize & AllDebrid", debridTit: "Debrid keys", debridDet: "Encrypted and stored only on this TV.", debridChave: "API key", debridOk: "Key saved and testing on TV", debridRuim: "The TV didn’t accept this key.", debridAtivo: "Configured", debridVazio: "Not set", salvar: "Save on TV", salvando: "Saving",
+    srv: "Personal servers", srvSub: "Jellyfin, Emby & network folder", srvTit: "Connect server", srvDet: "Send address, username and password together to the TV.", srvUrl: "Server address", srvPasta: "Network folder", srvOk: "Server sent to TV", srvRuim: "The TV didn’t accept these server details.",
+    p2: "API keys & links", p2Sub: "Gemini, RPDB, fonts, kits & filters", p2Tit: "Keys, links & filters", p2Det: "Paste tokens, long URLs or regex on your phone and send to TV.", p2Chaves: "Keys", p2Links: "Links", p2Filtros: "Filters", p2Valor: "Key or value", p2Url: "Address (URL)", p2Texto: "Text or regex", p2Ok: "Applied on TV", p2Ruim: "The TV didn’t accept this value.",
+    stalker: "Stalker", portal: "Stalker portal", mac: "MAC address", stalkerOk: "Stalker portal saved on TV",
     registro: "TV log", registroSub: "What happened, for support", recibo: "Get help", reciboSub: "Sends the log and gives you a code", outra: "Connect to another TV", outraSub: "Scan the QR or type the code",
     antiga: "Update Nuvio on the TV", antigaSub: "Its version cannot take typing, channels or sources from the phone yet.", semResp: "The TV did not answer. Try again.", semLib: "Could not set up the secure connection. Check your internet.",
     semCampo: "No open field", semCampoSub: "Pick a text field on the TV. It shows up here right away.", campoSub: "What you write goes encrypted to the TV.", escreva: "Write or paste here", colar: "Paste", limpar: "Clear",
@@ -61,7 +69,11 @@ const X_TEXTOS = {
     vinculando: "Linking…", vinculandoTitulo: "Connecting to TV", vinculandoSub: "We’re sending the request to {n}.", vinculandoDica: "The current TV stays saved even after the new TV approves.",
     codigoInvalido: "Code not found or expired. Check the digits on the TV.", tvIndisponivel: "This TV is unavailable to link right now.", erroVincular: "Could not link. Check the code and try again.",
     abrirNaTvTitulo: "Open Phones on the TV", abrirNaTvSub: "On {n}, open Profile and Stats › Phones › Connect phone. Then come back here with the 6 digits.", jaAbri: "I opened it, type the code", tentarNovamente: "Try again" },
-  es: { digitar: "Escribir", canais: "Canales", trilha: "Banda sonora", fonte: "Fuente de TV en vivo", fonteSub: "Xtream o lista M3U", aio: "AIOStreams", aioSub: "Conectar tu instancia",
+  es: { digitar: "Escribir", canais: "Canales", trilha: "Banda sonora", fonte: "Fuente de TV en vivo", fonteSub: "Xtream, lista M3U o Stalker", aio: "AIOStreams", aioSub: "Conectar tu instancia",
+    debrid: "Servicios de Debrid", debridSub: "Real-Debrid, TorBox, Premiumize y AllDebrid", debridTit: "Claves de Debrid", debridDet: "La clave viaja cifrada y queda solo en esta TV.", debridChave: "Clave de API", debridOk: "Clave guardada y probando en la TV", debridRuim: "La TV no aceptó esta clave.", debridAtivo: "Configurada", debridVazio: "Sin clave", salvar: "Guardar en la TV", salvando: "Guardando",
+    srv: "Servidores personales", srvSub: "Jellyfin, Emby y carpeta en red", srvTit: "Conectar servidor", srvDet: "Envía dirección, usuario y contraseña juntos a la TV.", srvUrl: "Dirección del servidor", srvPasta: "Carpeta en red", srvOk: "Servidor enviado a la TV", srvRuim: "La TV no aceptó los datos del servidor.",
+    p2: "Claves de API y enlaces", p2Sub: "Gemini, RPDB, fuentes, kits y filtros", p2Tit: "Claves, enlaces y filtros", p2Det: "Pega tokens, URLs largas o regex en el teléfono y envíalos a la TV.", p2Chaves: "Claves", p2Links: "Enlaces", p2Filtros: "Filtros", p2Valor: "Clave o valor", p2Url: "Dirección (URL)", p2Texto: "Texto o regex", p2Ok: "Aplicado en la TV", p2Ruim: "La TV no aceptó este valor.",
+    stalker: "Stalker", portal: "Portal Stalker", mac: "Dirección MAC", stalkerOk: "Portal Stalker guardado en la TV",
     registro: "Registro de la TV", registroSub: "Lo que pasó, para soporte", recibo: "Pedir ayuda", reciboSub: "Envía el registro y genera un código", outra: "Conectar a otra TV", outraSub: "Lee el QR o escribe el código",
     antiga: "Actualiza Nuvio en la TV", antigaSub: "Su versión aún no permite escribir, canales ni fuentes desde el teléfono.", semResp: "La TV no respondió. Inténtalo de nuevo.", semLib: "No se pudo preparar la conexión segura. Revisa internet.",
     semCampo: "Ningún campo abierto", semCampoSub: "Elige un campo de texto en la TV. Aparece aquí al instante.", campoSub: "Lo que escribas va cifrado a la TV.", escreva: "Escribe o pega aquí", colar: "Pegar", limpar: "Borrar",
@@ -144,7 +156,7 @@ function nRecebeCofre(m) {
 
 // ---- Estado das telas ---------------------------------------------------------
 let nPag = "", nVezPag = 0, nOcupado = "", nRuim = "";
-const nFormularios = () => ({ campo: { id: 0, texto: "", ver: "" }, fonte: { tipo: "1", nome: "", a: "", b: "", senha: "" }, aio: { uuid: "", origem: "", senha: "" } });
+const nFormularios = () => ({ campo: { id: 0, texto: "", ver: "" }, fonte: { tipo: "1", nome: "", a: "", b: "", senha: "" }, aio: { uuid: "", origem: "", senha: "" }, debrid: { serv: "realdebrid", chave: "", lista: null }, srv: { tipo: "1", url: "", pasta: "", usuario: "", senha: "" }, p2: { aba: "1", item: "gemini", valor: "" } });
 const nCanaisVazios = () => ({ l: null, base: new Map(), ordem: 0, filtro: "", ate: 60, edita: "" });
 let nF = nFormularios(), nC = nCanaisVazios(), nR = { l: null, sev: 0, filtro: "", fora: false };
 const nM = { id: "", d: null, onde: "spotify" };
@@ -234,14 +246,18 @@ function nAbre(p) {
   st.tab = "controle"; nSub = "tv";
   if (p !== "fonte") nF.fonte.senha = "";
   if (p !== "aio") nF.aio.senha = "";
+  if (p !== "debrid") nF.debrid.chave = "";
+  if (p !== "servidor") nF.srv.senha = "";
+  if (p !== "chaves") nF.p2.valor = "";
   if (p === "canais" && !nMudou()) nLeCanais();
+  if (p === "debrid") nLeDebrid();
   if (p === "registro") { nR.l = null; nR.fora = false; nLeRegistro(); }
   if (p === "recibo") nRec = { e: 0 };
   if (p === "trilha") nLeTrilha();
   render();
 }
 const nPagina = (e) => (!nPag ? null : nPag === "conta" && nOutra ? nVerContaTv() : nPag === "trilha" ? nVerTrilha(e) : !nChave() ? null
-  : { digitar: nVerCampo, canais: nVerCanais, fonte: nVerFonte, aio: nVerAio, registro: nVerRegistro, recibo: nVerRecibo }[nPag]?.(e));
+  : { digitar: nVerCampo, canais: nVerCanais, fonte: nVerFonte, aio: nVerAio, debrid: nVerDebrid, servidor: nVerServidor, chaves: nVerP2, registro: nVerRegistro, recibo: nVerRecibo }[nPag]?.(e));
 // A TV chamou por um texto: volta ao controle, onde o campo aberto aparece. Nao apaga o que ja foi escrito.
 function nLargaPagina() { nOutra = null; nPag = ""; nFolha = ""; nRuim = ""; st.tab = "controle"; nSub = "agora"; }
 // Linhas da aba TV; uma TV antiga nao tem a chave e recebe so o convite a atualizar.
@@ -251,6 +267,8 @@ function nMenuTv() {
   if (!nChave()) return nBl(nLin("television-simple", N.antiga, N.antigaSub));
   return '<div class="lado">' + quad("keyboard", N.digitar, "digitar") + quad("list-dashes", N.canais, "canais") + quad("music-notes", N.trilha, "trilha") + '</div>' +
     nBl(nLin("broadcast", N.fonte, N.fonteSub, nFaz("pag", "fonte")), nLin("stack", N.aio, N.aioSub, nFaz("pag", "aio")),
+      nLin("lock-key", N.debrid, N.debridSub, nFaz("pag", "debrid")), nLin("plugs-connected", N.srv, N.srvSub, nFaz("pag", "servidor")),
+      nLin("squares-four", N.p2, N.p2Sub, nFaz("pag", "chaves")),
       nLin("lock-key", nContaTitulo, nContaSub, nFaz("pag", "conta")));
 }
 
@@ -603,25 +621,38 @@ async function nMandaCanais() {
 
 // ---- Fonte de TV ao vivo ----------------------------------------------------------
 function nVerFonte() {
-  const m3u = nF.fonte.tipo === "2";
+  const t = nF.fonte.tipo, m3u = t === "2", stk = t === "3";
+  const cls = "segm tres" + (m3u ? " p2" : stk ? " p3" : "");
+  const campos = m3u
+    ? nInp("fonte.a", N.urlLista, "url", 'placeholder="http://"') + nInp("fonte.b", N.epg, "url")
+    : stk
+    ? nInp("fonte.a", N.portal, "url", 'placeholder="portal.exemplo.tv:8080/c/"') + nInp("fonte.b", N.mac, "text", 'placeholder="00:1a:79:xx:xx:xx" maxlength="17"')
+    : nInp("fonte.a", N.servidor, "url", 'placeholder="http://"') + nInp("fonte.b", N.usuario) + nInp("fonte.senha", N.senha, "password");
   return { k: "fonte", esq: nCh(N.fonteTit, N.fonteDet), html:
-    '<div class="segm ' + (m3u ? "dois" : "") + '"><i></i><button class="' + (m3u ? "" : "on") + '" ' + nFaz("tipo", 1) + ' aria-pressed="' + !m3u + '">Xtream</button><button class="' + (m3u ? "on" : "") + '" ' + nFaz("tipo", 2) + ' aria-pressed="' + m3u + '">' + esc(N.lista) + '</button></div>' +
-    '<div class="campos">' + (m3u ? nInp("fonte.a", N.urlLista, "url", 'placeholder="http://"') + nInp("fonte.b", N.epg, "url") : nInp("fonte.a", N.servidor, "url", 'placeholder="http://"') + nInp("fonte.b", N.usuario) + nInp("fonte.senha", N.senha, "password")) + nInp("fonte.nome", N.nome, "text", 'maxlength="40"') + '</div>' + nErro(nRuim) +
+    '<div class="' + cls + '"><i></i><button class="' + (!m3u && !stk ? "on" : "") + '" ' + nFaz("tipo", 1) + ' aria-pressed="' + (!m3u && !stk) + '">Xtream</button><button class="' + (m3u ? "on" : "") + '" ' + nFaz("tipo", 2) + ' aria-pressed="' + m3u + '">' + esc(N.lista) + '</button><button class="' + (stk ? "on" : "") + '" ' + nFaz("tipo", 3) + ' aria-pressed="' + stk + '">' + esc(N.stalker) + '</button></div>' +
+    '<div class="campos">' + campos + nInp("fonte.nome", N.nome, "text", 'maxlength="40"') + '</div>' + nErro(nRuim) +
     nFim(nPri(N.conectar, N.testando, nFaz("fonte"), "plugs-connected")) };
 }
 async function nMandaFonte() {
-  const f = nF.fonte, m3u = f.tipo === "2", vez = nVezPag, url = (u) => { u = u.trim(); return u && !/^https?:\/\//i.test(u) ? "http://" + u : u; };
+  const f = nF.fonte, m3u = f.tipo === "2", stk = f.tipo === "3", vez = nVezPag, url = (u) => { u = u.trim(); return u && !/^https?:\/\//i.test(u) ? "http://" + u : u; };
   if (nOcupado) return;
-  if (!f.a.trim() || (!m3u && (!f.b.trim() || !f.senha))) { nRuim = N.falta; render(); return; }
+  if (!f.a.trim() || (stk && f.b.trim().length !== 17) || (!m3u && !stk && (!f.b.trim() || !f.senha))) { nRuim = N.falta; render(); return; }
   nOcupado = "fonte"; nRuim = ""; render();
-  const r = await nPedir("fonte", { tipo: m3u ? 2 : 1, nome: f.nome.trim(), a: url(f.a), b: m3u ? url(f.b) : f.b.trim(), senha: m3u ? "" : f.senha });
+  const tipoNum = stk ? 3 : m3u ? 2 : 1;
+  const r = await nPedir("fonte", { tipo: tipoNum, nome: f.nome.trim(), a: stk ? f.a.trim().replace(/^https?:\/\//i, "") : url(f.a), b: m3u ? url(f.b) : f.b.trim(), senha: m3u || stk ? "" : f.senha });
   let fim = "";
   if (r && !r.ok) fim = N.fonteRuim;
+  if (r && r.ok && stk) {
+    Object.assign(f, { nome: "", a: "", b: "", senha: "" });
+    dizer(N.stalkerOk);
+    if (vez === nVezPag) { nOcupado = ""; nC.l = null; nC.ordem = 0; nAbre("canais"); }
+    return;
+  }
   if (r && r.ok) {
     for (let i = 0; i < 25 && !fim && vez === nVezPag; i++) {
       await nEspera(1500);
       if (vez !== nVezPag) return;
-      const e = await nPedir("fonte_estado", { id: r.id, tipo: m3u ? 2 : 1 }, true);
+      const e = await nPedir("fonte_estado", { id: r.id, tipo: tipoNum }, true);
       if (vez !== nVezPag) return;
       if (e && e.total > 0) {
         Object.assign(f, { nome: "", a: "", b: "", senha: "" });
@@ -635,6 +666,120 @@ async function nMandaFonte() {
   }
   if (vez !== nVezPag) return;
   nOcupado = ""; nRuim = fim; render();
+}
+
+// ---- Servicos de Debrid -----------------------------------------------------------
+const nDebProvs = [["realdebrid", "Real-Debrid", "real-debrid.com/apitoken"], ["torbox", "TorBox", "torbox.app/settings"], ["premiumize", "Premiumize", "premiumize.me/account"], ["alldebrid", "AllDebrid", "alldebrid.com/apikeys"]];
+async function nLeDebrid() {
+  const vez = nVezPag;
+  const r = await nPedir("debrid_lista", {}, true);
+  if (vez !== nVezPag) return;
+  if (r && r.ok && Array.isArray(r.l)) { nF.debrid.lista = r.l; render(); }
+}
+function nVerDebrid() {
+  const d = nF.debrid, mapa = new Map((d.lista || []).map((x) => [x.id, x]));
+  const atual = nDebProvs.find((p) => p[0] === d.serv) || nDebProvs[0];
+  const linhas = nDebProvs.map(([id, nome]) => {
+    const it = mapa.get(id), sub = it && it.orig > 0 ? N.debridAtivo + (it.m ? " · " + it.m : "") : N.debridVazio;
+    return nLin("lock-key", nome, sub, nFaz("debServ", id), id === d.serv ? '<span class="nTag ok">' + esc(nome) + '</span>' : "");
+  });
+  return { k: "debrid", esq: nCh(N.debridTit, N.debridDet), html:
+    nBl(...linhas) +
+    '<div class="campos">' + nInp("debrid.chave", atual[1] + " · " + N.debridChave, "password", 'placeholder="' + esc(atual[2]) + '"') + '</div>' + nErro(nRuim) +
+    nFim(nPri(N.salvar, N.salvando, nFaz("debrid"), "lock-key")) };
+}
+async function nMandaDebrid() {
+  const d = nF.debrid, vez = nVezPag;
+  if (nOcupado) return;
+  if (!d.chave.trim()) { nRuim = N.falta; render(); return; }
+  nOcupado = "debrid"; nRuim = ""; render();
+  const r = await nPedir("debrid_salvar", { servico: d.serv, chave: d.chave.trim() });
+  if (vez !== nVezPag) return;
+  nOcupado = "";
+  if (r && r.ok) { d.chave = ""; dizer(N.debridOk); nLeDebrid(); }
+  else nRuim = N.debridRuim;
+  render();
+}
+
+// ---- Servidores pessoais (Jellyfin, Emby e WebDAV) --------------------------------
+function nVerServidor() {
+  const s = nF.srv, t = s.tipo, emby = t === "2", webdav = t === "3";
+  const cls = "segm tres" + (emby ? " p2" : webdav ? " p3" : "");
+  const phUrl = webdav ? "https://192.168.1.10:5006" : "http://192.168.1.5:8096";
+  return { k: "servidor", esq: nCh(N.srvTit, N.srvDet), html:
+    '<div class="' + cls + '"><i></i><button class="' + (!emby && !webdav ? "on" : "") + '" ' + nFaz("srvTipo", 1) + ' aria-pressed="' + (!emby && !webdav) + '">Jellyfin</button><button class="' + (emby ? "on" : "") + '" ' + nFaz("srvTipo", 2) + ' aria-pressed="' + emby + '">Emby</button><button class="' + (webdav ? "on" : "") + '" ' + nFaz("srvTipo", 3) + ' aria-pressed="' + webdav + '">WebDAV</button></div>' +
+    '<div class="campos">' + nInp("srv.url", N.srvUrl, "url", 'placeholder="' + phUrl + '"') +
+    (webdav ? nInp("srv.pasta", N.srvPasta, "text", 'placeholder="Gravacoes/Nuvio"') : "") +
+    nInp("srv.usuario", N.usuario) + nInp("srv.senha", N.senha, "password") + '</div>' + nErro(nRuim) +
+    nFim(nPri(N.conectar, N.salvando, nFaz("servidor"), "plugs-connected")) };
+}
+async function nMandaServidor() {
+  const s = nF.srv, vez = nVezPag, t = Number(s.tipo) || 1;
+  if (nOcupado) return;
+  if (!s.url.trim()) { nRuim = N.falta; render(); return; }
+  nOcupado = "servidor"; nRuim = ""; render();
+  const r = await nPedir("servidor_salvar", { tipo: t, url: s.url.trim(), pasta: t === 3 ? s.pasta.trim() : "", usuario: s.usuario.trim(), senha: s.senha });
+  if (vez !== nVezPag) return;
+  nOcupado = "";
+  if (r && r.ok) { Object.assign(s, { url: "", pasta: "", usuario: "", senha: "" }); dizer(N.srvOk); nPag = ""; }
+  else nRuim = N.srvRuim;
+  render();
+}
+
+// ---- Chaves de API, links e filtros (P2) ------------------------------------------
+const nP2Itens = {
+  "1": [
+    ["gemini", "Gemini", "aistudio.google.com/apikey", "password"],
+    ["rpdb", "RPDB", "ratingposterdb.com", "password"],
+    ["sp_token", "SpatialPosters · Token", "Token ou manifest", "password"],
+    ["sp_url", "SpatialPosters · Servidor", "posters.meudominio.com", "url"],
+    ["sp_params", "SpatialPosters · Parâmetros", "bs=vetro&side=right", "text"],
+    ["fanart", "fanart.tv", "fanart.tv/get-an-api-key", "password"],
+    ["introdb", "TheIntroDB", "theintrodb.org", "password"],
+    ["animeskip", "Anime-Skip", "anime-skip.com", "text"],
+    ["seekr", "Seekr", "seekr.tv", "password"],
+    ["openseek_url", "OpenSeek · Servidor", "192.168.1.5:8787", "url"],
+    ["openseek_codigo", "OpenSeek · Parear", "XXXX-XXXX", "text"]
+  ],
+  "2": [
+    ["fonte_ttf", "Fonte TTF/OTF", "https://…/fonte.ttf", "url"],
+    ["kit_home", "Kit de Home", "https://…/kit.json", "url"],
+    ["selos", "Pacote de selos", "https://…/selos.json", "url"],
+    ["curadoria", "Curadoria", "https://…/curadoria.json", "url"],
+    ["plugin_repo", "Repositório de plugins", "https://…/manifest.json", "url"],
+    ["p2p", "Servidor P2P", "192.168.1.5:11470", "url"],
+    ["nuvio_url", "Servidor Nuvio", "https://seu-servidor", "url"]
+  ],
+  "3": [
+    ["regex", "Padrão de regex", "ESP|Latino|Castellano", "text"],
+    ["grupos", "Grupos excluídos", "YTS, EZTV, RARBG", "text"],
+    ["sense_regra", "Regra do Sense", "Sem terror depois das 22h", "text"]
+  ]
+};
+function nVerP2() {
+  const p = nF.p2, aba = p.aba, itens = nP2Itens[aba] || nP2Itens["1"];
+  const atual = itens.find((x) => x[0] === p.item) || itens[0];
+  const cls = "segm tres" + (aba === "2" ? " p2" : aba === "3" ? " p3" : "");
+  const rot = aba === "2" ? N.p2Url : aba === "3" ? N.p2Texto : N.p2Valor;
+  return { k: "chaves", esq: nCh(N.p2Tit, N.p2Det), html:
+    '<div class="' + cls + '"><i></i><button class="' + (aba === "1" ? "on" : "") + '" ' + nFaz("p2Aba", 1) + ' aria-pressed="' + (aba === "1") + '">' + esc(N.p2Chaves) + '</button><button class="' + (aba === "2" ? "on" : "") + '" ' + nFaz("p2Aba", 2) + ' aria-pressed="' + (aba === "2") + '">' + esc(N.p2Links) + '</button><button class="' + (aba === "3" ? "on" : "") + '" ' + nFaz("p2Aba", 3) + ' aria-pressed="' + (aba === "3") + '">' + esc(N.p2Filtros) + '</button></div>' +
+    '<div class="chips">' + itens.map((x) => nChip(x[1], nFaz("p2Item", x[0]), x[0] === atual[0])).join("") + '</div>' +
+    '<div class="campos">' + nInp("p2.valor", atual[1] + " · " + rot, atual[3], 'placeholder="' + esc(atual[2]) + '"') + '</div>' + nErro(nRuim) +
+    nFim(nPri(N.salvar, N.salvando, nFaz("p2Salvar"), "plugs-connected")) };
+}
+async function nMandaP2() {
+  const p = nF.p2, aba = p.aba, itens = nP2Itens[aba] || nP2Itens["1"];
+  const atual = itens.find((x) => x[0] === p.item) || itens[0], vez = nVezPag;
+  if (nOcupado) return;
+  nOcupado = "p2"; nRuim = ""; render();
+  const op = aba === "2" ? "link_salvar" : aba === "3" ? "filtro_salvar" : "chave_api";
+  const corpo = aba === "2" ? { id: atual[0], url: p.valor.trim() } : { id: atual[0], valor: p.valor.trim() };
+  const r = await nPedir(op, corpo);
+  if (vez !== nVezPag) return;
+  nOcupado = "";
+  if (r && r.ok) { p.valor = ""; dizer(N.p2Ok); }
+  else nRuim = N.p2Ruim;
+  render();
 }
 
 // ---- AIOStreams -------------------------------------------------------------------
@@ -866,6 +1011,13 @@ function nFuncao(f, v) {
   else if (f === "tipo") { Object.assign(nF.fonte, { tipo: v, b: "", senha: "" }); nRuim = ""; render(); }
   else if (f === "fonte") nMandaFonte();
   else if (f === "aio") nMandaAio();
+  else if (f === "debServ") { nF.debrid.serv = v; nF.debrid.chave = ""; nRuim = ""; render(); }
+  else if (f === "debrid") nMandaDebrid();
+  else if (f === "srvTipo") { Object.assign(nF.srv, { tipo: v, pasta: "", senha: "" }); nRuim = ""; render(); }
+  else if (f === "servidor") nMandaServidor();
+  else if (f === "p2Aba") { const l = nP2Itens[v] || nP2Itens["1"]; Object.assign(nF.p2, { aba: v, item: l[0][0], valor: "" }); nRuim = ""; render(); }
+  else if (f === "p2Item") { nF.p2.item = v; nF.p2.valor = ""; nRuim = ""; render(); }
+  else if (f === "p2Salvar") nMandaP2();
   else if (f === "olho" && c) { c.oculto = c.oculto ? 0 : 1; render(); }
   else if (f === "editar" && c) { nC.edita = v; nFolha = "canal"; render(); }
   else if (f === "topo" && c) { nLeva(v, 0); nFolha = ""; render(); }

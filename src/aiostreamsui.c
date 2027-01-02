@@ -2051,6 +2051,7 @@ static void campo(int qual) {
     : "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/?&=._-%+@!~#";
   int lim = (qual==3 || qual==7) ? (qual==7 ? 768 : TECLADO_LONGO) : TECLADO_MAX;
   const char *inicial = (qual == 3 && importarDraftLink[0]) ? importarDraftLink : NULL;
+  teclado_contexto("AIOStreams");
   teclado_abrir_com(titulo, dica, lim, alfa, inicial);
   int secreto = (qual==3 || qual==7);
   teclado_mascarar(secreto);
