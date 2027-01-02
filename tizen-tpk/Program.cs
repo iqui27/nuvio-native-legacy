@@ -319,7 +319,13 @@ namespace NuvioTpk
             // so para o microfone dele. Se aparece, decide o ajuste "Botao de
             // microfone na busca" com o que a TV diz sobre microfone.
             Etapa("begin voz-init");
-            try { voz = new Voz(a => { if (principal != null) principal.Post(_ => a(), null); else a(); }, s => video.Log(s)); }
+            try
+            {
+                voz = new Voz(a => { if (principal != null) principal.Post(_ => a(), null); else a(); }, s => video.Log(s));
+#if NV_API8
+                LigaTeclado();
+#endif
+            }
             catch (Exception e) { Etapa("note voz-init " + e.GetType().Name + ": " + e.Message); }
             Etapa("ok voz-init");
 #endif
@@ -753,6 +759,57 @@ namespace NuvioTpk
             if (!glVisivel || (trocados > 0 && ParadoMs() > 1000)) { subidasFoco++; SobeGl(porque); }
 #endif
         }
+
+#if !NV_TEXTO
+        // ================= TECLADO DA SAMSUNG x GLWindow (#1710, Tizen 6.0) =================
+        // O campo escondido (Voz.cs) mora na janela principal, que no 6.0 nasce
+        // OPACA e fica por BAIXO do GLWindow. Relato (AU9070): com o teclado da
+        // Samsung o app fica preto e nao volta. HIPOTESE, sem TV para medir: o
+        // gerenciador de janelas sobe a principal (dona do teclado) por cima do
+        // GLWindow e ela fica la depois que o teclado fecha (no 6.5 a principal
+        // opaca por cima do GL ja deu tela preta, #612). Nada no 6.0 devolvia a
+        // ordem: SobeGlSePreciso nao age na API8 e o vigia so age com os quadros
+        // parados. Ao fechar o teclado o GL sobe de novo, 3 vezes (o fechamento
+        // do painel e assincrono). Com o teclado ABERTO nada muda: subir o GL
+        // ali poderia esconder o proprio teclado. Nao usa SobeGl para nao gastar
+        // as 3 subidas do vigia.
+        int quadrosAntesDoTeclado;
+
+        void LigaTeclado()
+        {
+            voz.TecladoAbriu = TecladoAbriu;
+            voz.TecladoFechou = TecladoFechou;
+        }
+
+        // No relato seguinte: "gl visivel=False" ou o preto com "quadros com
+        // ele" > 0 apontam a principal por cima; 0 quadros aponta o desenho parado.
+        string EstadoJanelas() => "principal visivel=" + principalVisivel + " gl visivel=" + glVisivel +
+            " quadros=" + trocados + " chamadas=" + chamadas + " pausado=" + pausado;
+
+        void TecladoAbriu()
+        {
+            quadrosAntesDoTeclado = trocados;
+            Janela("teclado abre: " + EstadoJanelas(), false);
+        }
+
+        void TecladoFechou()
+        {
+            Janela("teclado fechou: " + EstadoJanelas() + " quadros com ele=" + (trocados - quadrosAntesDoTeclado), false);
+            int vezes = 0;
+            var t = new NuiTimer(400);
+            t.Tick += (s, e) =>
+            {
+                // Pausado, saindo, tela da TV por cima ou teclado reaberto: nao mexe.
+                if (gl == null || pausado || saindo || soltou || fim || erroNaTela || voz.Aberto) return false;
+                if (!principalVisivel && !glVisivel) return false;
+                try { gl.Show(); gl.Raise(); }
+                catch (Exception x) { Janela("teclado: gl nao subiu " + x.GetType().Name + ": " + x.Message); return false; }
+                Janela("teclado: sobe o gl " + (++vezes) + "/3, " + EstadoJanelas(), false);
+                return vezes < 3;
+            };
+            t.Start();
+        }
+#endif
 
         long ParadoMs()
         {

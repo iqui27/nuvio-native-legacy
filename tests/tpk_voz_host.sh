@@ -43,6 +43,8 @@ return 0;
 }
 ''')
 s = (root/'tizen-tpk/Program.cs').read_text()
+# #1710: only the Tizen 6.0 host wires the window-order fix.
+assert '#if NV_API8\n                LigaTeclado();' in s, 'Program does not attach the keyboard window order on API8'
 def method(marker):
     a = s.index(marker); b = s.index('{', a); depth = 1; end = b + 1
     while depth:
@@ -58,13 +60,15 @@ using Tizen.NUI;
 using NuiWindow = Tizen.NUI.Window;
 using NuiTimer = Tizen.NUI.Timer;
 namespace NuvioTpk {
-class TestVideo { public void PausarPeloSistema() {} public void Encerrar() { NuiWindow.Instance.Hide(); } }
+class TestVideo { public void PausarPeloSistema() {} public void AvisarFundo() {} public void RetomarDoSistema() {} public void Encerrar() { NuiWindow.Instance.Hide(); } }
 class Program : NUIApplication {
 Voz voz; TestVideo video = new TestVideo(); GLView glView; GLWindow gl;
 bool pausado, jaPausou, principalVisivel = true, glVisivel = true, soltou, primeiraTecla;
 bool erroNaTela, saindo, fim; int chamadas, trocados, subidas;
 long ultimaChamadaMs, paradoDesdeMs = -1, inicioDesenhoMs;
-object telaParado; TestClock relogio = new TestClock();
+object telaParado; TestClock relogio = new TestClock(); int quadrosAntesDoTeclado;
+public void AttachKeyboard() { gl = new GLWindow(); LigaTeclado(); }
+public void Visible(bool main, bool glWindow) { principalVisivel = main; glVisivel = glWindow; }
 public string Error; public int FrameResult;
 class TestClock { public long ElapsedMilliseconds; }
 long ParadoMs() => relogio.ElapsedMilliseconds - ultimaChamadaMs;
@@ -75,17 +79,18 @@ public void DrawAt(long ms) { relogio.ElapsedMilliseconds = ms; Quadro(); }
 public void WatchAt(long ms) { relogio.ElapsedMilliseconds = ms; gl = new GLWindow(); Vigia(); }
 const bool JanelaUnica = true;
 public Program(Voz v) { voz = v; }
-void Janela(string s) {} void Etapa(string s) {} string Contagem() => "";
+void Janela(string s, bool rastro = true) {} void Etapa(string s) {} string Contagem() => "";
 void nv_tpk_ciclo(int memoria) {}
+bool voltaPendente, cicloOculto; void nv_tpk_retomou() {} void Voltar(string s) {}
 public void Pause() { OnPause(); } public void Resume() { OnResume(); } public void Close() { SoltaTudo("test"); }
-'''+ expr('bool RecuperaPausaInicial()') + '\n' + '\n'.join(method(x) for x in ['protected override void OnPause()', 'protected override void OnResume()', 'void SoltaTudo(string porque)', 'bool DesenhoPronto()', 'void Vigia()', 'int Quadro()'])+'\n}}')
-(w/'host.rsp').write_text('\n'.join('"'+str(p)+'"' for p in [root/'tests/tpk_voz_host.cs', root/'tizen-tpk/Voz.cs', w/'Lifecycle.cs']))
+'''+ expr('bool RecuperaPausaInicial()') + '\n' + expr('string EstadoJanelas()') + '\n' + '\n'.join(method(x) for x in ['void LigaTeclado()', 'void TecladoAbriu()', 'void TecladoFechou()', 'protected override void OnPause()', 'protected override void OnResume()', 'void SoltaTudo(string porque)', 'bool DesenhoPronto()', 'void Vigia()', 'int Quadro()'])+'\n}}')
+(w/'host.rsp').write_text('\n'.join('"'+str(p)+'"' for p in [root/'tests/tpk_voz_host.cs', root/'tizen-tpk/Voz.cs', root/'tizen-tpk/OkRetido.cs', w/'Lifecycle.cs']))
 (w/'host.runtimeconfig.json').write_text('{"runtimeOptions":{"tfm":"net8.0","framework":{"name":"Microsoft.NETCore.App","version":"8.0.0"}}}')
 for api in [8, 9, 11]:
     base = home/'.nuget/packages'/f'tizen.net.api{api}' if api != 11 else home/'.dotnet/packs/Samsung.Tizen.Ref.API11'
     refs = sorted(base.glob('*/ref/*'))[-1]
     (w/f'api{api}.rsp').write_text('\n'.join('-r:"'+str(p)+'"' for p in sorted(refs.glob('*.dll')) if not (framework/p.name).exists()))
-(w/'production.rsp').write_text('\n'.join('"'+str(root/'tizen-tpk'/p)+'"' for p in ['Program.cs','Apps.cs','Video.cs','VideoWindowMetrics.cs','Carga.cs','Voz.cs']))
+(w/'production.rsp').write_text('\n'.join('"'+str(root/'tizen-tpk'/p)+'"' for p in ['Program.cs','Apps.cs','Video.cs','VideoWindowMetrics.cs','Carga.cs','Voz.cs','OkRetido.cs','Exibe.cs','NetLog.cs']))
 canary = json.loads(subprocess.check_output([sys.argv[3], 'msbuild', str(root/'tizen-tpk/NuvioTpk/NuvioTpk.csproj'), '-nologo', '-p:NvTextoCanario=1', '-getProperty:DefineConstants', '-getItem:Compile']))
 (w/'canary.rsp').write_text('-define:'+canary['Properties']['DefineConstants'].replace(';', ',')+'\n'+'\n'.join('"'+p['FullPath']+'"' for p in canary['Items']['Compile']))
 PY

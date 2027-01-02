@@ -23,7 +23,7 @@ static class VozHostTest
     static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
     static void Run(string name, Action test)
     {
-        try { Fault.At = ""; FocusManager.Ok = true; TextField.NoCursor = false; host_reset(); Timer.All.Clear(); test(); Console.WriteLine("PASS: " + name); }
+        try { Fault.At = ""; FocusManager.Ok = true; TextField.NoCursor = false; NuvioTpk.OkRetido.Soltar(); host_reset(); Timer.All.Clear(); test(); Console.WriteLine("PASS: " + name); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL: " + name + ": " + e.Message); }
     }
     static NuvioTpk.Voz New(Action<Action> post = null) => new NuvioTpk.Voz(post ?? (a => a()), s => { });
@@ -162,8 +162,64 @@ static class VozHostTest
             Check(host_count() == 1 && host_result() == 0, "queued request was not cancelled");
             Check(TextField.Last == null, "cancelled request constructed IME");
         });
+        // #1710. Doubles model the ASSUMPTION of the fix (not measured on a TV):
+        // opening the Samsung IME brings its owner, the main window, above the GL
+        // window, and nothing puts it back when the panel goes away.
+        (NuvioTpk.Voz, NuvioTpk.Program) Opened(int type = -1)
+        {
+            ZOrder.Reset();
+            var v = New(); var p = new NuvioTpk.Program(v); p.AttachKeyboard();
+            if (type < 0) host_start(); else host_open_text("abc", type);
+            Check(ZOrder.Top == "main", "double did not raise the owner window");
+            return (v, p);
+        }
+        static void Ticks() { for (int i = 0; i < 5; i++) Timer.Fire(); }
+        var closers = new Dictionary<string, Action> {
+            ["Done"] = () => { TextField.Last.Imf.Status(true); TextField.Last.Press("Return"); },
+            ["Back"] = () => { TextField.Last.Imf.Status(true); TextField.Last.Press("XF86Back"); },
+            ["panel closed by the keyboard"] = () => { TextField.Last.Imf.Status(true); TextField.Last.Imf.Status(false); },
+            ["app closed the screen"] = () => { TextField.Last.Imf.Status(true); host_stop(); },
+            ["panel never appeared"] = () => Timer.Fire(),
+        };
+        foreach (var c in closers)
+            Run("keyboard gone (" + c.Key + "): GL window back on top", () => {
+                var (v, p) = Opened(); c.Value(); Ticks();
+                Check(ZOrder.Top == "gl", "main window stayed above the GL window: black screen");
+                Check(!Timer.All.Exists(t => t.Running), "timer left running");
+                GC.KeepAlive(v);
+            });
+        Run("system typing keyboard gone: GL window back on top", () => {
+            var (v, p) = Opened(0); TextField.Last.Imf.Status(true); TextField.Last.Press("Return"); Ticks();
+            Check(ZOrder.Top == "gl", "main window stayed above the GL window"); GC.KeepAlive(v);
+        });
+        Run("keyboard open: the GL window is not raised over it", () => {
+            var (v, p) = Opened(); TextField.Last.Imf.Status(true); Ticks();
+            Check(ZOrder.Top == "main", "raised while the keyboard was open"); v.Cancelar(); GC.KeepAlive(v);
+        });
+        Run("keyboard reopened before the raise: left alone", () => {
+            var (v, p) = Opened(); TextField.Last.Imf.Status(true); TextField.Last.Press("Return");
+            host_start(); TextField.Last.Imf.Status(true); Ticks();
+            Check(ZOrder.Top == "main", "raised over the reopened keyboard"); v.Cancelar(); GC.KeepAlive(v);
+        });
+        Run("app paused: nothing is raised over the TV", () => {
+            var (v, p) = Opened(); TextField.Last.Imf.Status(true); p.Pause(); Ticks();
+            Check(ZOrder.Top == "main", "raised while paused"); GC.KeepAlive(v);
+        });
+        Run("both windows hidden: nothing is raised", () => {
+            var (v, p) = Opened(); TextField.Last.Imf.Status(true); p.Visible(false, false); TextField.Last.Press("Return"); Ticks();
+            Check(ZOrder.Top == "main", "raised while hidden"); GC.KeepAlive(v);
+        });
+        Run("GL reported hidden under the main window: still raised", () => {
+            var (v, p) = Opened(); TextField.Last.Imf.Status(true); p.Visible(true, false); TextField.Last.Press("Return"); Ticks();
+            Check(ZOrder.Top == "gl", "obscured GL window was not raised"); GC.KeepAlive(v);
+        });
         return failures == 0 ? 0 : 1;
     }
+}
+static class ZOrder
+{
+    internal static string Top;
+    internal static void Reset() { Top = "gl"; }
 }
 static class Fault
 {
@@ -205,7 +261,7 @@ namespace Tizen.NUI
         public event EventHandler<StatusArgs> StatusChanged;
         public void Status(bool on) { StatusChanged?.Invoke(this, new StatusArgs { StatusChanged = on }); }
         public void Activate() { Fault.Hit("activate"); }
-        public void ShowInputPanel() { Fault.Hit("show"); Shown = true; }
+        public void ShowInputPanel() { Fault.Hit("show"); Shown = true; Window.Instance.Raise(); }
         public bool Shown, TextPrediction = true; public uint Cursor;
         public void SetCursorPosition(uint p) { Cursor = p; }
         public void NotifyCursorPosition() { }
@@ -227,10 +283,10 @@ namespace Tizen.NUI
     class Window
     {
         public static Window Instance = new Window(); public void Add(object view) { } public void Remove(object view) { }
-        public void Show() { } public void Raise() { }
+        public void Show() { } public void Raise() { ZOrder.Top = "main"; }
         public void Hide() { TextField.Last?.Imf.Status(false); }
     }
-    class GLWindow { public void Hide() { Window.Instance.Hide(); } }
+    class GLWindow { public void Hide() { Window.Instance.Hide(); } public void Show() { } public void Raise() { ZOrder.Top = "gl"; } }
     class GLView { public void Hide() { Window.Instance.Hide(); } }
     class NUIApplication
     {
