@@ -4032,7 +4032,7 @@
   T("Começa a carregar o vídeo antes de abrir o player. Pode consumir dados mesmo se você desistir.", "開啟播放器前先開始載入影片。即使放棄觀看，也可能消耗流量。"),
   T("Começa agora", "即將開始"),
   T("Começa assim que o foco para no canal", "Starts as soon as the focus rests on the channel"),
-  T("Começa em %d h %d min", "Starts in %d h %d min"),
+  T("Começa em %d h %d min", "%d 小時 %d 分鐘後開始"),
   T("Começa em %d min", "%d 分鐘後開始"),
   T("Começa em 5 min", "5 分鐘後開始"),
   T("Começa quando você aperta OK", "Starts when you press OK"),

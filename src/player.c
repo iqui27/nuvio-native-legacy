@@ -4352,6 +4352,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
   tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; seekAnim = 0.0f;
   veuDoGuia = 0.0f;
   aquecerOsd = 0;
+  // Canal trocado com a lista na tela (CH+/-): os controles do canal novo ja
+  // nascem cobertos. Sem isto eles piscavam por baixo da lista.
+  folhaCobre = canallista_aberta() ? 1.0f : 0.0f;
   seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0};
   skipCurva = (PlrCurvaAnim){0}; rebufCurva = (PlrCurvaAnim){0};
   erroCurva = (PlrCurvaAnim){0}; retomarCurva = (PlrCurvaAnim){0};
@@ -14285,9 +14288,12 @@ void player_desenhar(Uint32 agora) {
       for (i = 0; d[i] && u + 2 < sizeof sp; i++) { sp[u++] = d[i]; if (d[i + 1]) sp[u++] = ' '; }
       sp[u] = 0;
       int achou = guia_numero_canal(atoi(d), &alvo, fonte, sizeof fonte, 0) != 0;
+      // "1" ainda pode virar "101": enquanto algum canal comeca assim, so os
+      // digitos, sem a frase de numero errado.
+      const char *nomeNum = achou ? alvo.titulo : guia_numero_prefixo(d) ? "" : NULL;
       aovivo_numero_contexto(achou ? alvo.poster : NULL,
                              1.0f - (float)(Sint32)(agora - digitosCanal.desde) / (float)LTV_DIG_MS);
-      aovivo_numero_desenhar(sp, achou ? alvo.titulo : NULL, achou ? fonte : "", entrada);
+      aovivo_numero_desenhar(sp, nomeNum, achou ? fonte : "", entrada);
     }
     if (avZapSalto() && bannerAV > 0.004f) {
       CatItem alvo;

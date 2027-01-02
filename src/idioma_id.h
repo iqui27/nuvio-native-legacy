@@ -4032,7 +4032,7 @@
   T("Começa a carregar o vídeo antes de abrir o player. Pode consumir dados mesmo se você desistir.", "Video mulai dimuat sebelum pemutar terbuka. Data bisa terpakai meski kamu batal."),
   T("Começa agora", "Dimulai sekarang"),
   T("Começa assim que o foco para no canal", "Starts as soon as the focus rests on the channel"),
-  T("Começa em %d h %d min", "Starts in %d h %d min"),
+  T("Começa em %d h %d min", "Dimulai dalam %d j %d mnt"),
   T("Começa em %d min", "Dimulai dalam %d menit"),
   T("Começa em 5 min", "Mulai 5 mnt lagi"),
   T("Começa quando você aperta OK", "Starts when you press OK"),

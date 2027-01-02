@@ -381,7 +381,8 @@ static void jgGolDesenhar(void) {
   tx(txt_papel_vod(24, 700), t, NV_C_TEXT_PRIMARY, 1334.0f + CL_DX, 55.0f, dir - 1334.0f - CL_DX, e);
   snprintf(t, sizeof t, i18n("%s contra %s"), jgGol.ev.detalhe, jgNome(o));
   if (temCanal) { size_t n = strlen(t); snprintf(t + n, sizeof t - n, ", %s", c.nome); }
-  tx(txt_papel_vod(20, 500), t, NV_C_GLASS_FG_88, 1334.0f + CL_DX, 88.0f, dir - 1334.0f - CL_DX, e);
+  /* A ESPN nem sempre manda o detalhe do lance: sem ele a linha comecava num espaco. */
+  tx(txt_papel_vod(20, 500), t + strspn(t, " "), NV_C_GLASS_FG_88, 1334.0f + CL_DX, 88.0f, dir - 1334.0f - CL_DX, e);
   resta = 1.0f - fminf(1.0f, (float)(Uint32)(SDL_GetTicks() - jgGol.desde) / (float)JG_AVISO_MS);
   gfx_cor((GfxRect){ 1268.0f + CL_DX, 135.0f, 568.0f, 2.0f }, 0.5f, 1, 1, 1, 0.12f * e);
   gfx_cor((GfxRect){ 1268.0f + CL_DX, 135.0f, 568.0f * resta, 2.0f }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), e);

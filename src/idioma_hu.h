@@ -4032,7 +4032,7 @@
   T("Começa a carregar o vídeo antes de abrir o player. Pode consumir dados mesmo se você desistir.", "A videó már a lejátszó megnyitása előtt töltődni kezd. Akkor is fogyaszthat adatot, ha meggondolod magad."),
   T("Começa agora", "Most kezdődik"),
   T("Começa assim que o foco para no canal", "Starts as soon as the focus rests on the channel"),
-  T("Começa em %d h %d min", "Starts in %d h %d min"),
+  T("Começa em %d h %d min", "%d ó %d p múlva kezdődik"),
   T("Começa em %d min", "%d perc múlva kezdődik"),
   T("Começa em 5 min", "5 perc múlva kezdődik"),
   T("Começa quando você aperta OK", "Starts when you press OK"),

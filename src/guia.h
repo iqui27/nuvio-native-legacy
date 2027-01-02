@@ -78,6 +78,9 @@ int  guia_pediu_minha_noite(void);                     // OK no chip "Minha noit
 int  guia_e_m3u(const char *id);
 int  guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua, char *ref, size_t nr);
 int  guia_numero_canal(int numero, CatItem *saida, char *fonte, size_t nf, int aplicar);
+// Algum canal (da fonte filtrada, ou qualquer uma) comeca com estes digitos?
+// O selo do player usa para nao acusar numero errado no meio da digitacao.
+int  guia_numero_prefixo(const char *digitos);
 
 // Para o OSD do canal ao vivo (aovivo.h): posicao na ordem do guia, categoria,
 // favorito e o programa no ar de QUALQUER canal da lista (banner do zapping).

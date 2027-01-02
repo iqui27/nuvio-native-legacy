@@ -226,11 +226,14 @@ static void gd_capsula_desenhar(void){
   if(seg>.002f){
     /* O segmento fica na pose final (a partir do relogio) e a borda esquerda
      * da capsula o recorta enquanto ela cresce. */
-    float cy=GD_REL_YC,ch=gd_caixa(GD_CAP16),fim=GD_CAPS_R-GD_REL_PAD-gd_rel_w()-12-gd_larg(GD_CAP16,"·"),k=gd_caps_tk(GD_CAPS_SEG_MS);
+    float cy=GD_REL_YC,ch=gd_caixa(GD_CAP16),fim=GD_CAPS_R-GD_REL_PAD-gd_rel_w()-12-gd_larg(GD_CAP16,"·");
+    /* O texto antigo sai em 80 ms antes de o novo entrar (MOVIMENTO 5): os
+     * dois cruzados a meio tom se liam como um borrao. */
+    float ms=gd_caps_troca&&!gv_reduzir_movimento()?(float)(SDL_GetTicks()-gd_caps_tt):1000.0f;
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*seg;
     GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
-    if(k<1)gd_caps_texto(&gd_caps_ant,fim,cy,1-k,r.x);
-    gd_caps_texto(&gd_caps_txt,fim,cy,k,r.x);
+    gd_caps_texto(&gd_caps_ant,fim,cy,anim_clamp(1-ms/80,0,1),r.x);
+    gd_caps_texto(&gd_caps_txt,fim,cy,anim_suave((ms-40)/110),r.x);
     gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,fim,cy-ch*.5f,20);
     gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
   }
@@ -799,7 +802,11 @@ static void gd_heroi_montar(GDHeroi *h,GVCh *c){
     gd_hora(p->ini,hi,sizeof hi);gd_hora(p->fim,hf,sizeof hf);
     if(futuro)snprintf(h->antes,sizeof h->antes,i18n("A seguir na %s"),h->nome);
     else snprintf(h->antes,sizeof h->antes,i18n("Rever · %s"),hi);
-    if(futuro)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %ld min"),hi,hf,(long)((p->ini-now+59)/60));
+    long m=(long)((p->ini-now+59)/60);
+    if(futuro&&m<60)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %ld min"),hi,hf,m);
+    /* De uma hora para cima em horas, como o bloco em foco: «118 min» no
+     * destaque e «1 h 58 min» no bloco pareciam duas coisas. */
+    else if(futuro){char q[96];snprintf(q,sizeof q,i18n("Começa em %d h %d min"),(int)(m/60),(int)(m%60));snprintf(h->tempo,sizeof h->tempo,"%s – %s · %s",hi,hf,q);}
     else snprintf(h->tempo,sizeof h->tempo,"%s – %s · %s",hi,hf,i18n(guia_canal_arquivo_tem(c->id,p->ini)?"OK assiste do arquivo":"O canal não guardou"));
     int pi=(int)(p-c->p);EpgProg *nx=pi+1<c->np?&c->p[pi+1]:NULL;
     if(nx){gd_hora(nx->ini,hi,sizeof hi);snprintf(h->depois,sizeof h->depois,i18n("Depois · %s · %s"),hi,nx->titulo);}

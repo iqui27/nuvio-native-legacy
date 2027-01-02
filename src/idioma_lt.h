@@ -4032,7 +4032,7 @@
   T("Começa a carregar o vídeo antes de abrir o player. Pode consumir dados mesmo se você desistir.", "Vaizdas pradedamas įkelti dar neatvėrus grotuvo. Gali naudoti duomenis, net jei persigalvosite."),
   T("Começa agora", "Prasideda dabar"),
   T("Começa assim que o foco para no canal", "Starts as soon as the focus rests on the channel"),
-  T("Começa em %d h %d min", "Starts in %d h %d min"),
+  T("Começa em %d h %d min", "Prasidės po %d val. %d min."),
   T("Começa em %d min", "Prasidės po %d min."),
   T("Começa em 5 min", "Prasidės po 5 min"),
   T("Começa quando você aperta OK", "Starts when you press OK"),

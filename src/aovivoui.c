@@ -858,7 +858,8 @@ static void trocaCorpo(float a) {
     if (num[0]) {
       txt_desenhar_alpha(ld, tx, yc - (float)ld.h * 0.5f, ca);
       tx += (float)ld.w + 12.0f;
-      gfx_cor((GfxRect){ tx, yc - 2.0f, 4.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ca);
+      // Sem nome (digitos no meio do caminho) o ponto separador nao fica solto.
+      if (ln.w > 0) gfx_cor((GfxRect){ tx, yc - 2.0f, 4.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ca);
       tx += 16.0f;
     }
     txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, ca * GFX_TOK_A(t->achou ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66));
@@ -935,12 +936,13 @@ void aovivo_numero_desenhar(const char *digitos, const char *nome, const char *f
   if (!digitos || !digitos[0]) return;
   memset(&n, 0, sizeof n);
   for (; *digitos && u + 1 < sizeof n.dig; digitos++) if (*digitos != ' ') n.dig[u++] = *digitos;
-  n.achou = nome != NULL;
+  // nome "" = os digitos ainda podem virar um canal: disco neutro, sem frase.
+  n.achou = nome && nome[0];
   n.resta = numResta;
   if (!nome) snprintf(n.nome, sizeof n.nome, "%s", i18n("Nenhum canal com esse número"));
-  else if (fonte && fonte[0]) snprintf(n.nome, sizeof n.nome, "%s  \xc2\xb7  %s", nome, fonte);
+  else if (n.achou && fonte && fonte[0]) snprintf(n.nome, sizeof n.nome, "%s  \xc2\xb7  %s", nome, fonte);
   else snprintf(n.nome, sizeof n.nome, "%s", nome);
-  if (nome) snprintf(n.logo, sizeof n.logo, "%s", numLogo);
+  if (n.achou) snprintf(n.logo, sizeof n.logo, "%s", numLogo);
   trocaPedir(&n, a);
 }
 

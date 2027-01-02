@@ -4032,7 +4032,7 @@
   T("Começa a carregar o vídeo antes de abrir o player. Pode consumir dados mesmo se você desistir.", "プレーヤーを開く前に動画の読み込みを始めます。再生をやめてもデータを消費することがあります。"),
   T("Começa agora", "まもなく開始"),
   T("Começa assim que o foco para no canal", "Starts as soon as the focus rests on the channel"),
-  T("Começa em %d h %d min", "Starts in %d h %d min"),
+  T("Começa em %d h %d min", "%d時間%d分後に開始"),
   T("Começa em %d min", "%d 分後に開始"),
   T("Começa em 5 min", "5分後に開始"),
   T("Começa quando você aperta OK", "Starts when you press OK"),

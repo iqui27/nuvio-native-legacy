@@ -4032,7 +4032,7 @@
   T("Começa a carregar o vídeo antes de abrir o player. Pode consumir dados mesmo se você desistir.", "Το βίντεο αρχίζει να φορτώνει πριν ανοίξει η αναπαραγωγή. Μπορεί να καταναλώσει δεδομένα ακόμα κι αν αλλάξεις γνώμη."),
   T("Começa agora", "Ξεκινά τώρα"),
   T("Começa assim que o foco para no canal", "Starts as soon as the focus rests on the channel"),
-  T("Começa em %d h %d min", "Starts in %d h %d min"),
+  T("Começa em %d h %d min", "Ξεκινά σε %d ώ %d λ"),
   T("Começa em %d min", "Ξεκινά σε %d λεπτά"),
   T("Começa em 5 min", "Ξεκινά σε 5 λεπ."),
   T("Começa quando você aperta OK", "Starts when you press OK"),

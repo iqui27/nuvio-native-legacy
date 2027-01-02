@@ -4360,6 +4360,19 @@ int guia_numero_canal(int numero, CatItem *saida, char *fonte, size_t nf, int ap
   return 1;
 }
 
+int guia_numero_prefixo(const char *digitos) {
+  int alvo = 0, limite = 1, i, f = filtro >= 0 && filtro < G_FILTRO_ADDON_BASE ? filtro : -1;
+  if (estado != G_PRONTO || !digitos || !digitos[0]) return 0;
+  for (; *digitos && limite <= 10000; digitos++) { alvo = alvo * 10 + (*digitos - '0'); limite *= 10; }
+  for (i = 0; i < nCanais; i++) {
+    int n = canais[i].numero;
+    if (f >= 0 && canais[i].fonte != f) continue;
+    while (n >= limite) n /= 10;   // corta o fim ate sobrar o tamanho digitado
+    if (n == alvo) return 1;
+  }
+  return 0;
+}
+
 // Onde o canal esta na ordem do guia e de que categoria e: o numero que o OSD
 // do player mostra. 0 com a lista ainda nao carregada ou canal fora dela.
 int guia_info_canal(const char *id, int *numero, int *total, char *cat, size_t n) {

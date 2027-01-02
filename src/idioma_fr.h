@@ -4032,7 +4032,7 @@
   T("Começa a carregar o vídeo antes de abrir o player. Pode consumir dados mesmo se você desistir.", "Charge la vidéo avant d'ouvrir le lecteur. Peut consommer des données même si vous renoncez."),
   T("Começa agora", "Commence maintenant"),
   T("Começa assim que o foco para no canal", "Starts as soon as the focus rests on the channel"),
-  T("Começa em %d h %d min", "Starts in %d h %d min"),
+  T("Começa em %d h %d min", "Commence dans %d h %d min"),
   T("Começa em %d min", "Commence dans %d min"),
   T("Começa em 5 min", "Commence dans 5 min"),
   T("Começa quando você aperta OK", "Starts when you press OK"),
