@@ -1811,6 +1811,10 @@ static void cbPrBlocoFoco(const CbProg *p, const float *segX, const float *segW,
                        CB_PR_REGUA_Y + 4.0f - h * 0.5f, w, h }, 0.5f * fminf(1.0f, w / h), m->cima[0], m->cima[1], m->cima[2], a * fo);
   }
 }
+// "One a night" is written on the right, under the bar: the names of the seasons
+// stop before it, and go to the end of the bar when it is not there.
+static int cbPrUmPorNoite(const CbProg *p) { return p->faltaEp > 1 && p->faltaEp <= 31; }
+static float cbPrNomesAte(const CbProg *p) { return cbPrUmPorNoite(p) ? CB_XD(1240.0f) : CB_XD(1800.0f); }
 static CbProg cbPrD;
 static int cbPrTecla(SDL_Keycode k, int ok) {
   if (!ehSerie()) { if (ok == 2) { pedReproduzir = 1; pedReproduzirExterno = 0; } return ok ? 1 : 0; }
@@ -1873,7 +1877,7 @@ static void cbProgresso(float a) {
       snprintf(l + strlen(l), sizeof l - strlen(l), "  \xc2\xb7  %s", t2);
       cbDireita(TXT_CB_24M, l, NV_C_GLASS_FG_88, CB_Y(836.0f), aR);
     }
-    if (p->faltaEp > 1 && p->faltaEp <= 31) { snprintf(l, sizeof l, i18n("um por noite, você termina em %d dias"), p->faltaEp); cbDireita(TXT_CB_22M, l, NV_C_GLASS_FG_66, CB_Y(974.0f), aR); }
+    if (cbPrUmPorNoite(p)) { snprintf(l, sizeof l, i18n("um por noite, você termina em %d dias"), p->faltaEp); cbDireita(TXT_CB_22M, l, NV_C_GLASS_FG_66, CB_Y(974.0f), aR); }
   }
   // Na regua: o quadro do episodio sobe do segmento dele, com o que fica depois.
   if (aF > 0.002f && ult >= 0 && ult < p->n) {
@@ -1910,7 +1914,7 @@ static void cbProgresso(float a) {
       GfxRect sg;
       if (i == 0 || p->temp[i] != p->temp[i - 1]) {
         snprintf(l, sizeof l, i18n("Temporada %d"), p->temp[i]);
-        if (segX[i] >= fimRot + 24.0f && segX[i] + cbTextoLarg(TXT_CB_22M, l) < CB_XD(1240.0f))
+        if (segX[i] >= fimRot + 24.0f && segX[i] + cbTextoLarg(TXT_CB_22M, l) < cbPrNomesAte(p))
           fimRot = segX[i] + cbTexto(TXT_CB_22M, l, p->atual >= 0 && p->temp[i] == p->temp[p->atual] ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, segX[i], CB_Y(974.0f), a);
       }
       if (p->junto) continue;

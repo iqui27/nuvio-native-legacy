@@ -88,6 +88,8 @@ static void longa(int n, int porTemp, int vistos, int junto) {
   printf("  %d episodes, %d watched: %d counted, %d left, at %d, together %d\n", n, vistos, p.n, p.faltaEp, p.atual, p.junto);
   assert(p.n == n && p.faltaEp == n - vistos && p.atual == (vistos < n ? vistos : -1) && p.junto == junto);
   for (int i = 0; i < n; i++) assert(w[i] > 0.5f && (!i || x[i] >= x[i - 1] + w[i - 1] - 0.05f));
+  // The names of the seasons leave room for "one a night" only when it is there.
+  assert(cbPrNomesAte(&p) == (n - vistos > 1 && n - vistos <= 31 ? CB_XD(1240.0f) : CB_XD(1800.0f)));
   assert(x[0] == CB_XE(120.0f) && fabsf(x[n - 1] + w[n - 1] - CB_XD(1800.0f)) < 1.0f);
   assert(vistos < n ? mx == x[vistos] : mx == CB_XD(1800.0f));
   espera("long show", vistos > 0);
@@ -188,7 +190,9 @@ int main(void) {
     for (int k = 1; k < 8; k++) data(k, SEM);
     longa(60, 20, 30, 0);
     longa(200, 50, 180, 0);
-    longa(300, 25, 270, 1);
+    longa(300, 25, 268, 1);     // 32 left
+    longa(300, 25, 269, 1);     // 31
+    longa(300, 25, 299, 1);     // 1
     longa(1100, 50, 990, 1);    // was 400 of 400: 100%, and nothing to play
     longa(1100, 50, 1100, 1);
     longa(1100, 1100, 990, 1);  // one season only
