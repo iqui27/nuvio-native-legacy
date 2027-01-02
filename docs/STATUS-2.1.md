@@ -9,7 +9,12 @@
 > **RTL Home · 2026-12-30** — Fatia seguinte da #260 após a #1651: com `NUVIO_HOME_RTL=1`, todas as fileiras `FILEIRA_POSTER` da Home clássica de TV espelham geometria, D-pad e menu. `NUVIO_TEST_HOME_RTL=1` em `tests/home_scroll_shot.c` falhou antes (`row1Next` ainda LTR) e passou depois. Pendentes naquela fatia: revisão visual e TV física.
 > **Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
 
-Atualizado em **2026-12-31 01:30 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-31 04:45 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+
+## Estado verificado em 2026-12-31 04:45 UTC
+
+- `origin/integracao/2.1`: **`9f40be0a7`**. Issue [#695](https://github.com/iqui27/nuvio-native-legacy/issues/695) continua aberta: v2.0.8 e v2.1.0 seguem sem pacote Mac. Fatia zero já mergeada: [#1647](https://github.com/iqui27/nuvio-native-legacy/pull/1647) (`NUVIO_MAC_REQUIRE_ARM64` na cadeia libmpv).
+- Branch `cursor/mac-dmg-arm64-prova-d67b`, PR [#1694](https://github.com/iqui27/nuvio-native-legacy/pull/1694): a auditoria `--mount-only` passa a remontar o DMG e exigir arm64, assinatura e, quando houver Frameworks, as mesmas dependências empacotadas. `tests/mac_dmg_arm64.py` falhou antes (5 casos) e passou depois. Portable `PASS=35 WARN=0 SKIP=0 FAIL=0` com `--lote-tests tests/mac_dmg_arm64.py`. Host Apple Silicon (`uname -m` = arm64): preview `/tmp/nuvio-695-mac` é Mach-O arm64; DMG diagnóstico local `Nuvio-mac-arm64.dmg` (mínimo 26.0, 50 dylibs, SHA-256 `1a48f12d363bb766e0e6b63adff3ad662af05cb7e80f262292b62b7bd67ebccf`) passou `desktop-proof.py --mount-only`. Build sem `local.properties` (`--allow-unconfigured`); **não** publicado; app **não** aberto pelo Finder. Falta para fechar #695: DMG configurado, publicado, e primeira abertura em Mac Apple Silicon.
 
 ## Estado verificado em 2026-12-31 01:30 UTC
 
