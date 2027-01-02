@@ -2545,7 +2545,9 @@ static int aoCarregar(LSHandle *h, LSMessage *m, void *u) {
   char b[256];
   unsigned minhaSessao = (unsigned)(uintptr_t)u;
   (void)h;
-  printf("[video] load: %s\n", p ? p : "(nulo)"); fflush(stdout);
+  // Sem repeteCaminho: a resposta de um load ja trocado tambem chega aqui.
+  printf("[video] load: %s\n", !p ? "(nulo)" : strstr(p, "file:") ? "(resposta com caminho, omitida)" : p);
+  fflush(stdout);
   if (minhaSessao != sessao) {
     printf("[video] load antigo ignorado (sessao %u, atual %u)\n",
            minhaSessao, sessao);

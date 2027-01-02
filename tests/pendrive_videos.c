@@ -140,6 +140,16 @@ int main(void) {
   tocar(id, sizeof id);
   assert(!strcmp(video_url_atual(), arq));                       // Samsung/desktop: caminho puro
   { CatItem it; int t, e; assert(!player_ultimo_titulo(&it, &t, &e)); }   // nem ilha, nem Sense
+  // "Salvar" do celular no arquivo que esta tocando: recusado (o de catalogo salva).
+  { CatItem o = {0};
+    snprintf(o.imdb, sizeof o.imdb, "tt0000009"); snprintf(o.tipo, sizeof o.tipo, "movie");
+    assert(salvos_definir(&o, 1) == 1);   // quem ja tem lista nao ouve a pergunta: grava direto
+    salvarAlternarIndice(player_indice());
+    assert(!salvos_tem(id) && salvos_n() == 1);
+    snprintf(o.imdb, sizeof o.imdb, "tt0000008");
+    salvarAlternarIndice(cat_acrescentar(&o));
+    assert(salvos_tem("tt0000008") && salvos_n() == 2); }
+  puts("PASS: o arquivo do pendrive nao entra na biblioteca");
   assistir(590.0, 900); video(600.0, 1, 0); quadros(40);
   assert(nPassos > 0 && passosComEndereco == 0);
   { double p, d; assert(player_ponto_local(&p, &d) && p == 600.0 && d == 3000.0); }
