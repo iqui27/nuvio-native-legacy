@@ -830,6 +830,21 @@ void avisos_tv_linha(char *linha, size_t cap, char *modelo, size_t capModelo) {
 // do Android usa). SINCRONO e curto: `segundos` de teto, sem laco. Quem decide
 // SE manda (ajuste "Enviar registros sozinho") e arranque.c. Devolve 1 se o
 // servidor confirmou.
+//
+// A mesma rota leva tambem a queda de quem ja estava usando o app, porque o
+// tratador espelha em /tmp a sessao inteira (#1428). Essas saem com `quando`
+// = "queda"; "arranque queda" e de quem morreu antes do primeiro quadro. Na
+// duvida (sem rastro, relato aparado, pendente com os dois) fica "arranque
+// queda".
+static int arranqueDepoisDoQuadro(const char *r) {
+  static const char etapa[] = "[arranque] ultima etapa: ";
+  const char *p = strstr(r, etapa);
+  if (!p || strstr(r, "[arranque] sem rastro de etapa") ||
+      strstr(r, "[arranque] (relato anterior aparado")) return 0;
+  for (; p; p = strstr(p + 1, etapa))
+    if (strncmp(p + sizeof etapa - 1, "quadro-1 ", 9)) return 0;
+  return 1;
+}
 int avisos_enviar_arranque(const char *relato, const char *tv, int segundos) {
   char url[300], *esc, *corpo, *resp;
   const char *cab[2] = { "Content-Type: application/json", NULL };
@@ -842,8 +857,9 @@ int avisos_enviar_arranque(const char *relato, const char *tv, int segundos) {
   if (!esc || !corpo) { free(esc); free(corpo); return 0; }
   jsonEsc(esc, n * 2 + 8, relato);
   snprintf(corpo, n * 2 + 512,
-           "{\"versao\":\"%s\",\"plataforma\":\"webos\",\"quando\":\"arranque queda\",\"tv\":\"%s\",\"texto\":\"%s\"}",
-           NV_VERSAO, tv ? tv : "webos", esc);
+           "{\"versao\":\"%s\",\"plataforma\":\"webos\",\"quando\":\"%s\",\"tv\":\"%s\",\"texto\":\"%s\"}",
+           NV_VERSAO, arranqueDepoisDoQuadro(relato) ? "queda" : "arranque queda",
+           tv ? tv : "webos", esc);
   snprintf(url, sizeof url, "%s/v1/registro/arranque", NV_REC_URL);
   resp = rede_postar_st(url, segundos, cab, corpo, &status);
   ok = status >= 200 && status < 300;
