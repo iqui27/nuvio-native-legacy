@@ -147,6 +147,9 @@ typedef struct {
   NvPerfilSessao sessao; TraktDestino trakt; SimklDestino simkl;
 } Envio;
 
+static void (*aoEnviar)(void);
+void visto_ao_enviar(void (*fn)(void)) { aoEnviar = fn; }
+
 static void *fio(void *u) {
   Envio *e = (Envio *)u;
   // The UI/journal already received the gesture before this worker started.
@@ -194,6 +197,7 @@ static void *fio(void *u) {
   if (e->titulo && enviados) contapend_reenviar_overrides(e->imdb, e->ms);
   nv_perfil_sessao_destravar();
   if (e->destinos & VISTO_CONTA) contapend_enviar(); // each journal record owns its account/profile
+  if ((enviados || (e->destinos & VISTO_CONTA)) && aoEnviar) aoEnviar();
   memset(e, 0, sizeof *e);
   free(e);
   return NULL;
@@ -303,7 +307,8 @@ int visto_titulo(const char *imdb, const char *tipo, const int *temporadas,
   if (!imdb || !imdb[0]) return 0;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (!nv_perfil_sessao_travar(sessao)) return 0;
-  vistoep_titulo_gesto(imdb, visto);
+  // A film can share its ID with a show (Xtream): its gesture is not about episodes.
+  if (!tipo || strcmp(tipo, "movie")) vistoep_titulo_gesto(imdb, visto);
   // O gesto de TITULO tambem chega aos ouvintes (n == 0): o Farol precisa do
   // desmarcar para desfazer o que a vez somou (farolsinal.c).
   avisar(imdb, tipo, NULL, 0, visto);

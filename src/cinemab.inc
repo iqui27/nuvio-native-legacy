@@ -137,6 +137,7 @@ static float cbVeuT = 1.0f;
 static int   cbFoco[CB_NSEC];
 static AnimBorda cbBorda;
 static char  cbIdTitulo[64];
+static unsigned cbCicloTitulo;             // the opening of the page it was read in
 // A arte em cena e a que esta saindo (a troca so comeca com a nova pronta).
 static char  cbArte[512], cbArteAnt[512];
 static float cbArteT = 1.0f, cbArteZ = 1.0f, cbArteAntZ = 1.0f;
@@ -223,19 +224,27 @@ static int cbPosSecao(int sec) {
   for (pos = 1; pos <= cbN; pos++) if (cbLista[pos] == sec) return pos;
   return 0;
 }
+// The catalog is replaced by another thread, also while this page is being drawn:
+// until revalidarIdx runs, `idx` is another title, or none. Nothing is decided then.
+static int cbTroca(void) {
+  const CatItem *ci = cat_item(idx);
+  size_t L = idbase_len(idxImdb);
+  return L && (!ci || idbase_len(ci->imdb) != L || strncmp(ci->imdb, idxImdb, L));
+}
 // A lista muda quando um dado chega: o foco fica na MESMA secao. A volta de
 // um titulo aninhado espera a secao de origem existir de novo; Coleção e
 // trilhos dependentes de dados podem chegar um quadro depois.
 static void cbMontar(void) {
-  int cur = cbSecao(), s, k = 0;
-  cbLista[k++] = -1;
-  for (s = 0; s < CB_NSEC; s++) if (cbTem(s)) cbLista[k++] = s;
+  int cur = cbSecao(), s, k = 0, achou = 0, nova[CB_NSEC + 1];
+  nova[k++] = -1;
+  for (s = 0; s < CB_NSEC; s++) if (cbTem(s)) nova[k++] = s;
+  for (s = 1; cur >= 0 && s < k; s++) if (nova[s] == cur) { achou = s; break; }
+  // A replaced catalog also leaves the show without its episodes for some frames:
+  // who is on them stays there.
+  if (cbTroca() || (cur == CB_EPI && !achou && cat_n_episodios(idx) < 1)) return;
+  memcpy(cbLista, nova, sizeof *nova * (size_t)k);
   cbN = k - 1;
-  if (cur >= 0) {
-    int achou = 0;
-    for (s = 1; s <= cbN; s++) if (cbLista[s] == cur) { cbAt = s; achou = 1; break; }
-    if (!achou && cbAt > cbN) cbAt = cbN;
-  }
+  if (achou) cbAt = achou;
   if (cbVoltaSecPendente >= 0) {
     int pos = cbPosSecao(cbVoltaSecPendente);
     if (pos) {
@@ -276,9 +285,15 @@ static void cbReiniciar(void) {
 static void cbConferirTitulo(void) {
   const CatItem *ci = cat_item(idx);
   const char *id = ci ? ci->imdb : "";
+  size_t L = idbase_len(id);
+  if (cbTroca()) return;
+  // The same show with the episode in its id ("tt1:2:3") is the card of Continue
+  // watching, rebuilt with the page open: the page stays where the person is.
+  int mesma = cbCicloTitulo == ciclo && L && L == idbase_len(cbIdTitulo) && !strncmp(id, cbIdTitulo, L);
+  cbCicloTitulo = ciclo;
   if (strcmp(id, cbIdTitulo)) {
     snprintf(cbIdTitulo, sizeof cbIdTitulo, "%s", id);
-    cbReiniciar();
+    if (!mesma) cbReiniciar();
   }
 }
 
@@ -845,6 +860,9 @@ static int cbEpPct(const CatEp *e) {
 }
 static void cbEpSincronizar(void) {
   int n = epVisiveis();
+  // A replaced catalog has no episodes for some frames, or another title is in
+  // this place (cbTroca): the row keeps the episode the person is on.
+  if (nivel && cbEpCol >= 0 && (cbTroca() || cat_n_episodios(idx) < 1)) return;
   // On the hero the row follows Play's episode (sincronizarEpisodioPadrao),
   // which can still change: the next section's artwork is asked for before the
   // watched marks arrive, and kept the column of the first answer.

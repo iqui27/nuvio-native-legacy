@@ -20,6 +20,7 @@ static void quadros(int n) {
     if (cat_n_episodios(idx) > 0) (void)cbArteUrl(CB_EPI);
   }
 }
+static void desenhar(void) { cbConferirTitulo(); cbMontar(); cbEpSincronizar(); }   // cbIniciarQuadro, cbEpisodios
 static void tecla(SDL_Keycode k) {
   SDL_Event e = {0};
   e.type = SDL_KEYDOWN; e.key.keysym.sym = k; detail_evento(&e);
@@ -80,6 +81,38 @@ int main(void) {
   tecla(SDLK_DOWN);
   quadros(20);
   naFileira(3, 8);
+
+  // The show enters Continue watching with its page open: the page is the new
+  // card's now, without episodes for some frames, and stays on the same episode.
+  // The swap comes from another thread and may fall between updating and drawing:
+  // that frame finds another title, or none, in the page's place.
+  CatItem card = c, todos[4] = {{0}};
+  snprintf(card.imdb, sizeof card.imdb, "tt0000999:3:9");
+  for (int i = 0; i < 3; i++) {
+    snprintf(todos[i].imdb, sizeof todos[i].imdb, "tt000010%d", i);
+    snprintf(todos[i].tipo, sizeof todos[i].tipo, "movie");
+  }
+  todos[3] = c;
+  for (int vez = 0; vez < 4; vez++) {
+    if (vez == 2) cat_definir_tudo(todos, 4, NULL, 0);          // the page's title goes to the end
+    else cat_trocar_continuar(&card, 1);
+    if (vez == 1) cat_definir_tudo(NULL, 0, NULL, 0);           // in the middle of a swap
+    desenhar();
+    printf("  swap %d, drawn: section %d, expected %d\n", vez, cbSecao(), CB_EPI);
+    assert(nivel == 1 && cbSecao() == CB_EPI);
+    if (vez == 1) cat_definir_tudo(&card, 1, NULL, 0);
+    quadros(3); desenhar();
+    assert(nivel == 1 && cbSecao() == CB_EPI && !cat_n_episodios(idx));
+    cat_definir_episodios(idx, eps, 40);
+    quadros(3); desenhar();
+    assert(cbSecao() == CB_EPI);
+    naFileira(3, 8);
+  }
+  // Opened again from another place, with the other id, it starts over.
+  cat_definir_tudo(&c, 1, NULL, 0);
+  detail_abrir(&h);
+  quadros(3);
+  assert(!nivel && !cbAt);
   puts("cinemab_episodio ok");
   fflush(stdout);
   _exit(0);   // the page's own threads may still be waiting for the network
