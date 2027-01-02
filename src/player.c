@@ -12373,7 +12373,12 @@ static void ponteiroAcordar(int a, int b) {
   (void)a; (void)b;
   // Levar o cursor ate o botao da oferta nao pode derruba-la; o clique no video
   // ainda age (ponteiroPlayPause). Toque segue mostrando os controles.
-  if (!ponteiro_toque() && desfazerNoAr(SDL_GetTicks())) return;
+  if (!ponteiro_toque() && desfazerNoAr(SDL_GetTicks())) {
+    // Sem isto o video ja contaria como focado e o cursor parado nele nunca
+    // acordaria os controles depois da oferta.
+    ponteiro_esquecer_foco();
+    return;
+  }
   if (ponteiro_toque()) visivelAntesDoToque = visivel;
   if (!visivel && osdRevela()) transporteInicio();
   soBarra = 0; acordar();
