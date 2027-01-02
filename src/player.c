@@ -4364,7 +4364,10 @@ void player_abrir(int indiceCatalogo, const char *url) {
   outroCorteZerar();
   avVarTentadasN = 0; avUrlTentadasN = 0; avFailoverHops = 0;
   avVarAtualId[0] = 0; avVarAtualRot[0] = 0;
-  abrindoExp = 0; abrindoT = 0.0f; abrindoDesde = 0; prontoAnel = 0;
+  // abrindoViva tambem zera (#1827): quem saia com a fonte ainda abrindo
+  // deixava o 1 de pe, a sessao seguinte nao via a borda da abertura e o
+  // cartao ficava compacto com "Abrindo há 0 s" em toda fonte.
+  abrindoExp = 0; abrindoT = 0.0f; abrindoDesde = 0; abrindoViva = 0; prontoAnel = 0;
   memset(&cine, 0, sizeof cine);
   cine.calado = 1;
   erroTitulo[0] = erroDica[0] = 0; erroDicaGeral = 0;
@@ -13753,8 +13756,9 @@ void player_desenhar(Uint32 agora) {
     } }
   // Uma abertura NOVA (a anterior acabou, ou o player reabriu): volta ao compacto
   // e zera o relogio. Ao acabar, o estado fica como esta para o cartao sair com o
-  // mesmo conteudo (a saida e a da ilha, plrilha.c).
-  if (player_carregando() && !ehCanal() && !recuperando && !outroCorteDialogo) {
+  // mesmo conteudo (a saida e a da ilha, plrilha.c). O cartao de erro tambem
+  // acaba a abertura: a tentativa seguinte conta do zero (#1827).
+  if (player_carregando() && !ehCanal() && !erroFonte && !recuperando && !outroCorteDialogo) {
     if (!abrindoViva) { abrindoDesde = agora; abrindoExp = 1; abrindoT = 1.0f; abrFitIdx = -2; }
     abrindoViva = 1;
   } else abrindoViva = 0;
