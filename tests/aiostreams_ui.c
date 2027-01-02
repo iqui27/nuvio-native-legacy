@@ -233,6 +233,9 @@ int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2p; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
 void ajustes_definir_p2p_ligado(int v) { p2p=v; }
+int ajustes_relogio_negrito(void) { return 0; }
+int debrid_origem(const char *s) { (void)s; return 0; }
+int ajustes_debrid_celular(const char *s, const char *k) { (void)s; (void)k; return 0; }
 int fil_n(void) { return 0; }
 int fil_linha_oculta(int i) { (void)i;return 0; }
 const char *fil_chave(int i) { (void)i;return ""; }
