@@ -17,7 +17,7 @@ cc -DNV_SHOT_HOOKS -DNV_FLUIDEZ_PERF "${sources[@]}" tests/fluidez_perf_player.c
   -o "$tmp/perf" -O1 -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
   -Wno-deprecated-declarations -Wno-macro-redefined
-printf '%-12s %-6s %6s %6s %6s %6s %6s %6s\n' estado vidro fill vis rects progs binds cheios
+printf '%-12s %-6s %6s %6s %6s %6s %6s %6s %6s\n' estado vidro fill vis rects progs binds cheios capt
 for e in "${estados[@]}"; do
   for v in 0 1; do
     mkdir -p "$tmp/dados" "$tmp/caps"
@@ -25,8 +25,8 @@ for e in "${estados[@]}"; do
       "$tmp/perf" "$tmp/caps" "$e" 2>/dev/null | grep '^Q ' | tail -60 | awk -v e="$e" -v v="$v" '
         { for (i = 2; i <= NF; i++) { split($i, a, "="); s[a[1]] += a[2] } n++ }
         END { if (!n) { printf "%-12s %-6s sem quadros (estado desconhecido?)\n", e, v; exit }
-              printf "%-12s %-6s %6.2f %6.2f %6.0f %6.0f %6.0f %6.1f\n", e, v,
-                     s["fill"]/n, s["vis"]/n, s["rects"]/n, s["progs"]/n, s["binds"]/n, s["cheios"]/n }'
+              printf "%-12s %-6s %6.2f %6.2f %6.0f %6.0f %6.0f %6.1f %6.2f\n", e, v,
+                     s["fill"]/n, s["vis"]/n, s["rects"]/n, s["progs"]/n, s["binds"]/n, s["cheios"]/n, s["capt"]/n }'
     rm -rf "$tmp/dados" "$tmp/caps"
   done
 done
