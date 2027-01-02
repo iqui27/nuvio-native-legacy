@@ -635,6 +635,9 @@ def dentro_chamada_busca_ux(ctx):
 # "nao sei o que e": sem esta lista a ferramenta nao pode virar teste, e sem
 # virar teste ela nao impede a proxima regressao.
 IGNORAR = {
+    # Unidade tecnica do medidor de desempenho, igual em todos os idiomas. Ja era
+    # desenhada assim, dentro de "%s UI fps".
+    "UI fps",
     "real-debrid.com", "alldebrid.com",
     # stream_parse.c: hostnames comparados ao analisar externalUrl; nunca rotulos.
     "youtube.com", "youtube-nocookie.com",
@@ -1075,9 +1078,6 @@ IGNORAR_POR_ARQUIVO = {
     # comentario() compara estes termos com o nome da faixa de áudio para
     # desempatar a escolha automática. Nunca são desenhados.
     "src/audioescolha.c": {"sem", "comentÁrio", "comentÁrios"},
-    # Unidade tecnica do medidor de desempenho, igual em todos os idiomas. Ja era
-    # desenhada assim, dentro de "%s UI fps".
-    "src/desempenho.c": {"UI fps"},
     # Campo "erro" da rota de tradução e formato persistido de consentimento.
     # São dados de protocolo. O texto exibido na TV passa por i18n normalmente.
     "src/ialegenda.c": {"ia sem configuracao"},
