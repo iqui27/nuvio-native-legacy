@@ -30,7 +30,7 @@ static void *fio(void *a) {
 
 void seekprobe_iniciar(const char *url, const char *headers) {
   pthread_t t;
-  if (!url || !url[0] || strlen(url) >= sizeof urlVista) return;
+  if (!url || !url[0] || rede_url_local(url) || strlen(url) >= sizeof urlVista) return;
   pthread_mutex_lock(&mu);
   if (!strcmp(url, urlVista)) { pthread_mutex_unlock(&mu); return; }
   snprintf(urlVista, sizeof urlVista, "%s", url);

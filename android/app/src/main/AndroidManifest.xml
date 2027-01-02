@@ -13,6 +13,13 @@
          tela de voz do sistema, que grava por conta propria. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Videos do pendrive (src/usbvideos.h): SO LEITURA de video, pedida no OK
+         da linha Pendrive. Nunca MANAGE_EXTERNAL_STORAGE. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+
     <!-- Android 11+: sem isto resolveActivity nao enxerga a tela de voz do
          sistema e o ditado do Spotlight diria "sem reconhecedor" em toda TV. -->
     <queries>
@@ -54,6 +61,7 @@
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:enableOnBackInvokedCallback="false"
         android:largeHeap="true"
         android:usesCleartextTraffic="true"

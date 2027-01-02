@@ -114,6 +114,9 @@ file(COPY "${IMG_DIR}/include/SDL_image.h" "${TTF_DIR}/SDL_ttf.h" DESTINATION "$
 file(GLOB NUVIO_SRC CONFIGURE_DEPENDS "${NUVIO_RAIZ}/src/*.c" "${NUVIO_RAIZ}/src/dts/*.c")
 list(FILTER NUVIO_SRC EXCLUDE REGEX "/(video_tizen|video_tpk|tpk)\\.c$")
 add_library(main SHARED ${NUVIO_SRC})
+# O30: no armeabi-v7a o off_t so tem 64 bits com a flag (video do pendrive acima de 2 GB).
+set_source_files_properties("${NUVIO_RAIZ}/src/usbmedia.c" "${NUVIO_RAIZ}/src/usbvideos.c"
+  PROPERTIES COMPILE_DEFINITIONS _FILE_OFFSET_BITS=64)
 target_include_directories(main PRIVATE "${NUVIO_RAIZ}/src" "${CMAKE_BINARY_DIR}/inc")
 target_compile_definitions(main PRIVATE NV_ANDROID NV_TOUCH_UI)
 option(NV_PLAYER_DEBUG "Player OSD variants in Options (test build)" OFF)

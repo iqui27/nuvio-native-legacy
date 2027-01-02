@@ -1699,6 +1699,9 @@ static void farolUmsErro(const char *p, double posicaoS, char *erroTxt, size_t n
     else
       farol_ev(FM_VIDEO, FE_ERRO_NATIVO, 2, fe.nativo, 0, tok); }
 }
+// Com um arquivo do aparelho no ar, o que a TV responde pode repetir o caminho.
+static int repeteCaminho(const char *p) { return rede_url_local(urlAtual) && strstr(p, "file:") != NULL; }
+
 static int eventoPayload(const char *p, unsigned minhaSessao) {
   if (minhaSessao != __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) return 1;
   if (!p) return 1;
@@ -1725,7 +1728,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       }
     if (strstr(p, "\"error") || strstr(p, "rror\"")) logar = 1;   // erro sempre sai
     while (n && (p[n - 1] == '\n' || p[n - 1] == '\r' || p[n - 1] == ' ')) n--;
-    if (logar) { printf("[video] ev %.*s\n", (int)n, p); fflush(stdout); } }
+    if (logar && repeteCaminho(p)) { printf("[video] ev (com caminho, omitido)\n"); fflush(stdout); }
+    else if (logar) { printf("[video] ev %.*s\n", (int)n, p); fflush(stdout); } }
   if (strstr(p, "seekDone") && seekEnvEm) {
     printf("[video] seek to %ds done in %ums\n", seekEnvAlvo, (unsigned)(SDL_GetTicks() - seekEnvEm));
     fflush(stdout);
@@ -1989,7 +1993,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       // #73. O Tizen sempre sondou todo MKV (video_tizen.c: mkvPendente =
       // !fonteMp4), e e por isso que la o cartao acerta.
       if (tbq_ativo()) { /* TorBox's stream: the file's header was read before the switch */ }
-      else if (!fonteMp4 && !nv_url_e_mp4(urlAtual)) mkvPendente = 1;
+      else if (!fonteMp4 && !nv_url_e_mp4(urlAtual) && !rede_url_local(urlAtual)) mkvPendente = 1;
       else if (faltando) marco("mkv: fonte e MP4, sonda dispensada"); }
   }
 
@@ -2261,7 +2265,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   if (strstr(p, "errorText") && !strstr(p, "\"No Error\"")) {
     const char *q = strstr(p, "errorText");
     char m[96];
-    snprintf(m, sizeof m, "pipeline erro: %.60s", q);
+    snprintf(m, sizeof m, "pipeline erro: %.60s", repeteCaminho(p) ? "errorText" : q);
     { char *n2; for (n2 = m; *n2; n2++) if (*n2 == '\n' || *n2 == '\r') *n2 = ' '; }
     marco(m);
     // Guardado para a tela (video_erro_texto): codigo e texto, sem o resto do
@@ -2270,6 +2274,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     // esse mesmo "<codigo> <texto>" e grava o evento do Farol com o cod
     // normalizado (nunca o texto).
     farolUmsErro(p, posSeg, erroTexto, sizeof erroTexto);
+    if (repeteCaminho(p)) erroTexto[0] = 0;
     // PIPELINE DESTRUIDO. Medido duas vezes na TV do dono: ~71 s depois de um
     // avanco, o uMS responde "com.webos.pipeline.<id> is not running" e o video
     // simplesmente para — o app nao fazia NADA, e era isso que ele descrevia
@@ -2389,7 +2394,9 @@ static int aoEvento(LSHandle *h, LSMessage *m, void *u) {
 
 static int soLog(LSHandle *h, LSMessage *m, void *u) {
   (void)h; (void)u;
-  printf("[video] %s\n", lsPayload(m)); fflush(stdout);
+  { const char *p = lsPayload(m);
+    printf("[video] %s\n", p && repeteCaminho(p) ? "(resposta com caminho, omitida)" : p); }
+  fflush(stdout);
   return 1;
 }
 
@@ -2538,7 +2545,9 @@ static int aoCarregar(LSHandle *h, LSMessage *m, void *u) {
   char b[256];
   unsigned minhaSessao = (unsigned)(uintptr_t)u;
   (void)h;
-  printf("[video] load: %s\n", p ? p : "(nulo)"); fflush(stdout);
+  // Sem repeteCaminho: a resposta de um load ja trocado tambem chega aqui.
+  printf("[video] load: %s\n", !p ? "(nulo)" : strstr(p, "file:") ? "(resposta com caminho, omitida)" : p);
+  fflush(stdout);
   if (minhaSessao != sessao) {
     printf("[video] load antigo ignorado (sessao %u, atual %u)\n",
            minhaSessao, sessao);
@@ -6433,7 +6442,7 @@ void video_dv_fase(VideoDvFase *f) {
   f->falhou = falhou;
 }
 int video_dv_candidato(const char *url) {
-  return dvPedido && !fonteMp4 && url && !nv_url_e_mp4(url) && dvLiberadoNestaTv();
+  return dvPedido && !fonteMp4 && url && !rede_url_local(url) && !nv_url_e_mp4(url) && dvLiberadoNestaTv();
 }
 // O HDR10 do player da TV, coberto pela tela, fica MUDO. setVolume e o mesmo
 // do trailer mudo (uMS, por mediaId); a reproducao normal nunca mexe no volume,
@@ -6520,7 +6529,7 @@ int video_legenda_ordinal_mkv(int i) { const VideoFaixa *f = video_legenda(i); r
 // para escolher, entao ninguem pergunta.
 int video_mkv_sondado(void) {
   if (dtsSessao) return dtsRevisao ? 1 : 0;
-  if (!urlAtual[0] || fonteMp4) return 2;
+  if (!urlAtual[0] || fonteMp4 || rede_url_local(urlAtual)) return 2;
   return (mkvPendente || fioMkvVivo) ? 0 : 1;
 }
 

@@ -28,6 +28,7 @@
 #include "nvbackend.h"
 #include "streams.h"
 #include "video.h"
+#include "usbvideos.h"
 
 #define AND_TAG "nuvio"
 
@@ -305,6 +306,45 @@ void android_iniciar(void) {
 // aceitar, a UI sai em 4K de verdade. O que a TV concedeu aparece na linha
 // `janela=... drawable=...` do main.c.
 #include "androidcache.h"
+// VIDEOS DO PENDRIVE (usbvideos.h). Chamadas tambem pelo fio que le a lista.
+static int usbJava(const char *nome, const char *assinatura, char *out, size_t n) {
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = env ? (jobject)SDL_AndroidGetActivity() : NULL;
+  jclass cls;
+  jmethodID m;
+  int r = 0;
+  if (out && n) out[0] = 0;
+  if (!act) return 0;
+  cls = (*env)->GetObjectClass(env, act);
+  m = cls ? (*env)->GetMethodID(env, cls, nome, assinatura) : NULL;
+  if (m && out) {
+    jstring s = (jstring)(*env)->CallObjectMethod(env, act, m);
+    const char *c = s && !(*env)->ExceptionCheck(env) ? (*env)->GetStringUTFChars(env, s, NULL) : NULL;
+    // Caminho que nao cabe nao se corta: seria outro lugar.
+    if (c && c[0] && strlen(c) < n) { memcpy(out, c, strlen(c) + 1); r = 1; }
+    if (c) (*env)->ReleaseStringUTFChars(env, s, c);
+    if (s) (*env)->DeleteLocalRef(env, s);
+  } else if (m) {
+    r = assinatura[2] == 'I' ? (int)(*env)->CallIntMethod(env, act, m) : (*env)->CallBooleanMethod(env, act, m) == JNI_TRUE;
+  }
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); r = 0; }
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+  return r;
+}
+int android_usb_raiz(char *out, size_t n) { return usbJava("usbRaiz", "()Ljava/lang/String;", out, n); }
+int android_usb_permissao(void) { return usbJava("usbPermissao", "()I", NULL, 0); }
+int android_usb_pedir(void) { return usbJava("usbPedir", "()Z", NULL, 0); }
+int android_usb_pedindo(void) { return usbJava("usbPedindo", "()Z", NULL, 0); }
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeUsbSaiu(JNIEnv *env, jobject act, jstring raiz) {
+  const char *c = raiz ? (*env)->GetStringUTFChars(env, raiz, NULL) : NULL;
+  (void)act;
+  if (!c) return;
+  usbvideos_retirado(c);
+  (*env)->ReleaseStringUTFChars(env, raiz, c);
+}
+
 void android_limpar_cache(void) {
   nv_android_cache_clear();
   JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();

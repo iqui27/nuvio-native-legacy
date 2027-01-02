@@ -266,7 +266,7 @@ void capmkv_iniciar(const char *url) {
   MkvCap caps[MKV_MAX_CAPS];
   int n;
   capmkv_zerar();
-  if (!url || !url[0] || !urlMkvPossivel(url)) return;
+  if (!url || !url[0] || rede_url_local(url) || !urlMkvPossivel(url)) return;
   n = cacheLer(url, caps, MKV_MAX_CAPS);
   if (n >= 0) { if (n > 0) capmkv_aplicar(caps, n); return; }
   { size_t tam = strlen(url) + 1;

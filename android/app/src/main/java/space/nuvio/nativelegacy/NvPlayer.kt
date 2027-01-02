@@ -1769,12 +1769,30 @@ object NvPlayer {
 
     // --- abrir / liberar ------------------------------------------------------
 
+    // Arquivo deste aparelho (file://, videos do pendrive): o nome nao diz o formato.
+    private fun arquivoLocal(url: String) = url.startsWith("file:")
+
     private fun itemMidia(url: String): MediaItem {
         val baixa = url.lowercase()
         val item = MediaItem.Builder().setUri(url)
+        if (arquivoLocal(url)) return item.build()
         if (baixa.contains(".m3u8") || baixa.contains("m3u8?")) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         else if (isMpdUri(url)) item.setMimeType(MimeTypes.APPLICATION_MPD)
         return item.build()
+    }
+
+    // O volume saiu: solta o player e os descritores do arquivo que estava nele,
+    // antes que o sistema encerre o processo. O C guarda o ponto e avisa.
+    @JvmStatic fun volumeSaiu(raiz: String) {
+        val solta = Runnable {
+            val caminho = if (arquivoLocal(urlAtual)) Uri.parse(urlAtual).path else null
+            if (caminho != null && caminho.startsWith("$raiz/")) {
+                pedidos.incrementAndGet()
+                liberar()
+                urlAtual = ""
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) solta.run() else principal.post(solta)
     }
 
     // .mpd no fim do path ou no fim de um valor de query param
@@ -1921,8 +1939,8 @@ object NvPlayer {
                 if (checked.compareAndSet(false, true)) nativeLimitedStatus() else 0
             } else if (live) liveHttp else http
             val baixa = url.lowercase()
-            val adaptativo = baixa.contains(".m3u8") || baixa.contains("m3u8?") ||
-                isMpdUri(url)
+            val adaptativo = !arquivoLocal(url) && (baixa.contains(".m3u8") || baixa.contains("m3u8?") ||
+                isMpdUri(url))
             val progressivo = !adaptativo && !limited && ParaleloDataSource.serve(Uri.parse(url))
             val epoca = redeLivre
             if (progressivo && !live) {
@@ -2055,7 +2073,8 @@ object NvPlayer {
                 // nao empilhar outra rodada invisivel do Loader antes da
                 // maquina de reconexao 3/10/25 s do nucleo.
                 .setLoadErrorHandlingPolicy(PoliticaErroParalelo(ParaleloDataSource.previa(Uri.parse(url))))
-                .setDataSourceFactory(if (limited) DefaultDataSource.Factory(act, r.origem) else LivePlaylistDataSource.Factory(
+                .setDataSourceFactory(if (arquivoLocal(url)) FonteSemCaminho(DefaultDataSource.Factory(act, r.origem))
+                else if (limited) DefaultDataSource.Factory(act, r.origem) else LivePlaylistDataSource.Factory(
                     DefaultDataSource.Factory(act, r.origem),
                     DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
                         .setConnectTimeoutMs(2000).setReadTimeoutMs(2000)
@@ -2067,7 +2086,7 @@ object NvPlayer {
                 ))
             reserva?.controlador?.apply {
                 onSourceChanged(url)
-                setSpotSource(url, url, http, DefaultExtractorsFactory(),
+                if (!arquivoLocal(url)) setSpotSource(url, url, http, DefaultExtractorsFactory(),
                     localEngine = live || limited || adaptativo || urlLocal(url))
             }
             if (construir) construirPlayer(act, r)
@@ -2292,7 +2311,8 @@ object NvPlayer {
                         definir(inicioMs.toLong())
                         inicioAceito = true
                     } catch (e: Exception) {
-                        Log.w(TAG, "posicao inicial recusada; usando retomada normal: $e")
+                        Log.w(TAG, "posicao inicial recusada; usando retomada normal: " +
+                            if (arquivoLocal(url)) e.javaClass.simpleName else "$e")
                         definir(C.TIME_UNSET)
                     }
                 } else definir(C.TIME_UNSET)
@@ -2328,7 +2348,7 @@ object NvPlayer {
         } catch (e: Exception) {
             preparada?.recursos?.let { if (recursosAtuais !== it) soltarRecursosPreparo(it) }
             confirmarRetomada(geracao, false)
-            Log.w(TAG, "abrir: $e")
+            Log.w(TAG, "abrir: " + if (arquivoLocal(url)) e.javaClass.simpleName else "$e")
             evErro(geracao, -1, 0)
         }
     }

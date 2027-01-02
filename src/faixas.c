@@ -14,6 +14,7 @@
 #else
 #endif
 #include "video.h"
+#include "rede.h"
 #include "atrasoaudio.h"
 #define NV_PASSO_DEFINIR
 #include "passo.h"
@@ -297,6 +298,10 @@ static int vaiOverlay(const VideoFaixa *f) {
   /* No Android o ordinal da lista nao identifica a TrackEntry: sem o
    * TrackNumber vindo do Format.id, o mkvass colheria a faixa errada. */
   if (!f || f->stream_id <= 0) return 0;
+  /* Arquivo do aparelho (pendrive): o mkvass colhe pela rede e recusa esse
+   * endereco. Quem desenha e o Media3, sem o estilo do ASS; assumir aqui
+   * deixaria a pessoa sem legenda nenhuma. */
+  if (rede_url_local(video_url_atual())) return 0;
 #endif
   return f && (faixasmkv_overlay(f->codec, FX_TEXTO_OVERLAY) || ehPgs(f));
 }

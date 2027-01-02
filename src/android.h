@@ -62,6 +62,12 @@ int android_abrir_loja(const char *pacote, const char *nome);
 int android_abrir_externo(const char *url, const char *titulo, const char *pacote);
 // #501: players de video instalados, "pacote\tnome" por linha (malloc; NULL = falhou).
 char *android_listar_players(void);
+// VIDEOS DO PENDRIVE (usbvideos.h). Raiz do volume removivel montado (StorageManager;
+// 0 sem volume) e a permissao de so leitura de video: 0 nenhuma, 1 todos, 2 parte.
+int android_usb_raiz(char *out, size_t n);
+int android_usb_permissao(void);
+int android_usb_pedir(void);      // o dialogo do sistema; 0 = nao deu para pedir
+int android_usb_pedindo(void);    // 1 enquanto a resposta nao veio
 // Vigia do arranque (#266, ArranqueVigia.kt): a etapa do main() em que o fio do
 // SDL esta (texto estatico) e um contador de quadros apresentados. So o fio
 // do SDL chama.

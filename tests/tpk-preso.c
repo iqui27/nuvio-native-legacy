@@ -1,6 +1,7 @@
 // #412: video_tpk.c real, relogio controlado e host sem TV.
 #include "../src/video_tpk.c"
 #include <assert.h>
+#include <unistd.h>
 static Uint32 agora;
 Uint32 SDL_GetTicks(void) { return agora; }
 // These fixtures never resolve a TorBox file link. Fail closed if requested.
@@ -16,7 +17,8 @@ void mkvass_aceitar_texto(int s) { (void)s; }
 void mkvass_aceitar_imagem(int s) { (void)s; }
 int mkvass_cabecalho(const char *u,unsigned char **b,long *n) { (void)u;(void)b;(void)n;return 0; }
 int mkv_faixas(const char *u,MkvFaixa *f,int n) { (void)u;(void)f;(void)n;return 0; }
-int mkv_faixas_geracao(const char *u,MkvFaixa *f,int n,const _Atomic unsigned *g,unsigned e) { (void)u;(void)f;(void)n;(void)g;(void)e;return 0; }
+static volatile int sondasRede;
+int mkv_faixas_geracao(const char *u,MkvFaixa *f,int n,const _Atomic unsigned *g,unsigned e) { (void)u;(void)f;(void)n;(void)g;(void)e;sondasRede++;return 0; }
 void mkv_geracao_avancar(_Atomic unsigned *g) { if (g) ++*g; }
 void rede_lateral(int s) { (void)s; }
 void capmkv_iniciar(const char *s) { (void)s; }
@@ -25,8 +27,9 @@ static int aberturas, paradas, posicao, busca, pausa;
 // Evento que o host emite durante o proprio hAbrir: 9 = EV_PRESO tardio da
 // sessao velha; 5 = descarte recusado (EV_ERRO -3), n vezes.
 static int abrirEvento, abrirVezes;
+static const char *esperado = "http://test/movie";
 static void abrir(const char *u,const char *c) {
-  (void)c;assert(!strcmp(u,"http://test/movie"));aberturas++;
+  (void)c;assert(!strcmp(u,esperado));aberturas++;
   if (abrirVezes > 0) { abrirVezes--; nv_tpk_video_evento(abrirEvento, abrirEvento==5?-3:-1, 0); }
 }
 static void parar(void) { paradas++; }
@@ -228,5 +231,15 @@ int main(void) {
   video_definir_reconexao(1);video_tocar("http://test/movie");prontoHost();
   assert(!video_pos_incerta()); // nova carga não herda a espera
   video_parar();
+  // O30: arquivo do aparelho nao vai para a sonda de rede; o http (controle) vai.
+  video_definir_mp4(0);
+  { static const char *const fontes[] = { "http://test/movie", "/media/usb/Filme.Secreto.mkv", "file:///media/usb/Filme.Secreto.mkv" };
+    for (int i = 0; i < 3; i++) {
+      esperado = fontes[i]; sondasRede = 0;
+      video_definir_reconexao(1); video_tocar(fontes[i]); prontoHost(); posicao = 60000;
+      passo(1); passo(1000); passo(1000); usleep(200000);
+      assert(i ? !sondasRede && video_mkv_sondado() == 2 : sondasRede == 1);
+      video_parar();
+    } }
   puts("ok: pause/buffer/seek, bounded recovery, EOS cancels reconnect, home resume");
 }

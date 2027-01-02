@@ -220,6 +220,7 @@ class NuvioActivity : SDLActivity() {
         // do fio da interface livre.
         if (!mBrokenLibraries) vigia = ArranqueVigia(this).also { it.iniciar() }
         observarRede()
+        PendriveUsb.vigiar(this) { volumeSaiu(it) }
         entregarDeepLink(intent)
 
         // SDLActivity.mLayout e um RelativeLayout com a SDLSurface dentro.
@@ -907,6 +908,7 @@ class NuvioActivity : SDLActivity() {
         fontImport.fechar()
         vigia?.parar()
         fecharRede()
+        PendriveUsb.parar(this)
         NvExtra.pararTodos()
         NvPlayer.encerrar()
         val saindo = isFinishing
@@ -1366,6 +1368,28 @@ class NuvioActivity : SDLActivity() {
 
     private val PEDIDO_DITADO = 4711
     private val PEDIDO_MIC = 4712
+    private val PEDIDO_VIDEO = 4713
+
+    // VIDEOS DO PENDRIVE (src/usbvideos.h). Chamadas pelo C.
+    @Volatile private var pedindoVideo = false
+    fun usbRaiz(): String = PendriveUsb.raiz(this)
+    fun usbPermissao(): Int = PendriveUsb.permissao(this)
+    fun usbPedindo(): Boolean = pedindoVideo
+    // So pelo OK na linha Pendrive. Negada para sempre, o sistema responde sem dialogo.
+    fun usbPedir(): Boolean {
+        pedindoVideo = true
+        runOnUiThread {
+            try { requestPermissions(PendriveUsb.permissoes(), PEDIDO_VIDEO) }
+            catch (_: Exception) { pedindoVideo = false }
+        }
+        return true
+    }
+    private external fun nativeUsbSaiu(raiz: String)
+    private fun volumeSaiu(raiz: String) {
+        if (mBrokenLibraries) return
+        NvPlayer.volumeSaiu(raiz)
+        try { nativeUsbSaiu(raiz) } catch (_: UnsatisfiedLinkError) {}
+    }
 
     // Chamado pelo C (android_st_ditar). Nao bloqueia.
     fun ditar(idioma: String): Boolean {
@@ -1395,6 +1419,20 @@ class NuvioActivity : SDLActivity() {
             log("voz: permissao ${if (ok) "concedida" else "negada"}")
             eventos.add("Ipermissao=${if (ok) "concedida" else "negada"}")
             if (ok) ouvir() else vozDoSistema("negada")
+            return
+        }
+        if (requestCode == PEDIDO_VIDEO) {
+            // Cada permissao pelo nome: no Android 14 vem so a parcial concedida.
+            val dadas = permissions.filterIndexed { i, _ ->
+                grantResults.getOrNull(i) == PackageManager.PERMISSION_GRANTED
+            }
+            log("pendrive: permissao " + when {
+                Manifest.permission.READ_MEDIA_VIDEO in dadas ||
+                    Manifest.permission.READ_EXTERNAL_STORAGE in dadas -> "concedida"
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED in dadas -> "parcial"
+                else -> "negada"
+            })
+            pedindoVideo = false   // o C confere o estado no proprio sistema
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

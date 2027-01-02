@@ -998,7 +998,8 @@ namespace NuvioTpk
             catch (Exception e)
             {
                 if (minha != Volatile.Read(ref sessao)) { Log("abrir: sessao antiga encerrada (" + e.GetType().Name + ")"); return; }
-                Log("abrir: " + e);
+                // Arquivo do aparelho: o texto da excecao pode repetir o caminho.
+                Log("abrir: " + (url.StartsWith("/") ? e.GetType().Name : e.ToString()));
                 NvVid.ErroGeracao(geracao, -1, 0);
             }
 #if NV_TPK40 || NV_API8 || NV_API9

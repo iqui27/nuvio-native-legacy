@@ -257,6 +257,8 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "lugares.h"
 #include "perdifio.h"
 #include "player.h"
+#include "usbvideos.h"
+#include "usbmedia.h"
 #include "canallista.h"
 #include "farolacao_rede.h"
 #include "farolanel.h"
@@ -2497,7 +2499,7 @@ static void buscarParaPlayerModo(int renovar) {
   }
   {
     const CatItem *c = cat_item(player_indice());
-    if (c && alvo[0]) {
+    if (c && alvo[0] && !usbvideos_e_id(c->imdb)) {
       servidores_dica(alvo, c->titulo, srvidx_ano_de(c->meta));   // last match rule of the servers
       origemFontes(c);
       if (renovar) addons_buscar_renovar(alvo,c->tipo); else addons_buscar(alvo,c->tipo);
@@ -2521,7 +2523,7 @@ static void buscarParaPlayer(void) { buscarParaPlayerModo(0); }
 static void renovarListaDoPlayer(void) {
   const CatItem *ci = cat_item(player_indice());
   char alvoP[64]; alvoPlayer(alvoP, sizeof alvoP);
-  if (ci && ci->imdb[0] && alvoP[0] &&
+  if (ci && ci->imdb[0] && !usbvideos_e_id(ci->imdb) && alvoP[0] &&
       (stream_idade_ms() > NV_LINK_VALIDO_MS || !stream_lista_do_alvo(alvoP))) {
     printf("fonte: lista com %ums%s, renovando (%s)\n",
            (unsigned)stream_idade_ms(),
@@ -4699,7 +4701,7 @@ static int vtregTrocou(void) {
 }
 static void registrarFonteVODTocando(void) {
   double d = video_duracao();
-  if (player_quer_sair() || video_falhou() || !fonteProvouTocar()) return;
+  if (player_arquivo_usb() || player_quer_sair() || video_falhou() || !fonteProvouTocar()) return;
 #ifdef NV_ANDROID
   // Quem sai depois de assistir reabre sem nova sonda. Pausa e espera nao contam.
   static Uint32 renovou;
@@ -4751,7 +4753,7 @@ static void sondarAposRecusa(void) {
   const Stream *s;
   SondaRecusa *p;
   pthread_t t;
-  if (!url || !*url || xtream_url_limitada(url) || !fontesonda_erro_conexao(video_erro_texto())) return;
+  if (!url || !*url || rede_url_local(url) || xtream_url_limitada(url) || !fontesonda_erro_conexao(video_erro_texto())) return;
   if (!strcmp(url, ultima)) return;
   snprintf(ultima, sizeof ultima, "%s", url);
   s = stream_atual() >= 0 ? stream_item(stream_atual()) : NULL;
@@ -10706,7 +10708,7 @@ static void companionPublicarEstado(void) {
   if (tela == TELA_BUSCA)
     compCopiar(st.consulta, sizeof st.consulta, busca_consulta());
 
-  if (player_aberto()) {
+  if (player_aberto() && !player_arquivo_usb()) {   // O30: o arquivo do pendrive nao vai ao celular
     if (player_eh_canal()) {
       compCopiar(st.titulo, sizeof st.titulo, player_titulo_canal());
     } else {
@@ -11180,7 +11182,7 @@ static void companionSincronizarContexto(void) {
     const CatItem *ci = NULL;
     if (player_aberto() && !juntosui_cobre_tela()) ci = cat_item(player_indice());
     else if (detail_aberto()) ci = cat_item(detail_indice());
-    if (ci && ci->imdb[0]) curImdb = ci->imdb;
+    if (ci && ci->imdb[0] && !usbvideos_e_id(ci->imdb)) curImdb = ci->imdb;
     if (curImdb[0]) {
       int nota10 = reacao_nota(curImdb);
       int spoiler = strcmp(curImdb, compResCmdImdb) == 0 ? compResCmdSpoiler : 0;
@@ -11910,6 +11912,72 @@ static int guiaFolhaVod(void) {
   if (t != guiaVodT || e != guiaVodE) return 0;
   return g5ui_fontes_vod_atual();
 }
+// O30: O ARQUIVO DO PENDRIVE QUE TOCA. O ponto fica so nesta TV; a retirada para o
+// video sem trocar de fonte. Nada daqui vai para conta, celular, Discord ou log.
+#define USB_ABRIR_PRAZO_MS 30000u
+// Android: tirar o pendrive com arquivo aberto pode matar o processo sem aviso.
+#ifdef NV_ANDROID
+#define USB_PONTO_MS 10000u
+#else
+#define USB_PONTO_MS 30000u
+#endif
+static struct {
+  int ativa, saiu, avisou, pausado, abriu;
+  char id[24], cam[USBMEDIA_CAMINHO];
+  double pos, dur, gravado;
+  Uint32 grava, desde, falhou;
+} usbS;
+static void usbGravar(void) {
+  if (usbS.dur > 1.0 && fabs(usbS.pos - usbS.gravado) >= 1.0) {
+    usbvideos_ponto_gravar(usbS.id, usbS.pos, usbS.dur, ajustes_cw_concluido());
+    usbS.gravado = usbS.pos;
+  }
+}
+static void usbPasso(Uint32 agora) {
+  const CatItem *ci;
+  double p, d;
+  int pausado;
+  if (player_pediu_lista_usb()) ajustes_usb_voltar_lista();
+  if (!usbS.ativa) return;
+  ci = player_aberto() ? cat_item(player_indice()) : NULL;
+  if (!ci || strcmp(ci->imdb, usbS.id)) {
+    if (!usbS.saiu) usbGravar();
+    usbS.ativa = 0;
+    return;
+  }
+  if (usbS.saiu) return;
+  if (usbvideos_sumiu(usbS.cam, agora)) {
+    usbGravar();
+    usbS.saiu = 1;
+    // A ilha so promete o ponto que esta no disco: retirado com a pergunta de
+    // retomada no ar, vale o ponto antigo; sem ponto, nada.
+    p = d = 0;
+    if (!usbvideos_ponto_ler(usbS.id, &p, &d)) p = 0;
+    player_pendrive_saiu(p);
+    return;
+  }
+  if (player_ponto_local(&p, &d)) { usbS.pos = p; usbS.dur = d; usbS.abriu = 1; }
+  pausado = player_pausado();
+  if (agora - usbS.grava >= USB_PONTO_MS || (pausado && !usbS.pausado)) { usbS.grava = agora; usbGravar(); }
+  usbS.pausado = pausado;
+  // Com o arquivo no lugar, o que o aparelho nao toca e o aviso de erro de sempre.
+  if (video_pronto()) usbS.abriu = 1;
+  if (video_falhou() || (!usbS.abriu && agora - usbS.desde >= USB_ABRIR_PRAZO_MS)) {
+    if (!usbS.falhou) usbS.falhou = agora | 1u;
+    if (!usbS.avisou && agora - usbS.falhou >= 1500u && !player_fonte_falhou()) {
+      usbS.avisou = 1;
+      player_erro_fonte_motivo(i18n("Não foi possível abrir a fonte"), "");
+    }
+  } else usbS.falhou = 0;
+}
+static void usbComecar(const char *id, const char *cam) {
+  memset(&usbS, 0, sizeof usbS);
+  snprintf(usbS.id, sizeof usbS.id, "%s", id);
+  snprintf(usbS.cam, sizeof usbS.cam, "%s", cam);
+  usbS.desde = usbS.grava = SDL_GetTicks();
+  usbS.ativa = 1;
+  usbvideos_vigiar_de_novo();
+}
 // A entrada do Guia (por quadro em app_atualizar): o titulo que a pessoa deu
 // OK no Guia vai ao player com a sua T/E.
 static void guiaVodEntrada(void) {
@@ -11926,6 +11994,30 @@ static void guiaVodEntrada(void) {
       snprintf(item.titulo, sizeof item.titulo, "%s", tit[0] ? tit : i18n("Gravação DVR"));
       snprintf(item.tipo, sizeof item.tipo, "movie");
       guiaTocarVod(&item, url);
+    } }
+  { char id[24], tit[200], cam[USBMEDIA_CAMINHO];   // O30: um video do pendrive, pelos Ajustes
+    if (aguardandoFonte != 2 && usbvideos_pediu(id, sizeof id, tit, sizeof tit, cam, sizeof cam)) {
+      memset(&item, 0, sizeof item);
+      snprintf(item.imdb, sizeof item.imdb, "%s", id);
+      snprintf(item.titulo, sizeof item.titulo, "%s", tit);
+      snprintf(item.tipo, sizeof item.tipo, "movie");
+      // LG: o mesmo endereco pelo qual o cache do pendrive ja toca (file://). Android
+      // tambem: o Media3 le file:// codificado (%, #, ? e espaco no nome).
+#if defined(NV_WEBOS) || defined(NV_ANDROID)
+      usbvideos_url(cam, 1, url, sizeof url);
+#else
+      usbvideos_url(cam, 0, url, sizeof url);
+#endif
+      video_definir_cabecalhos("");
+      // Nada da fonte anterior vale para o arquivo (DV, MP4, provedor do erro).
+      // O player anterior se encerra antes: o registro dele ainda le a fonte.
+      if (player_aberto() || player_retido()) player_encerrar();
+      { const char *x = strrchr(cam, '.');
+        video_definir_dv(0);
+        video_definir_mp4(x && (!strcasecmp(x, ".mp4") || !strcasecmp(x, ".m4v") || !strcasecmp(x, ".mov"))); }
+      stream_definir_atual(-1);
+      guiaTocarVod(&item, url);
+      usbComecar(id, cam);
     } }
 }
 
@@ -14693,7 +14785,8 @@ void app_atualizar(float dt, Uint32 agora) {
   }
 
   // Com a pergunta do outro corte no ar nao ha fonte a vigiar nem a reabrir.
-  int semInternetVOD = player_outro_corte_aberta() || segurarQuedaInternet();
+  usbPasso(agora);
+  int semInternetVOD = player_outro_corte_aberta() || usbS.ativa || segurarQuedaInternet();
   player_espera_internet(queda == QUEDA_SEM_INTERNET);
   if (!semInternetVOD) vigiarFonteGuardada();
   vigiarPartes();
