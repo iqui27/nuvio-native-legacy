@@ -14761,7 +14761,10 @@ void app_atualizar(float dt, Uint32 agora) {
   atenderOutroCorte();
   if (!semInternetVOD) renovarVodInterrompido();
   vigiarTbRecuperar();
-  if (!semInternetVOD) {
+  // O reparo ja escolheu a saida e ela abre adiante, neste mesmo quadro. Outra
+  // conferencia aqui a deixava esperando: sem achar nada, abria a folha de
+  // Fontes, e a escolhida tocava por baixo dela (TCL, 02/01/2027).
+  if (!semInternetVOD && !stream_farol_troca_pendente() && !farolacao_rede_reabertura_pendente()) {
     vigiarTravadaGuardada();
     tentarProximaFonteVOD();
   }

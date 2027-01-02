@@ -50,6 +50,7 @@ void farolacao_rede_encerrar(void);
 // video quando foi pedida (< 0 = desconhecida); *fonte = indice da fonte VOD
 // a reabrir, capturado na acao (< 0 = desconhecido, usar stream_atual()).
 int farolacao_rede_reabertura_pedida(double *posSeg, int *fonte);
+int farolacao_rede_reabertura_pendente(void);   // pedida e ainda nao consumida
 
 // app.c: fim da tentativa de reabertura consumida por reabertura_pedida.
 // reabriu=0 solta os overrides que ficaram armados sem sessao.

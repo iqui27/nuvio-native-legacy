@@ -253,6 +253,11 @@ static void tocarFonteInterno(int i, int manual, int reabrir, double pos) {
 static void __attribute__((unused)) tocarFonteEscolhida(int i, int manual) {
   tocarFonteInterno(i, manual, 0, -1.0);
 }
+static int vigias, reaberturaPendente;
+static int stream_farol_troca_pendente(void) { return fonteTrocada; }
+static int farolacao_rede_reabertura_pendente(void) { return reaberturaPendente; }
+static void vigiarTravadaGuardada(void) { vigias++; }
+static void tentarProximaFonteVOD(void) { vigias++; }
 static int stream_farol_troca_escolheu(int *i) {
   *i = 0;
   return fonteTrocada;
@@ -486,7 +491,19 @@ static void testa_autoheal_apos_exaurir_fontes(void) {
   playerAberto = 1;
   assert(senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, 1));
   assert(aguardandoFonte == 0 && fonteTrocada && fonteVODDesde == gAgora);
+  // O vigia roda entre o reparo e a troca, no mesmo quadro. Uma conferencia
+  // nova aqui prendia a troca e abria a folha sobre o filme.
+  vigias = 0;
+  vigiarQuadro(0);
+  assert(!vigias);
   despacharTrocaFonte();
+  fonteTrocada = 0;
+  vigiarQuadro(1);
+  assert(!vigias);
+  reaberturaPendente = 1; vigiarQuadro(0);
+  assert(!vigias);
+  reaberturaPendente = 0; vigiarQuadro(0);
+  assert(vigias == 2);
   assert(nParadas == paradasAntes + 1 && videoAtivo && posAberta == 42.0);
   assert(!avisos && !plr_recuperacao_mostrar(esperaTV, gAgora));
   assert(plr_recuperacao_mostrar(esperaTV, gAgora + 1u));
