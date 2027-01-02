@@ -17,8 +17,10 @@
 #include "android.h"
 #endif
 
+#ifndef NV_ANDROID
 // O volume que a linha "Pendrive" mede (p2pmotor), quando o motor esta no binario.
 extern __attribute__((weak)) int p2pmotor_usb_volume(char *out, size_t n);
+#endif
 
 #define USBV_PRAZO_MS 10000u
 #define USBV_PONTOS_MAX 500
@@ -94,10 +96,12 @@ static int porCaminho(const void *a, const void *b) {
 static int volume(char *out, size_t n) {
   const char *e = getenv("NUVIO_USB_MEDIA");
   if (e && *e) return snprintf(out, n, "%s", e) < (int)n;
-  if (!getenv("NUVIO_USB_BASES") && p2pmotor_usb_volume && p2pmotor_usb_volume(out, n)) return 1;
 #ifdef NV_ANDROID
-  return android_usb_raiz(out, n);  // StorageManager: /storage nao se lista no Android
+  // StorageManager: /storage nao se lista no Android. O volume do p2pmotor nao
+  // serve aqui: la ele e a pasta do proprio app no pendrive.
+  return android_usb_raiz(out, n);
 #else
+  if (!getenv("NUVIO_USB_BASES") && p2pmotor_usb_volume && p2pmotor_usb_volume(out, n)) return 1;
   return usbmedia_volume(out, n);   // tambem o pendrive so para leitura
 #endif
 }

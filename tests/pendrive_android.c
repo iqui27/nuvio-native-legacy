@@ -18,6 +18,11 @@ int android_usb_raiz(char *out, size_t n) {
   snprintf(out, n, "%s", raiz);
   return 1;
 }
+// O motor P2P responde com a pasta do app no pendrive; a lista nao pode usa-la.
+int p2pmotor_usb_volume(char *out, size_t n) {
+  snprintf(out, n, "%s/Android/data/space.nuvio.nativelegacy/files", raiz);
+  return 1;
+}
 int android_usb_permissao(void) { return perm; }
 int android_usb_pedir(void) { if (recusaPedir) return 0; pedidos++; pendente = 1; return 1; }
 int android_usb_pedindo(void) { return pendente; }
@@ -94,6 +99,7 @@ static void lista(void) {
   static const char *const NOMES[] = { "Filme.Bom.2021.mkv", "Series/Nome.S01E02.mkv", "Clipes/android/Dentro.2019.mp4" };
   int achados = 0;
   for (int i = 0; i < 3; i++) criar(NOMES[i]);
+  criar("Android/data/space.nuvio.nativelegacy/files/Meu.2020.mkv");
   criar("Android/data/outro.app/files/Do.App.2020.mkv");
   criar("ANDROID2/Fora.2018.mkv");   // so o nome exato
   assert(ler() == USBV_PRONTA && igual(usbvideos_raiz(), raiz));

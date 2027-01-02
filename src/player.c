@@ -4880,6 +4880,7 @@ int player_externo_disponivel_tentativa(uint64_t tentativa) {
     int t = ultimaFonteTemItem ? ultimaFonteEpT : epT;
     int e = ultimaFonteTemItem ? ultimaFonteEpE : epE;
     int ix = ultimaFonteTemItem ? ultimaFonteIdx : idxAtual();
+    if (c && usbvideos_e_id(c->imdb)) return 0;   // O30: o arquivo do pendrive nao vai a outro app
     if ((ultimaFonteTemItem || temFixo) && perfis_identidade_geracao() != identidade)
       return 0;
     if (c && !strcmp(c->tipo, "series")) {
