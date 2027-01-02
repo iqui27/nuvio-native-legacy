@@ -45,6 +45,7 @@ static char mockPhoneBuf[512];
 static char capturedText[65536];
 static char mockServerRaw[24576], mockCookie[256];
 static int mockPuts;
+static int mockPutFalha = 0, mockPutSegura = 0;
 static int mockPutConflict = 0, mockHealth429 = 0, mockHealthRetryAfter = 30;
 static int reqTotal, reqStatus, reqHealth, reqCommunity, reqPut, reqGetUser;
 static AddonRemoto mockAddons[4];
@@ -484,7 +485,11 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   } else if (strstr(p->url, "/api/v1/user")) {
     if (p->metodo && !strcmp(p->metodo, "PUT")) {
       reqPut++;
-      if (mockPutConflict) {
+      if (mockPutSegura) SDL_Delay(120);
+      if (mockPutFalha) {
+        r->status = 500;
+        r->corpo = strdup("{\"success\":false}");
+      } else if (mockPutConflict) {
         r->status = 409;
         r->corpo = strdup("{\"success\":false,\"error\":\"conflict\"}");
       } else {
@@ -1233,6 +1238,7 @@ static void leveCarregar(int inst, const char *user) {
   aioui_abrir(inst);
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(editState.r0Json);
+  snprintf(snap.versaoInstancia, sizeof snap.versaoInstancia, "2.39.5");
   mudar(FILTROS); regraSelecionada = -1; lateral = 0; foco = 11;
 }
 static void leveConfirmar(void) {
@@ -1291,6 +1297,71 @@ static void testRedeFraca(int inst) {
   foco = 0; acao(); assert(editPendingCount() == 1); foco = 11; putsA = mockPuts;
   leveConfirmar(); assert(pagina == REVISAR && editPendingCount() == 2 && mockPuts == putsA);
   editDiscard();
+  /* P1: com a gravação em voo, nada na tela promete cancelar. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  mockPutSegura = 1; acao(); assert(hub4PerguntaAberta());
+  sendKey(SDLK_RETURN, 0, leveT += 400u);
+  assert(pagina == REVISAR && hub4RevisarEnvioEmVoo() && !hub4PerguntaAberta());
+  sendKey(SDLK_RETURN, 0, leveT += 400u);
+  assert(!hub4PerguntaAberta() && editPendingCount() == 1);
+  hub4RevisarAbrir(); assert(!hub4PerguntaAberta() && gHub4Rev.enviando);
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  mockPutSegura = 0;
+  assert(!hub4RevisarEnvioEmVoo() && !editPendingCount() && strstr(mockServerRaw, LEVE_MARCA));
+  /* Gravação recusada: a linha não diz "Pronto", e OK leva à revisão. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  mockPutFalha = 1; leveConfirmar(); mockPutFalha = 0;
+  assert(!strstr(mockServerRaw, LEVE_MARCA) && editState.cachedLeveLigada && !editState.cachedLeveServidor);
+  assert(!strcmp(leveEstado(), i18n("Rascunho")) && !hub4RevisarEnvioEmVoo());
+  mudar(FILTROS); foco = 11; acao();
+  assert(pagina == REVISAR && hub4PerguntaAberta() && strstr(gHub4Perg.cfg.titulo, "1"));
+  sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(strstr(mockServerRaw, LEVE_MARCA) && !strcmp(leveEstado(), i18n("Pronto")));
+  /* Filha que herda os filtros ignora a própria regra: não se oferece. */
+  #define LEVE_PAI "{\"parentConfig\":{\"uuid\":\"u\",\"password\":\"p\""
+  static const struct { const char *cfg; int herda; } H[] = {
+    { LEVE_PAI "}}", 1 }, { LEVE_PAI ",\"mergeStrategies\":{\"filters\":\"inherit\"}}}", 1 },
+    { LEVE_PAI ",\"mergeStrategies\":{\"filters\":\"override\"}}}", 0 },
+    { LEVE_PAI ",\"mergeStrategies\":{\"fieldOverrides\":{\"excludedStreamExpressions\":\"extend\"}}}}", 0 },
+    { LEVE_PAI ",\"mergeStrategies\":{\"filters\":\"override\",\"fieldOverrides\":{\"excludedStreamExpressions\":\"inherit\"}}}}", 1 },
+    { "{\"parentConfig\":null}", 0 } };
+  for (size_t i = 0; i < sizeof H / sizeof *H; i++) {
+    leveCarregar(inst, H[i].cfg); putsA = mockPuts;
+    assert(editState.cachedLeveHerda == H[i].herda);
+    assert(!strcmp(leveEstado(), i18n(H[i].herda ? "Herdada" : "Preparar")));
+    acao(); assert(hub4PerguntaAberta() == !H[i].herda && mockPuts == putsA);
+    if (!H[i].herda) hub4PerguntaCancelar();
+  }
+  /* AIOStreams sem "enabled" na regra. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  char verA[sizeof snap.versaoInstancia]; memcpy(verA, snap.versaoInstancia, sizeof verA);
+  static const struct { const char *v; int velha; } V[] = { { "2.23.3", 1 }, { "v1.99.0", 1 }, { "2.24.0", 0 }, { "v2.39.5", 0 }, { "3.0.0", 0 }, { "nightly", 0 } };
+  for (size_t i = 0; i < sizeof V / sizeof *V; i++) {
+    snprintf(snap.versaoInstancia, sizeof snap.versaoInstancia, "%s", V[i].v);
+    assert(leveVersaoAntiga() == V[i].velha);
+  }
+  snprintf(snap.versaoInstancia, sizeof snap.versaoInstancia, "2.23.3");
+  acao(); assert(!hub4PerguntaAberta() && !strcmp(leveEstado(), i18n("Indisponível")));
+  memcpy(snap.versaoInstancia, verA, sizeof verA);
+  /* Religar com a lista mudada na web: conflito, nunca a regra de outra pessoa. */
+  leveCarregar(inst, "{\"excludedStreamExpressions\":[{\"expression\":\"" LEVE_EXPR "\",\"enabled\":false}]}");
+  acao(); assert(hub4PerguntaAberta());
+  snprintf(mockServerRaw, sizeof mockServerRaw, "%s",
+    "{\"excludedStreamExpressions\":[{\"expression\":\"alheia(streams)\",\"enabled\":false},{\"expression\":\"" LEVE_EXPR "\",\"enabled\":false}]}");
+  sendKey(SDLK_RETURN, 0, leveT += 400u); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(editState.hasConflict && leveConta(mockServerRaw, "\"enabled\":false") == 2 && !strstr(mockServerRaw, "\"enabled\":true"));
+  if (hub4PerguntaAberta()) hub4PerguntaCancelar();
+  /* Chave só no rascunho não vai para a TV. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"\"}}]}");
+  assert(editSetRawPath("services.0.credentials.apiKey", "\"" LEVE_RD "\""));
+  assert(!leveChavesFaltando() && !leveCopiarChaves(1) && !mockLeveGravou[0]);
+  editDiscard();
+  /* Cópia recusada e regra salva: o aviso sobrevive ao toast da gravação. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}}]}");
+  mockLeveRecusa = 1; leveConfirmar(); mockLeveRecusa = 0;
+  assert(strstr(mockServerRaw, LEVE_MARCA) && !mockLeveGravou[0]);
+  assert(!strcmp(gHub4Toast.texto, i18n("Regra salva. A chave não foi copiada para esta TV.")) && gHub4Toast.comAcao == 1);
+  assert(!strcmp(leveEstado(), i18n("Falta a chave")));
   memcpy(mockServerRaw, guardado, sizeof guardado);
   memset(mockLeveOrigem, 0, sizeof mockLeveOrigem);
   aioui_abrir(inst);

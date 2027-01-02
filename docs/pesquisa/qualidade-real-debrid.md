@@ -125,6 +125,11 @@ regra em `excludedStreamExpressions` (`src/aiostreamsui_leve.inc`). Testada em
 - O limite por resolução respeita a marca. O limite total
   (`resultLimits.global`) corta antes de olhar a marca; o Hub avisa.
 - `bitrate` depende da duração conhecida. Sem ela, a fonte não é marcada.
+- Uma configuração filha (`parentConfig`) herda os filtros por padrão, e o
+  AIOStreams ignora as regras dela. O Hub mostra "Herdada" e não grava.
+- Antes da versão 2.24 a regra é só texto, sem `enabled`. O Hub não grava.
+- As regras exigidas rodam depois e podem tirar uma das 3. Uma fonte já livre de
+  todas as etapas por outra regra fica livre só dos limites.
 
 Falta medir com uma instância real quantos títulos têm fonte leve com 5.1.
 

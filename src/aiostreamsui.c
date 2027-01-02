@@ -189,6 +189,7 @@ static void hub4RevisarNotificarDesfeito(Uint32 agora);
 static void hub4RevisarNotificarConflito(Uint32 agora);
 static void hub4RevisarNotificarErroEnvio(void);
 static void hub4RevisarAbrirModalAplicar(void);
+static int  hub4RevisarEnvioEmVoo(void);
 static void hub4RevisarAbrirModalConflito(void);
 static void hub4RevisarDispararEnvioUnico(int op, int forceOverwrite);
 static void hub4PairReset(void);
@@ -634,6 +635,7 @@ typedef struct {
   int cachedPendingCount;
   int cachedExcludeUncached;
   int cachedLeveIdx, cachedLeveLigada, cachedLeveChaves, cachedLimiteGlobal; /* aiostreamsui_leve.inc */
+  int cachedLeveServidor, cachedLeveHerda;
   int cachedCleanResults;
   int cachedPresetActive[AIO_MAX];
   int hasConflict, conflictOp;
@@ -890,6 +892,7 @@ static int editSchemaSecretPath(const char *path) {
 }
 #define LEVE_MARCA "Nuvio: rede fraca"
 static void leveAbrir(void);
+static void leveAposAplicar(Uint32 agora);
 /* Instância que esconde a chave devolve vazio, máscara ou {{modelo}}. */
 static int leveChaveValida(const char *k) {
   size_t n = strlen(k);
@@ -897,22 +900,39 @@ static int leveChaveValida(const char *k) {
   for (; *k; k++) if (!isalnum((unsigned char)*k) && *k != '-' && *k != '_') return 0;
   return 1;
 }
-static void leveRefresh(const AioJsonDoc *d) {
-  const AioJsonNode *a = aiojson_path(d->root, "excludedStreamExpressions");
-  int i = 0, b; int64_t g = 0;
+/* Filha de outra configuração: com "inherit" (o padrão) o AIOStreams troca as
+ * nossas regras pelas da principal. O ajuste do campo vence o do grupo. */
+static int leveHerda(const AioJsonNode *root) {
+  const AioJsonNode *p = aiojson_path(root, "parentConfig");
+  char v[16] = "inherit";
+  if (!p || p->type != AIOJSON_OBJECT) return 0;
+  const AioJsonNode *m = aiojson_path(root, "parentConfig.mergeStrategies.filters");
+  if (m) aiojson_node_str(m, v, sizeof v);
+  m = aiojson_path(root, "parentConfig.mergeStrategies.fieldOverrides.excludedStreamExpressions");
+  if (m) aiojson_node_str(m, v, sizeof v);
+  return !strcmp(v, "inherit");
+}
+static int leveRegra(const AioJsonNode *root, int *idx) {
+  const AioJsonNode *a = aiojson_path(root, "excludedStreamExpressions");
+  int i = 0, b;
   if (a && a->type == AIOJSON_ARRAY) for (const AioJsonElem *e = a->u.arr.first; e; e = e->next, i++) {
     char x[512];
     const AioJsonNode *o = e->val && e->val->type == AIOJSON_OBJECT ? aiojson_obj_get(e->val, "expression") : e->val;
     if (!aiojson_node_str(o, x, sizeof x) || !strstr(x, LEVE_MARCA)) continue;
     b = 1;
     if (e->val->type == AIOJSON_OBJECT) aiojson_node_bool(aiojson_obj_get(e->val, "enabled"), &b);
-    editState.cachedLeveIdx = i; editState.cachedLeveLigada = b;
-    break;
+    if (idx) *idx = i;
+    return b;
   }
-  a = aiojson_path(d->root, "services");
+  return 0;
+}
+/* O que está gravado no servidor (r0), nunca o rascunho: regra valendo e chaves. */
+static void leveRefreshServidor(const AioJsonDoc *d) {
+  editState.cachedLeveServidor = leveRegra(d->root, NULL);
+  const AioJsonNode *a = aiojson_path(d->root, "services");
   if (a && a->type == AIOJSON_ARRAY) for (const AioJsonElem *e = a->u.arr.first; e; e = e->next) {
     char id[32] = "", k[200] = "";
-    b = 0;
+    int b = 0;
     if (!e->val || e->val->type != AIOJSON_OBJECT) continue;
     aiojson_node_str(aiojson_obj_get(e->val, "id"), id, sizeof id);
     aiojson_node_bool(aiojson_obj_get(e->val, "enabled"), &b);
@@ -922,12 +942,18 @@ static void leveRefresh(const AioJsonDoc *d) {
       editState.cachedLeveChaves |= s;
     wipeBuf(k, sizeof k);
   }
+}
+static void leveRefresh(const AioJsonDoc *d) {
+  int64_t g = 0;
+  editState.cachedLeveLigada = leveRegra(d->root, &editState.cachedLeveIdx);
+  editState.cachedLeveHerda = leveHerda(d->root);
   if (aiojson_node_int64(d, aiojson_path(d->root, "resultLimits.global"), &g) && g > 0 && g < 100000)
     editState.cachedLimiteGlobal = (int)g;
 }
 static void editRefreshCache(void) {
   editState.cachedLeveIdx = -1;
   editState.cachedLeveLigada = editState.cachedLeveChaves = editState.cachedLimiteGlobal = 0;
+  editState.cachedLeveServidor = editState.cachedLeveHerda = 0;
   editState.cachedPendingCount = 0;
   editState.cachedDiffN = 0;
   editState.cachedExcludeUncached = snap.regraUncached;
@@ -950,11 +976,17 @@ static void editRefreshCache(void) {
     if (aiojson_node_bool(aiojson_path(dV.root, "excludeUncached"), &b)) editState.cachedExcludeUncached = b;
     if (aiojson_node_bool(aiojson_path(dV.root, "cleanResults"), &b)) editState.cachedCleanResults = b;
     leveRefresh(&dV);
+    if (!editState.draftJson) leveRefreshServidor(&dV);
     for (int i = 0; i < snap.addons && i < AIO_MAX; i++) {
       if (snap.addon[i].legenda) continue;
       char pPath[48]; snprintf(pPath, sizeof pPath, "presets.%d.enabled", i);
       if (aiojson_node_bool(aiojson_path(dV.root, pPath), &b)) editState.cachedPresetActive[i] = b;
     }
+  }
+  if (editState.r0Json && editState.draftJson) {
+    AioJsonDoc dS;
+    aiojson_arena_reset(&editState.arena);
+    if (aiojson_parse(&editState.arena, editState.r0Json, editState.r0Len, &dS) == AIOJSON_OK && dS.root) leveRefreshServidor(&dS);
   }
   if (editState.r0Json && editState.draftJson && editState.nTouched > 0) {
     aiojson_arena_reset(&editState.arena);
@@ -2335,6 +2367,7 @@ static void acao(void) {
       else if (btn == 2) startLogoutSession();
       else if (btn == 3 && editPendingCount() > 0) mudar(REVISAR);
       else if (btn == 4 && editUndoAvailable(SDL_GetTicks())) startMutationPedido(AIO_OP_UNDO_SAVE, 0);
+      else if (btn == 5 && hub4RevisarEnvioEmVoo()) hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks());
       else if (btn == 5) { editDiscard(); snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho")); }
       else if (btn == 6) campo(1);
       else if (btn == 7) openSub(SUB_CONTA_STATUS, 0, foco);
@@ -3041,7 +3074,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
           snap.usenet = entrega.usenet;
           editRefreshCache();
           desc_repetir(); desc_remontar_fileiras();
-          if (entregaOp == AIO_OP_APPLY_DRAFT) hub4RevisarNotificarAplicado(agora);
+          if (entregaOp == AIO_OP_APPLY_DRAFT) { hub4RevisarNotificarAplicado(agora); leveAposAplicar(agora); }
           else hub4RevisarNotificarDesfeito(agora);
         } else {
           hub4RevisarNotificarErroEnvio();
