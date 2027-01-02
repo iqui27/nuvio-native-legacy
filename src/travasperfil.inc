@@ -311,8 +311,8 @@ static void tpPagina(float x, float a) {
 
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
   (void)y; (void)w; (void)h;
-  gfx_sem_recorte();                     // a cena vai ate as bordas
-  f07_cena_desenhar(&pCena, pCenaUrl, 1.05f, pDt, a);
+  gfx_sem_recorte();
+  f07_cena_desenhar(&pCena, "", 1.05f, pDt, a);
   float ex = x / gfx_escala_txt();       // a margem fica no mesmo pixel real
   TXT_INI();
   tpPagina(ex, a);
