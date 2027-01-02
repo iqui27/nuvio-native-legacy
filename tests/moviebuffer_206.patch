@@ -10,9 +10,12 @@
                                int64_t start, int64_t end, long *size,
 --- a/src/rede.c
 +++ b/src/rede.c
-@@ -4993,4 +4993,18 @@
-   return n;
- }
+@@ -4991,4 +4991,18 @@
+     if (*value) return n;
+     r->start = lo; r->end = hi; r->total = total; r->valid = 1;
++  }
++  return n;
++}
 +/* Only the native cache probe selects this callback. Preserve the original
 + * parser, redirect handling and body checks. A parsed but mismatched 206
 + * can never pass dtsRangeBody, regardless of the bytes still in flight. */
@@ -24,30 +27,27 @@
 +      (r->start != r->requested || r->end - r->start >= r->limit)) {
 +    r->overflow = 1;
 +    return 0;
-+  }
-+  return n;
-+}
- static size_t dtsRangeBody(void *data, size_t size, size_t count, void *user) {
-   DtsRange *r = user;
-@@ -5242,5 +5256,5 @@
+   }
+   return n;
+@@ -5245,5 +5259,5 @@
                                volatile int *urgent,unsigned idle_ms,int *stalled,
                                void (*retry)(void *,int),void *retry_arg, int strict_tls,
--                              int *dentro) {
-+                              int *dentro, int movie_probe) {
+-                              const RedeAoVivo *live, int *dentro) {
++                              const RedeAoVivo *live, int *dentro, int movie_probe) {
    char current[8192], range[64], origin[128];
    int hop, public_only = 0, downgraded = 0;
-@@ -5300,5 +5314,5 @@
+@@ -5303,5 +5317,5 @@
      curl_setopt(c, OPT_WRITEFUNCTION, dtsRangeBody);
      curl_setopt(c, OPT_WRITEDATA, &r);
 -    curl_setopt(c, OPT_HEADERFUNCTION, dtsRangeHeader);
 +    curl_setopt(c, OPT_HEADERFUNCTION, movie_probe ? movieProbeHeader : dtsRangeHeader);
      curl_setopt(c, OPT_HEADERDATA, &r);
      curl_setopt(c, OPT_XFERINFOFUNCTION, dtsRangeProgress);
-@@ -5396,5 +5410,13 @@
+@@ -5401,5 +5415,13 @@
    int dentro = 0;
    char *b = range64Bruto(url,headers,start,end,size,total,status,cancelled,final,cross,
--                         urgent,idle_ms,stalled,retry,retry_arg,strict_tls,&dentro);
-+                         urgent,idle_ms,stalled,retry,retry_arg,strict_tls,&dentro,0);
+-                         urgent,idle_ms,stalled,retry,retry_arg,strict_tls,live,&dentro);
++                         urgent,idle_ms,stalled,retry,retry_arg,strict_tls,live,&dentro,0);
 +  debridSair(dentro);
 +  return b;
 +}
@@ -55,12 +55,12 @@
 +                         int64_t *total,int *status,volatile int *cancelled,char *final,int *cross) {
 +  int dentro = 0;
 +  char *b = range64Bruto(url,headers,0,255,size,total,status,cancelled,final,cross,
-+                         NULL,0,NULL,NULL,NULL,0,&dentro,1);
++                         NULL,0,NULL,NULL,NULL,0,NULL,&dentro,1);
    debridSair(dentro);
    return b;
 --- a/src/dts/dts_engine.c
 +++ b/src/dts/dts_engine.c
-@@ -2062,6 +2062,8 @@
+@@ -2139,6 +2139,8 @@
    if(e->total<0 && !e->fx_thread_ok) {
      long got=0; int status=0,cross=0; int64_t total=-1; char fin[8192];
 -    char *probe=rede_baixar_trecho64_final(e->url,e->headers,0,255,
