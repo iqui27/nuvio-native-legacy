@@ -1161,7 +1161,13 @@ static int leveFila(int sessao, int teto, int surround, int *tem) {
   *tem = stream_tem_leve(s, ger, 0, teto, surround);
   assert(!stream_tem_leve(s, ger + 1, 0, teto, surround));   // lista trocada
   assert(stream_tem_leve(s, ger, 0, teto, surround) == *tem);
-  if (!sessao) return stream_verificar_proxima_vod_pedido(0, 4, NULL, nv_perfil_sessao_ler(), ger, 3, NULL, NULL);
+  if (!sessao) {
+    idx = stream_verificar_proxima_vod_pedido(0, 4, NULL, nv_perfil_sessao_ler(), ger, 3, NULL, NULL);
+    assert(stream_troca_leve(ger, 0, idx) == *tem && !stream_troca_leve(ger + 1, 0, idx) && !stream_troca_leve(ger, 0, 0));
+    // Com o filme tocando (4): so a leve serve, nunca a de mesma qualidade.
+    assert(stream_verificar_proxima_vod_pedido(0, 4, NULL, nv_perfil_sessao_ler(), ger, 4, NULL, NULL) == (*tem ? idx : -1));
+    return idx;
+  }
   if (stream_falha_verificar_pedido(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url, -3) != FONTEFALHA_PROXIMA) idx = -1;
   fontefalha_sessao_liberar(s);
   return idx;

@@ -354,6 +354,8 @@ int  stream_proxima_mesma(int atual);
 // teto vale tambem para o pedido seguinte (origemCurta -3, curta 3): a maior que
 // cabe vem primeiro, e so depois dela a ordem da rede lenta.
 int  stream_tem_leve(const FonteFalhaSessao *sessao, unsigned lista, int atual, int tetoKbps, int surround);
+// A rota conferida ainda e leve (mesma regra e teto de stream_tem_leve)?
+int stream_troca_leve(unsigned lista, int origem, int destino);
 // Revalidar a rota após a sonda e antes de a UI consumir o índice.
 int stream_troca_sem_perda(unsigned lista, int origem, int destino);
 // Primeira VOD nao tentada na ordem do addon, inclusive antes da atual.

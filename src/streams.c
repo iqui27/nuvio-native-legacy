@@ -12440,6 +12440,14 @@ int stream_troca_sem_perda(unsigned geracao, int origem, int destino) {
   return ok;
 }
 
+int stream_troca_leve(unsigned geracao, int origem, int destino) {
+  pthread_mutex_lock(&verTrava);
+  int ok = geracao == listaGeracao && origem >= 0 && origem == atual && destino >= 0 && destino < n &&
+           ehLeve(perdaNaRecuperacao(origem, destino), destino);
+  pthread_mutex_unlock(&verTrava);
+  return ok;
+}
+
 static int ehDts(const Stream *s) {
   uint64_t b = s->badges;
   return (b & (badges_bit("a-dts") | badges_bit("a-dtshd") |

@@ -140,7 +140,7 @@ static void naoCabe(void) {
       a.agoraMs = (uint64_t)s * 1000; a.reservaMs -= 500;
       QpAcao r = qp_passo(&q, &a, NULL);
       // Sem nenhuma que caiba, a saida e outra fonte, e so com a reserva no fim.
-      assert(r == QP_NADA || (pode && r == QP_PEDIR) || (!pode && r == QP_OUTRA_FONTE && a.reservaMs < 6000));
+      assert(r == QP_NADA || (pode && r == QP_PEDIR) || (!pode && r == QP_OUTRA_FONTE && a.reservaMs < QP_RESERVA_OUTRA_MS));
       pediu += r == QP_PEDIR; outra += r == QP_OUTRA_FONTE;
     }
     assert(pode ? pediu > 0 && !outra : !pediu && outra > 0);

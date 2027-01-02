@@ -111,9 +111,9 @@ static QpAcao passoOriginal(Qp *q, const QpAmostra *a, int dt, QpCausa *causa) {
   vazio = a->reservaMs * (double)a->kbps / (a->kbps - q->vazao);
   if (vazio >= QP_VAZIO_MS || (a->restanteS >= 0 && a->restanteS < QP_FIM_S)) return QP_NADA;
   // O provedor nao converte, a menor perderia o 5.1 ou nem ela cabe. Trocar de
-  // fonte fecha a atual: so quando a reserva ja nao segura.
+  // fonte interrompe a atual: so quando a reserva ja nao segura.
   if (!podeDescer(q) || a->candidato < 0 || (a->candidato == 2 && !cabe(q, a) && !a->podeMenor && !a->buscaMenor))
-    return q->deficitMs >= QP_DEFICIT_URGENTE_MS && a->reservaMs < QP_RESERVA_FRIA_MS &&
+    return q->deficitMs >= QP_DEFICIT_URGENTE_MS && a->reservaMs < QP_RESERVA_OUTRA_MS &&
            (!q->ultimaTroca || a->agoraMs - q->ultimaTroca >= QP_ENTRE_TROCAS_MS) ? QP_OUTRA_FONTE : QP_NADA;
   if (a->candidato == 0) return QP_PEDIR;
   // A rede caiu mais depois da pergunta (TCL, 02/01/2027: a de 12 Mb/s ficou

@@ -43,6 +43,7 @@ typedef enum { QP_ORIGINAL = 0, QP_DESCENDO, QP_MENOR, QP_SUBINDO } QpFase;
 #define QP_VAZIO_MS            90000   // so se a reserva acabaria antes disto
 #define QP_RESERVA_ALTA_MS     14000   // acima disto ainda da para esperar
 #define QP_RESERVA_FRIA_MS      6000   // abaixo disto nao cabe aquecer: troca direta
+#define QP_RESERVA_OUTRA_MS   12000   // outra fonte: o filme segue enquanto ela e conferida
 #define QP_RESERVA_MINIMA_MS    3000   // aquecendo, larga aqui se nao ficou pronta
 #define QP_ENTRE_TROCAS_MS     60000
 #define QP_TROCAS_MAX              3   // desce, volta, desce; depois fica

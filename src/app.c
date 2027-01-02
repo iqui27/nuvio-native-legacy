@@ -822,6 +822,7 @@ typedef struct {
   unsigned geracao;
   int depoisDe, tentativas, conferidas;
   int origemCurta;  // Capturada antes de iniciar o worker. -1 no prazo comum.
+  int leve;         // rede fraca, com o filme tocando: so serve uma fonte leve.
   _Atomic int cancelarReserva;
   unsigned listaGeracao;
   FonteFalhaSessao *falha;
@@ -952,6 +953,7 @@ static void largarFonteParcial(void) {
 static int fonteFalhaAutoHealMotivo;
 // Este pedido prefere uma fonte mais leve, que caiba na rede, com o 5.1 dela.
 static int fonteLeve, fonteLeveAgora;
+static unsigned fonteLevePedido;
 // A falha real que esgotou a fila no worker: o cartao mostra ela, e nao um
 // palpite sobre a lista (cache do debrid, conta sem plano).
 static int fonteEsgotadaMotivo;
@@ -974,6 +976,9 @@ static void limparTrocaCurta(void) {
 static int trocaCurtaPendente(void) {
   return fonteCurtaOrigem >= 0 && fonteCurtaPedido == fontePedidoGeracao;
 }
+// O pedido em curso quer uma fonte leve. Com fonteCurtaMantida, o filme atual
+// segue tocando ate a nova passar na conferencia.
+static int leveNoPedido(void) { return fonteLeve && fonteLevePedido == fontePedidoGeracao; }
 static int fonteFalhaManual = -1;
 static double fonteFalhaPos = -1.0;
 static int vodRenovou;
@@ -1024,6 +1029,7 @@ static void farolReabrirMesmaFonte(void);
 static Uint32 inicioPrazoFonte(void);
 static double posicaoRecuperacaoVOD(double pos, int falhou);
 static int esperarRecuperacaoVOD(void);
+static void avisarTrocaVOD(int silenciosa);
 static void retentarFonteTocada(const char *url);
 // FONTE PROVOU TOCAR: a posicao andou >= 2 s reais nesta candidata, seja qual for
 // a duracao da midia e o estado de aguardandoFonte (automatica, manual, aberta
@@ -1262,7 +1268,7 @@ static void *escolherProximaVOD(void *u) {
   job->resultado = !fonteJobCancelado(job)
       ? stream_verificar_proxima_vod_pedido(job->depoisDe, job->tentativas, &job->conferidas,
                                            job->sessaoPerfil, job->listaGeracao,
-                                           job->origemCurta >= 0 ? 1 : job->origemCurta == -3 ? 3 : job->origemCurta == -2 ? 2 : 0,
+                                           job->leve ? 4 : job->origemCurta >= 0 ? 1 : job->origemCurta == -3 ? 3 : job->origemCurta == -2 ? 2 : 0,
                                            fonteJobCancelado, job) : -1;
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
@@ -1307,7 +1313,7 @@ static void *escolherFonteFalha(void *u) {
       job->resultado = stream_primeira_boa_sessao(8, job->sessaoPerfil);
   } else job->falhaEstado = stream_falha_verificar_pedido(job->falha, job->listaGeracao, job->escolhida,
                       fonteJobCancelado, job, &job->resultado, &job->servico,
-                      job->url, sizeof job->url, job->origemCurta);
+                      job->url, sizeof job->url, job->leve ? -3 : job->origemCurta);
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
   return NULL;
@@ -1436,6 +1442,7 @@ static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renov
   atomic_store_explicit(&job->cancelarReserva, 0, memory_order_relaxed);
   job->listaGeracao = origem.lista;
   job->sessaoPerfil = origem.perfil;
+  job->leve = jobDeTrocaVOD(tipo) && trocaCurtaPendente() && leveNoPedido();
   // Um pedido que aguardou o slot continua pertencendo a lista de origem.
   job->origemCurta = jobDeTrocaVOD(tipo) && trocaCurtaPendente() ? fonteCurtaOrigem
                      : jobDeTrocaVOD(tipo) && fonteFalhaAutoHealMotivo && fonteLeve ? -3   // uma que caiba na rede
@@ -3164,9 +3171,11 @@ static void preparoInvalidar(void);
 // A primeira sonda pode falhar e deixar uma alternativa inferior. Valide
 // antes de publicar a URL e de novo se a lista mudar ate o consumo pela UI.
 static int trocaCurtaValida(int destino) {
-  return destino >= 0 && nv_perfil_fonte_atual(fonteCurtaPerfil) &&
-         stream_atual() == fonteCurtaOrigem &&
-         stream_troca_sem_perda(fonteCurtaLista, fonteCurtaOrigem, destino);
+  if (destino < 0 || !nv_perfil_fonte_atual(fonteCurtaPerfil) || stream_atual() != fonteCurtaOrigem) return 0;
+#if defined(NV_ANDROID) && NV_QUALIDADE_ADAPTAVEL
+  if (leveNoPedido()) return stream_troca_leve(fonteCurtaLista, fonteCurtaOrigem, destino);
+#endif
+  return stream_troca_sem_perda(fonteCurtaLista, fonteCurtaOrigem, destino);
 }
 // O -1 sozinho devolveria a escolha ao seletor do novo perfil. Encerrar
 // a espera sem adotar a URL nem as tentativas da copia do worker.
@@ -4645,10 +4654,11 @@ static void vigiarAntecipada(void) {
 // aberta. 0 quando nem deu para pedir (ja mostrou o erro).
 static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   unsigned geracao = novaGeracaoFonte();
-  if (motivo != 2) limparTrocaCurta();
+  if (motivo != 2 && !(motivo == 4 && fonteLeveAgora)) limparTrocaCurta();
   if (!fonteCurtaMantida) juntos_preferir_reserva();
   fonteFalhaAutoHealMotivo = motivo;
   fonteLeve = fonteLeveAgora; fonteLeveAgora = 0;
+  fonteLevePedido = geracao;
   fonteEsgotadaMotivo = 0;
   fonteCurtaPedido = geracao;
   fonteCurtaDesde = fonteCurtaMantida ? fonteVODDesde : 0;
@@ -6154,6 +6164,7 @@ static int aguardarPreparoVOD(void) {
 // Uma imagem ou um primeiro sinal de progresso da fonte atual vence a
 // corrida com a reserva. Aplicam-se os mesmos sinais do prazo de abertura.
 static int origemCurtaRespondeu(void) {
+  if (leveNoPedido()) return 0;   // ela ja tocava: o motivo e a rede, nao a abertura
   if (video_fonte_tocou() || video_reconectando() || video_dv_ativo()) return 1;
   if (video_falhou() || player_fonte_falhou()) return 0;
   if (!player_carregando() || video_pronto() || video_buffer_fim() > 0.5) return 1;
@@ -6189,7 +6200,7 @@ static void confirmarTrocaCurta(void) {
   if (fonteCurtaPedido != atomic_load_explicit(&stalkerGeracao, memory_order_acquire) ||
       !(player_aberto() || player_mini_ativo()) || player_quer_sair() ||
       !trocaCurtaValida(fonteEscolhida) ||
-      (fonteCurtaMantida && (fonteCurtaDesde != fonteVODDesde || origemCurtaRespondeu()))) {
+      (fonteCurtaMantida && ((fonteCurtaDesde != fonteVODDesde && !leveNoPedido()) || origemCurtaRespondeu()))) {
     // concluirProximaVOD já contou as verificações anteriores, não a final.
     if (!fonteFalha && fonteCurtaMantida && fonteEscolhida >= 0 && !origemCurtaMudou())
       fonteVODTentativas++;
@@ -6209,12 +6220,13 @@ static void confirmarTrocaCurta(void) {
     return;
   }
   if (fonteCurtaMantida) {
-    registrarFalhaVOD(falhou ? 1 : 2);
+    registrarFalhaVOD(falhou ? 1 : leveNoPedido() ? 4 : 2);
     guardarPosicaoFonteFalha();
     if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
     if (!fonteFalha) stream_automatico_excluir(fonteCurtaOrigem);
     juntos_preferir_reserva();
-    esperarRecuperacaoVOD();
+    int silenciosa = esperarRecuperacaoVOD();
+    if (leveNoPedido()) avisarTrocaVOD(silenciosa);
   }
   limparTrocaCurta();
 }
@@ -6504,6 +6516,19 @@ static void tentarProximaFonteVOD(void) {
     encerrarRecuperacaoVencida();
     return;
   }
+#if defined(NV_ANDROID) && NV_QUALIDADE_ADAPTAVEL
+  if (motivo == 4 && fonteLeveAgora && atual >= 0) {
+    // A conferencia leva segundos. O filme gasta a reserva enquanto isso, e so
+    // para quando a fonte leve ja respondeu. Sem nenhuma boa, continua como esta.
+    limparTrocaCurta();
+    fonteCurtaOrigem = atual;
+    fonteCurtaLista = stream_lista_geracao();
+    fonteCurtaPerfil = nv_perfil_sessao_ler();
+    fonteCurtaMantida = 1;
+    (void)pedirProximaFonteVOD(atual, motivo);
+    return;
+  }
+#endif
   if (!aposRecuperacao) {
     limparTrocaCurta();
     if (motivo == 2 && desde <= INICIO_ABRE_COM_DADO_MS && atual >= 0) {
@@ -14285,7 +14310,12 @@ void app_atualizar(float dt, Uint32 agora) {
           printf("[fonte] conferencia confirmou a fonte que ja tocava (%u ms)\n",
                  (unsigned)(SDL_GetTicks() - fonteVODDesde));
           fflush(stdout);
-        } else definirFonteVOD(s->url);
+        } else {
+#if defined(NV_ANDROID) && NV_QUALIDADE_ADAPTAVEL
+          if (leveNoPedido()) video_rede_fraca(s->url);
+#endif
+          definirFonteVOD(s->url);
+        }
         if (juntos_precarregando()) printf("[juntos] source: verified source delivered to player\n");
         // Tocou por outra fonte, mas um servico de debrid ficou de fora por
         // conta sem plano: diz uma vez por sessao, sem bloquear nada.
