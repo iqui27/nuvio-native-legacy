@@ -1,0 +1,268 @@
+// VIDEOS DO PENDRIVE (usbvideos.h). So opendir/lstat/open(O_RDONLY): nunca grava, nunca
+// renomeia, nunca apaga nada no pendrive, e nao registra nome nem caminho em log.
+#include "usbvideos.h"
+#include "usbmedia.h"
+#include "dados.h"
+#include "perfis.h"
+#include <SDL2/SDL.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+// O volume que a linha "Pendrive" mede (p2pmotor), quando o motor esta no binario.
+extern __attribute__((weak)) int p2pmotor_usb_volume(char *out, size_t n);
+
+#define USBV_PRAZO_MS 10000u
+#define USBV_PONTOS_MAX 500
+
+typedef struct {
+  UsbVideo *v;
+  int n, cap, parcial, estado;
+  char raiz[USBMEDIA_CAMINHO];
+} Lista;
+static Lista atual, lendo;                 // `lendo` e so do fio enquanto `ocupado`
+static atomic_int ocupado;                 // 1 = o fio escreve em `lendo`
+static int pedida;                         // so do fio principal
+static char pedId[24], pedTit[USBMEDIA_TITULO + 24], pedCam[USBMEDIA_CAMINHO];
+static int pediu;
+
+static void soltar(Lista *l) {
+  for (int i = 0; i < l->n; i++) free(l->v[i].caminho);
+  free(l->v);
+  memset(l, 0, sizeof *l);
+}
+
+static int juntar(const UsbMediaItem *it, void *u) {
+  Lista *l = u;
+  size_t a = strlen(it->caminho) + 1, b = strlen(it->nome.titulo) + 1;
+  char *s;
+  if (l->n == l->cap) {
+    int c = l->cap ? l->cap * 2 : 64;
+    UsbVideo *v = realloc(l->v, (size_t)c * sizeof *v);
+    if (!v) return 0;
+    l->v = v; l->cap = c;
+  }
+  if (!(s = malloc(a + b))) return 0;
+  memcpy(s, it->caminho, a);
+  memcpy(s + a, it->nome.titulo, b);
+  l->v[l->n++] = (UsbVideo){ s, s + a, it->nome.ano, it->nome.temporada, it->nome.episodio, it->bytes, it->mtime };
+  return 1;
+}
+
+// Filmes primeiro, depois episodios (ordem da tela aprovada); dentro, pelo caminho.
+static int porCaminho(const void *a, const void *b) {
+  const UsbVideo *x = a, *y = b;
+  if (!x->temporada != !y->temporada) return x->temporada ? 1 : -1;
+  return strcmp(x->caminho, y->caminho);
+}
+
+static int volume(char *out, size_t n) {
+  const char *e = getenv("NUVIO_USB_MEDIA");
+  if (e && *e) return snprintf(out, n, "%s", e) < (int)n;
+  if (!getenv("NUVIO_USB_BASES") && p2pmotor_usb_volume && p2pmotor_usb_volume(out, n)) return 1;
+  return usbmedia_volume(out, n);   // tambem o pendrive so para leitura
+}
+
+static void *fioLer(void *u) {
+  UsbMediaIndex idx;
+  (void)u;
+  usbmedia_index_iniciar(&idx, NULL, 0);
+  idx.cada = juntar; idx.u = &lendo;
+  if (!volume(lendo.raiz, sizeof lendo.raiz)) lendo.estado = USBV_SEM_PENDRIVE;
+  else if (lendo.raiz[0] != '/' || !lendo.raiz[1] || !usbmedia_varrer(lendo.raiz, &idx, USBV_PRAZO_MS)) lendo.estado = USBV_FALHOU;
+  else {
+    lendo.estado = USBV_PRONTA;
+    lendo.parcial = idx.truncado != 0;
+    if (lendo.n > 1) qsort(lendo.v, (size_t)lendo.n, sizeof *lendo.v, porCaminho);
+  }
+  atomic_store(&ocupado, 0);
+  return NULL;
+}
+
+static void comecar(void) {
+  pthread_t t;
+  soltar(&lendo);
+  atomic_store(&ocupado, 1);
+  if (pthread_create(&t, NULL, fioLer, NULL)) { atomic_store(&ocupado, 0); lendo.estado = USBV_FALHOU; }
+  else pthread_detach(t);
+}
+
+void usbvideos_ler(void) {
+  pedida = 1;
+  // Um fio em curso e o mesmo pedido: reler no meio so derrubaria a varredura.
+  if (atomic_load(&ocupado)) return;
+  soltar(&atual);
+  comecar();
+}
+
+int usbvideos_estado(void) {
+  if (!pedida) {
+    if (!atomic_load(&ocupado)) soltar(&lendo);
+    return USBV_FECHADA;
+  }
+  if (atomic_load(&ocupado)) return USBV_LENDO;
+  if (lendo.estado) {
+    soltar(&atual);
+    atual = lendo;
+    memset(&lendo, 0, sizeof lendo);
+  }
+  return atual.estado;
+}
+
+int usbvideos_n(void) { return atual.n; }
+const UsbVideo *usbvideos_item(int i) { return i >= 0 && i < atual.n ? &atual.v[i] : NULL; }
+int usbvideos_parcial(void) { return atual.parcial; }
+const char *usbvideos_raiz(void) { return atual.raiz; }
+
+void usbvideos_fechar(void) {
+  pedida = 0;
+  soltar(&atual);
+  if (!atomic_load(&ocupado)) soltar(&lendo);   // senao usbvideos_estado solta depois
+}
+
+// Identidade do ARQUIVO: caminho dentro do volume, tamanho e data. Outro pendrive com o
+// mesmo nome de arquivo nao herda o ponto; o mesmo pendrive noutra porta continua.
+void usbvideos_id(const UsbVideo *v, const char *raiz, char *out, size_t n) {
+  uint64_t h = 14695981039346656037ull;
+  char extra[64];
+  const char *rel = v->caminho;
+  size_t r = raiz ? strlen(raiz) : 0;
+  if (r && !strncmp(rel, raiz, r) && rel[r] == '/') rel += r + 1;
+  snprintf(extra, sizeof extra, "|%llu|%lld", (unsigned long long)v->bytes, (long long)v->mtime);
+  for (const char *p = rel; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ull;
+  for (const char *p = extra; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ull;
+  snprintf(out, n, "usb:%016llx", (unsigned long long)h);
+}
+
+void usbvideos_url(const char *caminho, int comoUri, char *out, size_t n) {
+  static const char LIVRES[] = "-._~!$&'()*+,;=:@/";
+  size_t o;
+  if (!comoUri) { snprintf(out, n, "%s", caminho); return; }
+  o = (size_t)snprintf(out, n, "file://");
+  for (const unsigned char *p = (const unsigned char *)caminho; *p && o + 4 < n; p++) {
+    if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr(LIVRES, *p))
+      out[o++] = (char)*p;
+    else o += (size_t)snprintf(out + o, n - o, "%%%02X", *p);
+  }
+  out[o] = 0;
+}
+
+int usbvideos_tocar(int i) {
+  const UsbVideo *v = usbvideos_item(i);
+  struct stat st;
+  if (!v || lstat(v->caminho, &st) || !S_ISREG(st.st_mode) || access(v->caminho, R_OK)) return 0;
+  usbvideos_id(v, atual.raiz, pedId, sizeof pedId);
+  if (v->temporada) snprintf(pedTit, sizeof pedTit, "%s \xc2\xb7 S%02dE%02d", v->titulo, v->temporada, v->episodio);
+  else if (v->episodio) snprintf(pedTit, sizeof pedTit, "%s \xc2\xb7 E%02d", v->titulo, v->episodio);
+  else snprintf(pedTit, sizeof pedTit, "%s", v->titulo);
+  snprintf(pedCam, sizeof pedCam, "%s", v->caminho);
+  pediu = 1;
+  return 1;
+}
+
+int usbvideos_pediu(char *id, size_t nid, char *tit, size_t ntit, char *caminho, size_t ncam) {
+  if (!pediu) return 0;
+  pediu = 0;
+  snprintf(id, nid, "%s", pedId);
+  snprintf(tit, ntit, "%s", pedTit);
+  snprintf(caminho, ncam, "%s", pedCam);
+  return 1;
+}
+
+// --- o ponto ------------------------------------------------------------------
+// Uma linha por arquivo: "perfil id pos dur", a mais recente primeiro. Linha torta e pulada.
+int usbvideos_ponto_ler(const char *id, double *pos, double *dur) {
+  char *t = dados_ler("usb-pontos.txt"), *l, *fim;
+  int perfil = perfis_ativo(), achou = 0;
+  for (l = t; l && *l; l = fim ? fim + 1 : NULL) {
+    int pf; char i[24]; double p, d;
+    fim = strchr(l, '\n');
+    if (sscanf(l, "%d %23s %lf %lf", &pf, i, &p, &d) == 4 && pf == perfil && !strcmp(i, id) &&
+        p > 0.0 && d > 1.0 && p < d && d < 1e7) {
+      *pos = p; *dur = d; achou = 1; break;
+    }
+  }
+  free(t);
+  return achou;
+}
+
+void usbvideos_ponto_gravar(const char *id, double pos, double dur, int concluido) {
+  char *t, *novo, *l, *fim;
+  int perfil = perfis_ativo(), linhas = 0;
+  size_t cap, n = 0;
+  if (!usbvideos_e_id(id) || !(pos >= 1.0) || !(dur > 1.0) || !(dur < 1e7)) return;
+  t = dados_ler("usb-pontos.txt");
+  cap = (t ? strlen(t) : 0) + 128;
+  if (!(novo = malloc(cap))) { free(t); return; }
+  novo[0] = 0;
+  if (pos * 100.0 < dur * concluido) { n = (size_t)snprintf(novo, cap, "%d %s %.1f %.1f\n", perfil, id, pos, dur); linhas = 1; }
+  for (l = t; l && *l && linhas < USBV_PONTOS_MAX; l = fim ? fim + 1 : NULL) {
+    int pf; char i[24];
+    size_t c;
+    fim = strchr(l, '\n');
+    c = fim ? (size_t)(fim - l) : strlen(l);
+    if (sscanf(l, "%d %23s", &pf, i) != 2 || (pf == perfil && !strcmp(i, id)) || n + c + 2 > cap) continue;
+    memcpy(novo + n, l, c); n += c; novo[n++] = '\n'; novo[n] = 0; linhas++;
+  }
+  dados_gravar("usb-pontos.txt", novo);
+  free(novo); free(t);
+}
+
+void usbvideos_esquecer(void) { dados_apagar("usb-pontos.txt"); }
+
+// --- o vigia ------------------------------------------------------------------
+// Um exame por vez, num fio: pendrive arrancado pode prender a chamada, e ela nao pode
+// ser do fio da tela. Le 1 KB de um lugar diferente a cada vez (o cache do sistema
+// responderia o stat de um disco que ja saiu).
+static char vgPede[USBMEDIA_CAMINHO], vgExame[USBMEDIA_CAMINHO];
+static atomic_int vgFio, vgSumiu;
+static uint32_t vgQuando;
+static unsigned vgVez;
+
+static void *fioVigiar(void *u) {
+  struct stat st;
+  int foi = 0;
+  (void)u;
+  if (stat(vgExame, &st)) foi = 1;
+  else if (S_ISREG(st.st_mode) && st.st_size > 0) {
+    char b[1024];
+    int fd = open(vgExame, O_RDONLY);
+    if (fd < 0) foi = 1;
+    else {
+      off_t onde = (off_t)(((uint64_t)vgVez * 2654435761u) % (uint64_t)st.st_size);
+      if (pread(fd, b, sizeof b, onde) < 0) foi = 1;
+      close(fd);
+    }
+  }
+  atomic_store(&vgSumiu, foi);
+  atomic_store(&vgFio, 0);
+  return NULL;
+}
+
+void usbvideos_vigiar_de_novo(void) { vgPede[0] = 0; }
+
+int usbvideos_sumiu(const char *caminho, uint32_t agora) {
+  pthread_t t;
+  int novo;
+  if (!caminho || !*caminho) return 0;
+  novo = strcmp(vgPede, caminho) != 0;
+  if (novo) { snprintf(vgPede, sizeof vgPede, "%s", caminho); vgQuando = 0; }
+  if (!atomic_load(&vgFio)) {
+    if (novo) atomic_store(&vgSumiu, 0);
+    // O resultado guardado so vale se for deste caminho.
+    else if (!strcmp(vgExame, vgPede) && atomic_load(&vgSumiu)) return 1;
+    if (!vgQuando || agora - vgQuando >= 700u) {
+      vgQuando = agora ? agora : 1;
+      snprintf(vgExame, sizeof vgExame, "%s", vgPede);
+      vgVez++;
+      atomic_store(&vgSumiu, 0);
+      atomic_store(&vgFio, 1);
+      if (pthread_create(&t, NULL, fioVigiar, NULL)) atomic_store(&vgFio, 0); else pthread_detach(t);
+    }
+  }
+  return !atomic_load(&vgFio) && !strcmp(vgExame, vgPede) && atomic_load(&vgSumiu);
+}

@@ -376,11 +376,12 @@ static void adicionarItem(UsbMediaIndex *idx, const char *caminho, const char *p
     idx->ignorados++;
     return;
   }
-  if (idx->n >= idx->capacidade) {
+  if (!idx->cada && idx->n >= idx->capacidade) {
     truncar(idx, USBMEDIA_TRUNC_CAPACIDADE);
     return;
   }
-  it = &idx->itens[idx->n++];
+  UsbMediaItem solto;
+  it = idx->cada ? &solto : &idx->itens[idx->n++];
   memset(it, 0, sizeof *it);
   escrito = snprintf(it->caminho, sizeof it->caminho, "%s", caminho);
   if (escrito < 0 || escrito >= (int)sizeof it->caminho) truncar(idx, USBMEDIA_TRUNC_CAMINHO);
@@ -388,6 +389,10 @@ static void adicionarItem(UsbMediaIndex *idx, const char *caminho, const char *p
   it->bytes = (uint64_t)st->st_size;
   it->mtime = (int64_t)st->st_mtime;
   extDoNome(base, it->ext, sizeof it->ext);
+  if (idx->cada) {
+    if (idx->cada(it, idx->u)) idx->n++;
+    else truncar(idx, USBMEDIA_TRUNC_CAPACIDADE);
+  }
 }
 
 static int pastaIgnorada(const char *nome) {
@@ -508,7 +513,7 @@ int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs) {
     idx->arquivos = 1;
     adicionarItem(idx, raizCopia, raizCopia, &st);
   } else return 0;
-  if (idx->n > 1) qsort(idx->itens, idx->n, sizeof idx->itens[0], compararItens);
+  if (!idx->cada && idx->n > 1) qsort(idx->itens, idx->n, sizeof idx->itens[0], compararItens);
   return 1;
 }
 

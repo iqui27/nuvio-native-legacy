@@ -129,6 +129,7 @@ extern __attribute__((weak)) int rede_saude_resumo(int *falhas, int *hosts, char
 #include "seekprobe.h"
 #include "faixas.h"
 #include "ialegtrad.h"
+#include "usbvideos.h"
 #include "gfx.h"
 extern __attribute__((weak)) void farolsinal_uso_tocada(const CatItem *ci);
 extern __attribute__((weak)) void usofil_tocou(const char *imdb);
@@ -945,6 +946,7 @@ static double posGravar(void) {
 // fim+0.25 ai seria um salto para o COMECO do arquivo — o alvo resolve o nulo.
 static double puloDestino(double fim) { return fim > 0.0 ? fim + .25 : duracaoSeg; }
 static const CatItem *item(void);
+static int usbArq(void);
 // "O que eu perdi?": zera cartao, pedido e historico (fim/troca de sessao).
 static void perdiResetarSessao(void);
 // O PULO OFICIAL do app (botao e automatico) conta como tocado: pular a
@@ -1070,6 +1072,7 @@ static const CatItem *item(void) {
   if (temFixo) return &itemFixo;
   return cat_item(idx);
 }
+static int usbArq(void) { const CatItem *c = item(); return c && usbvideos_e_id(c->imdb); }   // O30
 // O indice CORRENTE do titulo aberto: re-resolvido pelo IMDb, porque o que foi
 // guardado em `idx` pode ter sido deslocado por uma republicacao. Cai em `idx`
 // so sem IMDb (ou com o player fechado). #151: fica na copia de sempre
@@ -1387,7 +1390,9 @@ static int sessaoPassiva, sessaoMinhaNoite;
 static int proxPassiva;
 static int passivaPct, passivaT, passivaE;
 static int identidadeValida(void) {
-  return temFixo && !sessaoPassiva && itemIdentidadeAtual() &&
+  // O30: um arquivo do pendrive nao tem identidade para fora (progresso da conta,
+  // scrobble, atividade). O ponto dele mora so nesta TV (app.c).
+  return temFixo && !sessaoPassiva && itemIdentidadeAtual() && !usbvideos_e_id(itemFixo.imdb) &&
          (!strcmp(itemFixo.tipo, "movie") ||
           (!strcmp(itemFixo.tipo, "series") && epPedidoT >= 0 && epPedidoE > 0 && epT >= 0 && epE > 0));
 }
@@ -1979,6 +1984,9 @@ static double durDivReal, durDivEsp, durDivPct;
 // "So resta outro corte": a fonte falhou, o video esta parado e a fila so tem
 // outro corte. app.c pede e consome a resposta. Botao 0 Automatico, 1 Manual.
 static int outroCorteDialogo, outroCorteBotao, outroCorteResp;
+static int usbSaiu;            // O30-2: o pendrive saiu durante o filme
+static double usbSaiuPos;
+static int usbVoltar;          // OK em "Voltar a lista": o app leva de volta
 static float outroCorteAnim;
 static PlrCurvaAnim outroCorteCurva;
 static void outroCorteZerar(void) {
@@ -2040,7 +2048,7 @@ static const char *erroTextoVigente(void) {
   uint64_t agora = erroFonteAtual();
   return (agora ? agora == erroTextoFonte : stream_n() > 0) ? erroTextoGuardado : "";
 }
-enum { ERRO_BTN_PROXIMA = 0, ERRO_BTN_FAROL, ERRO_BTN_FONTES, ERRO_BTN_SENSE };
+enum { ERRO_BTN_PROXIMA = 0, ERRO_BTN_FAROL, ERRO_BTN_FONTES, ERRO_BTN_SENSE, ERRO_BTN_VOLTAR };
 static int erroTemProxima(void) {
   if (ehCanal() || erroFarolAcao == FAROL_A_PROXIMA_FONTE) return 0;
   // O botão chama a ação manual do Farol. O veto de qualidade da troca
@@ -2070,10 +2078,12 @@ static int erroTemFonteDaAcao(int acao) {
          c->hevc != a->hevc || c->mkv != a->mkv;
 }
 static int erroBotoesN(void) {
+  if (usbArq()) return 1;   // O30: arquivo do pendrive nao tem outra fonte
   return (erroTemProxima() ? 1 : 0) + (erroFarolAcao != FAROL_A_NENHUMA ? 1 : 0) + 2;
 }
 static int erroBotaoTipo(int i) {
   int slot = 0;
+  if (usbArq()) return ERRO_BTN_VOLTAR;
   if (erroTemProxima()) { if (i == slot) return ERRO_BTN_PROXIMA; slot++; }
   if (erroFarolAcao != FAROL_A_NENHUMA) { if (i == slot) return ERRO_BTN_FAROL; slot++; }
   if (i == slot) return ERRO_BTN_FONTES;
@@ -2147,6 +2157,7 @@ static const char *erroBotaoChave(int i) {
     case ERRO_BTN_PROXIMA: return "Próxima fonte";
     case ERRO_BTN_FAROL:   return erroFarolChave();
     case ERRO_BTN_FONTES:  return "Fontes";
+    case ERRO_BTN_VOLTAR:  return "Voltar";
     default:               return "Nuvio Sense";
   }
 }
@@ -2156,6 +2167,7 @@ static const char *erroBotaoIcone(int i) {
     case ERRO_BTN_PROXIMA: return "pl_skip-forward";
     case ERRO_BTN_FAROL:   return erroFarolIcone(erroFarolAcao);
     case ERRO_BTN_FONTES:  return "pl_layers";
+    case ERRO_BTN_VOLTAR:  return "aj_arrow-left";
     default:               return "aj_sparkles";
   }
 }
@@ -2191,6 +2203,9 @@ static void erroExecutarFarol(void) {
 }
 static void erroEscolher(int i) {
   switch (erroBotaoTipo(i)) {
+    case ERRO_BTN_VOLTAR:
+      player_inicio_saida(PS_VOLTAR); saindo = 1; pediuSair = 1;
+      break;
     case ERRO_BTN_PROXIMA:
       if (farolacao_fonte_executar && farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0)) {
         if (farol_sessao_reiniciar) farol_sessao_reiniciar();
@@ -2749,6 +2764,7 @@ void player_registrar_erro_farol_silencioso(void) {
 }
 
 static void erroFonteSemFailover(void) {
+  if (usbSaiu) return;   // O30-2: o pendrive saiu; nao e erro de fonte
 #ifdef NV_TPK
   // O fluxo DTS/TrueHD convertido nao fica tocando atras do cartao de erro (e da
   // tela inicial depois dele). So convertendo: o resto segue como antes.
@@ -2775,6 +2791,7 @@ static void erroFonteSemFailover(void) {
   // FAROL: a causa classificada e o codigo normalizado; nunca a URL nem o titulo.
   // Ao anel so vai cod da lista fechada (farolcod_anel): um nome recortado de
   // texto livre, ex. dentro de uma URL, chegaria como token valido.
+  if (usbArq()) return;   // O30: sem causa de rede, sem sonda, sem registro
   player_registrar_erro_farol_silencioso();
   erroCausaDoPlayer();
 }
@@ -2798,7 +2815,7 @@ uint64_t player_ultimo_addon_farol(void) {
   return temUltimoFarol ? ultimoFarolAddonId : 0;
 }
 int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
-  if (!temFixo || canalSessao || !itemFixo.imdb[0]) return 0;
+  if (!temFixo || canalSessao || !itemFixo.imdb[0] || usbvideos_e_id(itemFixo.imdb)) return 0;
   // Token renovado: mesma pessoa, mesmo titulo. O Next e a troca de fonte seguem.
   if (!itemIdentidadeAtual()) return 0;
   if (out) *out = itemFixo;
@@ -3346,7 +3363,7 @@ void player_passivo_abrir(double fracao) {
 void player_passivo_assumir(int doInicio) {
   if (!sessaoPassiva) return;
   sessaoPassiva = 0;
-  if (temFixo && !canalSessao && farolsinal_uso_tocada) farolsinal_uso_tocada(&itemFixo);
+  if (temFixo && !canalSessao && !usbvideos_e_id(itemFixo.imdb) && farolsinal_uso_tocada) farolsinal_uso_tocada(&itemFixo);
   assistidoSeg = 0.0; baseTocou = 0;
   if (doInicio && video_pronto()) buscarConfirmado(0.0);
   else if (doInicio) retomarPct = 0;
@@ -3416,6 +3433,12 @@ void player_definir_episodio(int t, int e) {
       retomarSeg = player_regra_retomada_inicial(r.posSeg, r.durSeg,
                                                 retomarPct, ajustes_cw_concluido());
   }
+  // O30: o ponto do arquivo do pendrive mora so nesta TV (usbvideos.h).
+  if (!semRetomada && c && usbvideos_e_id(c->imdb)) {
+    double p = 0, d = 0;
+    retomarPct = usbvideos_ponto_ler(c->imdb, &p, &d) ? (int)(p * 100.0 / d) : 0;
+    retomarSeg = retomarPct > 0 ? player_regra_retomada_inicial(p, d, retomarPct, ajustes_cw_concluido()) : 0.0;
+  }
   if (t != baseT || e != baseE) {
     ProgRegistro r;
     char chave[48];
@@ -3443,6 +3466,7 @@ void player_definir_episodio(int t, int e) {
   // creditos do filme (ver intro.h). Sem isto, filme so tinha o capitulo do
   // Matroska — e num MP4, nada.
   if (!c) { epT = epE = 0; intro_desligar(); return; }
+  if (usbvideos_e_id(c->imdb)) { epT = epE = 0; intro_desligar(); return; }   // O30: nada pergunta pela rede
   if (strcmp(c->tipo, "series")) {
     // Tipo incerto ("anime") guarda o episodio pedido. Zerar aqui fazia o
     // scrobble e o Continuar assistindo sairem como filme (#524). Filme
@@ -4297,7 +4321,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     itemTipoConsultado = 0; itemTipoConfirmado[0] = 0;
     epPedidoT = epPedidoE = fonteSemEpisodio = 0;
     audioTitulo();
-    artehero_logo_sessao_iniciar(temFixo ? &itemFixo : NULL);
+    artehero_logo_sessao_iniciar(temFixo && !usbvideos_e_id(itemFixo.imdb) ? &itemFixo : NULL);
     canalSessao = ci && nv_tipo_canal(ci->tipo);
     playhistorico_abrir(NULL, NULL);
     if (pedido.armado || !inicioPlay.ativo || !inicioPlay.troca || canalSessao ||
@@ -4315,7 +4339,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     }
     stream_folha_canal(canalSessao);
     if (canalSessao) itemCanal = *ci;
-    else if (ci && !ficaMini && !miniGuia && !abrindoPassivo && farolsinal_uso_tocada)
+    else if (ci && !usbvideos_e_id(ci->imdb) && !ficaMini && !miniGuia && !abrindoPassivo && farolsinal_uso_tocada)
       { farolsinal_uso_tocada(ci); if (usofil_tocou) usofil_tocou(ci->imdb); }
     // So o CH+/- feito dentro do PiP (player_manter_mini) mantem a miniatura
     // na troca — o stream velho segue no ar ate a fonte nova chegar pelo
@@ -4334,7 +4358,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     avisarCascaAberto(aberto || mini || comVideo);
     // Sempre: sem titulo proprio (canal, ajuste desligado) o pedido vazio apaga
     // a guia do titulo anterior.
-    parental_pedir(ci && !canalSessao && ajustes_classif_player() ? ci->imdb : NULL);
+    parental_pedir(ci && !canalSessao && !usbvideos_e_id(ci->imdb) && ajustes_classif_player() ? ci->imdb : NULL);
     // A grade EPG comeca a baixar ja: o banner "agora/a seguir" do OSD e o
     // overlay do guia dependem dela. Idempotente.
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
@@ -4346,6 +4370,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   skipAnim = 0.0f; rebufAnim = 0.0f; erroAnim = 0.0f; retomarAnim = 0.0f;
   skipAnimAtivo = 0; erroAnimAtivo = 0; retomarAnimAtivo = 0; rebufMostrouEm = 0;
   retomarDialogo = 0; retomarBotao = 0;
+  usbSaiu = usbVoltar = 0;
   // Quem tocou em "Retomar" na ilha ja respondeu a pergunta P8.
   retomarPerguntado = retomarDecidido[0] && temFixo && !strcmp(itemFixo.imdb, retomarDecidido);
   retomarDecidido[0] = 0;
@@ -4440,7 +4465,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   legsync_auto_habilitar(ajustes_legenda_sync_auto());
   legref_fonte_local(mkvass_referencia);
   legref_fonte_cabecalhos(video_cabecalhos);   // a sincronia le o video com os cabecalhos do addon
-  legsync_iniciar(comVideo && !xtream_url_limitada(video_url_atual()) ? video_url_atual() : "");   // F05: geracao nova, sem rede nem espera
+  legsync_iniciar(comVideo && !xtream_url_limitada(video_url_atual()) && !(item() && usbvideos_e_id(item()->imdb)) ? video_url_atual() : "");   // F05: geracao nova, sem rede nem espera
   legsync_ui_ligar();   // F05: a linha de AutoSync do seletor de legendas (legendasui.c)
   aspArmar();
   aspProntoVisto = 0;
@@ -4448,7 +4473,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   aplicarAspecto();
 
   const CatItem *c = item();
-  ialegtrad_serie(c && !canalSessao ? c->tipo : NULL, c && !canalSessao ? c->imdb : NULL);
+  if (!c || !usbvideos_e_id(c->imdb)) ialegtrad_serie(c && !canalSessao ? c->tipo : NULL, c && !canalSessao ? c->imdb : NULL);
   float d = c ? duracaoDeMeta(c->meta) : 0.0f;
   duracaoSeg = d > 1.0f ? d : PLR_DUR_PADRAO;
   duracaoReal = durCurtaAvisado = durPassouAvisado = 0;
@@ -7275,7 +7300,7 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   int pronto = transportePodeTrocar();
   if (revela) {
     a[n++] = (PlrAcao){PLR_OPTIONS, 1};
-    a[n++] = (PlrAcao){PLR_FONTES, 1};
+    if (!usbArq()) a[n++] = (PlrAcao){PLR_FONTES, 1};
   } else {
     a[n++] = (PlrAcao){PLR_PLAY, 1};
     if (serie) a[n++] = (PlrAcao){PLR_PROXIMO, pronto && player_proximo_episodio() != NULL};
@@ -7287,7 +7312,7 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
       if (prox) a[n++] = (PlrAcao){PLR_PARTE_PROX, livre};
     } }
   if (revela) {
-    if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
+    if (!usbArq() && temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
     a[n++] = (PlrAcao){PLR_CC, 1};
     a[n++] = (PlrAcao){PLR_AUDIO, 1};
     if (serie) a[n++] = (PlrAcao){PLR_PROXIMO, pronto && player_proximo_episodio() != NULL};
@@ -7299,8 +7324,8 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
     }
   } else {
     a[n++] = (PlrAcao){PLR_CC, 1};
-    a[n++] = (PlrAcao){PLR_FONTES, 1};
-    if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
+    if (!usbArq()) a[n++] = (PlrAcao){PLR_FONTES, 1};
+    if (!usbArq() && temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
     a[n++] = (PlrAcao){PLR_OPTIONS, 1};
   }
   return n;
@@ -9223,6 +9248,47 @@ static int bufferRamTecla(const SDL_Event *e) {
   return 0;
 }
 #endif
+// O30: o ponto que vale guardar agora (o app grava; nada disto vai a conta).
+int player_ponto_local(double *pos, double *dur) {
+  if (!aberto || saindo || usbSaiu || !comVideo || !video_pronto() || video_falhou() || video_terminou() ||
+      !retomadaAplicada || retomarDialogo || erroFonte || esperandoFonte || scrubbing ||
+      !duracaoReal || !(duracaoSeg > 1.0f) || !(posSeg >= 1.0f)) return 0;
+  *pos = posSeg; *dur = duracaoSeg;
+  return 1;
+}
+// O30-2: o video para, sem cartao de erro nem outra fonte; a ilha diz o que houve.
+void player_pendrive_saiu(double pos) {
+  if (!aberto || saindo || usbSaiu) return;
+  opcoesFecharAgora(); perdiFechar(); nesteAberto = cenasAberto = 0;
+  video_parar();
+  comVideo = 0; tocando = 0; visivel = 0; soBarra = 0; scrubbing = 0;
+  esperandoFonte = 0; erroFonte = 0; erroAnim = 0.0f; erroAnimAtivo = 0; retomarDialogo = 0; retomarAnim = 0.0f;
+  recuperacao = (PlrRecuperacao){0};
+  erroTitulo[0] = erroDica[0] = 0; erroDicaGeral = 0;
+  usbSaiu = 1; usbSaiuPos = pos > 0.0 ? pos : 0.0;
+}
+int player_pendrive_fora(void) { return usbSaiu && aberto; }
+int player_arquivo_usb(void) { return aberto && usbArq(); }
+int player_pediu_lista_usb(void) { int v = usbVoltar; usbVoltar = 0; return v; }
+static void usbSaiuVoltar(int lista) {
+  if (saindo) return;
+  if (lista) usbVoltar = 1;
+  player_inicio_saida(PS_VOLTAR); saindo = 1; pediuSair = 1;
+}
+static void usbSaiuPont(int a, int b) { (void)a; (void)b; usbSaiuVoltar(1); }
+static void corpoUsbSaiu(GfxRect r, float a, void *u) {
+  float x = r.x + 28, y = r.y + 12;
+  float w = plrui_botao_video(x, y, i18n("Voltar à lista (OK)"), "aj_arrow-left", 1, a);
+  char t[160];
+  int s = (int)usbSaiuPos;
+  (void)u;
+  { char m[24];
+    if (s >= 3600) snprintf(m, sizeof m, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+    else snprintf(m, sizeof m, "%02d:%02d", s / 60, s % 60);
+    snprintf(t, sizeof t, i18n("Conecte de novo para continuar de %s."), m); }
+  txt_bloco_corta(TXT_ILHA_TEXTO, t, GFX_TOK_BYTES(NV_C_GLASS_FG), x + w + 22, y + 16, r.w - w - 78, 30.0f, a, 1);
+  if (a > .9f) ponteiro_alvo(x, y, w, 60, NULL, usbSaiuPont, 0, 0);
+}
 void player_evento(const SDL_Event *e) {
   if (e && e->type == SDL_WINDOWEVENT &&
       (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
@@ -9262,6 +9328,14 @@ void player_evento(const SDL_Event *e) {
     if (r == DVT_EV_VOLTAR) { video_dv_tela(0); player_inicio_saida(PS_VOLTAR); saindo = 1; pediuSair = 1; }
     else if (r == DVT_EV_HDR10) { video_dv_recusar(); video_dv_tela(0); }
     if (r != DVT_EV_NADA) return;
+  }
+  if (aberto && !saindo && usbSaiu) {
+    if (e->type == SDL_KEYDOWN && !e->key.repeat) {
+      SDL_Keycode k = e->key.keysym.sym;
+      if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) usbSaiuVoltar(1);
+      else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) usbSaiuVoltar(0);
+    }
+    return;
   }
   if (reacao_evento(e, visivel)) return;
   if (aberto && !saindo && !ehCanal() && posplay_visivel() && !reacao_p5c_ativa() &&
@@ -10414,7 +10488,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // MINIATURAS NO APARELHO: enquanto o titulo ABRE (antes do audio), o decoder das miniaturas ja nasce.
     // O PLAYER PRIMEIRO (2.0.9, regra do .tpk): a leitura lateral espera o player ter os primeiros bytes (ou o
     // primeiro quadro, numa fonte que nao conta bytes) e nunca comeca num host na pausa de recusa (rede.c #385).
-    if (!video_pronto() && !ehCanal() && ajustes_seekr_ligado() && seekr_provedor_e(miniatura_provedor())) {
+    if (!video_pronto() && !ehCanal() && !usbArq() && ajustes_seekr_ligado() && seekr_provedor_e(miniatura_provedor())) {
       VideoStats vs;
       video_estatisticas(&vs);
       if ((vs.bytes > 0 || video_quadro_visto()) && !rede_calma_falta(video_url_atual()))
@@ -10423,7 +10497,7 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
     // MINIATURAS DO SEEKR: so com a duracao REAL (o servico escolhe a versao
     // da folha por ela) e uma vez por titulo — seekr_pedir ignora o repetido.
-    if (d > 60.0 && video_pronto() && !ehCanal() && ajustes_seekr_ligado()) {
+    if (d > 60.0 && video_pronto() && !ehCanal() && !usbArq() && ajustes_seekr_ligado()) {
       const CatItem *cs = item();
       if (!seekr_provedor_alternativo()) {
         if (cs && !strncmp(cs->imdb, "tt", 2))
@@ -10455,7 +10529,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // pronto=1/tocando=1 velhos e seguia decodificando com o decoder aberto
     // ate o heartbeat de 6 s vencer. Republica o estado no job ATIVO: nunca
     // cria outro, e na retomada o gate de cima reassume o fluxo de sempre.
-    if (d > 60.0 && !video_pronto() && !ehCanal() && ajustes_seekr_ligado() &&
+    if (d > 60.0 && !video_pronto() && !ehCanal() && !usbArq() && ajustes_seekr_ligado() &&
         seekr_provedor_e(miniatura_provedor())) {
       SeekrFonte f = { "", 0, 0, (long)(d * 1000.0), video_url_atual(), video_cabecalhos(),
                        0, "", "", (long)(posSeg * 1000.0f),
@@ -10472,7 +10546,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // right after the scrub point, so the chapter row has its pictures within
     // the first ~50 s. Sent again only when the list changes (capmkv fills it
     // from another thread as the file's head is read).
-    if (d > 60.0 && !ehCanal() && ajustes_seekr_ligado()) {
+    if (d > 60.0 && !ehCanal() && !usbArq() && ajustes_seekr_ligado()) {
       MkvCap cc[MKV_MAX_CAPS]; double ini[MKV_MAX_CAPS], soma = d;
       int nc = capitulosDoArquivo(cc, MKV_MAX_CAPS), i;
       for (i = 0; i < nc; i++) { ini[i] = cc[i].inicio; soma += cc[i].inicio * (i + 1); }
@@ -10977,7 +11051,7 @@ void player_atualizar(float dt, Uint32 agora) {
     int recolhido = outroCorteDialogo || pfSegurando || ((esperandoFonte || erroFonte) && stream_folha_aberta());
     if (recolhido) { if (posplay_na_tela()) posplay_recolher(); }
     else if (meio && posplay_visivel()) posplay_fechar();
-    if (!ehCanal() && !sessaoPassiva && !meio && !recolhido) {
+    if (!ehCanal() && !sessaoPassiva && !meio && !recolhido && !usbArq()) {
       posplay_atualizar(dt, agora, posSeg, duracaoSeg, eSerie, idxAtual(),
                         eSerie && player_janela_proximo(0));
     }
@@ -10989,7 +11063,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // a lista pode chegar tarde ou nao chegar).
     int listaConhecida = !eSerie ||
       (cat_n_episodios(idxAtual()) > 0 && !desc_episodios_carregando(idxAtual()));
-    if (!ehCanal() && !sessaoPassiva && !meio && ci && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
+    if (!ehCanal() && !sessaoPassiva && !meio && ci && !usbArq() && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
         listaConhecida) {
       const CatEp *px = eSerie ? player_proximo_episodio() : NULL;
       double cr = credEfetivo();
@@ -11010,7 +11084,9 @@ void player_atualizar(float dt, Uint32 agora) {
         if (partescartao_visivel()) partesEofVisivel = 1;
         else if (partesEofVisivel) partesEofFicar = 1;
       }
-      if (espera >= 0.0 && (!eSerie || !desc_episodios_carregando(idxAtual()) || espera >= 8.0) &&
+      // O30: no arquivo do pendrive o fim espera o exame da retirada (senao a
+      // tela fechava como "acabou" quando o pendrive saiu).
+      if (espera >= (usbArq() ? 2.5 : 0.0) && (!eSerie || !desc_episodios_carregando(idxAtual()) || espera >= 8.0) &&
           !app_proximo_pendente() &&
           (!player_proximo_episodio() || !posplay_aguarda_escolha(espera)) &&
           !(fimProprio && (partescartao_visivel() || partesEofFicar))) { player_inicio_saida(PS_FIM); saindo = 1; pediuSair = 1; }
@@ -11092,8 +11168,8 @@ void player_atualizar(float dt, Uint32 agora) {
         if (engasgoN < PLR_ENGASGO_MAX) engasgoN++;
       }
       engasgoAntes = b; }
-    pausao_atualizar(dt, agora, podeSubir && !retomarDialogo,
-                   idxAtual(), item() ? item()->imdb : "", epT, epE, linhaEp,
+    pausao_atualizar(dt, agora, podeSubir && !retomarDialogo && !usbSaiu,
+                   idxAtual(), item() && !usbArq() ? item()->imdb : "", epT, epE, linhaEp,
                    podeSubir && !retomarDialogo && ajustes_pausa_overlay() ? sinopseEpisodioAtual() : "");
     bloquearPausaQuadro = 0;
   }
@@ -12731,7 +12807,7 @@ static void erroCorpoExibido(char *dst, size_t cap) {
   if (sonda[0]) erroCorpoSoma(dst, cap, sonda);
   erroFonteTexto(fonte, sizeof fonte);
   if (fonte[0]) erroCorpoSoma(dst, cap, fonte);
-  if (!dst[0]) snprintf(dst, cap, "%s", i18n("Abra Fontes para escolher outra opção ou recarregar."));
+  if (!dst[0] && !usbArq()) snprintf(dst, cap, "%s", i18n("Abra Fontes para escolher outra opção ou recarregar."));
 }
 // --- PERGUNTAS NO MEIO DA TELA, NA TV (Fluxo 11, P8 e P6a): titulo, relogio e perfil no alto, o
 // que se sabe no meio e os botoes embaixo, separados por um fio.
@@ -12757,7 +12833,7 @@ static void erroDicaTv(char *dst, size_t cap) {   // o que fazer, com o que a so
   pthread_mutex_lock(&erroSondaTrava);
   if (erroSondaTexto[0]) snprintf(sonda, sizeof sonda, "%s", erroSondaTexto);
   pthread_mutex_unlock(&erroSondaTrava);
-  snprintf(dst, cap, "%s%s%s", erroDica[0] ? erroDica : i18n("Abra Fontes para escolher outra opção ou recarregar."), sonda[0] ? " " : "", sonda);
+  snprintf(dst, cap, "%s%s%s", erroDica[0] || usbArq() ? erroDica : i18n("Abra Fontes para escolher outra opção ou recarregar."), sonda[0] ? " " : "", sonda);
 }
 static float erroTv(GfxRect r, float a) {   // a = 0 so mede
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte"; char dica[640], q[200]; float x = r.x + PGT_X, w = PGT_W - 2 * PGT_X, y = r.y + 36; int n = erroBotoesN();
@@ -13895,6 +13971,14 @@ void player_desenhar(Uint32 agora) {
     avToquePreparar(1);
 #endif
     aovivo_erro_desenhar(itemCanal.titulo, itemCanal.poster, erroTitulo, erroDica, entrada);
+  } else if (usbSaiu) {
+    PlrIlhaPedido pd;
+    veuPergunta(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, entrada);
+    memset(&pd, 0, sizeof pd);
+    pd.aberta = 1; pd.semFim = 1; pd.video = 1;
+    pd.texto = i18n("O pendrive saiu");
+    pd.w = 1000.0f; pd.h = 88.0f; pd.corpo = corpoUsbSaiu;
+    plrilha_pedir(&pd);
   } else if (durDivDialogo && !erroFonte && !ehCanal() && !addonguia_aberto()) {
     PlrIlhaPedido pd;
     unsigned veuTok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
@@ -14763,6 +14847,8 @@ static int opcoesItensVisiveis(int out[OP_N]) {
   for (int i = 0; i <= OP_MAIS; i++) {
     int id = OP_DEFS[i].id;
     if (id == OP_NESTE && !serie) continue;
+    // O30: estas perguntam pela rede com o nome ou o id do titulo.
+    if (usbArq() && (id == OP_PERDI || id == OP_CORRIGIR_MARCADOR || id == OP_MARCAR || id == OP_CENAS)) continue;
     if (id == OP_PERDI && (ehCanal() || !ajustes_perdi())) continue;
     if ((id == OP_MARCAR || id == OP_CENAS) && (ehCanal() || !ajustes_marcar_cena())) continue;
     if (id == OP_CORRIGIR_MARCADOR &&

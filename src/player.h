@@ -241,6 +241,12 @@ void player_desistir_fonte(void);
 // `titulo` substitui "Nao foi possivel abrir a fonte" e `dica` a linha de
 // baixo. Os dois ja traduzidos; "" ou NULL mantem a frase generica.
 void player_erro_fonte_motivo(const char *titulo, const char *dica);
+// O30: arquivo do pendrive. O ponto so desta TV; a retirada durante o filme.
+int  player_ponto_local(double *pos, double *dur);
+void player_pendrive_saiu(double pos);
+int  player_pendrive_fora(void);
+int  player_arquivo_usb(void);
+int  player_pediu_lista_usb(void);
 void player_erro_fonte_corrigir(const char *titulo, const char *dica);
 // Aviso curto no alto da tela do player (a mesma pilula do modo de aspecto),
 // por `ms`. Some sozinho; a sessao nova do player apaga o que estiver de pe.

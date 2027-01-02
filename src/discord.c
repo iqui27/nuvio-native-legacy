@@ -1,5 +1,6 @@
 // Ver discord.h.
 #include "jfid.h"
+#include "usbvideos.h"
 #include "discord.h"
 #include "discordws.h"
 #include "catalogo.h"
@@ -573,7 +574,7 @@ static int montar(Presenca *p) {
   ci = cat_item(player_indice());
   if (!ci || !ci->titulo[0]) return 0;
   // Personal-server titles are private media: never published to Discord.
-  if (jfid_e(ci->imdb)) return 0;
+  if (jfid_e(ci->imdb) || usbvideos_e_id(ci->imdb)) return 0;   // O30: nome de arquivo nao sai
   snprintf(p->detalhes, sizeof p->detalhes, "%s", ci->titulo);
   ep = player_linha_episodio();
   if (player_eh_canal()) snprintf(p->estadoTxt, sizeof p->estadoTxt, "TV ao vivo");
