@@ -205,6 +205,8 @@ typedef struct {
   int estavaPausado;
   char saidaIniChave[64];
   char saidaIniNome[96];
+  int saidasIniN;          // o conjunto de saídas no começo, para quando não há rota
+  char saidasIni[EQUIP_SAIDAS_MAX][64];
   int sinalAtivo;
 } EquipTeste;
 

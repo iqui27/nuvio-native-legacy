@@ -94,6 +94,63 @@ int main(int argc, char **argv) {
   tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
   assert(eqBotaoFoco == 3); tecla(SDLK_RETURN); assert(eqPag == EQ_PAG_INICIO);
 
+  // O id é do aparelho, não da posição: ligar ou tirar outro não muda.
+  { const int t[] = { 2, 29, 8 };
+    const char *n[] = { "", "Soundbar da sala", "Fone Bluetooth" };
+    char soundbar[64], fone[64];
+    som_lista_definir(t, n, 3, 29); eqAtualizar(0);
+    snprintf(soundbar, sizeof soundbar, "%s", eqEst.sonda.saidas[0].id);
+    snprintf(fone, sizeof fone, "%s", eqEst.sonda.saidas[2].id);
+    assert(strcmp(soundbar, fone) && strncmp(soundbar, "dev-", 4));
+    const int t2[] = { 8, 29 };
+    const char *n2[] = { "Fone Bluetooth", "Soundbar da sala" };
+    som_lista_definir(t2, n2, 2, 29); eqAtualizar(0);
+    assert(!strcmp(eqEst.sonda.saidas[0].id, soundbar) && !strcmp(eqEst.sonda.saidas[1].id, fone)); }
+
+  // Um teste salvo na soundbar: sem rota, ele não pode aparecer como desta saída.
+  { const int t[] = { 29, 2, 8 };
+    const char *n[] = { "Soundbar da sala", "", "Fone Bluetooth" };
+    som_lista_definir(t, n, 3, 29); eqAtualizar(0);
+    equip_teste_preparar(&eqEst, EQUIP_TESTE_51, 0, 0);
+    assert(equip_teste_comecar(&eqEst));
+    while (eqEst.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&eqEst, 1, "01/01 21:00");
+    equip_teste_fechar(&eqEst); }
+
+  // Sem rota informada: nenhuma saída em uso, em nenhuma página.
+  { const int t[] = { 29, 2, 8 };
+    const char *n[] = { "Soundbar da sala", "", "Fone Bluetooth" };
+    som_lista_definir(t, n, 0, 0);
+    som_lista_definir(t, n, 3, 0); }
+  assert(!som_rota());
+  eqAtualizar(0);
+  assert(eqEst.sonda.saidasN == 3);
+  for (int i = 0; i < eqEst.sonda.saidasN; i++) assert(!eqEst.sonda.saidas[i].ativa);
+  for (int i = 0; i < eqEst.sonda.acessN; i++) assert(eqEst.sonda.acess[i].tipo != EQUIP_ACESS_AUDIO_EXT);
+  assert(!strcmp(eqResumo(), i18n("Saída não informada")));
+  eqIrPara(EQ_PAG_SAIDAS); quadros(40); salvar(dir, "O29-2-sem-rota-saidas");
+  assert(eqPag == EQ_PAG_SAIDAS);
+  eqIrPara(EQ_PAG_INICIO); quadros(40); salvar(dir, "O29-2-sem-rota-inicio");
+  eqIrPara(EQ_PAG_ACESSORIOS); quadros(40); salvar(dir, "O29-2-sem-rota-acessorios");
+  eqIrPara(EQ_PAG_FORMATOS); quadros(40); salvar(dir, "O29-2-sem-rota-formatos");
+  eqIrPara(EQ_PAG_TESTE); quadros(40); salvar(dir, "O29-2-sem-rota-testar");
+  assert(!equip_resultado_atual(&eqEst));
+  eqIrPara(EQ_PAG_RESULTADOS); quadros(40); salvar(dir, "O29-2-sem-rota-resultados");
+  // Lista vazia e sem rota: a linha de reserva também não fica "em uso".
+  { const int t[] = { 2 };
+    const char *n[] = { "" };
+    som_lista_definir(t, n, 0, 0); }
+  eqAtualizar(0);
+  assert(eqEst.sonda.saidasN == 1 && !eqEst.sonda.saidas[0].ativa);
+  { const int t[] = { 2, 29, 8 };
+    const char *n[] = { "", "Soundbar da sala", "Fone Bluetooth" };
+    som_lista_definir(t, n, 3, 29); }
+  eqAtualizar(0);
+  assert(!strncmp(eqResumo(), "Soundbar da sala", 16));
+  eqIrPara(EQ_PAG_INICIO); quadros(40); salvar(dir, "O29-2-com-rota-inicio");
+  eqIrPara(EQ_PAG_ACESSORIOS); quadros(40); salvar(dir, "O29-2-com-rota-acessorios");
+  eqIrPara(EQ_PAG_SAIDAS); eqListaFoco = 0; quadros(40); salvar(dir, "O29-2-com-rota-saidas");
+  eqIrPara(EQ_PAG_INICIO);
+
   // Saída que não dá para classificar: sem atraso e sem botão.
   { const int t[] = { 11 };
     const char *n[] = { "USB DAC" };

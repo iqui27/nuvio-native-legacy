@@ -220,7 +220,88 @@ static void testarSintesePcmEAvisos(void) {
   assert(equip_deve_avisar(&p, 0) == 0 && equip_deve_avisar(&p, 1) == 0);
 }
 
+// Resultados gravados com a chave antiga ("dev-N") seguem valendo, pelo nome.
+static void testarChaveAntiga(void) {
+  const char *arq = "equip_chave_antiga.tmp";
+  EquipEstado e;
+  EquipSonda s;
+  const EquipResultadoSaida *r;
+  FILE *f = fopen(arq, "w");
+  assert(f);
+  fputs("v=1\nres=dev-0|Fone|ontem|1|2|0|0|0|0||-1\nres=dev-2|Soundbar|ontem|2|2|0|0|0|0||-1\n", f);
+  fclose(f);
+  equip_iniciar(&e);
+  assert(equip_carregar_arquivo(&e, arq));
+  memset(&s, 0, sizeof s);
+  s.saidasN = 1;
+  strcpy(s.saidas[0].id, "s2-3-abc");
+  strcpy(s.saidas[0].nome, "Soundbar");
+  s.saidas[0].ativa = 1;
+  equip_aplicar_sonda(&e, &s, "agora");
+  r = equip_resultado_atual(&e);
+  assert(r && r->estereoOuvidos == 2);
+
+  // Novo teste na mesma saída: a entrada antiga ganha a chave nova, sem duplicar.
+  equip_teste_preparar(&e, EQUIP_TESTE_51, 0, 0);
+  assert(equip_teste_comecar(&e));
+  while (e.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&e, 1, "agora");
+  assert(e.resN == 2);
+  r = equip_resultado_atual(&e);
+  assert(r && !strcmp(r->saidaChave, "s2-3-abc") && r->estereoOuvidos == 2 && r->c51Ouvidos == 6);
+  assert(!strcmp(e.res[0].saidaChave, "dev-0") && e.res[0].estereoOuvidos == 1);
+
+  // Nome sem resultado não herda o de outra saída.
+  strcpy(s.saidas[0].id, "s6-2-def");
+  strcpy(s.saidas[0].nome, "Buds");
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(!equip_resultado_atual(&e));
+  remove(arq);
+}
+
+// Sem rota, o resultado e a conexão da primeira da lista não valem.
+static void testarSemRota(void) {
+  EquipEstado e;
+  EquipSonda s;
+  equip_iniciar(&e);
+  memset(&s, 0, sizeof s);
+  s.saidasN = 1;
+  strcpy(s.saidas[0].id, "s2-1-abc");
+  strcpy(s.saidas[0].nome, "Soundbar");
+  s.saidas[0].conexao = EQUIP_CON_HDMI_EARC;
+  s.saidas[0].ativa = 1;
+  equip_aplicar_sonda(&e, &s, "agora");
+  equip_teste_preparar(&e, EQUIP_TESTE_51, 0, 0);
+  assert(equip_teste_comecar(&e));
+  while (e.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&e, 1, "agora");
+  assert(e.formatos[EQUIP_FMT_PCM51].saidaTv == EQUIP_SUP_SIM);
+  assert(e.formatos[EQUIP_FMT_PCM51].receptor == EQUIP_SUP_CONFIRMADO);
+
+  s.saidas[0].ativa = 0;
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(!equip_resultado_atual(&e));
+  assert(e.formatos[EQUIP_FMT_PCM51].saidaTv == EQUIP_SUP_SEM_DADOS);
+  assert(e.formatos[EQUIP_FMT_PCM51].receptor == EQUIP_SUP_SEM_DADOS);
+
+  // Teste feito sem rota: entrada própria, sem tocar na do aparelho.
+  equip_teste_preparar(&e, EQUIP_TESTE_51, 0, 0);
+  assert(!e.teste.saidaIniChave[0]);
+  assert(equip_teste_comecar(&e));
+  while (e.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&e, 0, "depois");
+  assert(e.resN == 2 && !strcmp(e.res[1].saidaChave, "padrao") && e.res[1].c51Ouvidos == 0);
+  assert(!strcmp(e.res[0].saidaChave, "s2-1-abc") && e.res[0].c51Ouvidos == 6);
+  // Resultados mostra o teste sem rota; Formatos segue sem dados.
+  assert(equip_resultado_atual(&e) == &e.res[1]);
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(e.formatos[EQUIP_FMT_PCM51].receptor == EQUIP_SUP_SEM_DADOS);
+
+  s.saidas[0].ativa = 1;
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(equip_resultado_atual(&e) && equip_resultado_atual(&e)->c51Ouvidos == 6);
+}
+
 int main(void) {
+  testarSemRota();
+  testarChaveAntiga();
   testarMatrizFormatos();
   testarDeteccao4Etapas();
   testarAudio51EPersistencia();

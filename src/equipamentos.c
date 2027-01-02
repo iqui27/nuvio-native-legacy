@@ -64,11 +64,26 @@ const EquipSaida *equip_saida_ativa(const EquipEstado *e) {
   return &e->sonda.saidas[0];
 }
 
+// Até a 2.1 a chave era "dev-N", a posição na lista. O que está salvo assim
+// continua no arquivo e passa a valer pelo nome da saída (o mais novo primeiro).
+static EquipResultadoSaida *eqResAntigo(const EquipEstado *e, const char *nome) {
+  int i;
+  if (!nome || !nome[0]) return NULL;
+  for (i = e->resN - 1; i >= 0; i--)
+    if (!strncmp(e->res[i].saidaChave, "dev-", 4) && !strcmp(e->res[i].saidaNome, nome))
+      return (EquipResultadoSaida *)&e->res[i];
+  return NULL;
+}
+
 static EquipResultadoSaida *eqResBuscar(EquipEstado *e, const char *chave, const char *nome, int criar) {
   int i;
   if (!e || !chave || !chave[0]) return NULL;
   for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, chave)) return &e->res[i];
   if (!criar) return NULL;
+  {
+    EquipResultadoSaida *r = eqResAntigo(e, nome);
+    if (r) { eqCopia(r->saidaChave, sizeof r->saidaChave, chave); return r; }
+  }
   if (e->resN < EQUIP_RES_MAX) {
     EquipResultadoSaida *r = &e->res[e->resN++];
     memset(r, 0, sizeof *r);
@@ -89,11 +104,20 @@ static EquipResultadoSaida *eqResBuscar(EquipEstado *e, const char *chave, const
   }
 }
 
+static const EquipResultadoSaida *eqResDaSaida(const EquipEstado *e) {
+  const EquipSaida *s = equip_saida_ativa(e);
+  int i;
+  if (!e || !s || !s->ativa) return NULL;   // sem rota não há resultado desta saída
+  for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, s->id)) return &e->res[i];
+  return eqResAntigo(e, s->nome);
+}
+
+// Sem rota, vale o teste feito também sem rota: nunca o de um aparelho da lista.
 const EquipResultadoSaida *equip_resultado_atual(const EquipEstado *e) {
   const EquipSaida *s = equip_saida_ativa(e);
   int i;
-  if (!e || !s) return NULL;
-  for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, s->id)) return &e->res[i];
+  if (!e || (s && s->ativa)) return eqResDaSaida(e);
+  for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, "padrao")) return &e->res[i];
   return NULL;
 }
 
@@ -120,7 +144,8 @@ static int eqFaixaCasa(const char *codec, EquipFmtId id) {
 static void eqRecalcularFormatos(EquipEstado *e) {
   const EquipSonda *s = &e->sonda;
   const EquipSaida *at = equip_saida_ativa(e);
-  const EquipResultadoSaida *res = equip_resultado_atual(e);
+  const EquipResultadoSaida *res = eqResDaSaida(e);
+  if (at && !at->ativa) at = NULL;
   int estimado = at && at->origem == EQUIP_ORIG_MODELO;
   int modoCompat = e->prefs.modoAudio == EQUIP_MODO_COMPAT;
   int modoDireto = e->prefs.modoAudio == EQUIP_MODO_DIRETO;
@@ -462,10 +487,24 @@ void equip_teste_preparar(EquipEstado *e, EquipTesteTipo tipo, int playerTocando
   e->teste.pausouPlayer = playerTocando && !playerPausado ? 1 : 0;
   e->teste.estavaPausado = playerPausado ? 1 : 0;
   at = equip_saida_ativa(e);
-  if (at) {
+  if (at && at->ativa) {   // sem rota o teste não é de nenhum aparelho da lista
     eqCopia(e->teste.saidaIniChave, sizeof e->teste.saidaIniChave, at->id);
     eqCopia(e->teste.saidaIniNome, sizeof e->teste.saidaIniNome, at->nome);
   }
+  for (i = 0; i < e->sonda.saidasN && i < EQUIP_SAIDAS_MAX; i++)
+    eqCopia(e->teste.saidasIni[i], sizeof e->teste.saidasIni[i], e->sonda.saidas[i].id);
+  e->teste.saidasIniN = i;
+}
+
+// Saiu ou entrou um aparelho desde o começo do teste; a ordem não conta.
+static int eqSaidasMudaram(const EquipEstado *e) {
+  int i, j;
+  if (e->sonda.saidasN != e->teste.saidasIniN) return 1;
+  for (i = 0; i < e->teste.saidasIniN; i++) {
+    for (j = 0; j < e->sonda.saidasN && strcmp(e->teste.saidasIni[i], e->sonda.saidas[j].id); j++) {}
+    if (j == e->sonda.saidasN) return 1;
+  }
+  return 0;
 }
 
 int equip_teste_comecar(EquipEstado *e) {
@@ -550,8 +589,10 @@ void equip_teste_fechar(EquipEstado *e) {
 
 int equip_teste_passo(EquipEstado *e, float dt, const char *saidaAtualChave) {
   if (!e || e->teste.estado != EQUIP_TS_TOCANDO) return 0;
-  if (saidaAtualChave && saidaAtualChave[0] && e->teste.saidaIniChave[0] &&
-      strcmp(saidaAtualChave, e->teste.saidaIniChave)) {
+  // Começado sem rota (chave vazia), a saída que aparece no meio também interrompe.
+  // Sem rota agora (pode ser só a pausa), vale o conjunto de saídas.
+  if (saidaAtualChave && saidaAtualChave[0] ? strcmp(saidaAtualChave, e->teste.saidaIniChave) != 0
+                                            : eqSaidasMudaram(e)) {
     equip_audio_parar();
     e->teste.sinalAtivo = 0;
     e->teste.motivo = EQUIP_INT_SAIDA_MUDOU;

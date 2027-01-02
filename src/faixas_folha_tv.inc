@@ -17,6 +17,8 @@ static struct {
   uint64_t atrasoChaveAntes;
   int atrasoPerfilAntes;
   int somGrupo, somAntes;    // a saída da régua e o valor dela antes
+  int somTocou;              // nesta régua já: 1 = ajustou, 2 = trocou de opção
+  int somTemp;               // o pedido sem faixa de quando a régua abriu
 #endif
   int opcao, nAudio, chaveAudio;     // em foco (-1 = recolhida), tamanho e abertura da lista
   int externa;
@@ -187,14 +189,31 @@ static void hubSomAntes(void) {
   hub.somGrupo = somGrupo;
   hub.somAntes = som_atraso(somGrupo);
   hub.antes = atrasoTitMs;
+  hub.somTemp = atrasoTemporario;
+}
+// A faixa só foi reconhecida com a régua já aberta: o ponto de partida do título
+// passa a ser o guardado dela, e o pedido feito sem faixa volta ao de antes.
+static void hubSomReconhecer(void) {
+  atrasoSincronizar(atrasoTitulo);
+  if (hub.regua != HI_AATRASO || hub.atrasoChaveAntes || !atrasoChave ||
+      perfis_ativo() != hub.atrasoPerfilAntes) return;
+  hub.atrasoChaveAntes = atrasoChave;
+  hub.antes = atrasoTitMs;
+  atrasoTemporario = hub.somTemp;
+  if (!hub.somTocou) somEscopo = atrasoTitMs == 0;   // a regra de abertura
 }
 static void hubSomDesfazer(void) {
   som_atraso_definir(hub.somGrupo, hub.somAntes);
   atrasoAplicar();
-  atrasoSincronizar(atrasoTitulo);
+  hubSomReconhecer();
   if (perfis_ativo() != hub.atrasoPerfilAntes) return;
   if (atrasoChave == hub.atrasoChaveAntes && atrasoTitMs != hub.antes) aplicarAtrasoAudio(hub.antes);
   atrasoRepor(hub.atrasoChaveAntes, hub.antes);
+  // A faixa caiu com a régua aberta: o pedido sem faixa volta ao de antes.
+  if (hub.atrasoChaveAntes) {
+    atrasoTemporario = hub.somTemp;
+    if (!atrasoChave) atrasoTituloAplicar(atrasoTemporario);
+  }
 }
 // Fechar a régua sem OK, por qualquer caminho, desfaz.
 static void hubReguaLargar(void) {
@@ -207,16 +226,18 @@ static void hubReguaLargar(void) {
 static void hubSomQuadro(void) {
   int g = somCanal ? SOM_DESCONHECIDA : som_grupo_atual();
   int regua = aberta && hub.regua == HI_AATRASO && g != hub.somGrupo;
+  if (hub.regua == HI_AATRASO) hubSomReconhecer();
   if (regua) hubSomDesfazer();
   if (g != somGrupo || som_atraso(g) != somMs) atrasoAplicar();
   if (regua) {
     if (!hub.somGrupo) somEscopo = atrasoTitMs == 0;
+    hub.somTocou &= 2;   // o ajuste acabou de ser desfeito
     hubSomAntes();
   }
 }
 static void hubSomClique(int escopo, int b) {
   (void)b;
-  if (aberta && hub.pag && hub.regua == HI_AATRASO) somEscopo = escopo;
+  if (aberta && hub.pag && hub.regua == HI_AATRASO) { somEscopo = escopo; hub.somTocou |= 2; }
 }
 #endif
 static void hubRegTxt(int i, char *b, size_t n) {
@@ -236,7 +257,12 @@ static void hubRegVoltar(void) {
   while (hubRegI() != hub.antes && g++ < 30) { if (hub.regua == HI_VEL) passoVelocidade(hub.antes > hubRegI() ? 1 : -1); else passoVolume(hub.antes > hubRegI() ? 1 : -1); }
 }
 static void hubRegPasso(int d) {
-  if (hub.regua == HI_AATRASO) passoAtrasoAudio(d);
+  if (hub.regua == HI_AATRASO) {
+    passoAtrasoAudio(d);
+#ifdef NV_ATRASO_MEM
+    hub.somTocou |= 1;   // depois do passo, que ainda pode reconhecer a faixa
+#endif
+  }
   else if (hub.regua == HI_VEL) passoVelocidade(d);
   else if (hub.regua == HI_VOL) passoVolume(d);
 }
@@ -346,6 +372,7 @@ static void hubAgir(int id) {
 #ifdef NV_ATRASO_MEM
       hubSomAntes();
       somEscopo = atrasoTitMs == 0;   // título com atraso próprio abre nele
+      hub.somTocou = 0;
       hub.regua = id; hub.reg = (float)hubRegI(); break;
 #else
       hub.regua = id; hub.antes = atrasoMs(); hub.reg = (float)hubRegI(); break;
@@ -385,7 +412,7 @@ static void hubTecla(const SDL_Event *e) {
     else if (ok) hub.regua = 0;
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
 #ifdef NV_ATRASO_MEM
-    else if ((k == SDLK_UP || k == SDLK_DOWN) && hub.regua == HI_AATRASO && somGrupo) somEscopo = !somEscopo;
+    else if ((k == SDLK_UP || k == SDLK_DOWN) && hub.regua == HI_AATRASO && somGrupo) { somEscopo = !somEscopo; hub.somTocou |= 2; }
 #endif
     return;
   }

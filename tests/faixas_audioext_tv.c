@@ -738,6 +738,51 @@ static void testarSaida(void) {
   abrirRegua(); tecla(SDLK_RIGHT);
   faixas_reiniciar();
   CHECA(som_atraso(SOM_SOUNDBAR) == 100 && strstr(discoSaida, "3 100"), "a new session undoes");
+  // Régua aberta antes da faixa: ao reconhecer um título com atraso próprio,
+  // abre em "Só este vídeo"; quem já mexeu ou trocou de opção fica onde está.
+  mockAtrasoSup = 1; quadroSom();
+  abrirRegua(); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  faixa = faixaTeste;
+  for (int caso = 0; caso < 4; caso++) {
+    faixas_reiniciar(); faixaTeste = 0; quadroSom();
+    abrirRegua();
+    CHECA(somEscopo == 1 && !atrasoChave, "unknown track opens on the output");
+    if (caso == 1) tecla(SDLK_RIGHT);
+    if (caso == 2) { tecla(SDLK_DOWN); tecla(SDLK_UP); }
+    if (caso == 3) hubSomClique(1, 0);
+    faixaTeste = faixa; quadroSom();
+    CHECA(hub.regua == HI_AATRASO && atrasoTitMs == 50, "track recognized with its own delay");
+    CHECA(somEscopo == (caso != 0), "scope follows the opening rule only when untouched");
+    CHECA(hubAtrasoValor() == (caso == 0 ? 50 : caso == 1 ? 150 : 100), "value of the shown scope");
+    tecla(SDLK_ESCAPE);
+    CHECA(som_atraso(SOM_SOUNDBAR) == 100 && atrasos[atrasoIndice()].ms == 50, "Back keeps what was stored");
+  }
+  // Ajuste desfeito pela troca de saída não conta; opção escolhida conta.
+  for (int caso = 0; caso < 2; caso++) {
+    faixas_reiniciar(); faixaTeste = 0; som_rota_definir(8); quadroSom();
+    abrirRegua(); tecla(SDLK_RIGHT);
+    if (caso) { tecla(SDLK_DOWN); tecla(SDLK_UP); }
+    som_rota_definir(10); quadroSom();
+    faixaTeste = faixa; quadroSom();
+    CHECA(atrasoTitMs == 50 && somEscopo == caso, "an undone step keeps the opening rule (case %d, scope %d)", caso, somEscopo);
+    tecla(SDLK_ESCAPE);
+    CHECA(som_atraso(SOM_SOUNDBAR) == 100 && atrasos[atrasoIndice()].ms == 50, "Back keeps what was stored after the switch");
+  }
+  // A faixa cai com a régua aberta: o ajuste sem faixa também é desfeito.
+  for (int caso = 0; caso < 2; caso++) {
+    faixas_reiniciar(); faixaTeste = faixa; som_rota_definir(10); quadroSom();
+    abrirRegua(); tecla(SDLK_RIGHT);
+    CHECA(!somEscopo, "title with own delay opens on this video");
+    faixaTeste = 0; quadroSom(); tecla(SDLK_RIGHT);
+    CHECA(atrasoTemporario == 50, "step without a track is held by the session");
+    if (caso) { som_rota_definir(8); quadroSom(); } else tecla(SDLK_ESCAPE);
+    CHECA(!atrasoTemporario && !atrasoTitMs && mockAtrasoMs == som_atraso(somGrupo),
+          "undo drops the unconfirmed request (case %d, temp %d, applied %d)", caso, atrasoTemporario, mockAtrasoMs);
+    if (caso) tecla(SDLK_RETURN);
+    faixaTeste = faixa; quadroSom();
+    CHECA(atrasoTitMs == 50 && atrasos[atrasoIndice()].ms == 50, "stored delay of the track intact");
+  }
+  aplicarAtrasoAudio(0);
   som_atraso_definir(SOM_SOUNDBAR, 0); som_rota_definir(0); mockAtrasoSup = 1; quadroSom();
   OK("9b. per-output delay: sum, scopes, switch, undo, reset");
 }

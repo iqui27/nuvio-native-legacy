@@ -11,7 +11,8 @@ static int atrasoReal;
 int video_audio_atraso_suportado(void) { return 1; }
 int video_audio_atraso_obter(void) { return atrasoReal; }
 void video_audio_atraso_definir(int ms) { atrasoReal = ms; }
-uint64_t video_audio_atraso_faixa(void) { return 77; }
+static uint64_t faixaAtiva = 77;
+uint64_t video_audio_atraso_faixa(void) { return faixaAtiva; }
 
 static Uint32 relogio = 100000;
 static void quadros(int n) {
@@ -74,6 +75,38 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
   som_rota_definir(2); regua(); salvar(dir, "O29-1-regua-tv");
   tecla(SDLK_ESCAPE); quadros(60); salvar(dir, "O29-1-folha");
+
+  // Régua aberta antes de a faixa ser reconhecida: o Voltar ainda desfaz o
+  // "Só este vídeo". Reconhecida no quadro, no passo e no próprio Voltar.
+  som_rota_definir(29);
+  for (int caso = 0; caso < 3; caso++) {
+    faixaAtiva = 900 + caso;   // o que já está guardado para a faixa
+    quadros(5);
+    aplicarAtrasoAudio(200);
+    faixaAtiva = 0;
+    atrasoTemporario = 100;
+    quadros(5);
+    assert(atrasoTitMs == 100);
+    regua();   // com atraso no título, abre em "Só este vídeo"
+    assert(!somEscopo && !hub.atrasoChaveAntes);
+    // Pedido feito ainda sem faixa: o Voltar também o desfaz.
+    tecla(SDLK_RIGHT);
+    assert(atrasoTemporario == 150);
+    faixaAtiva = 900 + caso;
+    if (caso == 0) { quadros(5); assert(atrasoTitMs == 200); tecla(SDLK_RIGHT); }
+    // Sem quadro entre a faixa chegar e a tecla.
+    if (caso == 1) {
+      SDL_Event ev; memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RIGHT; faixas_evento(&ev);
+    }
+    if (caso < 2) { quadros(5); assert(atrasoTitMs == 250); }
+    { SDL_Event ev; memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE; faixas_evento(&ev); }
+    quadros(5);
+    assert(atrasoTitMs == 200 && atrasoTemporario == 100);
+    assert(atrasoIndice() >= 0 && atrasos[atrasoIndice()].ms == 200);
+    tecla(SDLK_ESCAPE); quadros(30);
+  }
   puts("atraso_saida_shot_player: ok");
   return 0;
 }

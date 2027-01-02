@@ -82,6 +82,13 @@ static EquipConexao eqInferirConexao(const char *nome) {
   return EQUIP_CON_INTERNA;
 }
 
+// A posição na lista muda quando um aparelho entra ou sai; o id não pode.
+static inline void eqSaidaId(EquipSaida *out, int grupo, const char *nome) {
+  unsigned h = 2166136261u;
+  for (; *nome; nome++) h = (h ^ (unsigned char)*nome) * 16777619u;
+  snprintf(out->id, sizeof out->id, "s%d-%d-%08x", (int)out->conexao, grupo, h);
+}
+
 #ifdef NV_ATRASO_SAIDA
 static int eqSomGrupo[EQUIP_SAIDAS_MAX];   // o grupo de atraso de cada linha
 static unsigned eqSomGeracao;
@@ -114,8 +121,8 @@ static void eqSaidasSistema(EquipSonda *s) {
     som_lista(i, &tipo, nome, sizeof nome);
     EquipSaida *out = &s->saidas[s->saidasN];
     int g = som_grupo_tipo(tipo);
-    snprintf(out->id, sizeof out->id, "dev-%d", i);
     out->conexao = eqConexaoTipo(tipo);
+    eqSaidaId(out, g, nome);
     out->origem = EQUIP_ORIG_SISTEMA;
     out->ativa = k < 0;
     if (out->conexao == EQUIP_CON_INTERNA) snprintf(out->nome, sizeof out->nome, "%s", i18n("Alto-falantes da TV"));
@@ -204,9 +211,9 @@ static void eqColetarSonda(EquipSonda *s) {
       const char *nm = SDL_GetAudioDeviceName(i, 0);
       if (!nm || !nm[0]) continue;
       EquipSaida *out = &s->saidas[s->saidasN];
-      snprintf(out->id, sizeof out->id, "dev-%d", i);
       snprintf(out->nome, sizeof out->nome, "%s", nm);
       out->conexao = eqInferirConexao(nm);
+      eqSaidaId(out, 0, nm);
       out->origem = EQUIP_ORIG_SISTEMA;
       out->ativa = (s->saidasN == 0) ? 1 : 0;
       s->saidasN++;
@@ -228,6 +235,11 @@ static void eqColetarSonda(EquipSonda *s) {
     out->ativa = 1;
     s->saidasN = 1;
   }
+#ifdef NV_ATRASO_SAIDA
+  // Sem rota do sistema, nenhuma saída está "em uso".
+  if (!som_rota())
+    for (i = 0; i < s->saidasN; i++) s->saidas[i].ativa = 0;
+#endif
 
   // Acessorios: 1) Controle remoto
   {
@@ -307,7 +319,7 @@ static void eqColetarSonda(EquipSonda *s) {
   }
 
   // 5) Audio externo (se a saida ativa nao for interna)
-  if (s->saidasN > 0 && s->saidas[0].conexao != EQUIP_CON_INTERNA && s->acessN < EQUIP_ACESS_MAX) {
+  if (s->saidasN > 0 && s->saidas[0].ativa && s->saidas[0].conexao != EQUIP_CON_INTERNA && s->acessN < EQUIP_ACESS_MAX) {
     EquipAcessorio *ac = &s->acess[s->acessN++];
     ac->tipo = EQUIP_ACESS_AUDIO_EXT;
     snprintf(ac->id, sizeof ac->id, "%s", s->saidas[0].id);
@@ -338,11 +350,17 @@ static void eqGarantir(int forcarSonda) {
   }
 }
 
+// equip_saida_ativa cai na primeira quando nenhuma está em uso; na tela não vale.
+static const EquipSaida *eqEmUso(void) {
+  const EquipSaida *at = equip_saida_ativa(&eqEst);
+  return at && at->ativa ? at : NULL;
+}
+
 static const char *eqResumo(void) {
   static char b[128];
   const EquipSaida *at;
   eqGarantir(0);
-  at = equip_saida_ativa(&eqEst);
+  at = eqEmUso();
   if (!at) return i18n("Saída não informada");
   if (at->conexao == EQUIP_CON_INTERNA || at->conexao == EQUIP_CON_DESCONHECIDA)
     snprintf(b, sizeof b, "%s", at->nome);
@@ -411,7 +429,8 @@ static void eqModalFechar(void) {
 static void eqAtualizar(float dt) {
   if (!eqInit) return;
 #ifdef NV_ATRASO_SAIDA
-  if (eqSomGeracao != som_geracao() && !eqEst.detectando) {   // saída entrou, saiu ou trocou
+  // saída entrou, saiu ou trocou (com o teste aberto, nem a detecção segura)
+  if (eqSomGeracao != som_geracao() && (!eqEst.detectando || eqModal == EQ_MOD_TESTE)) {
     // A linha 0 é sempre a saída em uso: o foco segue o aparelho, não o índice.
     EquipSaida era = {0};
     int grupo = eqSomFoco();
@@ -441,7 +460,7 @@ static void eqAtualizar(float dt) {
     }
   }
   if (eqModal == EQ_MOD_TESTE && eqEst.teste.estado == EQUIP_TS_TOCANDO) {
-    const EquipSaida *at = equip_saida_ativa(&eqEst);
+    const EquipSaida *at = eqEmUso();   // sem rota, só o conjunto de saídas diz se mudou
     if (equip_teste_passo(&eqEst, dt, at ? at->id : NULL)) {
       eqModalFoco = 0;
     }
@@ -651,6 +670,8 @@ static void eqModalEvento(SDL_Keycode k) {
       else if (k == SDLK_RIGHT && eqModalFoco < 3) eqModalFoco++;
       else if (uxOk(k)) {
         char hora[32];
+        eqAtualizar(0);   // a saída pode ter mudado depois do último quadro
+        if (eqEst.teste.estado != EQUIP_TS_TOCANDO) return;
         eqHoraAgora(hora, sizeof hora);
         if (eqModalFoco == 0) {
           equip_teste_responder(&eqEst, 1, hora);
@@ -838,7 +859,7 @@ static void eqDesBotoesBarra(GfxRect b, float a) {
 
 // --- Desenho de cada uma das 10 subpaginas -------------------------------------------------
 static void eqDesInicio(GfxRect b, float a) {
-  const EquipSaida *at = equip_saida_ativa(&eqEst);
+  const EquipSaida *at = eqEmUso();
   char subCab[160], subSaida[128], subFmt[96], subTela[96], subAcess[96], subPref[96];
   int nFmt = equip_formatos_informados(&eqEst);
   int nCel = 0, i;
@@ -884,14 +905,14 @@ static void eqDesInicio(GfxRect b, float a) {
   eqSetaDiagrama(cx1 + 56.0f, cx2 - 52.0f, card.y + 93.0f, corRota, a);
   eqNoDiagrama(cx2, card.y + 49.0f, slotW,
                at && at->conexao == EQUIP_CON_BLUETOOTH ? "aj_headphones" : "aj_speaker",
-               i18n("Saída"), at ? at->nome : i18n("Sem dados"), corRota, a);
+               i18n("Saída"), at ? at->nome : i18n("Saída não informada"), corRota, a);
 
   eqKvLinha(card.x + 32.0f, card.y + 249.0f, card.w - 64.0f, i18n("Modo de áudio"),
             i18n(equip_modo_audio_nome(eqEst.prefs.modoAudio)), NV_C_GLASS_FG, a);
   eqKvLinha(card.x + 32.0f, card.y + 305.0f, card.w - 64.0f, i18n("Conexão"),
             i18n(equip_conexao_nome(at ? at->conexao : EQUIP_CON_DESCONHECIDA)), NV_C_GLASS_FG, a);
   eqKvLinha(card.x + 32.0f, card.y + 361.0f, card.w - 64.0f, i18n("Saída ativa"),
-            i18n(equip_origem_nome(at ? at->origem : EQUIP_ORIG_DESCONHECIDA)), corRota, a);
+            at ? i18n(equip_origem_nome(at->origem)) : i18n("Saída não informada"), corRota, a);
 
   psTexto(TXT_AJ_18,
           at && at->origem == EQUIP_ORIG_MODELO
@@ -955,7 +976,7 @@ static void eqDesSaidas(GfxRect b, float a) {
 }
 
 static void eqDesFormatos(GfxRect b, float a) {
-  const EquipSaida *at = equip_saida_ativa(&eqEst);
+  const EquipSaida *at = eqEmUso();
   char sub[160];
   float tx = b.x + 40.0f, tw = b.w - 80.0f, y = b.y + 159.0f;
   float colX[5] = { 0.0f, tw * 0.25f, tw * 0.45f, tw * 0.64f, tw * 0.83f };
@@ -1157,7 +1178,7 @@ static void eqDesDetectar(GfxRect b, float a) {
 }
 
 static void eqDesTeste(GfxRect b, float a) {
-  const EquipSaida *at = equip_saida_ativa(&eqEst);
+  const EquipSaida *at = eqEmUso();
   EquipTesteTipo tp = (EquipTesteTipo)(eqListaFoco >= 0 && eqListaFoco < EQUIP_TESTE_N ? eqListaFoco : 0);
   float lw = eqColEsqW(b);
   GfxRect card = eqCardRect(b);
@@ -1330,7 +1351,7 @@ static void eqModalDesenhar(void) {
 
     gfx_cor(m, 28.0f / m.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_2), 0.98f);
     gfx_icone((GfxRect){ m.x + 44.0f, m.y + 30.0f, 30.0f, 30.0f }, "aj_audio-lines", GFX_TOK_RGB(NV_C_GLASS_FG), 1.0f);
-    snprintf(cab, sizeof cab, "%s · %s", t->saidaIniNome[0] ? t->saidaIniNome : eqResumo(), equip_teste_sinal_nome(t->tipo));
+    snprintf(cab, sizeof cab, "%s · %s", eqEmUso() && t->saidaIniNome[0] ? t->saidaIniNome : eqResumo(), equip_teste_sinal_nome(t->tipo));
     eqTxt(TXT_G23B, cab, m.x + 94.0f, m.y + 45.0f, 680.0f, NV_C_GLASS_FG, 1.0f, 0);
     if (t->estado == EQUIP_TS_TOCANDO)
       snprintf(passo, sizeof passo, i18n("Canal %d de %d"), t->canalIdx + 1, t->canaisTotal);
