@@ -76,6 +76,18 @@ filme começa, e o pedido da versão menor respondeu em 3 s.
 Nem todo link do mesmo add-on vem do Real-Debrid. Nos testes, parte dos filmes
 veio do AllDebrid, que não converte: ali vale a troca de fonte de sempre.
 
+### Rede que cai mais depois da pergunta
+
+Medido em 02/01/2027, Real-Debrid, filme de 29,6 Mbps:
+
+| Situação | Antes | Depois |
+|---|---|---|
+| Rede fraca, parando a cada poucos segundos | mais de 30 s no ciclo de parar e tocar, sem trocar | trocou 9 s depois da primeira parada |
+| A versão de 12 Mbps ficou pronta e a rede caiu para 9 | ficava no original | pediu a de 6 Mbps e trocou 6 s depois da queda |
+
+Depois da troca, 40 s seguidos sem parar, com reserva de 10 a 12 s. Essa prova
+ignorou a regra do 5.1 (só no APK de teste).
+
 ## Outros provedores
 
 Só leitura de documentação em 02/01/2027. Nada desta seção foi testado com conta.
@@ -93,6 +105,10 @@ Não foi achada conversão em AllDebrid (só qualidades de sites de vídeo),
 Offcloud, Deepbrid, High-Way, LinkSnappy, Mega-Debrid e EasyDebrid. Nenhum
 provedor documenta manter 5.1 ou HDR na versão convertida.
 
+- **TorBox na TCL** (02/01/2027, conta do dono): o arquivo abriu pelo TorBox, e
+  `createstream` respondeu 403 `PLAN_RESTRICTED_FEATURE`. A conta é Essential
+  (plano 1) e a conversão é só do Pro (plano 2). O app recusou em menos de 1 s
+  e o filme seguiu. A troca em si continua sem prova em TV.
 - **TorBox** ([documentação](https://api-docs.torbox.app/operations/create_stream.md)):
   o app já usa este caminho. O serviço diz que dá para ir a qualquer ponto sem
   esperar ([v8.1](https://feedback.torbox.app/changelog/v81)), o que dispensaria

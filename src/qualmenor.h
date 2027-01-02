@@ -32,6 +32,7 @@ typedef struct {
   int audio, nAudio;      // faixa escolhida, na ordem do arquivo
   int canais;             // dela; 0 = nao sabe
   char idioma[8];
+  int manter;             // ja ha uma versao pronta: se nao vier outra, ela fica
 } QmPedido;
 
 typedef struct {

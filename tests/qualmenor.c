@@ -54,7 +54,8 @@ static char *api(const char *prefixo, const char *rota, int *st) {
   return c;
 }
 char *debrid_tb_api_get(const char *rota, int prazo, int *st) { (void)prazo; return api("/tb/", rota, st); }
-char *debrid_rd_api_get(const char *rota, int *st) {
+static int rdFora;
+char *debrid_rd_api_get(const char *rota, int *st) { if (rdFora) { *st = 503; return NULL; }
   RedePedido p; char u[600]; const char *cab[] = { "Authorization: Bearer teste", NULL }; RedeResposta r; char *c;
   memset(&p, 0, sizeof p); snprintf(u, sizeof u, "%s/rd/%s", base, rota); p.url = u; p.cabecalhos = cab;
   rede_pedir(&p, &r); *st = r.status; c = r.corpo; r.corpo = NULL; rede_resposta_limpar(&r); return c;
@@ -300,6 +301,20 @@ static void deslocada(int semServico) {
   seg(3); v0.vazaoKbps = -1;
   for (int i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
   assert(h.abriu == 1 && !h.preparado && qa_correcao_ms() == (int)v0.pos * 1000 && !h.ms);
+  // A rede cai mais depois da resposta: a de 6000 nao cabe, pede a de 3000 e troca por ela.
+  for (int falha = 0; falha < 2; falha++) {
+    nova(2, 1); servico = DEBRID_RD; snprintf(fonte->url, sizeof fonte->url, "https://h/d/DOISID/DOIS.mkv"); qa_abrir(fonte, fonte->url, "");
+    QmVersao v; v0.vazaoKbps = 12000; v0.reservaMs = 24000;
+    for (int i = 0; i < 20 && qm_estado(&v) != QM_PRONTA; i++) { v0.reservaMs -= 200; seg(1); usleep(30000); }
+    assert(qm_estado(&v) == QM_PRONTA && v.kbps == 6000 && !h.segura);
+    rdFora = falha;   // a segunda pergunta falha: a versao de antes continua valendo
+    v0.vazaoKbps = 5000;
+    for (int i = 0; i < 60 && !h.abriu; i++) { v0.reservaMs -= 300; seg(1); usleep(10000); }
+    if (falha) { assert(!h.abriu && qm_estado(&v) == QM_PRONTA && v.kbps == 6000); v0.vazaoKbps = 15000; v0.reservaMs = 9000;
+      for (int i = 0; i < 40 && !h.abriu; i++) { v0.reservaMs -= 300; seg(1); } assert(h.abriu == 1 && qa_kbps() == 6000); }
+    else assert(h.abriu == 1 && qa_kbps() == 3000 && strstr(qa_url_player(), "2mbps"));
+    rdFora = 0;
+  }
   // Sem conta no Real-Debrid, um link sem servico nao pergunta nada.
   // O destino e descoberto cedo; a pergunta que falha repete, e quem nao converte nem pergunta.
   nova(2, 1); servico = -1; contaRd = 1; snprintf(fonte->url, sizeof fonte->url, "https://addon.example/DOIS"); qa_abrir(fonte, fonte->url, "");
