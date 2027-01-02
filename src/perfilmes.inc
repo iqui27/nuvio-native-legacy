@@ -564,7 +564,7 @@ static void pmRosto(GfxRect r, int cor, const char *url, const char *nome, float
     float asp = tex_aspecto(url);
     gfx_tex_aspect_atual = asp;
     // retrato em pe: sobe a janela do recorte para o rosto
-    gfx_rect(r, t, GFX_AVATAR, 0, 0, asp > 0.0f && asp < 0.9f ? 0.09f : 0.0f, 0, 1, 1, 1, a);
+    gfx_rect(r, t, GFX_AVATAR, 0, 0, asp > 0.0f && asp < 0.8f ? 0.09f : 0.0f, 0, 1, 1, 1, a);
     gfx_tex_aspect_atual = 0;
     return;
   }
