@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
   tentarProximaFonteVOD(); assert(esperas == 1 && !worker && !paradas && !largadas);
   esperaLenta = 0; tentarProximaFonteVOD(); assert(esperas == 2 && worker && !falhasReais);
   lenta = 0; concluirWorker(); processarFonteJob();
-  // Rede fraca sem versao menor que sirva: outra fonte, uma vez por minuto.
+  // Rede fraca sem versao menor que sirva: outra fonte, com um intervalo.
   comecar(1); menor = 0; tentarProximaFonteVOD();
   tocou = pronto = 1; carregando = 0; falhasReais = largadas = esperas = leves = 0;
   tentarProximaFonteVOD(); assert(!worker && !leves);              // ninguem pediu
@@ -99,11 +99,20 @@ int main(int argc, char **argv) {
     assert(aguardandoFonte == (leveServe ? 2 : 0) && (fonteEscolhida >= 0) == leveServe);
     fonteVODDesde = desdeAntes;
   }
-  comecar(1); menor = 0; agora = leveTrocou + 59000; fonteVODDesde = agora; tentarProximaFonteVOD();
+  comecar(1); menor = 0; agora = leveTrocou + 19000; fonteVODDesde = agora; tentarProximaFonteVOD();
   tocou = pronto = 1; carregando = 0;
   querLeve = 1; tentarProximaFonteVOD(); assert(!worker);
   agora += 2000; querLeve = 1; tentarProximaFonteVOD(); assert(worker && fonteJob.leve);
   concluirWorker(); processarFonteJob(); limparTrocaCurta();
+  // Ja na fonte leve e a rede segue curta: so outra mais leve serve. A proxima
+  // da ordem de sempre seria mais pesada.
+  comecar(1); menor = 0; tentarProximaFonteVOD();
+  tocou = pronto = 1; carregando = esperaLenta = 0; fonteLeve = lenta = 1; temLeve = 0; leveTrocou = 0;
+  { int antes = paradas; tentarProximaFonteVOD(); assert(!worker && paradas == antes); }
+  temLeve = 1; tentarProximaFonteVOD(); assert(worker && fonteJob.leve);
+  lenta = 0; concluirWorker(); processarFonteJob(); limparTrocaCurta();
+  // Outro filme nao herda nada disso.
+  fonteLeve = 1; limparFonteVOD(); assert(!fonteLeve);
   // Depois de uma falha real: outra com 5.1 antes da convertida em estereo. Se
   // o original ja e estereo, a mesma fonte convertida continua primeiro.
   for (surroundOrig = 1; surroundOrig >= 0; surroundOrig--) {

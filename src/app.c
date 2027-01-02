@@ -1391,6 +1391,7 @@ static void limparFonteVOD(void) {
   limparTrocaCurta(); fonteCurtaDesde = 0;
   fonteFalhaManual = -1;
   fonteFalhaPos = -1.0; fonteFalhaLista = 0;
+  fonteLeve = 0;
   vodRenovou = 0; vodRenovandoDesde = 0;
   antAberta = -1;
   fonteVODAutomatica = 0;
@@ -5688,7 +5689,7 @@ static void renovarPrazoAdaptavel(void) {
 static int menorNaoAbriu(void) { return qa_ativa() && qa_erro_menor(rede_saude_offline()); }
 // Na rede fraca, outra fonte que caiba nela e guarde o 5.1. Serve a qualquer
 // servico, tambem ao que nao converte (TorBox sem o plano Pro).
-#define LEVE_ENTRE_MS 60000u
+#define LEVE_ENTRE_MS 20000u   // so desce: nao ha vai e volta, e a rede pode cair mais
 static Uint32 leveTrocou;
 static int levePronta(int falha) {
   int teto, surround;
@@ -6498,6 +6499,9 @@ static void tentarProximaFonteVOD(void) {
   if (motivo == 4 && !aposRecuperacao && !fonteLeveAgora) {
     if (qa_rede_lenta()) return;
     fonteLeveAgora = levePronta(0);
+    // A que toca ja e a leve, escolhida porque a rede nao aguenta mais. A proxima
+    // da ordem de sempre seria mais pesada (TCL, 02/01/2027: de 6,5 a 12 Mb/s).
+    if (!fonteLeveAgora && fonteLeve) return;
   }
   if ((motivo == 1 || motivo == 3) && !aposRecuperacao && !video_erro_decoder_codigo() &&
       (video_fonte_tocou() || video_quadro_visto() || fonteVODRetentou)) {
@@ -6505,7 +6509,7 @@ static void tentarProximaFonteVOD(void) {
               : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
                 (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
     // Antes do estereo: a versao convertida perde o 5.1, outra fonte que cabe nao.
-    if (!mesma && levePronta(1)) fonteLeveAgora = 1;
+    if ((!mesma || fonteLeve) && levePronta(1)) fonteLeveAgora = 1;
     else if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) {
       player_fonte_largada();   // o original falhou de verdade: reabrir pede sonda
       return;

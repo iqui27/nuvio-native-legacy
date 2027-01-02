@@ -444,6 +444,8 @@ static void fonteLeve(void) {
   int teto = 0, sur = -1;
   nova(2, 2); v0.canais = 6; assert(pediuLeve() > 0 && !h.abriu);            // TorBox sem o plano Pro
   assert(qa_fonte_leve(0, &teto, &sur) && sur == 1 && teto > 9000 && teto <= 12000 / 1.3);
+  v0.vazaoKbps = 8000; seg(1); assert(qa_fonte_leve(0, &teto, &sur) && teto <= 8000 / 1.3 && teto > 5500);   // a media ainda nao viu a queda
+  v0.vazaoKbps = 500; seg(1); assert(qa_fonte_leve(0, &teto, &sur) && teto > 2500);                            // um soluco nao manda sozinho
   v0.internet = 0; seg(1); assert(!qa_fonte_leve(0, &teto, &sur)); v0.internet = 1;
   v0.permitido = 0; seg(1); assert(!qa_fonte_leve(0, &teto, &sur));
   nova(2, 1); servico = DEBRID_PM; qa_abrir(fonte, fonte->url, "");          // ninguem converte aqui

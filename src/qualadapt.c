@@ -361,7 +361,11 @@ int qa_fonte_leve(int falha, int *tetoKbps, int *surround) {
   if (prep || (falha && candidato() == QM_PRONTA && !recusar() && !perdeSurround())) return 0;
   // A rede sustenta o que toca: o defeito e da fonte, e a ordem de sempre resolve.
   if (qp.vazao >= (ativa ? ver.kbps : ped.kbps)) return 0;
-  *tetoKbps = (int)(qp.vazao / 1.3);   // a mesma folga da versao menor
+  // A media demora a ver a queda (TCL, 02/01/2027: 8,4 com a rede ja em 6, e a
+  // fonte de 6,5 travou). Vale a ultima medida, sem deixar um soluco mandar.
+  double rede = qp.vazao;
+  if (vis.vazaoKbps > 0 && vis.vazaoKbps < rede) rede = vis.vazaoKbps > rede / 2 ? vis.vazaoKbps : rede / 2;
+  *tetoKbps = (int)(rede / 1.3);   // a mesma folga da versao menor
   *surround = temSurround();
   return *tetoKbps > 0;
 }

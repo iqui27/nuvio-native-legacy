@@ -5861,7 +5861,7 @@ static void workspace(void) {
       subTxt = dynaSub;
     } else if (pagina == SAUDE) {
       int falhas = 0, lento = 0, cooldown = rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks());
-      for (int i = 0; i < 6; i++) { falhas += snap.http[i] >= 400; lento += snap.ms[i] >= 2000; }
+      for (int i = 0; i < 6; i++) { if (saudeSemAcesso(i)) continue; falhas += snap.http[i] >= 400; lento += snap.ms[i] >= 2000; }
       int usenetWarn = (editState.healthResult && editState.healthResult->failed > 0) ||
                        editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE ||
                        editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN;
