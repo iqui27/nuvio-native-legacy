@@ -209,6 +209,42 @@ int main(void) {
   assert(histDe("tmdb:551", NULL) == 1 && histDe(JF, NULL) == 1);
   OK("linha da conta \"tmdb\" nao marca nada; tmdb:551 e jf: inteiros marcam");
 
+  // Trakt e Simkl so recebem tt: o destino nao nasce para os outros, senao a
+  // pendencia nunca seria quitada.
+  zerar();
+  assert(contapend_gesto("tmdb:551", "movie", NULL, 0, 1, VISTO_CONTA | VISTO_TRAKT | VISTO_SIMKL, NULL, 0));
+  assert(contapend_pendentes() == 1 && contapend_enviar() == 1);
+  assert(contapend_pendentes() == 0);
+  assert(contapend_gesto("kitsu:7442", "series", &e1, 1, 1, VISTO_TRAKT | VISTO_SIMKL, NULL, 0));
+  assert(contapend_pendentes() == 0);
+  assert(contapend_estado("kitsu:7442", "series", 1, 1, 0, 0) == 1);
+  assert(contapend_gesto("tt0133093", "movie", NULL, 0, 1, VISTO_TRAKT | VISTO_SIMKL, NULL, 0));
+  assert(contapend_pendentes() == 1);
+  OK("tmdb:/kitsu: sem destino Trakt ou Simkl; tt continua com os dois");
+
+  // Jornal cheio: a marca de servidor pessoal so existe aqui e sai por ultimo.
+  zerar();
+  {
+    size_t tam = 64u * (CONTAPEND_MAX + 1), u = 0;
+    char *j = malloc(tam);
+    assert(j);
+    for (int i = 0; i < CONTAPEND_MAX; i++)
+      u += (size_t)snprintf(j + u, tam - u, "V\t+\t1\t1\ttt%07d\tmovie\t0\t0\t%lld\t%lld\t\t\t0\n",
+                            i + 1, 1759000000000LL + i, 1759000000000LL + i);
+    dados_gravar(JORNAL, j);
+    free(j);
+  }
+  agora = 1758000000000LL;  // a de jf: e a mais velha de todas, e mesmo assim fica
+  assert(contapend_titulo(JF, "movie", 1) == 1);
+  assert(contapend_titulo("tt9000001", "movie", 1) == 1);
+  assert(contapend_titulo("tt9000002", "movie", 1) == 1);
+  reabrir();
+  assert(contapend_estado(JF, "movie", 0, 0, 0, 0) == 1);
+  assert(contapend_estado("tt9000002", "movie", 0, 0, 0, 0) == 1);
+  assert(contapend_estado("tt0000001", "movie", 0, 0, 0, 0) == 0);
+  assert(contapend_estado("tt0000004", "movie", 0, 0, 0, 0) == 1);
+  OK("jornal cheio: saem as confirmadas da conta, a de jf: fica");
+
   // tt: como antes.
   zerar();
   assert(contapend_gesto("tt0903747:1:1", "series", &e1, 1, 1, VISTO_CONTA, NULL, 0));

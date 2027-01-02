@@ -1370,7 +1370,7 @@ int trakt_episodios_marcar_alvos_destino(const TraktDestino *destino, const char
   // 256 e nao 64: o lote da temporada agora vem do catalogo tambem (visto.c),
   // e temporada de anime passa de 64 — com 64 o resto era cortado calado.
   char feita[256];
-  if (!destino || !destino->aut[0] || !imdb || imdb[0] != 't' || !alvos || qtd < 1) return 0;
+  if (!destino || !destino->aut[0] || !imdb || imdb[0] != 't' || imdb[1] != 't' || !alvos || qtd < 1) return 0;
   if (qtd > (int)sizeof feita) qtd = (int)sizeof feita;
   for (i = 0; imdb[i] && imdb[i] != ':' && i < (int)sizeof id - 1; i++) id[i] = imdb[i];
   id[i] = 0;
@@ -1462,7 +1462,7 @@ int trakt_titulo_marcar_destino(const TraktDestino *d, const char *imdb, const c
   const char *cab[4];
   char aut[200], chave[140], corpo[200], url[80], id[24];
   int st = 0;
-  if (!d || !imdb || imdb[0] != 't') return 0;
+  if (!d || !imdb || imdb[0] != 't' || imdb[1] != 't') return 0;
   size_t n = strcspn(imdb, ":");
   if (n >= sizeof id) return 0;
   memcpy(id, imdb, n); id[n] = 0;

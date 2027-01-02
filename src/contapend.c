@@ -285,11 +285,16 @@ static int registrar(char sup, int perfil, const char *id, const char *tipo,
     x = &ents[i];
   } else {
     if (nEnt >= CONTAPEND_MAX || !caber(nEnt + 1)) {
-      // CHEIO: sai a confirmada mais velha; sem nenhuma, a nova e recusada e o
-      // log diz. Nunca sai uma pendente — seria perder um gesto em silencio.
+      // CHEIO: sai a confirmada mais velha, e a de servidor pessoal (jf:/em:/px:)
+      // so depois de todas as outras: a conta tem copia daquelas, desta nao.
+      // Sem nenhuma confirmada, a nova e recusada e o log diz. Nunca sai uma
+      // pendente — seria perder um gesto em silencio.
       int k, velho = -1;
       for (k = 0; k < nEnt; k++)
-        if (ents[k].conf && (velho < 0 || ents[k].confMs < ents[velho].confMs)) velho = k;
+        if (ents[k].conf &&
+            (velho < 0 || jfid_e(ents[k].id) < jfid_e(ents[velho].id) ||
+             (jfid_e(ents[k].id) == jfid_e(ents[velho].id) &&
+              ents[k].confMs < ents[velho].confMs))) velho = k;
       if (velho < 0) {
         printf("[sync] jornal da conta cheio (%d pendentes): gesto em %s nao "
                "entrou\n", nEnt, id);
@@ -310,7 +315,7 @@ static int registrar(char sup, int perfil, const char *id, const char *tipo,
   // Servidor pessoal (jf:/em:/px:) nao sai daqui: a entrada e so a prova local.
   x->conf = sup == 'V' && jfid_e(id);
   x->destinos = x->conf ? 0 : VISTO_CONTA;
-  x->confMs = 0;
+  x->confMs = x->conf ? ms : 0;
   x->ms = ms;
   x->tvdbEp = 0;
   x->origem = (VistoOrigem){0};
@@ -413,7 +418,11 @@ long long contapend_gesto_alvos(const char *imdb, const char *tipo,
     int p = acharMs('V', perfil, id, t, e, ms);
     if (p >= 0) {
       ents[p].destinos = jfid_e(id) ? 0 : destinos & (VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA);
+      // Trakt e Simkl so recebem id do IMDb: para tmdb:/kitsu: o destino nunca
+      // seria quitado e a pendencia ficaria para sempre.
+      if (!idbase_e_imdb(id)) ents[p].destinos &= VISTO_CONTA;
       ents[p].conf = !ents[p].destinos;
+      ents[p].confMs = ents[p].conf ? ms : 0;
       ents[p].tvdbEp = tvdbEps && tvdbEps[i] > 0 ? tvdbEps[i] : 0;
       if (n && !visto && (destinos & VISTO_SIMKL) && vistoep_origem)
         vistoep_origem(imdb, t, e, &ents[p].origem);
