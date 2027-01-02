@@ -70,7 +70,7 @@ static unsigned sorteio(unsigned *e) { *e = *e * 1664525u + 1013904223u; return 
 
 // Adiado (progresso.h) nao conta como "Continuar assistindo".
 static int emCurso(const CatItem *c) {
-  return prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs) ? 0 : c->progresso;
+  return prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso) ? 0 : c->progresso;
 }
 static int itemServe(int i, int fonte) {
   const CatItem *c = cat_item(i);

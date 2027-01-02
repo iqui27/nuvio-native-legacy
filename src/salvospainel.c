@@ -1372,7 +1372,7 @@ static void senseCompor(int outra) {
           const CatItem *ci = cat_item(i);
           int rs = ci ? (ci->restanteSeg > 0 ? ci->restanteSeg : ci->restanteMin * 60) : 0;
           if (!ci || !ci->imdb[0] || ci->progresso <= 0 || ci->progresso >= 100 || rs <= 0) continue;
-          if (prog_adiado_vence(ci->imdb, ci->tipo, ci->retomadoMs)) continue;
+          if (prog_adiado_vence_em(ci->imdb, ci->tipo, ci->retomadoMs, ci->progresso)) continue;
           /* gMBJy: dois EPISODIOS de series diferentes; filme nao entra */
           if (strcmp(ci->tipo, "series") || ci->temporada <= 0 || ci->episodio <= 0) continue;
           if (rs > jan) continue;   /* 35 min: 2100 s cabe, 2101 s nao */
@@ -2070,7 +2070,7 @@ static void vistosAgora(void) {
       // UM LUGAR SO (cwretido.h): o que o cartao da ilha / a faixa "Retomar
       // agora" segura so vira linha daqui quando sair de la.
       if (cw_retido_exclui(c->imdb)) continue;
-      if (prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) continue;
+      if (prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso)) continue;
       for (j = 0; j < nLinhas && achou < 0; j++)
         if (salvos_mesmo_titulo(linhas[j].id, c->imdb)) achou = j;
       if (achou >= 0) {

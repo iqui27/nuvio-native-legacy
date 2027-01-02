@@ -257,7 +257,7 @@ static int cmMini(CmMini *m, int max) {
   n = cat_copiar_fileira("continue_watching", cw, 8, NULL);
   if (max > 4) max = 4;
   for (i = 0; i < n && k < max; i++) {
-    if (prog_adiado_vence(cw[i].imdb, cw[i].tipo, cw[i].retomadoMs)) continue;
+    if (prog_adiado_vence_em(cw[i].imdb, cw[i].tipo, cw[i].retomadoMs, cw[i].progresso)) continue;
     m[k++] = (CmMini){ cw[i].titulo, cw[i].backdrop[0] ? cw[i].backdrop : cw[i].poster, cw[i].meta,
                      cw[i].temporada, cw[i].episodio, cw[i].restanteMin };
   }

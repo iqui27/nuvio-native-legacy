@@ -6857,7 +6857,7 @@ static int mnMontar(MnFonte *f) {
     snprintf(e.id, sizeof e.id, "%s", c->imdb);
     snprintf(e.tipo, sizeof e.tipo, "%s", c->tipo);
     snprintf(e.titulo, sizeof e.titulo, "%.*s", (int)(sizeof e.titulo - 1), c->titulo);
-    if (prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) continue;
+    if (prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso)) continue;
     if (c->progresso > 0 && c->progresso < lim) {
       e.origem = MN_CONTINUAR;
       if (serie) { e.temporada = c->temporada; e.episodio = c->episodio; }
@@ -7307,7 +7307,7 @@ static void cwRetidoSincronizar(void) {
     int i = cat_indice_por_imdb(antes);
     const CatItem *c = i >= 0 ? cat_item(i) : NULL;
     // Adiado: continua onde estava, para o Desfazer o devolver no mesmo lugar.
-    if (c && !prog_adiado_vence(c->imdb, c->tipo, c->retomadoMs)) desc_continuar_otimista(i);
+    if (c && !prog_adiado_vence_em(c->imdb, c->tipo, c->retomadoMs, c->progresso)) desc_continuar_otimista(i);
   }
 }
 
