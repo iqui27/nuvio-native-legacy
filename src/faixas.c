@@ -2720,11 +2720,12 @@ static void aplicarAtrasoAudio(int v) {
 static int somEscopo;   // régua aberta: 1 = grava na saída, 0 = só neste vídeo
 static int hubSomNaSaida(void);
 static void hubSomQuadro(void); static int hubAtrasoValor(void);
+static void hubSomReconhecer(void);
 #endif
 static void passoAtrasoAudio(int d) {
   if (!atrasoVisivel()) return;
 #ifdef NV_ATRASO_MEM
-  atrasoSincronizar(atrasoTitulo);
+  hubSomReconhecer();   // antes do passo: o Voltar parte do que estava guardado
 #endif
 #ifdef NV_ATRASO_MEM
   int naSaida = hubSomNaSaida();

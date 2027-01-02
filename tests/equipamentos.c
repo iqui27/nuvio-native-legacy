@@ -220,7 +220,46 @@ static void testarSintesePcmEAvisos(void) {
   assert(equip_deve_avisar(&p, 0) == 0 && equip_deve_avisar(&p, 1) == 0);
 }
 
+// Resultados gravados com a chave antiga ("dev-N") seguem valendo, pelo nome.
+static void testarChaveAntiga(void) {
+  const char *arq = "equip_chave_antiga.tmp";
+  EquipEstado e;
+  EquipSonda s;
+  const EquipResultadoSaida *r;
+  FILE *f = fopen(arq, "w");
+  assert(f);
+  fputs("v=1\nres=dev-0|Fone|ontem|1|2|0|0|0|0||-1\nres=dev-2|Soundbar|ontem|2|2|0|0|0|0||-1\n", f);
+  fclose(f);
+  equip_iniciar(&e);
+  assert(equip_carregar_arquivo(&e, arq));
+  memset(&s, 0, sizeof s);
+  s.saidasN = 1;
+  strcpy(s.saidas[0].id, "s2-3-abc");
+  strcpy(s.saidas[0].nome, "Soundbar");
+  s.saidas[0].ativa = 1;
+  equip_aplicar_sonda(&e, &s, "agora");
+  r = equip_resultado_atual(&e);
+  assert(r && r->estereoOuvidos == 2);
+
+  // Novo teste na mesma saída: a entrada antiga ganha a chave nova, sem duplicar.
+  equip_teste_preparar(&e, EQUIP_TESTE_51, 0, 0);
+  assert(equip_teste_comecar(&e));
+  while (e.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&e, 1, "agora");
+  assert(e.resN == 2);
+  r = equip_resultado_atual(&e);
+  assert(r && !strcmp(r->saidaChave, "s2-3-abc") && r->estereoOuvidos == 2 && r->c51Ouvidos == 6);
+  assert(!strcmp(e.res[0].saidaChave, "dev-0") && e.res[0].estereoOuvidos == 1);
+
+  // Nome sem resultado não herda o de outra saída.
+  strcpy(s.saidas[0].id, "s6-2-def");
+  strcpy(s.saidas[0].nome, "Buds");
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(!equip_resultado_atual(&e));
+  remove(arq);
+}
+
 int main(void) {
+  testarChaveAntiga();
   testarMatrizFormatos();
   testarDeteccao4Etapas();
   testarAudio51EPersistencia();

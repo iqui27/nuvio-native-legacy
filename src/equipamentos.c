@@ -64,11 +64,26 @@ const EquipSaida *equip_saida_ativa(const EquipEstado *e) {
   return &e->sonda.saidas[0];
 }
 
+// Até a 2.1 a chave era "dev-N", a posição na lista. O que está salvo assim
+// continua no arquivo e passa a valer pelo nome da saída (o mais novo primeiro).
+static EquipResultadoSaida *eqResAntigo(const EquipEstado *e, const char *nome) {
+  int i;
+  if (!nome || !nome[0]) return NULL;
+  for (i = e->resN - 1; i >= 0; i--)
+    if (!strncmp(e->res[i].saidaChave, "dev-", 4) && !strcmp(e->res[i].saidaNome, nome))
+      return (EquipResultadoSaida *)&e->res[i];
+  return NULL;
+}
+
 static EquipResultadoSaida *eqResBuscar(EquipEstado *e, const char *chave, const char *nome, int criar) {
   int i;
   if (!e || !chave || !chave[0]) return NULL;
   for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, chave)) return &e->res[i];
   if (!criar) return NULL;
+  {
+    EquipResultadoSaida *r = eqResAntigo(e, nome);
+    if (r) { eqCopia(r->saidaChave, sizeof r->saidaChave, chave); return r; }
+  }
   if (e->resN < EQUIP_RES_MAX) {
     EquipResultadoSaida *r = &e->res[e->resN++];
     memset(r, 0, sizeof *r);
@@ -94,7 +109,7 @@ const EquipResultadoSaida *equip_resultado_atual(const EquipEstado *e) {
   int i;
   if (!e || !s) return NULL;
   for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, s->id)) return &e->res[i];
-  return NULL;
+  return eqResAntigo(e, s->nome);
 }
 
 static EquipSuporte eqCapParaSup(int cap, int estimado) {
