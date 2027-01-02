@@ -12,6 +12,7 @@
 #include <arpa/inet.h>
 #include <assert.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -44,7 +45,17 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   return 1;
 }
 void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); free(r->cabecalhos); r->corpo = r->cabecalhos = NULL; }
-void rede_fio_fechar(void) {}
+// Os fios de qualmenor.c no ar (qualmenor.sh troca o nome da chamada). O segundo
+// de mentira espera por eles: com a maquina cheia, ele passava na frente da rede.
+#undef pthread_create
+int pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+int nv_teste_fio(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *u);
+static _Atomic int fios, rdPara;   // rdPara: a pergunta ao Real-Debrid fica no ar
+int nv_teste_fio(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *u) {
+  int e; fios++; if ((e = pthread_create(t, a, f, u))) fios--; return e;
+}
+void rede_fio_fechar(void) { fios--; }
+static void assentar(void) { if (rdPara) usleep(20000); else { for (int i = 0; i < 20000 && fios; i++) usleep(1000); assert(!fios); } }
 static char *api(const char *prefixo, const char *rota, int *st) {
   char u[1500]; const char *cab[] = { "Authorization: Bearer teste", NULL };
   RedePedido p = { .url = u, .cabecalhos = cab }; RedeResposta r; char *c;
@@ -54,7 +65,7 @@ static char *api(const char *prefixo, const char *rota, int *st) {
   return c;
 }
 char *debrid_tb_api_get(const char *rota, int prazo, int *st) { (void)prazo; return api("/tb/", rota, st); }
-static int rdFora; static _Atomic int rdPara, rdPedidos;   // rdPara: a pergunta fica no ar
+static int rdFora; static _Atomic int rdPedidos;
 char *debrid_rd_api_get(const char *rota, int *st) { if (!strncmp(rota, "downloads", 9)) rdPedidos++;
   while (rdPara) usleep(1000);
   if (rdFora) { *st = 503; return NULL; }
@@ -218,7 +229,7 @@ static void nova(int modo, int item) {
     .vazaoKbps = 60000, .reservaMs = 40000, .internet = 1, .altura = 1080, .audio = 1, .nAudio = 2, .canais = 2, .legenda = -1, .idioma = "pt" };
 }
 // Um segundo de filme; a rede de mentira e a reserva quem diz e o teste.
-static void seg(int n) { while (n-- > 0) { v0.agoraMs += 1000; v0.pos += 1; qa_bombear(&v0); usleep(3000); } }
+static void seg(int n) { while (n-- > 0) { v0.agoraMs += 1000; v0.pos += 1; qa_bombear(&v0); assentar(); } }
 // A pergunta do destino roda noutro fio: espera ate 2 s por ela.
 static int perguntou(int n) { for (int i = 0; i < 2000 && urlFinalPedidos < n; i++) usleep(1000); return urlFinalPedidos == n; }
 static void deficit(void) {
@@ -245,7 +256,7 @@ static void preventiva(void) {
   nova(2, 1); h.recusa = 2;   // as duas primeiras tentativas ficam sem conexao
   deficit(); assert(h.segura && !qa_ativa() && !qa_url_player() && !qa_correcao_ms());
   double ini = v0.pos; v0.vazaoKbps = -1;
-  while (!h.abriu && v0.pos < ini + 20) { v0.reservaMs -= 1000; seg(1); usleep(20000); }   // o relogio vem de outro fio
+  while (!h.abriu && v0.pos < ini + 20) { v0.reservaMs -= 1000; seg(1); }
   assert(h.abriu == 1 && h.preparado && h.preparos == 3 && !h.segura && qa_ativa());
   assert(motivoPlay == PM_ADAPT_PREVENTIVA && cargasPlay == 1 && qa_trocas() == antes + 1);
   assert(strstr(qa_url_player(), "/hls/ok/4/") && qa_kbps() == 4500);
@@ -349,7 +360,7 @@ static void segundaBusca(void) {
   segundaNoAr(); v0.reservaMs = 0; v0.vazaoKbps = -1;
   for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
   assert(h.abriu == 1 && qa_kbps() == 6000 && motivoPlay == PM_ADAPT_FALHA && !qm_outra_procurando());
-  rdPara = 0; usleep(150000); seg(3); assert(qa_kbps() == 6000 && strstr(qa_url_player(), "4mbps"));
+  rdPara = 0; assentar(); seg(3); assert(qa_kbps() == 6000 && strstr(qa_url_player(), "4mbps"));
   // Chegou nessa espera: vale a nova.
   segundaNoAr(); v0.reservaMs = 0;
   for (i = 0; i < 100; i++) { assert(qa_falha_real(0, 0) && !h.abriu); v0.agoraMs += 5; qa_bombear(&v0); }
@@ -433,15 +444,19 @@ static void redeLenta(void) {
   for (i = 0; i < 40; i++) { assert(qa_rede_lenta()); seg(1); }
   qa_buscou(300); v0.pos = 300;
   for (i = 0; i < 40; i++) { seg(1); assert(qa_rede_lenta()); }
+  // Aquecimento largado agora: o intervalo de 60 s nao acaba no prazo, outra fonte ja. Depois de 20 s, acaba.
+  nova(2, 1); h.recusa = 1000; deficit(); assert(h.segura); v0.reservaMs = 2500;
+  for (i = 0; i < 5 && h.segura; i++) seg(1);
+  assert(!h.segura && !h.abriu && !qa_rede_lenta()); seg(20); assert(qa_rede_lenta() && !h.abriu);
   // Sem reserva troca direto, na posicao de agora e com o aviso de rede lenta.
   nova(2, 1); seg(3); assert(pedirLenta()); v0.reservaMs = 4000; seg(1);
-  assert(qa_rede_lenta() && !h.abriu); usleep(100000);
+  assert(qa_rede_lenta() && !h.abriu); assentar();
   v0.pos += 4; v0.agoraMs += 4000; qa_bombear(&v0);
   assert(h.abriu == 1 && !h.preparado && fabs(h.alvo - v0.pos) < 0.01 && motivoPlay == PM_ADAPT_PREVENTIVA);
   assert(abs(h.ms + qa_correcao_ms() - (int)(h.alvo * 1000)) <= 2);
   // Buscar nesse intervalo vale: nem volta ao ponto velho, nem perde a troca.
   nova(2, 1); v0.pos = 200; seg(3); assert(pedirLenta()); v0.reservaMs = 4000; seg(1);
-  assert(qa_rede_lenta()); qa_buscou(190); usleep(100000);
+  assert(qa_rede_lenta()); qa_buscou(190); assentar();
   v0.agoraMs += 1000; qa_bombear(&v0);                                   // o player ainda diz a posicao velha
   assert(h.abriu == 1 && qa_ativa() && h.alvo >= 190 && h.alvo <= 191);
   // Aquecendo e com o aviso de rede lenta ao mesmo tempo: um preparo so, aproveitado.

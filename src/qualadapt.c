@@ -336,7 +336,7 @@ int qa_rede_lenta(void) {
   lentaVista = vis.agoraMs;
   if (prep) return 1;   // a preventiva ja esta trocando
   if (vis.agoraMs - lentaDesde > QA_ESPERA_LENTA_MS || recusar()) return 0;
-  a = amostra();
+  a = amostra(); a.prazoMs = (int)(QA_ESPERA_LENTA_MS - (vis.agoraMs - lentaDesde));
   switch (qp_rede_lenta(&qp, &a)) {
     case QP_PEDIR: pedir(); return !recusou;
     case QP_NADA: return 1;
