@@ -26,6 +26,10 @@ rotas += '}\n'
 # O mesmo proprietário recebe o evento, o passo e o desenho.
 desenho = trecho('    if (tela != TELA_PERFIL || !perfil_celulares_abertos()) {', '  // Uma única passagem da Ilha')
 rotas += 'static void desenhar(Uint32 agora) {\n' + desenho
+# O aviso "Celular de visita" (folha ou ilha) ate o Spotlight ou a Busca.
+rotas += 'static void rotaDigitar(void) {\n'
+rotas += trecho('  { int b = ilhasinais_pediu_digitar();', '  compPassoSala(agora);')
+rotas += '}\n'
 rotas += trecho('static int abrirAmigoDePessoas(void) {', 'static int episodioNaSala(')
 # Manter as funções de roteamento, sem o processamento de teclas e a fila de sync.
 inicio = app.index('static int conquistasEmPrimeiroPlano(void) {')

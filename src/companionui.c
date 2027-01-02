@@ -122,10 +122,10 @@ static struct {
   F07Folha           folha;
 
   /* Folha "Digitar pelo celular" (companionui_digitar.inc) */
-  int                digitar, digConectou;
+  int                digitar, digConectou, digVisita;
   Uint32             digDesde;
   char               digOnde[64];
-  NvMola             digForma, digFoco[2], digToque;
+  NvMola             digForma, digFoco[3], digToque;
 
   int                folhaSaindo;
   int                tipoSaida, listaSaindo, perfilP5;

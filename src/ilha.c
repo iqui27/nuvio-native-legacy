@@ -846,14 +846,16 @@ static int modalBotaoDesabilitado(int idx) {
 // A folha com opcoes: lista vertical, entao cima e baixo tambem andam.
 static int modalLista(void) { return folhaTV() && modalM.opcoes > 0; }
 // O botao da linha de cima (dir -1) ou de baixo (1) mais perto do foco; -1 = nao ha.
+// A linha vizinha e a mais proxima naquele lado: a folha de 640 usa botao de 60, nao
+// os 56 do modal, e o passo fixo deixava cima/baixo parados nela.
 static int modalBotaoNaLinha(int dir) {
   int n = nBotoes(), melhor = -1;
-  float md = 0.0f, cf = modalBotaoR[modalFoco].x + modalBotaoR[modalFoco].w * 0.5f;
-  float yq = modalBotaoR[modalFoco].y + (float)dir * (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP);
+  float md = 0.0f, ml = 0.0f, cf = modalBotaoR[modalFoco].x + modalBotaoR[modalFoco].w * 0.5f;
   for (int i = 0; i < n; i++) {
+    float l = (float)dir * (modalBotaoR[i].y - modalBotaoR[modalFoco].y);
     float d = fabsf(modalBotaoR[i].x + modalBotaoR[i].w * 0.5f - cf);
-    if (modalBotaoDesabilitado(i) || fabsf(modalBotaoR[i].y - yq) > 1.0f) continue;
-    if (melhor < 0 || d < md) { melhor = i; md = d; }
+    if (modalBotaoDesabilitado(i) || l <= 1.0f) continue;
+    if (melhor < 0 || l < ml - 1.0f || (l <= ml + 1.0f && d < md)) { melhor = i; md = d; ml = l; }
   }
   return melhor;
 }
