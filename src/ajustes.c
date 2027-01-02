@@ -1797,6 +1797,7 @@ static struct {
 // O assistente da conta nova na folha da TV (ajustes_folha_contas.inc). `passo` 0 =
 // fechado; a pagina de tras nao muda enquanto ele esta aberto.
 static struct { int passo, foco, campo, mostra, modo, erro, errCampo; } afCt;
+static int afFora;   // a folha aberta por outra tela (ajustes_contatv_*), sem a pagina atras
 static IptvConta iptvAlvo;
 static NvPerfilSessao iptvAlvoSessao;
 static int iptvTipoPagina;
@@ -16011,6 +16012,57 @@ static void ajDesenharTudo(Uint32 agora) {
   if (triBladeLayout()) ajFolhaDesenhar(); else tfSumir(&ajFolha);
   if (eqModalAberta()) { ponteiro_camada(); eqModalDesenhar(); }
   if (teclado_aberto() && !teclado_folha()) teclado_desenhar(agora);
+}
+
+// A FOLHA DA CONTA NOVA DE TV FORA DOS AJUSTES (o Começar): a mesma folha, o
+// mesmo rascunho, a mesma gravacao e os mesmos teclados, sem a pagina atras.
+int ajustes_contatv_abrir(void) {
+  if (perfil_infantil_ativo() || iptv_contas(NULL, 0) >= IPTV_MAX_CONTAS) return 0;
+  ajIptvLimparForm();
+  stCampo = 0;
+  afFora = 1;
+  afCtPasso(CT_TIPO, 0);
+  return 1;
+}
+int ajustes_contatv_aberta(void) { return afFora && (afCt.passo || tfVisivel(&ajFolha)); }
+void ajustes_contatv_evento(const SDL_Event *e) {
+  if (!afFora || !afCt.passo) return;
+  afSujo = 1;
+  if (teclado_aberto()) { teclado_evento(e); return; }
+  if (e->type != SDL_KEYDOWN) return;
+  SDL_Keycode k = nv_tecla_voltar(e) ? SDLK_ESCAPE : e->key.keysym.sym;
+  if (uxOk(k) && (e->key.repeat || ajFolhaAbrindo())) return;
+  AJ_ESCALA_INI();
+  afCtEvento(k);
+  AJ_ESCALA_FIM();
+}
+void ajustes_contatv_atualizar(float dt, Uint32 agora) {
+  if (!afFora) return;
+  if (iptvForm.tipo && !nv_perfil_sessao_atual(iptvForm.sessao)) { ajIptvLimparForm(); stCampo = 0; teclado_esquecer(); }
+  if (teclado_aberto()) teclado_atualizar(dt, agora);
+  int r = afCt.passo ? teclado_resultado() : TECLADO_NADA;
+  if (r != TECLADO_NADA) {
+    size_t cap;
+    char *rascunho = r == TECLADO_PRONTO && stCampo ? ajIptvRascunho(stCampo, &cap) : NULL;
+    if (rascunho && !pfBloqueado()) snprintf(rascunho, cap, "%s", teclado_texto());
+    teclado_esquecer();
+    stCampo = 0;
+    if (rascunho) afCtDigitado();
+    afSujo = 1;
+  }
+  AJ_ESCALA_INI();
+  tfAtualizar(&ajFolha, dt);
+  afAtualizar(dt);
+  AJ_ESCALA_FIM();
+  if (!afCt.passo && !tfVisivel(&ajFolha)) afFora = 0;
+}
+void ajustes_contatv_desenhar(Uint32 agora) {
+  if (!ajustes_contatv_aberta()) return;
+  AJ_ESCALA_INI();
+  if (afCt.passo) ajFolhaPedir(AF_CONTAS, afCt.passo);
+  ajFolhaDesenhar();
+  if (teclado_aberto() && !teclado_folha()) teclado_desenhar(agora);
+  AJ_ESCALA_FIM();
 }
 
 float ajustes_ilha_x(void) { return aj2X0() * ajustes_tamanho_ajustes(); }

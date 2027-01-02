@@ -10,6 +10,10 @@
 #include "comecar.h"
 #include "comecarregra.h"
 #include "ajustes.h"
+#include "iptvfontes.h"
+#include "jellyfin.h"
+#include "plex.h"
+#include "srvsetup.h"
 #include "anim.h"
 #include "teclavoltar.h"
 #include "okgesto.h"
@@ -109,7 +113,8 @@ static const char *cmTCaixaN[16];
 
 // Ids de foco. Os de campo valem dentro do passo; os botoes valem em todos.
 enum { I_NOME = 0, I_COR0 = 1, I_INFANTIL = 7, I_IDIOMA = 8 };       // passo 1
-enum { I_STREMIO = 0, I_AIO, I_NUVIO, I_ZERO };                        // passo 2
+// passo 2: as tres contas moram um passo adiante, dentro de "Suas contas"
+enum { I_STREMIO = 0, I_AIO, I_NUVIO, I_ZERO, I_CONTAS, I_SERVIDORES, I_AOVIVO };
 enum { I_TRAKT = 0, I_SIMKL, I_TV, I_CH_CW, I_CH_SALVA, I_CH_HIST }; // passo 3
 enum { B_VOLTAR = 100, B_PRINC, B_SEC, B_PULAR };
 
@@ -123,6 +128,13 @@ static float tempoSaida;
 static GfxMini fotoPasso;
 static int fotoValida;
 static int cm_spec(void);
+// Passo 2 (O17): `contas` = na subtela; `soContas` = a ultima troca foi so entre
+// as duas (a barra do topo nao reenche); `filho` = a camada aberta por cima.
+enum { FILHO_NADA = 0, FILHO_SERVIDOR, FILHO_TV };
+enum { TROUXE_STREMIO = 1, TROUXE_AIO = 2 };
+static int contas, soContas, chaveAnterior, filho, trouxe, temServidor, temTv;
+static Uint32 conexoesEm;
+static int chave_pagina(void) { return passo + 1 + (passo == 1 && contas ? PASSOS : 0); }
 
 // Os seis presets usam as camadas locais do Studio. A receita só muda ao
 // concluir o assistente depois de uma escolha explícita no mesmo perfil.
@@ -214,6 +226,42 @@ static const char *cmTraCodigo(void) { return CM_T(traCodigo, traktauth_codigo()
 static const char *cmTraUrl(void) { return CM_T(traUrl, traktauth_url()); }
 static const char *cmSmkCodigo(void) { return CM_T(smkCodigo, simklauth_codigo()); }
 static const char *cmSmkUrl(void) { return CM_T(smkUrl, simklauth_url()); }
+// O que entrou (so o tipo: nunca endereco, usuario ou nome de servidor).
+static int cmServidores(void) {
+  return CM_T(servidores, (plex_conectado() ? 1 : 0) | (jellyfin_conectado() ? 2 : 0) | (emby_conectado() ? 4 : 0));
+}
+static int tvReais(void) {
+  IptvConta cs[IPTV_MAX_CONTAS];
+  int n = iptv_contas(cs, IPTV_MAX_CONTAS), i, m = 0;
+  for (i = 0; i < n; i++)
+    if (cs[i].tipo >= IPTV_XTREAM && cs[i].tipo <= IPTV_STALKER) m |= 1 << (cs[i].tipo - IPTV_XTREAM);
+  return m;
+}
+// Relida a cada meio segundo e na volta de um destino, nao a cada quadro.
+static void ler_conexoes(int agoraJa) {
+  int s, t;
+  if (!agoraJa && conexoesEm && SDL_GetTicks() - conexoesEm < 500) return;
+  conexoesEm = SDL_GetTicks() | 1;
+  s = cmServidores();
+  t = CM_T(tvListas, tvReais());
+  if (s != temServidor || t != temTv) fotoValida = 0;
+  temServidor = s;
+  temTv = t;
+}
+static int conectou(void) { return trouxe || temServidor || temTv; }
+// "Jellyfin conectado" na linha; vazio = nada entrou por ela.
+static const char *feito_linha(int id, char *buf, size_t tam) {
+  static const char *const SRV[3] = { "Plex", "Jellyfin", "Emby" }, *const TV[3] = { "Xtream", "M3U", "Stalker" },
+                           *const CONTA[2] = { "Stremio", "AIOManager" };
+  const char *const *nomes = id == I_SERVIDORES ? SRV : id == I_AOVIVO ? TV : CONTA;
+  int m = id == I_SERVIDORES ? temServidor : id == I_AOVIVO ? temTv : id == I_CONTAS ? trouxe : 0, i;
+  char lista[64] = "";
+  buf[0] = 0;
+  for (i = 0; i < 3; i++)
+    if (m & (1 << i)) snprintf(lista + strlen(lista), sizeof lista - strlen(lista), "%s%s", lista[0] ? " · " : "", nomes[i]);
+  if (lista[0]) snprintf(buf, tam, i18n("%s conectado"), lista);
+  return buf;
+}
 static int cmAddons(void) { return CM_T(addons, addons_n()); }
 static int cmColecoes(void) { return CM_T(colecoes, col_n()); }
 static int cmSalvos(void) { return CM_T(salvos, salvos_n()); }
@@ -228,6 +276,16 @@ static void cmInfantilTrocar(void) {
   if (cmTAtivo) { cmT.infantil = !cmT.infantil; return; }
 #endif
   perfil_infantil_definir(perfis_ativo(), !perfil_infantil_ativo());
+}
+// As linhas do passo 2: as quatro tarefas (sem TV ao vivo no perfil infantil) ou as contas.
+static int linhas_passo1(int *ids) {
+  int n = 0;
+  if (contas) { ids[n++] = I_STREMIO; ids[n++] = I_AIO; ids[n++] = I_NUVIO; return n; }
+  ids[n++] = I_CONTAS;
+  ids[n++] = I_SERVIDORES;
+  if (!cmInfantil()) ids[n++] = I_AOVIVO;
+  ids[n++] = I_ZERO;
+  return n;
 }
 static int cmVistos(void) {
   static int vistos;
@@ -312,14 +370,16 @@ static void carregar(void) {
 // para a Home.
 static int foco_padrao(void) {
   if (passo == 0) return dados.nome[0] ? B_PRINC : I_NOME;
-  if (passo == 1) return I_STREMIO;
+  if (passo == 1) return contas ? I_STREMIO : I_CONTAS;
   return B_PRINC;
 }
 
 static void ir_passo(int p) {
   int voltando = p < passo;
+  soContas = 0;
   if (p != passo && cm_spec()) {
     passoAnterior = passo;
+    chaveAnterior = chave_pagina();
     sentido = voltando ? -1 : 1;
   }
   focoAnterior[passo] = foco;
@@ -330,8 +390,21 @@ static void ir_passo(int p) {
   memset(focoAnim, 0, sizeof focoAnim);
 }
 
+// "Suas contas" e um passo adiante (ou atras) dentro do mesmo passo 2, com o
+// movimento da troca de passo.
+static void contas_ir(int v) {
+  if (cm_spec()) { passoAnterior = passo; chaveAnterior = chave_pagina(); sentido = v ? 1 : -1; }
+  contas = v;
+  soContas = 1;
+  foco = v ? I_STREMIO : I_CONTAS;
+  pagina = tempoPasso = 0;
+  memset(focoAnim, 0, sizeof focoAnim);
+}
+
 static void abrir(void) {
   aberto = 1;
+  contas = soContas = chaveAnterior = filho = trouxe = temServidor = temTv = 0;
+  conexoesEm = 0;
   rostos.perfil = perfis_ativo();
   rostos.identidade = perfis_identidade_geracao();
   rostos.escolheu = 0;
@@ -344,6 +417,7 @@ static void abrir(void) {
   esperaTeclado = 0;
   antes = dados;
   passo = 0;
+  ler_conexoes(1);
   for (int i = 0; i < PASSOS; i++) focoAnterior[i] = B_PRINC;
   foco = foco_padrao();
 }
@@ -403,6 +477,7 @@ static int importando(void) {
 static void voltar(void) {
   if (passo == 0) fechar();
   else if (passo == 1 && importando()) importarfluxo_cancelar();
+  else if (passo == 1 && contas) contas_ir(0);
   else ir_passo(passo - 1);
 }
 
@@ -411,7 +486,7 @@ static const char *rotulo_botao(int id) {
   if (id == B_PULAR) return i18n("Pular tudo");
   if (id == B_VOLTAR) return i18n("Voltar");
   switch (passo) {
-    case 1: return i18n(importarfluxo_estado() == IMPF_OK ? "Continuar" : "Pular este passo");
+    case 1: return i18n(importarfluxo_estado() == IMPF_OK || conectou() ? "Continuar" : "Pular este passo");
     case 3: return id == B_PRINC ? i18n("Ir para a Home") : i18n("Fazer o tour · 1 min");
     default: return i18n("Continuar");
   }
@@ -433,10 +508,15 @@ static int chip_ativo(int id) {
 
 static const char *const SUB[PASSOS] = {
   "Cada perfil tem o próprio Continuar, as próprias listas e os próprios Ajustes. Dá para criar outros depois.",
-  "Add-ons, catálogos e o que estava assistindo. Escolha uma; dá para juntar outra depois.",
+  "Escolha uma. Dá para juntar as outras depois.",
   "O Nuvio avisa o tracker quando você termina um episódio e lê de lá o que falta ver. Pode ligar mais de um.",
   "Arrumamos isto enquanto você lia:",
 };
+
+// O painel do passo 2 diz onde se faz: aqui ou pelo celular.
+static int nesta_tv(int opcao) {
+  return opcao == I_NUVIO || opcao == I_ZERO || opcao == I_SERVIDORES || opcao == I_AOVIVO;
+}
 
 // ------------------------------------------------------------------- layout
 static float txt_w(TxtEstilo est, const char *s) { return (float)txt_largura(est, s); }
@@ -489,6 +569,22 @@ static int cm_spec(void) {
   return NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && gfx_escala_txt() < 1.01f;
 }
 
+// A subtela das contas tem o proprio subtitulo (nas duas geometrias).
+static const char *subtitulo(const char *const *sub) {
+  return passo == 1 && contas ? "Add-ons, catálogos e o que estava assistindo." : sub[passo];
+}
+
+// As linhas do passo 2 por id, nas duas geometrias.
+static const struct { const char *nome, *desc, *letra, *icone; } OP1[] = {
+  { "Conta Stremio", "Add-ons na mesma ordem, biblioteca e Continuar assistindo", "S", NULL },
+  { "AIOManager", "Sua configuração de AIOStreams e AIOMetadata, já pronta", NULL, "aj_layers" },
+  { "Conta Nuvio", "Perfis, Ajustes e salvos de outra TV", "N", NULL },
+  { "Começar do zero", "Use o que já está nesta TV e junte o resto depois", NULL, "aj_sparkles" },
+  { "Suas contas", "Stremio, Nuvio ou AIOManager", NULL, "aj_user" },
+  { "Seus servidores", "Jellyfin, Plex ou Emby", NULL, "aj_server" },
+  { "TV ao vivo", "Xtream, M3U ou Stalker", NULL, "aj_tv-minimal-play" },
+};
+
 #include "comecar_legado.inc"
 
 static int montar(Item *it) {
@@ -505,7 +601,8 @@ static int montar(Item *it) {
     poe(it, &n, I_INFANTIL, CM_X, 620.0f, 820.0f, 104.0f);
     poe(it, &n, I_IDIOMA, CM_X, 748.0f, 820.0f, 104.0f);
   } else if (passo == 1) {
-    for (i = 0; i < 4; i++) poe(it, &n, i, CM_X, 392.0f + (float)i * 120.0f, 860.0f, 104.0f);
+    int ids[4], k = linhas_passo1(ids);
+    for (i = 0; i < k; i++) poe(it, &n, ids[i], CM_X, 392.0f + (float)i * 120.0f, 860.0f, 104.0f);
   } else if (passo == 2) {
     float x = CM_X;
     float cw = (CM_FIM - CM_X - 2.0f * 24.0f) / 3.0f;
@@ -585,8 +682,11 @@ int comecar_teste_medidas(GfxRect *mini, float *linhas, int max) {
 }
 void comecar_teste_ir(int p, int f) {
   passo = p < 0 ? 0 : p >= PASSOS ? PASSOS - 1 : p;
+  if (passo != 1 || f < 0) contas = 0;   // foco no rodape: fica na vista que estava
+  else if (f < B_VOLTAR) contas = f <= I_NUVIO;
   foco = f < 0 ? foco_padrao() : f;
 }
+int comecar_teste_contas(void) { return contas; }
 #endif
 
 static void abrir_teclado(void) {
@@ -624,6 +724,9 @@ static void ok(void) {
     else if (foco == I_IDIOMA) ajustes_idioma_passo(1);
   } else if (passo == 1) {
     if (foco == I_NUVIO || foco == I_ZERO) ir_passo(2);
+    else if (foco == I_CONTAS) contas_ir(1);
+    else if (foco == I_SERVIDORES) { filho = FILHO_SERVIDOR; srvsetup_abrir(-2); }
+    else if (foco == I_AOVIVO) { if (ajustes_contatv_abrir()) filho = FILHO_TV; }
     else if (foco == I_STREMIO) importar(IMPF_STREMIO);
     else if (foco == I_AIO) importar(IMPF_AIOM);
   } else if (passo == 2) {
@@ -665,9 +768,26 @@ int comecar_gesto(const SDL_Event *e) {
   return okgesto_filtrar_id(&voltarG, e, id, dono, camada);
 }
 
+// A camada que o Comecar abriu (servidores ou a folha da conta de TV): aberta,
+// as teclas sao dela e ela e pintada por cima; fechada, volta o mesmo passo.
+static int filho_aberto(void) {
+  return filho == FILHO_SERVIDOR ? srvsetup_aberto() : filho == FILHO_TV ? ajustes_contatv_aberta() : 0;
+}
+static void desenhar_filho(Uint32 agora) {
+  if (!aberto || !filho_aberto()) return;
+  if (filho == FILHO_TV) { ajustes_contatv_desenhar(agora); return; }
+  ponteiro_camada();
+  srvsetup_desenhar(agora);
+}
+
 void comecar_evento(const SDL_Event *e) {
   SDL_Keycode k;
   if (!aberto) return;
+  if (filho_aberto()) {
+    if (filho == FILHO_TV) ajustes_contatv_evento(e);
+    else srvsetup_evento(e);
+    return;
+  }
   k = e->key.keysym.sym;
   // O teclado da TV e modal: com ele aberto, toda tecla e dele (digitar,
   // Voltar cancela, Pronto confirma). Quem le o resultado e comecar_atualizar.
@@ -687,6 +807,17 @@ void comecar_atualizar(float dt, Uint32 agora) {
   if (comecar_visivel() && cm_spec()) boot_atualizar(dt, red);
   dt = anim_clamp(dt, 0, 0.05f);
   if (aberto) importarfluxo_passo();
+  if (aberto && importarfluxo_estado() == IMPF_OK) {
+    if (importarfluxo_fonte() == IMPF_STREMIO) trouxe |= TROUXE_STREMIO;
+    else if (importarfluxo_fonte() == IMPF_AIOM) trouxe |= TROUXE_AIO;
+  }
+  if (filho == FILHO_TV) ajustes_contatv_atualizar(dt, agora);
+  if (filho && !filho_aberto()) {   // voltou: le o que entrou e refaz a foto do passo
+    filho = FILHO_NADA;
+    fotoValida = 0;
+    ler_conexoes(1);
+  }
+  if (aberto && passo == 1) ler_conexoes(0);
   if (aberto && passo == 0 && cm_spec() && layout_tv_ativo()) prepararRosto(dados.cor);
   if (esperaTeclado) {
     int r;
@@ -718,7 +849,7 @@ void comecar_atualizar(float dt, Uint32 agora) {
   pagina = red ? 1 : anim_rampa(pagina, 1, dt, 180);
   tempoPasso += dt;
   for (int i = 0; i <= B_PULAR; i++) {
-    float alvo = aberto && foco == i && !esperaTeclado ? 1 : 0;   // o teclado da TV detem o foco
+    float alvo = aberto && foco == i && !esperaTeclado && !filho ? 1 : 0;   // o teclado da TV (ou o destino aberto) detem o foco
     focoAnim[i] = red ? alvo : anim_mola(focoAnim[i], alvo, dt,
                          alvo > focoAnim[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
@@ -929,7 +1060,7 @@ static void cabecalho(float a) {
     else {
       corRet(s, 2.5f, NV_C_GLASS_SEG_ON, a);
       if (i == passo) {
-        float p = ajustes_animacoes_reduzidas() ? 1.0f : anim_saida(anim_atraso(tempoPasso, 0, 0, T21_ENTER_MS));
+        float p = ajustes_animacoes_reduzidas() || soContas ? 1.0f : anim_saida(anim_atraso(tempoPasso, 0, 0, T21_ENTER_MS));
         s.w = 150.0f * p;
         if (s.w > 0.5f) corRet(s, 2.5f, NV_C_GLASS_FG, a);
       }
@@ -943,7 +1074,7 @@ static void cabecalho(float a) {
 static void titulo(const char *t, int bruto, float a) {
   if (bruto) com_tracking(CM_TXT(HERO), CM_CAIXA(HERO), t, NV_C_GLASS_FG, CM_X, 184.0f, (float)NV_TRACKING_FLOW00_HERO, a);
   else com_tracking(CM_TXT(HERO), CM_CAIXA(HERO), i18n(t), NV_C_GLASS_FG, CM_X, 184.0f, (float)NV_TRACKING_FLOW00_HERO, a);
-  paragrafo(CM_TXT(BODY_L), 30.0f, i18n(SUB[passo]), NV_C_GLASS_FG_62, CM_X, 263.0f,
+  paragrafo(CM_TXT(BODY_L), 30.0f, i18n(subtitulo(SUB)), NV_C_GLASS_FG_62, CM_X, 263.0f,
             passo == 2 ? CM_FIM - CM_X : 820.0f, a, 2);
 }
 
@@ -951,11 +1082,11 @@ static void titulo(const char *t, int bruto, float a) {
 // subtitulo body $glass-fg-55.
 static unsigned apoio(float k, unsigned repouso) { return k > 0.5f ? NV_C_GLASS_FG_88 : repouso; }
 
-static void linha_opcao(GfxRect r, float k, const char *letra, const char *ic, const char *t, const char *d, float a) {
+static void linha_opcao(GfxRect r, float k, const char *letra, const char *ic, const char *t, const char *d, int feito, float a) {
   superficie(r, (float)NV_R_CONTAINER, 0, k, a);
   disco(r.x + 28.0f, r.y + 24.0f, 56.0f, letra, ic, a);
   linha(CM_ROW, CM_CAIXA_ROW, t, NV_C_GLASS_FG, r.x + 108.0f, r.y + 22.5f, r.w - 200.0f, AL_ESQ, a);
-  linha(CM_TXT(BODY), CM_CAIXA(BODY), d, apoio(k, NV_C_GLASS_FG_55), r.x + 108.0f, r.y + 56.5f, r.w - 200.0f, AL_ESQ, a);
+  linha(CM_TXT(BODY), CM_CAIXA(BODY), d, feito ? NV_C_PRESSURE_OK : apoio(k, NV_C_GLASS_FG_55), r.x + 108.0f, r.y + 56.5f, r.w - 200.0f, AL_ESQ, a);
 }
 
 static float entradaItem(int i, GfxRect *r) {
@@ -1017,7 +1148,7 @@ static void desenha_passo0(float a) {
       const char *leg = ling_legenda();
       if (leg && *leg) snprintf(lng, sizeof lng, i18n("%s · legendas em %s"), i18n(ajustes_idioma_nome()), i18n(ling_nome(leg)));
       else snprintf(lng, sizeof lng, "%s", i18n(ajustes_idioma_nome()));
-      linha_opcao(r, k, NULL, "aj_languages", i18n("Idioma e legendas"), lng, op);
+      linha_opcao(r, k, NULL, "aj_languages", i18n("Idioma e legendas"), lng, 0, op);
       chevron(r.x + 764.0f, r.y + 38.0f, op);
     }
     alvo(r, id);
@@ -1070,31 +1201,29 @@ static void painel_stremio(GfxRect p, float a) {
 }
 
 static void desenha_passo1(float a) {
-  static const struct { const char *nome, *desc, *letra, *icone; } OP[4] = {
-    { "Conta Stremio", "Add-ons na mesma ordem, biblioteca e Continuar assistindo", "S", NULL },
-    { "AIOManager", "Sua configuração de AIOStreams e AIOMetadata, já pronta", NULL, "aj_layers" },
-    { "Conta Nuvio", "Perfis, Ajustes e salvos de outra TV", "N", NULL },
-    { "Começar do zero", "Um conjunto pequeno de add-ons públicos para experimentar", NULL, "aj_sparkles" },
-  };
   Item it[MAX_ITENS];
   int n = montar(it), i, fonte = importarfluxo_fonte(), opcao, ativo, codigoVivo;
   ImpfEstado e = importarfluxo_estado();
   GfxRect p = { CM_FIM - 700.0f, 220.0f, 700.0f, 586.0f };
   float x = p.x + 44.0f;
-  titulo("Traga o que você já usa", 0, a);
+  titulo(contas ? "Suas contas" : "Por onde quer começar?", 0, a);
   for (i = 0; i < n; i++) {
     int id = it[i].id;
-    if (id >= 4) continue;
+    char feito[96];
+    if (id >= B_VOLTAR) continue;
     GfxRect r = it[i].r;
     float op = a * entradaItem(i, &r);
-    linha_opcao(r, focoAnim[id], OP[id].letra, OP[id].icone, i18n(OP[id].nome), i18n(OP[id].desc), op);
-    chevron(r.x + 804.0f, r.y + 38.0f, op);
+    feito_linha(id, feito, sizeof feito);
+    linha_opcao(r, focoAnim[id], OP1[id].letra, OP1[id].icone, i18n(OP1[id].nome),
+                feito[0] ? feito : i18n(OP1[id].desc), feito[0] != 0, op);
+    if (feito[0]) icone("aj_check", r.x + 804.0f, r.y + 38.0f, 28.0f, NV_C_PRESSURE_OK, op);
+    else chevron(r.x + 804.0f, r.y + 38.0f, op);
     alvo(r, id);
   }
   // O painel explica a opcao em foco; com o foco no rodape, a importacao em
   // curso; sem nenhuma, o painel neutro.
-  ativo = fonte != IMPF_NENHUM && e != IMPF_PARADO;
-  opcao = foco <= I_ZERO ? foco : !ativo ? -1 : fonte == IMPF_STREMIO ? I_STREMIO : I_AIO;
+  ativo = contas && fonte != IMPF_NENHUM && e != IMPF_PARADO;
+  opcao = foco < B_VOLTAR ? foco : !ativo ? -1 : fonte == IMPF_STREMIO ? I_STREMIO : I_AIO;
   if (!((opcao == I_STREMIO && fonte == IMPF_STREMIO) || (opcao == I_AIO && fonte == IMPF_AIOM))) e = IMPF_PARADO;
   vidro(p, (float)NV_R_ISLAND, a);
   codigoVivo = codigo_stremio_ativo();
@@ -1118,11 +1247,20 @@ static void desenha_passo1(float a) {
     } else if (opcao == I_NUVIO) {
       t = "Conta Nuvio";
       d = "Você já entrou na sua conta Nuvio. Perfis, Ajustes e salvos de outras TVs chegam por ela.";
+    } else if (opcao == I_CONTAS) {
+      t = "Suas contas";
+      d = "Add-ons, catálogos e o que estava assistindo.";
+    } else if (opcao == I_SERVIDORES) {
+      t = "Seus servidores";
+      d = "Conecte o servidor da sua casa para ver os filmes e as séries dele aqui.";
+    } else if (opcao == I_AOVIVO) {
+      t = "TV ao vivo";
+      d = "Traga a sua lista de canais para ver a TV ao vivo aqui.";
     } else {
       t = "Começar do zero";
       d = "Você segue com o que já está nesta TV e junta o resto quando quiser.";
     }
-    kicker(opcao == I_NUVIO || opcao == I_ZERO ? "Nesta TV" : "Pelo celular", x, p.y + 44.0f, a);
+    kicker(nesta_tv(opcao) ? "Nesta TV" : "Pelo celular", x, p.y + 44.0f, a);
     linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n(t), NV_C_GLASS_FG, x, p.y + 82.0f, 612.0f, AL_ESQ, a);
     hd = paragrafo(CM_TXT(BODY_L), 32.0f, i18n(d), NV_C_GLASS_FG_88, x, p.y + 132.0f, 612.0f, a, 4);
     if (opcao == I_AIO && e == IMPF_ESPERA) {
@@ -1369,6 +1507,7 @@ void comecar_desenhar(Uint32 agora) {
     lg_desenha_rodape(a);
     TXT_FIM();
     if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
+    desenhar_filho(agora);
     return;
   }
   acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
@@ -1391,7 +1530,7 @@ void comecar_desenhar(Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   float w = NV_MOTION_GLIDE_W * tempoPasso;
   p = red ? fminf(1, tempoPasso * 1000.0f / NV_MOTION_FADE_REDUCED_MS) : 1 - (1 + w) * expf(-w);
-  if (passoAnterior >= 0 && fotoValida == passoAnterior + 1) {
+  if (passoAnterior >= 0 && fotoValida == chaveAnterior) {
     float t = fminf(1, tempoPasso * 1000.0f / (red ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS));
     float sai = red ? t : anim_saida(t);
     float x = red ? 0 : -sentido * NV_MOTION_ENTER_DY * sai;
@@ -1402,19 +1541,20 @@ void comecar_desenhar(Uint32 agora) {
   if (fabsf(dx) > 0.05f) gfx_transformar(0, 0, 1, dx, 0);
   desenha_passo(a * p);
   if (fabsf(dx) > 0.05f) gfx_sem_transformar();
-  if (aberto && passoAnterior < 0 && fotoValida != passo + 1 &&
+  if (aberto && passoAnterior < 0 && fotoValida != chave_pagina() &&
       gfx_mini_alvo(&fotoPasso, NV_LAYOUT_REAL_W / 2, NV_LAYOUT_REAL_H / 2)) {
     gfx_mini_comecar(&fotoPasso, 0, 0, 0.5f);
     lendoAnterior = 1;
     { TXT_INI(); desenha_passo(1); TXT_FIM(); }   // a miniatura desliga o fator
     lendoAnterior = 0;
     gfx_mini_terminar();
-    fotoValida = passo + 1;
+    fotoValida = chave_pagina();
   }
   // O teclado da TV cuida da propria escala e vai por cima de tudo.
   if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
   TXT_FIM();
+  desenhar_filho(agora);
 }
 
 #ifdef AJUSTES_TESTE

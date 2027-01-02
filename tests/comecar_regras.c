@@ -18,6 +18,10 @@
 #include "idioma.h"
 #include "importar.h"
 #include "importarfluxo.h"
+#include "iptvfontes.h"
+#include "perfis.h"
+#include "registro.h"
+#include "srvsetup.h"
 #include "layout.h"
 #include "login.h"
 #include "novidades20.h"
@@ -47,6 +51,7 @@
 #include <string.h>
 
 enum { I_NOME = 0, I_COR0 = 1, I_INFANTIL = 7, I_IDIOMA = 8, I_STREMIO = 0, I_AIO = 1, I_NUVIO = 2,
+       I_ZERO = 3, I_CONTAS = 4, I_SERVIDORES = 5, I_AOVIVO = 6,
        I_TRAKT = 0, I_TV = 2, I_CH_CW = 3, I_CH_HIST = 5,
        B_VOLTAR = 100, B_PRINC = 101, B_SEC = 102, B_PULAR = 103 };
 static GLuint fbo;
@@ -190,6 +195,9 @@ static void layout_passos(const char *onde, int specEsperada) {
     if (comecar_teste_spec() != specEsperada) FALHA("%s: prancha de TV %d, esperado %d", onde, comecar_teste_spec(), specEsperada);
     conferir_controles(onde);
   }
+  comecar_teste_ir(1, I_STREMIO);   // a subtela "Suas contas"
+  quadros(3);
+  conferir_controles(onde);
   apagar();
   quadros(40);
 }
@@ -346,7 +354,7 @@ static void layout(void) {
       gfx_escala_txt_definir(ESCALAS[i]);
       snprintf(onde, sizeof onde, "%s %.0f%% (layout %.0fx%.0f, drawable %dx%d)", TELAS[t].nome, ESCALAS[i] * 100,
                (double)NV_LAYOUT_REAL_W, (double)NV_LAYOUT_REAL_H, telaW, telaH);
-      layout_passos(onde, NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && ESCALAS[i] == 1);
+      layout_passos(onde, NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && ESCALAS[i] <= 1);
       if (ESCALAS[i] == 1 || ESCALAS[i] == 1.3f) {
         snprintf(onde, sizeof onde, "%s-%.0f", TELAS[t].nome, ESCALAS[i] * 100);
         passo2_estreito(onde, TELAS[t].w < TELAS[t].h);
@@ -402,7 +410,7 @@ static void layout(void) {
   for (unsigned i = 0; i < sizeof ESCALAS / sizeof *ESCALAS; i++) {
     gfx_escala_txt_definir(ESCALAS[i]);
     snprintf(onde, sizeof onde, "TV %.0f%%", ESCALAS[i] * 100);
-    layout_passos(onde, ESCALAS[i] == 1);
+    layout_passos(onde, ESCALAS[i] <= 1);
   }
   gfx_escala_txt_definir(1);
   // Traducoes longas: os chips do passo 3 quebram em vez de cortar.
@@ -516,7 +524,7 @@ static void regras_perfil(void) {
 static void regras_fim(void) {
   // Ir para a Home grava feito + nome, uma vez so.
   previa("estado=nenhum\nnome=so\n");
-  tecla(SDLK_RETURN); assert(comecar_passo() == 1 && comecar_foco() == I_STREMIO);
+  tecla(SDLK_RETURN); assert(comecar_passo() == 1 && comecar_foco() == I_CONTAS);
   ir_para(B_PRINC); tecla(SDLK_RETURN); assert(comecar_passo() == 2);
   ir_para(I_TV); tecla(SDLK_RETURN); assert(comecar_passo() == 3);
   tecla(SDLK_ESCAPE);
@@ -663,6 +671,7 @@ static void regras_ajustes(void) {
 static void regras_aio(void) {
   previa("estado=nenhum\nnome=so\n");
   tecla(SDLK_RETURN); assert(comecar_passo() == 1);
+  tecla(SDLK_RETURN); assert(comecar_teste_contas() && comecar_foco() == I_STREMIO);
   ir_para(I_AIO); tecla(SDLK_RETURN); quadros(5);
   if (!celb_embutido(CELB_IMPORTAR)) {
     puts("aio: celb indisponivel neste ambiente; Back da AIO nao exercitado");
@@ -1168,6 +1177,146 @@ static void regras_inicial(void) {
 }
 #endif
 
+// ------------------------------------------------ passo 2 por tarefa (O17)
+static SO_TV void quadro_app(void) {   // o quadro com os destinos e o desenho do app
+  quadro();
+  srvsetup_atualizar(relogio);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  app_desenhar(relogio);
+  tex_bombear(12);
+  SDL_Delay(2);
+}
+static SO_TV void quadros_app(int n) { while (n-- > 0) quadro_app(); }
+static SO_TV void foto(const char *nome) { quadros_app(90); salvar_png(nome); }
+static SO_TV int tem(int id) {
+  int ids[32], n = comecar_teste_itens(ids, 32);
+  for (int i = 0; i < n; i++) if (ids[i] == id) return 1;
+  return 0;
+}
+static SO_TV void voltar_um(void) { SDL_Delay(300); tecla(SDLK_ESCAPE); quadros_app(40); }
+static SO_TV void entrar_passo2(void) {
+  previa("estado=nenhum\nnome=Ana\n");
+  tecla(SDLK_RETURN);
+  assert(comecar_passo() == 1 && !comecar_teste_contas() && comecar_foco() == I_CONTAS);
+}
+static SO_TV void regras_tarefas(float escala) {
+  char nome[64];
+  const char *suf = escala > 1 ? "-legado" : "";
+  int ids[32];
+  gfx_escala_txt_definir(escala);
+  // As quatro linhas, na ordem, e o foco entre elas.
+  entrar_passo2();
+  assert(comecar_teste_spec() == (escala <= 1));
+  assert(comecar_teste_itens(ids, 32) >= 5 && ids[0] == I_CONTAS && ids[1] == I_SERVIDORES && ids[2] == I_AOVIVO && ids[3] == I_ZERO);
+  tecla(SDLK_DOWN); assert(comecar_foco() == I_SERVIDORES);
+  snprintf(nome, sizeof nome, "O17-1-escolha%s", suf); foto(nome);
+  tecla(SDLK_DOWN); assert(comecar_foco() == I_AOVIVO);
+  tecla(SDLK_DOWN); assert(comecar_foco() == I_ZERO);
+  tecla(SDLK_DOWN); assert(comecar_foco() == B_PRINC);
+  // "Suas contas": um passo adiante no mesmo passo 2; Voltar (tecla e botao)
+  // volta as quatro linhas com o foco nela.
+  ir_para(I_CONTAS); tecla(SDLK_RETURN);
+  assert(comecar_passo() == 1 && comecar_teste_contas() && comecar_foco() == I_STREMIO);
+  assert(tem(I_AIO) && tem(I_NUVIO) && !tem(I_ZERO) && !tem(I_SERVIDORES));
+  snprintf(nome, sizeof nome, "O17-2-contas%s", suf); foto(nome);
+  voltar_um();
+  assert(comecar_passo() == 1 && !comecar_teste_contas() && comecar_foco() == I_CONTAS);
+  tecla(SDLK_RETURN); ir_para(B_VOLTAR); tecla(SDLK_RETURN);
+  assert(comecar_passo() == 1 && !comecar_teste_contas() && comecar_foco() == I_CONTAS);
+  // Conta Nuvio segue; Voltar do passo 3 cai na mesma vista e foco.
+  tecla(SDLK_RETURN); ir_para(I_NUVIO); tecla(SDLK_RETURN);
+  assert(comecar_passo() == 2);
+  voltar_um();
+  assert(comecar_passo() == 1 && comecar_teste_contas() && comecar_foco() == I_NUVIO);
+  voltar_um(); assert(!comecar_teste_contas() && comecar_foco() == I_CONTAS);
+  voltar_um(); assert(comecar_passo() == 0);
+  // Comecar do zero segue ao passo 3; Pular este passo tambem.
+  entrar_passo2(); ir_para(I_ZERO);
+  snprintf(nome, sizeof nome, "O17-zero%s", suf); foto(nome);
+  tecla(SDLK_RETURN); assert(comecar_passo() == 2);
+  entrar_passo2(); ir_para(B_PRINC); tecla(SDLK_RETURN); assert(comecar_passo() == 2);
+  // Seus servidores: a tela de servidores por cima; as teclas sao dela; Voltar
+  // devolve o mesmo passo e foco, sem conectar nada.
+  entrar_passo2(); ir_para(I_SERVIDORES); tecla(SDLK_RETURN);
+  quadros_app(40);
+  assert(srvsetup_aberto() && comecar_aberto() && comecar_passo() == 1);
+  snprintf(nome, sizeof nome, "O17-servidores%s", suf); foto(nome);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+  assert(comecar_foco() == I_SERVIDORES && comecar_passo() == 1);
+  voltar_um(); quadros_app(60);
+  assert(!srvsetup_aberto() && comecar_aberto() && comecar_passo() == 1 && comecar_foco() == I_SERVIDORES);
+  tecla(SDLK_DOWN); assert(comecar_foco() == I_AOVIVO);   // as teclas voltaram
+  // TV ao vivo: a folha de conta nova; Voltar sem adicionar nao muda nada.
+  tecla(SDLK_RETURN); quadros_app(40);
+  assert(ajustes_contatv_aberta() && comecar_aberto() && comecar_passo() == 1);
+  snprintf(nome, sizeof nome, "O17-tv-tipo%s", suf); foto(nome);
+  tecla(SDLK_DOWN); assert(comecar_foco() == I_AOVIVO);
+  voltar_um(); quadros_app(60);
+  assert(!ajustes_contatv_aberta() && comecar_aberto() && comecar_passo() == 1 && comecar_foco() == I_AOVIVO);
+  assert(iptv_contas(NULL, 0) == 0);
+  // Perfil infantil: a linha da TV ao vivo some e a folha nao abre.
+  assert(perfil_infantil_definir(perfis_ativo(), 1));
+  entrar_passo2();
+  assert(!tem(I_AOVIVO) && tem(I_SERVIDORES) && tem(I_ZERO) && !ajustes_contatv_abrir());
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); assert(comecar_foco() == I_ZERO);
+  snprintf(nome, sizeof nome, "O17-infantil%s", suf); foto(nome);
+  assert(perfil_infantil_definir(perfis_ativo(), 0));
+  // Na volta com algo conectado (injetado): O17-3.
+  { ComecarTeste t; memset(&t, 0, sizeof t); t.servidores = 2;
+    comecar_teste_estado(&t);
+    entrar_passo2(); ir_para(I_AOVIVO);
+    snprintf(nome, sizeof nome, "O17-3-conectado%s", suf); foto(nome);
+    comecar_teste_estado(NULL); }
+  apagar(); quadros(40);
+  gfx_escala_txt_definir(1);
+  puts(escala > 1 ? "tarefas (legado): ok" : "tarefas: ok");
+}
+// De ponta a ponta: uma lista M3U gravada pela folha aparece na linha ao voltar.
+static SO_TV void regras_tarefas_tv(void) {
+  IptvConta c;
+  entrar_passo2(); ir_para(I_AOVIVO); tecla(SDLK_RETURN); quadros_app(40);
+  assert(ajustes_contatv_aberta());
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN); quadros_app(30);   // M3U
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN); quadros_app(30);   // URL: abre o teclado
+  assert(teclado_aberto());
+  foto("O17-tv-teclado");
+  teclado_teste_modos(0, 0, 0);
+  teclado_teste_sistema("http://127.0.0.1:9/lista.m3u");
+  for (int i = 0; i < 12 && teclado_foco_tipo() != TECLADO_FOCO_ACOES; i++) tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  quadros_app(60);
+  assert(!teclado_aberto() && ajustes_contatv_aberta());
+  foto("O17-tv-dados");
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN);   // Salvar
+  quadros_app(60);
+  assert(iptv_contas(NULL, 0) == 1 && iptv_conta_selecionada(&c) && c.tipo == IPTV_M3U);
+  if (registro_legal_aberto()) {   // o aviso legal da primeira conta: visivel e dispensavel
+    foto("O17-tv-aviso-legal");
+    SDL_Delay(300); tecla(SDLK_RETURN); quadros_app(60);
+    assert(!registro_legal_aberto());
+  }
+  for (int i = 0; i < 60 && ajustes_contatv_aberta(); i++) quadro_app();
+  assert(!ajustes_contatv_aberta() && comecar_aberto() && comecar_passo() == 1 && comecar_foco() == I_AOVIVO);
+  foto("O17-3-tv-real");
+  iptv_contas_esquecer_todas();
+  apagar(); quadros(40);
+  puts("tarefas: lista M3U pela folha, de ponta a ponta: ok");
+}
+// Rodape: sem nada "Pular este passo"; com algo conectado "Continuar". A
+// largura da pilula principal e fixa, entao a prova e o desenho dos PNG; aqui
+// so o estado: uma importacao pronta marca "Suas contas" e segue marcada.
+static SO_TV void regras_tarefas_importou(void) {
+  entrar_passo2(); tecla(SDLK_RETURN);
+  importarfluxo_teste(IMPF_STREMIO, IMPF_OK, "", "", 6, 12);
+  quadros_app(5);
+  voltar_um();
+  importarfluxo_teste(IMPF_NENHUM, IMPF_PARADO, "", "", 0, 0);
+  quadros_app(5);
+  assert(!comecar_teste_contas() && comecar_foco() == I_CONTAS);
+  foto("O17-3-contas");
+  apagar(); quadros(40);
+  puts("tarefas: importacao marca a linha: ok");
+}
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   saida = argc > 1 ? argv[1] : NULL;
@@ -1216,6 +1365,10 @@ int main(int argc, char **argv) {
   }
 #ifndef NV_TOUCH_UI
   regras_primeiro_gesto();   // antes de qualquer outra tecla
+  regras_tarefas(1.0f);
+  regras_tarefas(1.3f);
+  regras_tarefas_tv();
+  regras_tarefas_importou();
 #endif
   regras_ponte();
 #ifndef NV_TOUCH_UI

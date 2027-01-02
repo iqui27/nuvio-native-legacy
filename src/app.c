@@ -15945,6 +15945,8 @@ void app_desenhar(Uint32 agora) {
             NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
     ponteiro_camada();
     comecar_desenhar(agora);
+    celb_desenhar();        // "digitar pelo celular" dos destinos do passo 2
+    registro_desenhar();    // o aviso legal da primeira conta de TV
     return;
   }
   relogioFocoValidar();
