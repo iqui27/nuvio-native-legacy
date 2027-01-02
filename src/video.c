@@ -2265,7 +2265,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   if (strstr(p, "errorText") && !strstr(p, "\"No Error\"")) {
     const char *q = strstr(p, "errorText");
     char m[96];
-    snprintf(m, sizeof m, "pipeline erro: %.60s", repeteCaminho(p) ? "(com caminho, omitido)" : q);
+    snprintf(m, sizeof m, "pipeline erro: %.60s", repeteCaminho(p) ? "errorText" : q);
     { char *n2; for (n2 = m; *n2; n2++) if (*n2 == '\n' || *n2 == '\r') *n2 = ' '; }
     marco(m);
     // Guardado para a tela (video_erro_texto): codigo e texto, sem o resto do
