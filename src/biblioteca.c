@@ -5579,7 +5579,7 @@ static void desenhaAcoes(void) {
     else if (id == ACAO_REMOVER_ITEM) { ligada = edModo == ED_REMOVER; rot = ligada ? "Concluir" : "Remover"; }
     else if (id == ACAO_RENOMEAR)  { ligada = 0; rot = "Renomear"; }
     else if (id == ACAO_PRIVACIDADE) { ligada = !aberta.privada; rot = aberta.privada ? "Privada" : "Pública"; }
-    else if (id == ACAO_APAGAR)    { ligada = 0; rot = "Excluir"; }
+    else if (id == ACAO_APAGAR)    { ligada = 0; rot = "Apagar"; }
     else if (id == ACAO_COMPARTILHAR) { ligada = 0; rot = "Compartilhar"; }
     else                           { ligada = trilha; rot = trilha ? "Lista" : "Trilha de filmes"; }
     r.w = larguraAcao(rot);
