@@ -775,7 +775,7 @@ const char *contalib_tipo_linha(const ContaVisto *v) {
 }
 
 int contalib_aplicar_vistos(void) {
-  struct { char id[24]; VistoFonte f; } barrado[CL_BARRADOS_LOG];
+  struct { char id[64]; VistoFonte f; } barrado[CL_BARRADOS_LOG];
   VistoFonte total;
   int i, j, k = 0, ke = 0, nBarrado = 0, jornal = 0, ambiguos = 0;
   memset(&total, 0, sizeof total);

@@ -404,6 +404,12 @@ int main(int argc, char **argv) {
     confere("e o arquivo relido tambem respeita o teto", vistonao_n() <= VISTONAO_MAX, 1);
     confere("com o conteudo de antes", vistonao_n() > VISTONAO_MAX - 100, 1);
   }
+
+  printf("\nid que nao e do IMDb: cada titulo por si:\n");
+  { VistoPar um = { 1, 1 };
+    vistonao_gesto("kitsu:41370:1", &um, 1, 0);
+    confere("o episodio desmarcado e barrado", vistonao_barra("kitsu:41370", 1, 1, 0), 1);
+    confere("o mesmo numero noutro anime nao", vistonao_barra("kitsu:7", 1, 1, 0), 0); }
 #endif
 
   if (falhas) { printf("\n%d FALHA(S)\n", falhas); return 1; }

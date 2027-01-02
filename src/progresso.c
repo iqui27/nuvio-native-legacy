@@ -569,11 +569,11 @@ void prog_remover(const char *chave) {
 // sessao. Cheio, a vaga mais velha e reaproveitada — e a que o servidor ja
 // teve mais tempo de refletir.
 #define PROG_REMOVIDOS_MAX 32
-static struct { int perfil; char obra[24]; long long ms; } removidos[PROG_REMOVIDOS_MAX];
+static struct { int perfil; char obra[48]; long long ms; } removidos[PROG_REMOVIDOS_MAX];
 static int nRemovidos;
 
 void prog_marcar_removido(const char *imdb) {
-  char obra[24];
+  char obra[48];
   int i, alvo = -1, perfil = perfis_ativo();
   long long agora = prog_agora_ms();
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
@@ -606,7 +606,7 @@ int prog_removido_vence(const char *imdb, long long instanteMs) {
 }
 
 static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
-  char obra[24];
+  char obra[48];
   int i;
   long long ms = 0;
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
@@ -642,7 +642,7 @@ static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
 // ficaria presa fora da fileira para sempre.
 #define ARQ_OCULTO "cwoculto.txt"
 #define OCULTOS_MAX 64
-static struct { int perfil; char obra[24]; long long ms; } ocultos[OCULTOS_MAX];
+static struct { int perfil; char obra[48]; long long ms; int inteiro; } ocultos[OCULTOS_MAX];
 static int nOcultos, ocultosCarregado;
 
 static void ocultosCarregar(void) {
@@ -654,23 +654,26 @@ static void ocultosCarregar(void) {
   if (!buf) return;
   for (linha = strtok_r(buf, "\n", &ctx); linha && nOcultos < OCULTOS_MAX;
        linha = strtok_r(NULL, "\n", &ctx)) {
-    int perfil = 0, n = 0; long long ms = 0; char obra[24];
-    if (sscanf(linha, "%d\t%23[^\t]\t%lld%n", &perfil, obra, &ms, &n) < 3) continue;
+    int perfil = 0, n = 0, inteiro = 0; long long ms = 0; char obra[48];
+    if (sscanf(linha, "%d\t%47[^\t]\t%lld%n", &perfil, obra, &ms, &n) < 3) continue;
+    sscanf(linha + n, "\t%d", &inteiro);
     ocultos[nOcultos].perfil = perfil;
     snprintf(ocultos[nOcultos].obra, sizeof ocultos[nOcultos].obra, "%s", obra);
     ocultos[nOcultos].ms = ms;
+    ocultos[nOcultos].inteiro = inteiro;
     nOcultos++;
   }
   free(buf);
 }
 
 static void ocultosGravar(void) {
-  char *buf = (char *)malloc((size_t)nOcultos * 64 + 8), *p;
+  char *buf = (char *)malloc((size_t)nOcultos * (sizeof ocultos[0].obra + 40) + 8), *p;
   int i;
   if (!buf) return;
   p = buf; *p = 0;
   for (i = 0; i < nOcultos; i++)
-    p += sprintf(p, "%d\t%s\t%lld\n", ocultos[i].perfil, ocultos[i].obra, ocultos[i].ms);
+    p += sprintf(p, "%d\t%s\t%lld%s\n", ocultos[i].perfil, ocultos[i].obra, ocultos[i].ms,
+                 ocultos[i].inteiro ? "\t1" : "");
   dados_gravar(ARQ_OCULTO, buf);
   free(buf);
 }
@@ -681,9 +684,21 @@ static int ocultoIndice(int perfil, const char *obra) {
     if (ocultos[i].perfil == perfil && !strcmp(ocultos[i].obra, obra)) return i;
   return -1;
 }
+// Older versions saved the first 23 characters of an ID (a Jellyfin one has 44): such
+// an entry still hides its title. Hiding it again adds the whole ID. `inteiro`: saved
+// whole, so it is no other title's beginning.
+#define OCULTO_VELHO 23
+static int ocultoIndiceVelho(int perfil, const char *obra) {
+  char velho[OCULTO_VELHO + 1];
+  int i;
+  if (strlen(obra) <= OCULTO_VELHO) return -1;
+  snprintf(velho, sizeof velho, "%.*s", OCULTO_VELHO, obra);
+  i = ocultoIndice(perfil, velho);
+  return i >= 0 && !ocultos[i].inteiro ? i : -1;
+}
 
 void prog_ocultar_continuar(const char *imdb) {
-  char obra[24];
+  char obra[48];
   int i, perfil = perfis_ativo();
   long long agora = prog_agora_ms();
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
@@ -699,6 +714,7 @@ void prog_ocultar_continuar(const char *imdb) {
   ocultos[i].perfil = perfil;
   snprintf(ocultos[i].obra, sizeof ocultos[i].obra, "%s", obra);
   ocultos[i].ms = agora;
+  ocultos[i].inteiro = 1;
   subirRevisao();
   ocultosGravar();
   DESTRANCAR();
@@ -708,6 +724,7 @@ void prog_ocultar_continuar(const char *imdb) {
 // Chamar com a trava tomada. 1 = continua oculto.
 static int ocultoVence(int perfil, const char *obra, long long instanteMs) {
   int i = ocultoIndice(perfil, obra), k;
+  if (i < 0) i = ocultoIndiceVelho(perfil, obra);
   if (i < 0) return 0;
   if (instanteMs > ocultos[i].ms) return 0;
   carregar();
@@ -718,7 +735,7 @@ static int ocultoVence(int perfil, const char *obra, long long instanteMs) {
 }
 
 int prog_oculto_vence(const char *imdb, long long instanteMs) {
-  char obra[24];
+  char obra[48];
   int r;
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
   if (!obra[0]) return 0;
@@ -730,19 +747,18 @@ int prog_oculto_vence(const char *imdb, long long instanteMs) {
 }
 
 int prog_oculto_soltar(const char *imdb, long long instanteMs) {
-  char obra[24];
+  char obra[48];
   int i, r = 0, perfil = perfis_ativo();
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
   if (!obra[0]) return 0;
   TRANCAR();
   ocultosCarregar();
-  i = ocultoIndice(perfil, obra);
-  if (i >= 0 && !ocultoVence(perfil, obra, instanteMs)) {
-    ocultos[i] = ocultos[--nOcultos];
-    subirRevisao();
-    ocultosGravar();
-    r = 1;
-  }
+  if (!ocultoVence(perfil, obra, instanteMs))
+    while ((i = ocultoIndice(perfil, obra)) >= 0 || (i = ocultoIndiceVelho(perfil, obra)) >= 0) {
+      ocultos[i] = ocultos[--nOcultos];
+      r = 1;
+    }
+  if (r) { subirRevisao(); ocultosGravar(); }
   DESTRANCAR();
   return r;
 }

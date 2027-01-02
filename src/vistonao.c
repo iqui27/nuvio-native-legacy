@@ -1,4 +1,5 @@
 #include "vistonao.h"
+#include "idbase.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "dados.h"
@@ -23,7 +24,7 @@
 
 typedef struct {
   int   perfil;
-  char  id[16];        // a mesma chave de vistoep.c: o id ate o ':'
+  char  id[16];        // a mesma chave de vistoep.c: o id do titulo (idbase.h)
   short temp, ep;
   long long ms;        // quando a pessoa desmarcou
 } Ent;
@@ -41,14 +42,6 @@ static long long agoraMs(void) {
   return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
 }
 void vistonao_relogio(long long (*f)(void)) { relogio = f; }
-
-static void idBase(const char *s, char *d, size_t tam) {
-  size_t k = 0;
-  d[0] = 0;
-  if (!s) return;
-  while (s[k] && s[k] != ':' && k + 1 < tam) { d[k] = s[k]; k++; }
-  d[k] = 0;
-}
 
 static void nomeArquivo(char *d, size_t tam) {
   char u[64];
@@ -192,7 +185,7 @@ void vistonao_gesto(const char *imdb, const VistoPar *pares, int n, int visto) {
   char id[16];
   int i, mudou = 0, perfil = perfis_ativo();
   long long ms = agoraMs();
-  idBase(imdb, id, sizeof id);
+  idbase_copiar(imdb, id, sizeof id);
   if (!id[0] || perfil < 1) return;
   if (!pares && !visto) return;
   if (!pares) n = 0;
@@ -229,7 +222,7 @@ void vistonao_gesto(const char *imdb, const VistoPar *pares, int n, int visto) {
 int vistonao_barra(const char *imdb, int temporada, int episodio, long long remotoMs) {
   char id[16];
   int k, res = 0, perfil = perfis_ativo();
-  idBase(imdb, id, sizeof id);
+  idbase_copiar(imdb, id, sizeof id);
   if (!id[0] || episodio < 1) return 0;
   pthread_mutex_lock(&trava);
   garantir();
@@ -257,7 +250,7 @@ int vistonao_primeira(const char *imdb, int temporada, int episodio, long long r
                       int *pt, int *pe) {
   char id[16];
   int i, achou = 0, bt = 0, be = 0, perfil = perfis_ativo();
-  idBase(imdb, id, sizeof id);
+  idbase_copiar(imdb, id, sizeof id);
   if (!id[0] || episodio < 1 || !pt || !pe) return 0;
   pthread_mutex_lock(&trava);
   garantir();

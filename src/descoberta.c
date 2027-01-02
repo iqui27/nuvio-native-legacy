@@ -3960,8 +3960,8 @@ static int contaASeguir(CatItem *lista, int n, int max, int comOutraFonte) {
     memset(d, 0, sizeof *d);
     // A semente da conta tambem recua para o primeiro desmarcado.
     recuarPelaDesmarcacao(sem[i].id, &sem[i].temporada, &sem[i].episodio, sem[i].vistoMs);
-    snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", sem[i].id, sem[i].temporada,
-             sem[i].episodio);
+    if (snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", sem[i].id, sem[i].temporada,
+                 sem[i].episodio) >= (int)sizeof d->imdb) continue;   // cortado, seria outro episodio
     for (j = 0; j < n && !ja; j++) ja = mesmaObra(&lista[j], d);
     if (ja) { fPausado++; continue; }
     // Visto em QUALQUER fonte (conta, Trakt, Simkl, esta TV): nao e "a seguir".
