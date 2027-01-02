@@ -185,6 +185,7 @@ static void folha(void) {
   tecla(SDLK_LEFT); assert(noBotao(1)); tecla(SDLK_LEFT); assert(noBotao(0)); tecla(SDLK_LEFT); assert(noBotao(0));
   t_folha_ponteiro(2, 0); assert(noBotao(2));
   t_folha_ponteiro(1, 0); assert(noBotao(1));
+  t_folha_ponteiro(0, 0); assert(noBotao(0));
   // o botao fica nos outros estados
   { static const CompParEstado est[] = { COMP_PAR_CRIANDO, COMP_PAR_EXPIRADO, COMP_PAR_RECUSADO, COMP_PAR_BLOQUEADO, COMP_PAR_ERRO };
     static const char *nome[] = { "folha-criando", "folha-venceu", "folha-recusado", "folha-bloqueado", "folha-erro" };
@@ -194,6 +195,13 @@ static void folha(void) {
       tecla(SDLK_RIGHT); espera(400); assert(noBotao(1)); foto(nome[i]);
       tecla(SDLK_LEFT);
     } }
+  // o codigo chega sozinho: o foco fica na visita, e o OK nao vira "Gerar um novo codigo"
+  t_par.estado = COMP_PAR_CRIANDO; espera(300);
+  tecla(SDLK_RIGHT); t_par.estado = COMP_PAR_PRONTO; espera(300); assert(noBotao(1));
+  t_par.estado = COMP_PAR_EXPIRADO; espera(300); assert(noBotao(1));
+  // da folha de permissao, que tem outros botoes, volta para o primeiro
+  t_par.estado = COMP_PAR_PENDENTE; espera(600); tecla(SDLK_RIGHT);
+  t_par.estado = COMP_PAR_PRONTO; espera(600); assert(noBotao(0));
   // Voltar (agora o terceiro) so fecha
   antes = t_par_cancelados;
   tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); espera(800);

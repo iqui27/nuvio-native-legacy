@@ -36,13 +36,16 @@ int companionui_digitar_visita(void) {
   return v;
 }
 // 1 = o estado mudou e a folha cuidou dele (sem o T8 da pagina Celulares).
-static int digitar_estado(void) {
+static int digitar_estado(CompParEstado antes) {
   if (!digitarSemEscopo()) return 0;
   if (U.parInfo.estado == COMP_PAR_PENDENTE) abrir_pedido();
   else if (U.parInfo.estado == COMP_PAR_CONFIRMADO) {
     U.digConectou = 1;
     U.aberta = 0; U.entrada = 0.0f; U.modo = COMP_UI_FECHADA; U.digitar = 0;
-  } else { U.parRow = 1; U.parCol = 0; }
+  } else {   // o codigo chega sozinho: o foco fica onde a pessoa deixou
+    U.parRow = 1;
+    if (antes == COMP_PAR_PENDENTE) U.parCol = 0;   // veio da folha de permissao, de outros botoes
+  }
   return 1;
 }
 static void digitar_ativar(int col, int versao) {
