@@ -32,7 +32,7 @@
 #include <string.h>
 
 enum { LARGURA = 1920, ALTURA = 1080 };
-enum { F_NOME = 0, F_INFANTIL = 7, F_STREMIO = 0, F_AIO = 1, F_TRAKT = 0, F_SIMKL = 1,
+enum { F_NOME = 0, F_INFANTIL = 7, F_STREMIO = 0, F_AIO = 1, F_CONTAS = 4, F_TRAKT = 0, F_SIMKL = 1,
        F_VOLTAR = 100, F_PRINC = 101, F_PULAR = 103 };
 static GLuint fbo;
 static Uint32 relogio = 1000;
@@ -173,10 +173,15 @@ static void regras(void) {
   mover(SDLK_DOWN, 4);
   assert(comecar_foco() == F_PRINC);
   tecla(SDLK_RETURN);
-  assert(comecar_passo() == 1 && comecar_foco() == F_STREMIO);
+  assert(comecar_passo() == 1 && comecar_foco() == F_CONTAS);
+  tecla(SDLK_RETURN);   // "Suas contas": as tres de sempre, um passo adiante
+  assert(comecar_foco() == F_STREMIO);
   importarfluxo_teste(IMPF_STREMIO, IMPF_ESPERA, "K7QX2M", "link.stremio.com", 0, 0);
   voltar();
   assert(comecar_passo() == 1 && importarfluxo_estado() == IMPF_PARADO);
+  SDL_Delay(300);
+  tecla(SDLK_ESCAPE);   // da subtela para as quatro linhas
+  assert(comecar_passo() == 1 && comecar_foco() == F_CONTAS);
   // Segurar Back (repeticao, ou a rajada LG sem keyup) volta um passo so.
   SDL_Delay(300);
   eventoTecla(SDLK_ESCAPE, SDL_KEYDOWN, 0);
@@ -286,7 +291,9 @@ static void passo1(void) {
 
 static void passo2(void) {
   tecla(SDLK_RETURN);
-  assert(comecar_passo() == 1 && comecar_foco() == F_STREMIO);
+  assert(comecar_passo() == 1 && comecar_foco() == F_CONTAS);
+  tecla(SDLK_RETURN);
+  assert(comecar_foco() == F_STREMIO);
   salvar("comecar-2-trazer", "Stremio account");
   campoFocado(136, 444, 104);
 

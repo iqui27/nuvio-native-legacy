@@ -17,6 +17,7 @@
 #include "relogiocap.h"
 #include "anim.h"
 #include "celbotao.h"
+#include "escala.h"
 #include "fluxo00_ui.h"
 #include "gfx.h"
 #include "idioma.h"
@@ -237,15 +238,16 @@ static inline float tfPedida(const Folha *f) { return fmaxf(f->escala > 0 ? f->e
 static inline float tfEscala(const Folha *f, const TfCena *c) {
   float e = tfPedida(f), piso = fminf(e, 1), max = c->pergunta ? 1040.0f : 1018.0f;
   if (c->h > 0 && c->h * e > max) e = max / c->h;
-  if (c->w * e > 1824.0f) e = 1824.0f / c->w;
+  if (c->w * e > NV_LAYOUT_REAL_W - 96.0f) e = (NV_LAYOUT_REAL_W - 96.0f) / c->w;   // 1824 na TV
   return e < piso ? piso : e;
 }
 // O teto da folha no tamanho de interface de quem abriu.
 static inline float tfMaxH(const Folha *f) { float e = tfPedida(f); return e > 1 ? fmaxf(620, 1018.0f / e) : 1018.0f / e; }
 static inline GfxRect tfDestino(const Folha *f, const TfCena *c) {
   float e = tfEscala(f, c);
-  if (c->pergunta) return (GfxRect){ (1920.0f / e - c->w) * 0.5f, roundf((1080.0f / e - c->h) * 0.5f), c->w, c->h };
-  return (GfxRect){ (1920.0f - MODAL21_FOLHA_MARGEM) / e - c->w, MODAL21_FOLHA_TOPO / e, c->w, c->h };
+  // A tela logica real: 1920x1080 na TV; no retrato e na janela estreita e outra.
+  if (c->pergunta) return (GfxRect){ (NV_LAYOUT_REAL_W / e - c->w) * 0.5f, roundf((NV_LAYOUT_REAL_H / e - c->h) * 0.5f), c->w, c->h };
+  return (GfxRect){ (NV_LAYOUT_REAL_W - MODAL21_FOLHA_MARGEM) / e - c->w, MODAL21_FOLHA_TOPO / e, c->w, c->h };
 }
 // Onde a rolagem para com o foco inteiro a vista.
 static inline float tfRolAlvo(const TfCena *c, float rol) {
@@ -516,7 +518,7 @@ static inline void tfDesenhar(Folha *f) {
   vivo = f->montou && f->p5.estado != M21_FECHANDO;
   if (vivo) {
     ponteiro_camada();
-    ponteiro_alvo(0, 0, 1920.0f / e, 1080.0f / e, NULL, NULL, 0, 0);
+    ponteiro_alvo(0, 0, NV_LAYOUT_REAL_W / e, NV_LAYOUT_REAL_H / e, NULL, NULL, 0, 0);
   }
   if (f->piso != 2) modal21_p5_desenhar_fundo(&f->p5, 1);
   if (f->piso == 1) { if (gfx_piso_copiar()) f->pisoGer = gfx_piso_geracao(); else f->piso = 0; }
