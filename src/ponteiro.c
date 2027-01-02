@@ -308,6 +308,7 @@ static void esconder(const char *porque) {
 }
 
 void ponteiro_ocultar(void) { esconder("tela"); }
+void ponteiro_esquecer_foco(void) { hover.ok = 0; }
 
 // O cursor volta (movimento que venceu o limiar, clique, 484 legitimo).
 static void reaparecer(void) {

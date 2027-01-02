@@ -1092,7 +1092,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     GfxRect R = { dir ? x - w : x, topo, w, h };
     // O painel superior de 1776 px nasce da pilula ancorada a direita e termina
     // CENTRADO (x = 72..1848): a ancora escorrega com a largura, sem salto.
-    if (dir && w > PAINEL_CENTRO_W0) {
+    // Vale tambem enquanto a forma encolhe de volta a pilula.
+    static int fixaDir;
+    if (corpo) fixaDir = ped.fixaDireita; else if (h <= pilH + 4.0f) fixaDir = 0;
+    if (dir && !fixaDir && w > PAINEL_CENTRO_W0) {
       float kc = anim_clamp((w - PAINEL_CENTRO_W0) / (PAINEL_CENTRO_W1 - PAINEL_CENTRO_W0), 0.0f, 1.0f);
       R.x += ((NV_TELA_W - w) * 0.5f - R.x) * kc;
     }

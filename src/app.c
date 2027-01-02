@@ -14963,6 +14963,15 @@ void app_atualizar(float dt, Uint32 agora) {
   // o proprio canal, fonte buscada de novo.
   // Canal conserva o zap zero. Filme/serie reabre so o pipeline da fonte
   // corrente, sem consultar addons ou pedir outro link ao provedor.
+  // "Assistir do comeco" ou desfazer a retomada dentro do player: a mesma
+  // intencao do Start over acompanha as trocas de fonte.
+  if (player_pediu_guarda() && (player_aberto() || player_mini_ativo())) {
+    CatItem c; int t = 0, e = 0;
+    if (player_ultimo_titulo(&c, NULL, NULL)) {
+      player_episodio_atual(&t, &e);
+      inicioSessaoArmar(&c, t, e);
+    }
+  }
   if (player_pediu_recarregar() && player_aberto() && aguardandoFonte != 2) {
     const char *id = player_id_canal();
     CatItem it;

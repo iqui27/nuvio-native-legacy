@@ -635,6 +635,18 @@ static int skipAnimAtivo = 0, erroAnimAtivo = 0, retomarAnimAtivo = 0;
 static Uint32 rebufMostrouEm = 0;
 static int retomarDialogo = 0, retomarBotao = 0, retomarPerguntado = 0;
 static char retomarDecidido[sizeof(((CatItem *)0)->imdb)];
+// DESFAZER A RETOMADA: quem retomou direto (sem a pergunta) tem 8 s para voltar,
+// ao inicio ou ao ponto daqui que outro aparelho substituiu. Uma vez por abertura.
+#define DESFAZER_MS 8000u
+static struct {
+  int estado;             // 0 nada, 1 espera a imagem, 2 no ar
+  int nao;                // esta abertura nao oferece mais
+  double ponto, daqui;    // onde retomou; o ponto daqui (0 = nenhum)
+  Uint32 ate;
+} desfazer;
+static int guardaPedida;  // app.c leva a intencao nas trocas de fonte
+int player_pediu_guarda(void) { int p = guardaPedida; guardaPedida = 0; return p; }
+static void desfazerLargar(void) { desfazer.estado = 0; desfazer.nao = 1; }
 void player_retomar_decidido(const char *imdb) { snprintf(retomarDecidido, sizeof retomarDecidido, "%s", imdb ? imdb : ""); }
 #ifdef NV_SHOT_HOOKS
 // Roteador/capturas: esta abertura ja chegou com "Retomar" decidido.
@@ -861,6 +873,9 @@ static double tempoEscolhaEof(double agora, int avaliando) {
 }
 static int assistidoAmostra;
 static unsigned trailerSessao;
+// O titulo/episodio que ESTA sessao ja gravou: a copia congelada do item (a da
+// abertura) deixa de dizer qual e o ponto salvo.
+static int gravou_ok, gravouT, gravouE;
 // Ultima posicao gravada DURANTE a sessao (gravarProgressoParcial); -1 = nenhuma.
 static double parcialPos = -1.0;
 static int parcialPausa;
@@ -3054,7 +3069,8 @@ static void recomecoArmar(void) {
   // com o remoto mais novo em 60%: o guarda e 60%, nunca os 20% locais.
   pct = retomadaCatalogoPct(c, epT, epE);
   if (prog_por_chave(chave, &r) && r.durSeg > 1.0 && r.posSeg > 0.0 && r.posSeg < r.durSeg &&
-      (pct <= 0 || player_regra_retomada_inicial(r.posSeg, r.durSeg, pct, ajustes_cw_concluido()) > 0.0)) {
+      (pct <= 0 || (gravou_ok && gravouT == epT && gravouE == epE) ||
+       player_regra_retomada_inicial(r.posSeg, r.durSeg, pct, ajustes_cw_concluido()) > 0.0)) {
     // Catalogo sem ponto deste episodio: o registro local e o unico ponto (o
     // comportamento de antes, que so protege mais).
     printf("[player] Start over: ponto antigo de %s guardado (%.0f de %.0f s)\n", chave, r.posSeg, r.durSeg);
@@ -3209,6 +3225,14 @@ void player_recomecar(void) {
   recomecoPontoArquivoItem = -1; recomecoPontoArquivoUsenet = -1;
   if (!sessaoRewatch) recomecoArmar();
   else memset(&recomeco, 0, sizeof recomeco);
+}
+// O mesmo, no meio da sessao (Assistir do comeco, desfazer a retomada): a
+// guarda de uma fonte curta segue, e app.c a repete nas trocas de fonte.
+static void recomecarNaSessao(void) {
+  int curta = pontoRecusado;
+  player_recomecar();
+  pontoRecusado = curta;
+  guardaPedida = 1;
 }
 static int partesVirt(double *vp, double *vd, int *ultima);
 // O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
@@ -4351,6 +4375,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   retomarPerguntado = retomarDecidido[0] && temFixo && !strcmp(itemFixo.imdb, retomarDecidido);
   retomarDecidido[0] = 0;
   retomarPergPos = 0.0; retomarPergDur = 0.0; retomarPergSeekFeito = 0;
+  memset(&desfazer, 0, sizeof desfazer); guardaPedida = 0; gravou_ok = 0;
   avisoSemPrevia = PREVIA_PENDENTE;
   seekrSemChaveAvisado = 0; capUltSel = -1; capFocoDesde = 0;
   memset(capTexConhecido, 0, sizeof capTexConhecido);
@@ -5000,6 +5025,7 @@ void player_definir_retomada_fonte(double segundos) {
   if (pontoRecusado && segundos < 30.0) return;
   if ((aberto || mini) && !ehCanal() && isfinite(segundos) && segundos >= 0.0) {
     retomarFonteSeg = segundos;
+    desfazerLargar();   // ponto de uma sessao em curso, nao do Continuar
     // A fonte do meio que nunca abriu conserva a ultima duracao conhecida.
     if (duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; durTrocaFonte = stream_atual(); }
   }
@@ -5293,7 +5319,7 @@ void player_definir_fonte(const char *url) {
   if (!travaFonte(url)) return;
   if (retomarTroca.ativo) {
     if (retomarMesmaObra() && epT == retomarTroca.t && epE == retomarTroca.e)
-      retomarPerguntado = 1;
+      { retomarPerguntado = 1; desfazerLargar(); }
     retomarTroca.ativo = 0;
   }
   perdiResetarSessao();   // outra fonte: outra faixa embutida, outro relogio
@@ -5371,6 +5397,7 @@ void player_fonte_largada(void) {
 #endif
 void player_voltar_a_esperar(void) {
   if (!aberto) return;
+  if (desfazer.estado == 2) desfazerLargar(); else desfazer.estado = 0;
   pfSair();
   pfTroca = pfSegurando = 0;
   legTempZerar();
@@ -6482,6 +6509,7 @@ static void gravarProgressoParcial(int conta, const char *porque) {
     int gravou = cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou);
     prog_disco_adiado(0);
     if (!gravou) return; }
+  gravou_ok = 1; gravouT = epT; gravouE = epE;
   dados_sincronizar_logo();
   if (conta) {
     sync_sujar_progresso();
@@ -8903,6 +8931,140 @@ static int ativarBotao(int i, int repetiu) {
   }
   return ativarAcaoInterna(i, repetiu);
 }
+// O salto de "Assistir do comeco", tambem o do desfazer a retomada.
+static void saltarParaPonto(double de, double alvo, int retomar) {
+  posplay_busca_usuario();
+  recuarAutomatico(de, alvo);
+  scrubbing = scrubToque = scrubTocava = 0; scrubInicio = 0.0;
+  legTempZerar();
+  if (retomar && !juntos_no_player()) retomandoSalto = 1;
+  pausao_fechar(); seekr_ocioso();
+  posSeg = posVis = (float)alvo; posVisV = 0.0f; posVisSolto = 0;
+  retomarPct = 0; retomarFonteSeg = -1.0; retomadaAplicada = 1;
+  pfCancelar(); pfContinuar();
+  relogio_zerar(&relLeg); velmed_zerar(&velMed);
+  assistidoAmostra = 0; eofDesde = -1.0;
+  buscarUsuario(alvo);
+  if (retomar && !juntos_no_player()) { video_pausar(0); tocando = 1; }
+}
+
+// --- DESFAZER A RETOMADA ------------------------------------------------------
+static char desfazerChave[48], desfazerTexto[160];
+
+// Chamado no ramo que retoma sem perguntar, com o ponto que vai ser aplicado.
+static void desfazerArmar(double ponto, double dur) {
+  const CatItem *c = item();
+  ProgRegistro r;
+  double daqui = 0.0;
+  int serie, concluido = ajustes_cw_concluido();
+  desfazer.estado = 1; desfazer.ponto = ponto; desfazer.daqui = 0.0;
+  desfazerChave[0] = 0;
+  if (!c || sessaoRewatch) return;
+  if (concluido <= 0) concluido = 90;
+  serie = !strcmp(c->tipo, "series");
+  prog_chave(desfazerChave, sizeof desfazerChave, c->imdb, serie ? epT : 0, serie ? epE : 0);
+  // So quando o ponto retomado E o que veio de fora e o daqui ainda vale.
+  if (prog_anterior(desfazerChave, &daqui, NULL) && prog_por_chave(desfazerChave, &r) &&
+      fabs(r.posSeg - ponto) <= 5.0 && fabs(daqui - ponto) >= 60.0 &&
+      daqui > PLAYER_RETOMAR_MIN_SEG && daqui < dur && daqui * 100.0 / dur < concluido)
+    desfazer.daqui = daqui;
+}
+
+// O que passa por cima da oferta: com isto na tela o OK nao e dela.
+static int desfazerCoberto(void) {
+  return retomarDialogo || contribDialogo || nesteAberto || perdiAberto || cenasAberto || aspIlha.ativa ||
+         opcoesAberta() || central_aberta() || stream_folha_aberta() || faixas_aberta() || episodios_aberto() ||
+         posplay_visivel() || partescartao_visivel() || reacao_p5c_ativa() || pausao_visivel() ||
+         dvtela_ativa() || addonguia_aberto() || trechoPulavel(NULL);
+}
+
+static int desfazerNoAr(Uint32 agora) {
+  return desfazer.estado == 2 && (int)(desfazer.ate - agora) > 0 && toastAte <= agora && !visivel &&
+         !scrubbing && aberto && !saindo && !erroFonte && !desfazerCoberto();
+}
+
+// Por quadro: so entra com a imagem tocando no ponto; sai no prazo ou quando
+// outra coisa toma a tela. Falha e duracao tem prioridade e ela nao volta.
+static void desfazerPasso(Uint32 agora) {
+  if (!desfazer.estado) return;
+  if (!aberto || saindo || mini || erroFonte || durDivDialogo || outroCorteDialogo || juntos_no_player() ||
+      (durFonteAcaoAte && durFonteAcaoAte == toastAte && toastAte > agora) ||
+      (toastAte > agora && (toastCor == PLR_TOM_LIMITE || toastCor == PLR_TOM_FALHA))) {
+    desfazerLargar();
+    return;
+  }
+  if (desfazer.estado == 2) {
+    if (!desfazerNoAr(agora)) desfazerLargar();
+    return;
+  }
+  if (!retomadaAplicada || !tocando || player_carregando() || !video_pronto() || video_bufferando_ms() ||
+      scrubbing || toastAte > agora || desfazerCoberto() || fabs(video_pos() - desfazer.ponto) > 30.0)
+    return;
+  // Os controles que a primeira imagem acorda saem: a oferta fica sozinha.
+  if (visivel) esconderControles();
+  desfazer.estado = 2; desfazer.nao = 1;
+  // Cursor que ja andava no video: sem isto ele nunca mais o refocaria.
+  ponteiro_esquecer_foco();
+  desfazer.ate = agora + DESFAZER_MS;
+}
+
+static void desfazerAceitar(void) {
+  double alvo = desfazer.daqui, guardado = desfazer.ponto, de;
+  char a[32], g[32], msg[200];
+  if (recuperacaoSemVideo()) return;
+  desfazerLargar();
+  de = video_pos();
+  if (!isfinite(de)) de = posSeg;
+  if (alvo > 0.0) prog_anterior_esquecer(desfazerChave);
+  recomecarNaSessao();   // o ponto retomado fica guardado
+  saltarParaPonto(de, alvo, 0);
+  plrui_tempo(g, sizeof g, guardado);
+  if (alvo > 0.0) {
+    plrui_tempo(a, sizeof a, alvo);
+    snprintf(msg, sizeof msg, i18n("Em %s. O ponto em %s continua guardado."), a, g);
+  } else snprintf(msg, sizeof msg, i18n("Do início. O ponto em %s continua guardado."), g);
+  player_toast_ex(msg, 4000, "aj_undo-2", PLR_TOM_FEITO);
+}
+static void desfazerPonteiro(int a, int b) {
+  (void)a; (void)b;
+  if (desfazerNoAr(SDL_GetTicks())) desfazerAceitar();
+}
+
+// O aviso de um botao (o mesmo bloco de corpoDurFonte).
+static void corpoDesfazer(GfxRect r, float a, void *u) {
+  float x = r.x + 28, y = r.y + 12, w;
+  char rot[96], t[32], apoio[160];
+  (void)u;
+  plrui_tempo(t, sizeof t, desfazer.daqui > 0.0 ? desfazer.daqui : desfazer.ponto);
+  if (desfazer.daqui > 0.0) {
+    snprintf(rot, sizeof rot, i18n("Voltar a %s (OK)"), t);
+    snprintf(apoio, sizeof apoio, "%s", i18n("Foi onde você parou nesta TV."));
+  } else {
+    snprintf(rot, sizeof rot, "%s", i18n("Voltar ao início (OK)"));
+    snprintf(apoio, sizeof apoio, i18n("O ponto em %s continua guardado."), t);
+  }
+  w = plrui_botao_video(x, y, rot, "aj_undo-2", 1, a);
+  {
+    static const int cores[][3] = { { 158, 157, 155 }, { GFX_TOK_BYTES(NV_C_GLASS_FG) } };
+    const int *cor = cores[layout_tv_ativo() && ajustes_vidro()];
+    txt_bloco_corta(TXT_ILHA_TEXTO, apoio, cor[0], cor[1], cor[2], x + w + 20, y + 16, r.w - (x - r.x) - w - 48, 30.0f, a, 1);
+  }
+  if (a > .9f && desfazer.estado == 2)
+    ponteiro_alvo(x, y, w, 60, NULL, desfazerPonteiro, 0, 0);
+}
+
+#ifdef NV_SHOT_HOOKS
+// Testes: 1 = a oferta esta no ar e o OK e dela.
+int player_shot_desfazer(double *ponto, double *daqui) {
+  if (ponto) *ponto = desfazer.ponto;
+  if (daqui) *daqui = desfazer.daqui;
+  return desfazerNoAr(SDL_GetTicks());
+}
+// Testes: o cursor passando pelo video (0) ou o clique no botao da oferta (1).
+static void ponteiroAcordar(int a, int b);
+void player_shot_ponteiro(int clique) { if (clique) desfazerPonteiro(0, 0); else ponteiroAcordar(0, 0); }
+#endif
+
 static int ativarAcaoInterna(int i, int repetiu) {
   if (!aberto || saindo) return 0;
   // Uma abertura rapida pode devolver o foco ao Play antes do OK ser solto.
@@ -8941,19 +9103,8 @@ static int ativarAcaoInterna(int i, int repetiu) {
       int retomar = scrubbing && scrubTocava;
       if (repetiu || confirmacaoTransporteRetida) return 0;
       if (!isfinite(de)) de = posSeg;
-      posplay_busca_usuario();
-      recuarAutomatico(de, 0.0);
-      scrubbing = scrubToque = scrubTocava = 0; scrubInicio = 0.0;
-      legTempZerar();
-      if (retomar && !juntos_no_player()) retomandoSalto = 1;
-      pausao_fechar(); seekr_ocioso();
-      posSeg = posVis = posVisV = 0.0f; posVisSolto = 0;
-      retomarPct = 0; retomarFonteSeg = -1.0; retomadaAplicada = 1;
-      pfCancelar(); pfContinuar();
-      relogio_zerar(&relLeg); velmed_zerar(&velMed);
-      assistidoAmostra = 0; eofDesde = -1.0;
-      buscarUsuario(0.0);
-      if (retomar && !juntos_no_player()) { video_pausar(0); tocando = 1; }
+      recomecarNaSessao();   // antes da busca: o ponto salvo fica protegido
+      saltarParaPonto(de, 0.0, retomar);
       confirmacaoTransporteRetida = 1;
       return 1;
     }
@@ -9360,6 +9511,12 @@ void player_evento(const SDL_Event *e) {
   }
   if (durFonteAcaoAte && durFonteAcaoAte == toastAte && SDL_GetTicks() < durFonteAcaoAte &&
       (k == SDLK_RETURN || k == SDLK_KP_ENTER)) { durFonteTentar(0, 0); return; }
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && desfazerNoAr(SDL_GetTicks())) {
+    if (!e->key.repeat) { desfazerAceitar(); confirmacaoTransporteRetida = 1; }
+    return;
+  }
+  // Mexeu no controle antes de ela aparecer: nao oferece mais.
+  if (desfazer.estado == 1 && !e->key.repeat && !player_carregando()) desfazerLargar();
 
   // EVERY KEY IS ACTIVITY, including the ones a panel consumes below. The pause
   // panel re-arms its 5 s clock from here, so a person pressing keys - or holding
@@ -10536,6 +10693,7 @@ void player_atualizar(float dt, Uint32 agora) {
           pontoRecusadoSeg = pontoRecusado ? fmax(pontoRecusadoSeg, pontoFim) : pontoFim;
           pontoRecusado = 1;
           recomecoArmar();
+          desfazerLargar();
           if (pfSemCasar)
             player_toast_ex(i18n("Esta fonte é mais curta. Começando do início, com seu progresso guardado."),
                             6000, "aj_triangle-alert", PLR_TOM_LIMITE);
@@ -10571,6 +10729,10 @@ void player_atualizar(float dt, Uint32 agora) {
           visivel = 0;
           if (comVideo) video_pausar(1);
           tocando = 0;
+        } else if (retomarPerguntado && !desfazer.nao && !desfazer.estado &&
+                   player_regra_perguntar_retomar(alvoP8, d, retomarPct, ajustes_cw_concluido(),
+                                           semRetomada, sessaoPassiva, partesAtiva(), juntos_no_player())) {
+          desfazerArmar(alvoP8, d);
         } else if (alvoP8 > 0.0 && alvoP8 <= PLAYER_RETOMAR_MIN_SEG) {
           // <= 2:00: comeca do inicio. O host aplica o mesmo piso ao percentual e
           // responde "sem ponto" (-1): ja esta em 0:00. So volta se ele abriu
@@ -10647,6 +10809,7 @@ void player_atualizar(float dt, Uint32 agora) {
     }
     NV_PASSO("player: playing state");
     tocando = video_tocando();
+    desfazerPasso(agora);
     if ((durDivDialogo || retomarDialogo || pfSegurando) && tocando) { video_pausar(1); tocando = 0; }
     // Keep asynchronous platform opens paused until the room's scheduled start.
     if (juntos_precarregando() && tocando) player_juntos_pausar(1);
@@ -12209,6 +12372,14 @@ static int ponteiroNoTransporte(void) {
 static int visivelAntesDoToque;
 static void ponteiroAcordar(int a, int b) {
   (void)a; (void)b;
+  // Levar o cursor ate o botao da oferta nao pode derruba-la; o clique no video
+  // ainda age (ponteiroPlayPause). Toque segue mostrando os controles.
+  if (!ponteiro_toque() && desfazerNoAr(SDL_GetTicks())) {
+    // Sem isto o video ja contaria como focado e o cursor parado nele nunca
+    // acordaria os controles depois da oferta.
+    ponteiro_esquecer_foco();
+    return;
+  }
   if (ponteiro_toque()) visivelAntesDoToque = visivel;
   if (!visivel && osdRevela()) transporteInicio();
   soBarra = 0; acordar();
@@ -14044,6 +14215,18 @@ void player_desenhar(Uint32 agora) {
       pd.pontos = n > 1 ? n : 0; pd.ponto = k;
     }
     plrilha_pedir(&pd);
+  } else if (desfazerNoAr(agora)) {
+    PlrIlhaPedido pd;
+    char t[32];
+    memset(&pd, 0, sizeof pd);
+    plrui_tempo(t, sizeof t, desfazer.ponto);
+    snprintf(desfazerTexto, sizeof desfazerTexto, desfazer.daqui > 0.0 ?
+             i18n("Continuando de %s, de outro aparelho") : i18n("Continuando de %s"), t);
+    pd.aberta = 1; pd.semFim = 1; pd.video = 1;
+    pd.texto = desfazerTexto;
+    pd.w = 1000; pd.h = 88; pd.corpo = corpoDesfazer;
+    pd.fixaDireita = 1;
+    plrilha_pedir(&pd);
   }
 
   // ANTES do corte por `a`: desenha-lo depois do `return` de "tocando limpo"
@@ -14068,7 +14251,7 @@ void player_desenhar(Uint32 agora) {
       int pFilme = barraFilme(&pOff, &pTot);
       nMarcas = cenasMarcasBarra(marcas, 16, pFilme ? pOff : 0.0, (double)duracaoSeg, &totalCenas, &perto);
     }
-    cena.temAviso = (toastAte > agora) || perdiAberto || nesteAberto || cenasAberto;
+    cena.temAviso = (toastAte > agora) || desfazerNoAr(agora) || perdiAberto || nesteAberto || cenasAberto;
     cena.temPerdi = !ehCanal() && ajustes_perdi();
     cena.temMarcar = !ehCanal() && ajustes_marcar_cena();
     cena.cenaMarcada = perto;

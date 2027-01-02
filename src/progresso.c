@@ -67,7 +67,8 @@ long long prog_agora_ms(void) { return relogio ? relogio() : relogioPadrao(); }
 void prog_definir_relogio(long long (*r)(void)) { relogio = r; }
 // Com a tranca. Espera o fio do disco terminar; volta com a tranca tomada.
 static void esperarFio(void) { while (fioVivo) pthread_cond_wait(&ocioso, &tranca); }
-void prog_invalidar(void) { TRANCAR(); esperarFio(); carregado = 0; nRegs = 0; subirRevisao(); DESTRANCAR(); }
+static int antCarregado;   // o ponto guardado (abaixo) tambem e relido
+void prog_invalidar(void) { TRANCAR(); esperarFio(); carregado = 0; nRegs = 0; antCarregado = 0; subirRevisao(); DESTRANCAR(); }
 void prog_disco_adiado(int ligar) { TRANCAR(); adiar = ligar; DESTRANCAR(); }
 
 // ------------------------------------------------------------ identidade (sem estado)
@@ -385,6 +386,140 @@ int prog_pendentes(ProgRegistro *saida, int max) {
   return k;
 }
 
+// --- O PONTO DAQUI SUBSTITUIDO POR OUTRO APARELHO ----------------------------
+// Arquivo proprio, por perfil; tudo com a tranca. Cheio, sai o mais velho.
+#define ARQ_ANTERIOR "retomaanterior.txt"
+#define ANTERIORES_MAX 64
+#define ANTERIOR_MIN_S 120.0   // o mesmo piso da pergunta (PLAYER_RETOMAR_MIN_SEG)
+#define ANTERIOR_DIF_S 60.0
+static struct { int perfil; char chave[48]; double pos, dur; long long ms; } anteriores[ANTERIORES_MAX];
+static int nAnteriores;
+
+static void anterioresCarregar(void) {
+  char *buf, *linha, *ctx;
+  if (antCarregado) return;
+  antCarregado = 1;
+  nAnteriores = 0;
+  buf = dados_ler(ARQ_ANTERIOR);
+  if (!buf) return;
+  for (linha = strtok_r(buf, "\n", &ctx); linha && nAnteriores < ANTERIORES_MAX;
+       linha = strtok_r(NULL, "\n", &ctx)) {
+    int perfil = 0; long long ms = 0; char chave[48]; double pos = 0, dur = 0;
+    if (sscanf(linha, "%d\t%47[^\t]\t%lf\t%lf\t%lld", &perfil, chave, &pos, &dur, &ms) != 5 ||
+        !temposValidos(pos, dur) || pos <= 0.0) continue;
+    anteriores[nAnteriores].perfil = perfil;
+    snprintf(anteriores[nAnteriores].chave, sizeof anteriores[0].chave, "%s", chave);
+    anteriores[nAnteriores].pos = pos;
+    anteriores[nAnteriores].dur = dur;
+    anteriores[nAnteriores].ms = ms;
+    nAnteriores++;
+  }
+  free(buf);
+}
+
+static void anterioresGravar(void) {
+  size_t tam = (size_t)nAnteriores * 128 + 8, n = 0;
+  char *buf = malloc(tam);
+  int i;
+  if (!buf) return;
+  buf[0] = 0;
+  for (i = 0; i < nAnteriores; i++)
+    n += (size_t)snprintf(buf + n, tam - n, "%d\t%s\t%.0f\t%.0f\t%lld\n", anteriores[i].perfil,
+                          anteriores[i].chave, anteriores[i].pos, anteriores[i].dur, anteriores[i].ms);
+  dados_gravar(ARQ_ANTERIOR, buf);
+  free(buf);
+}
+
+static int anteriorIndice(int perfil, const char *chave) {
+  int i;
+  anterioresCarregar();
+  for (i = 0; i < nAnteriores; i++)
+    if (anteriores[i].perfil == perfil && !strcmp(anteriores[i].chave, chave)) return i;
+  return -1;
+}
+
+static void anteriorTirar(int perfil, const char *chave) {
+  int i = anteriorIndice(perfil, chave);
+  if (i < 0) return;
+  anteriores[i] = anteriores[--nAnteriores];
+  anterioresGravar();
+}
+
+// A obra inteira: a chave dela e as dos episodios ("<obra>_sNeM").
+static void anteriorTirarObra(int perfil, const char *obra) {
+  size_t L = strlen(obra);
+  int i, mudou = 0;
+  anterioresCarregar();
+  for (i = 0; i < nAnteriores; i++) {
+    const char *k = anteriores[i].chave;
+    if (anteriores[i].perfil != perfil || strncmp(k, obra, L) || (k[L] && strncmp(k + L, "_s", 2))) continue;
+    anteriores[i--] = anteriores[--nAnteriores];
+    mudou = 1;
+  }
+  if (mudou) anterioresGravar();
+}
+
+// `velho` e o registro daqui prestes a ser substituido por `novo`, de fora.
+static void anteriorGuardar(const ProgRegistro *velho, const ProgRegistro *novo) {
+  int i, k;
+  if (novo->posSeg * 100.0 / novo->durSeg >= 90.0) { anteriorTirar(velho->perfil, velho->chave); return; }
+  // O atual ja veio de fora: o guardado daqui continua sendo o mesmo.
+  if (velho->tocou < 0) return;
+  if (velho->posSeg <= ANTERIOR_MIN_S || fabs(novo->posSeg - velho->posSeg) < ANTERIOR_DIF_S) {
+    // Eco do proprio push (tocou preservado) nao mexe no que ja havia.
+    if (novo->tocou < 0) anteriorTirar(velho->perfil, velho->chave);
+    return;
+  }
+  i = anteriorIndice(velho->perfil, velho->chave);
+  if (i < 0 && nAnteriores < ANTERIORES_MAX) i = nAnteriores++;
+  if (i < 0)
+    for (i = 0, k = 1; k < nAnteriores; k++) if (anteriores[k].ms < anteriores[i].ms) i = k;
+  anteriores[i].perfil = velho->perfil;
+  snprintf(anteriores[i].chave, sizeof anteriores[0].chave, "%s", velho->chave);
+  anteriores[i].pos = velho->posSeg;
+  anteriores[i].dur = velho->durSeg;
+  anteriores[i].ms = prog_agora_ms();
+  anterioresGravar();
+}
+
+int prog_anterior(const char *chave, double *posSeg, double *durSeg) {
+  int i, k, perfil = perfis_ativo(), ok = 0;
+  if (!chave || !*chave) return 0;
+  TRANCAR();
+  carregar();
+  i = anteriorIndice(perfil, chave);
+  k = achar(perfil, chave);
+  if (i >= 0 && k >= 0 && regs[k].tocou < 0) {
+    if (posSeg) *posSeg = anteriores[i].pos;
+    if (durSeg) *durSeg = anteriores[i].dur;
+    ok = 1;
+  }
+  DESTRANCAR();
+  return ok;
+}
+
+void prog_anterior_esquecer(const char *chave) {
+  if (!chave || !*chave) return;
+  TRANCAR();
+  anteriorTirar(perfis_ativo(), chave);
+  DESTRANCAR();
+}
+
+void prog_anterior_esquecer_obra(const char *imdb) {
+  char obra[48];
+  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  if (!obra[0]) return;
+  TRANCAR();
+  anteriorTirarObra(perfis_ativo(), obra);
+  DESTRANCAR();
+}
+
+void prog_anterior_esquecer_ep(const char *imdb, int temporada, int episodio) {
+  char chave[48];
+  prog_chave(chave, sizeof chave, imdb, temporada, episodio);
+  prog_anterior_esquecer(chave);
+}
+
 // ------------------------------------------------------------ escrita
 
 // videoId vai para a CONTA e precisa ser o id externo publicado. O apelido
@@ -435,6 +570,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   }
   if (i < 0) { DESTRANCAR(); return 0; }
   regs[i] = r;
+  anteriorTirar(r.perfil, r.chave);   // progresso daqui, mais novo
   ok = gravarSoltando(1);
   return ok;
 }
@@ -486,6 +622,7 @@ int prog_aplicar_remoto(const ProgRegistro *rem) {
             fabs(r.durSeg - regs[i].durSeg) < 1.0 ? regs[i].tocou : -1;
   if (i >= 0) {
     if (regs[i].pendente || r.lastWatchedMs <= regs[i].lastWatchedMs) { DESTRANCAR(); return 0; }
+    anteriorGuardar(&regs[i], &r);
   } else {
     i = abrirVaga();
     if (i < 0) { DESTRANCAR(); return 0; }
@@ -552,6 +689,7 @@ void prog_remover(const char *chave) {
   TRANCAR();
   carregar();
   i = achar(perfis_ativo(), chave);
+  anteriorTirar(perfis_ativo(), chave);
   if (i >= 0) { regs[i] = regs[--nRegs]; gravarSoltando(0); }
   else DESTRANCAR();
 }
@@ -589,6 +727,7 @@ void prog_marcar_removido(const char *imdb) {
   removidos[alvo].perfil = perfil;
   snprintf(removidos[alvo].obra, sizeof removidos[alvo].obra, "%s", obra);
   removidos[alvo].ms = agora;
+  anteriorTirarObra(perfil, obra);
   subirRevisao();
   DESTRANCAR();
   if (aoRetirar) aoRetirar(imdb);
@@ -699,6 +838,7 @@ void prog_ocultar_continuar(const char *imdb) {
   ocultos[i].perfil = perfil;
   snprintf(ocultos[i].obra, sizeof ocultos[i].obra, "%s", obra);
   ocultos[i].ms = agora;
+  anteriorTirarObra(perfil, obra);
   subirRevisao();
   ocultosGravar();
   DESTRANCAR();
@@ -757,6 +897,8 @@ void prog_esquecer_tudo(void) {
   pthread_mutex_unlock(&disco);
   subirRevisao();
   dados_apagar(ARQ_OCULTO);
+  dados_apagar(ARQ_ANTERIOR);
+  nAnteriores = 0; antCarregado = 0;
   carregado = 0;
   nRegs = 0;
   nOcultos = 0; ocultosCarregado = 0;

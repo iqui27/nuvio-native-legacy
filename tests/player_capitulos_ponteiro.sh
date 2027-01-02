@@ -26,5 +26,5 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/player.c) continue;; esac
   sources+=("$source")
 done
-cc "${flags[@]}" "${sources[@]}" tests/player_capitulos_ponteiro.c -o "$dir/test" "${libs[@]}"
+cc "${flags[@]}" "${sources[@]}" "${1:-tests/player_capitulos_ponteiro.c}" -o "$dir/test" "${libs[@]}"
 ${run[@]+"${run[@]}"} "$dir/test"

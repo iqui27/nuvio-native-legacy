@@ -57,6 +57,9 @@ void player_do_inicio(void);
 // START OVER CONFIRMADO: player_do_inicio + o guarda do ponto antigo (nenhum
 // ponto de persistencia grava abaixo dele ate a sessao passar dele).
 void player_recomecar(void);
+// 1 uma vez depois de "Assistir do comeco" ou de desfazer a retomada dentro do
+// player: app.c repete player_recomecar nas trocas de fonte.
+int  player_pediu_guarda(void);
 // 1 = o guarda do Start over desta sessao ainda vale (nao passou do ponto antigo).
 int  player_recomeco_ativo(void);
 // 1 = o ponto do arquivo (partes.h) nao pode descer agora: o guarda do Start
@@ -73,6 +76,7 @@ double player_shot_recomeco_frac(void);
 void player_shot_tocou(const char *url, double pos, double dur);
 // O checkpoint local de 30 s (gravarProgressoParcial), com as guardas de sempre.
 void player_shot_checkpoint(void);
+int player_shot_desfazer(double *ponto, double *daqui);
 #endif
 // O parcial da reassistida gravado na saida: `doInicio` (sessao do Start over)
 // guarda o parcial anterior do mesmo episodio ate `pct` passar dele.

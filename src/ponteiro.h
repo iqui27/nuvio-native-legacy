@@ -85,6 +85,9 @@ void ponteiro_ocultar(void);
 // Cancela somente uma ativacao pendente do alvo com este foco. Gestos de
 // outra camada, arrastos e toques longos ja consumidos ficam como estavam.
 int ponteiro_cancelar_alvo(PonteiroFn focar);
+// O proximo movimento volta a chamar o `focar` do alvo sob o cursor, mesmo que
+// ele nao tenha mudado. Para quem recebeu o foco e so pode atende-lo depois.
+void ponteiro_esquecer_foco(void);
 // Diagnostico: loga eventos que nao sao tecla (ver ponteiro.c). Todo evento.
 void ponteiro_diag(const SDL_Event *e);
 

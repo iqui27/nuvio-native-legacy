@@ -25,6 +25,10 @@ if [ "${2:-}" = --outro-corte ]; then
   export NUVIO_SHOT_COESAO=1 NUVIO_SHOT_RELEASE=1
   unset NUVIO_SHOT_VIDEO
 fi
+if [ "${2:-}" = --desfazer ]; then
+  export NUVIO_SHOT_COESAO=1 NUVIO_SHOT_RELEASE=1
+  unset NUVIO_SHOT_VIDEO
+fi
 if [ "${2:-}" = --nav21 ]; then
   export NUVIO_SHOT_RELEASE=1
   unset NUVIO_SHOT_VIDEO
@@ -50,6 +54,7 @@ fi
 src=(tests/player_osd_novo_shot.c tests/player_osd_novo_pausa.c tests/nav21_network.c)
 if [ "${2:-}" = --menus ]; then src[0]=tests/player_menus_shot.c; fi
 if [ "${2:-}" = --outro-corte ]; then src[0]=tests/player_outro_corte.c; fi
+if [ "${2:-}" = --desfazer ]; then src[0]=tests/player_desfazer_shot.c; fi
 if [ "${2:-}" = --nav21 ]; then src=(src/pausao.c tests/nav21_network.c); fi
 for f in src/*.c src/dts/*.c; do
   case "$f" in src/main.c|src/player.c|src/pausao.c|src/rede.c) continue;; esac

@@ -78,6 +78,8 @@ int pausao_evento(const SDL_Event *e) { return 0; }
 int pausao_focar_barra_consumir(void) { return 0; }
 const char *pausao_pessoa_focada(void) { return ""; }
 int pausao_sense_consumir(void) { return 0; }
+void plrui_tempo(char *b, size_t n, double seg) { if (b && n) *b = 0; }
+void prog_anterior_esquecer(const char *chave) {}
 void prog_content_id(char *dst, unsigned n, const char *id, int *t, int *e) {
   if (dst && n) *dst = 0;
   if (t) *t = 0;
