@@ -5,6 +5,7 @@
 
 int perftv_enabled;
 int perftv_uploads, perftv_blur, perftv_glass;
+int perftv_hz;
 
 int perftv_flush(PerfTv *p, char *out, size_t cap) {
   int n = p->frames.n;
@@ -14,6 +15,9 @@ int perftv_flush(PerfTv *p, char *out, size_t cap) {
            p->screen, n, win, fps_percentil(&p->frames, 50), fps_percentil(&p->frames, 95),
            fps_pior(&p->frames), p->over33, (double)p->frames.upl / n,
            (double)p->text / n, (double)p->blur / n, (double)p->glass / n);
+  // So com a taxa conhecida na janela inteira: sem ela o zero seria falso.
+  size_t used = strlen(out);
+  if (p->timed == n) snprintf(out + used, cap - used, " over1p5=%d", p->late);
   memset(p, 0, sizeof *p);
   p->win = win;
   return 1;
@@ -56,6 +60,8 @@ static int frame(PerfTv *p, const char *screen, double ms, int uploads,
   fps_add(&p->frames, ms, uploads);
   p->elapsed += ms;
   p->over33 += ms > 33.0;
+  // over33 acusa todo quadro normal de uma tela de 30 Hz; este segue o periodo.
+  if (perftv_hz > 0) { p->timed++; p->late += ms * perftv_hz > 1500.0; }
   p->text += text; p->blur += blur; p->glass += glass;
   // A transition emits the previous window first; keep this new sample.
   if (!emitted && (p->elapsed >= 3000 || p->frames.n == FPS_MAX))

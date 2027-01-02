@@ -17,6 +17,9 @@ int em_connect_servidores(const char *token, const char *user, RedeJob *job, EmC
 int em_connect_trocar(JfConta *c, const EmConnectServidor *server, const char *user, RedeJob *job);
 void srvsetup_abrir(int provider); // -1 choose service, -2 manage
 void srvsetup_abrir_servidor(int provider); // Opens Plex server picker or LAN discovery.
+// Depois de abrir, por cima de outra tela (o Começar): o fim e so "Concluir",
+// sem "Abrir a Biblioteca" nem filtro. Vale ate a proxima abertura.
+void srvsetup_so_conectar(void);
 void srvsetup_abrir_codigo(int provider); // Explicit phone-code route from Settings.
 void srvsetup_gerir(int provider); // Settings page: the servers list with this one selected.
 int srvsetup_na_pagina(void);      // 0 = own surface, 1 = inside the Settings page, 2 = with the steps column

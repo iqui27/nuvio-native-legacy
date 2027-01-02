@@ -52,6 +52,7 @@ typedef struct {
 
 typedef struct {
   AioCapability manifestAccess, searchAccess, configAccess, analyticsAccess;
+  int accessRefused;   // a configuracao recusou a credencial enviada (HTTP 401/403)
   int valida, requerida, configurada, recursos, catalogos, servicos, addons;
   int resultados, links, p2p, playable, regras[8], http[6], ms[6], retry[6];
   int legendas, detalhes, detalhesOmitidos, search, estatisticas, erros, filtrados, searchAtiva, p2pInstancia;
@@ -238,6 +239,8 @@ typedef struct {
 int aio_url(const char *url, char *origem, size_t n);
 int aio_autorizacao(const char *manifesto, char *dst, size_t n);
 int aio_basic(const char *credentials, char *dst, size_t n);
+// Constroi o manifesto instalavel com a credencial opaca devolvida pela instancia.
+int aio_manifesto_usuario(const char *api, const char *uuid, const char *json, char *dst, size_t n);
 int aio_manifesto(AioSnapshot *s, const char *json);
 void aio_configuracao(AioSnapshot *s, const char *json);
 void aio_resultados(AioSnapshot *s, const char *json);

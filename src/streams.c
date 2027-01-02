@@ -372,6 +372,9 @@ static int perdaRedeLenta(int perda, int i) {
   if (mantemAtual(i)) return FONTEFALHA_SEM_PERDA;
   return perda == FONTEFALHA_SEM_PERDA ? FONTEFALHA_MENOR : perda;
 }
+// Sob verTrava. Cabe na rede fraca sem trocar de versão nem perder o 5.1?
+static int leveTeto, leveSurround;
+static int ehLeve(int perda, int i);
 static int trocaCurtaCompativel(int origem, int destino);
 // Não classificar listas grandes nem cortar a fila da política na UI.
 #define PREVIA_CURTA_MAX 64
@@ -3157,13 +3160,14 @@ int stream_automatico_recusar_arquivo(int indice, int sim) {
   pthread_mutex_unlock(&verTrava);
   return k;
 }
+#define LEVE_QUALIDADE 1000000   // acima de qualquer qualidadeDaRecuperacao
 static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, int origemCurta, int corte,
                                 FonteFalhaCandidata **saida, Stream **fontes, int *quantidade, int *totalFontes) {
   int total, nf = 0, pref = -1, livres = 0;
   int *ordem = NULL, *fila = NULL, *rk = NULL;
   long *pts = NULL;
   unsigned char *acima = NULL, *excl = NULL;
-  signed char *grp = NULL, *nivel = NULL;
+  signed char *grp = NULL, *nivel = NULL, *leve = NULL;
   Stream *copia = NULL;
   FonteFalhaCandidata *c = NULL;
   FonteRegraCfg escopo = regraCfg();
@@ -3184,12 +3188,12 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
   pts = malloc(sizeof *pts * (size_t)total);
   acima = calloc((size_t)total, 1); excl = calloc((size_t)total, 1);
   grp = malloc(sizeof *grp * (size_t)total);
-  nivel = calloc((size_t)total, 1);
+  nivel = calloc((size_t)total, 1); leve = calloc((size_t)total, 1);
   // A prévia só precisa da fila e das identidades. O worker de rede precisa
   // ainda da cópia independente, pois a lista pode crescer durante a sonda.
   if (fontes) copia = malloc(sizeof *copia * (size_t)total);
   c = calloc((size_t)total, sizeof *c);
-  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || !nivel || (fontes && !copia) || !c) goto fim;
+  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || !nivel || !leve || (fontes && !copia) || !c) goto fim;
   if (copia) memcpy(copia, lista, sizeof *copia * (size_t)total);
   for (int q = 0; q < total; q++) {
     int i = ORD(q);
@@ -3218,13 +3222,17 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
     // primeira sonda falhar, uma linha incerta não gasta a próxima cota.
     if (!excl[q]) {
       if (origemCurta >= 0) excl[q] = !trocaCurtaCompativel(origemCurta, i);
-      else if (!primeira) {
+      else if (!primeira || origemCurta == FONTE_LEVE_SO) {
         // Após erro real a qualidade menor continua na fila, depois das
         // que não perdem nada. Só outro episódio ou outro arquivo sai.
         int perda = perdaNaRecuperacao(atual, i);
         // -2 = rede lenta: quem nao mantem a que toca vai depois das que mantem.
-        if (origemCurta == -2) perda = perdaRedeLenta(perda, i);
-        if (perda < 0 || corteBarrado(atual, i, corte)) excl[q] = 1; else nivel[q] = (signed char)perda;
+        // -3 = rede fraca: a leve que cabe vem antes, e o resto como em -2.
+        // FONTE_LEVE_SO = so as leves: sondar outra gastaria a vaga dela a toa.
+        leve[q] = origemCurta <= -3 && ehLeve(perda, i);
+        if (origemCurta <= -2) perda = perdaRedeLenta(perda, i);
+        if (origemCurta <= -3 && perda == FONTEFALHA_SEM_PERDA) perda = FONTEFALHA_MENOR;
+        if (perda < 0 || (origemCurta == FONTE_LEVE_SO && !leve[q]) || corteBarrado(atual, i, corte)) excl[q] = 1; else nivel[q] = (signed char)(leve[q] ? FONTEFALHA_MENOR : perda);
       }
     }
     rk[q] = fonteregra_ordem_rank(s->provedor);
@@ -3253,7 +3261,7 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
     c[q].pontos = pts[fila[q]];
     c[q].grupo = grp[fila[q]];
     c[q].nivel = nivel[fila[q]];
-    if (c[q].nivel) c[q].qualidade = qualidadeDaRecuperacao(i);
+    if (c[q].nivel) c[q].qualidade = leve[fila[q]] ? LEVE_QUALIDADE + stream_kbps(s) : qualidadeDaRecuperacao(i);
     c[q].ordemUsuario = ordemUso;
     c[q].lembrada = pref == fila[q];
     stream_filtro_dados(s, &c[q].filtro);
@@ -3268,7 +3276,7 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
   if (totalFontes) *totalFontes = total;
 fim:
   pthread_mutex_unlock(&verTrava);
-  free(ordem); free(fila); free(rk); free(pts); free(acima); free(excl); free(grp); free(nivel);
+  free(ordem); free(fila); free(rk); free(pts); free(acima); free(excl); free(grp); free(nivel); free(leve);
   free(copia); free(c);
   return *saida != NULL;
 }
@@ -3285,7 +3293,7 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
   return mudou;
 }
 // Preview the same policy without consuming a route or interrupting playback.
-enum { PREVIA_QUALQUER, PREVIA_CURTA, PREVIA_MESMA, PREVIA_SAIDA, PREVIA_MESMO_CORTE };
+enum { PREVIA_QUALQUER, PREVIA_CURTA, PREVIA_MESMA, PREVIA_SAIDA, PREVIA_MESMO_CORTE, PREVIA_LEVE };
 // O sinal de rede lenta fica ligado até o fim da abertura e a tela pergunta a
 // cada quadro. A mesma negativa vale por um segundo. Só o fio de desenho usa.
 static struct { int ha, origem; unsigned geracao; Uint32 quando; } negouMesma;
@@ -3319,7 +3327,7 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int m
   // Um filme que ainda toca nao da lugar a um arquivo que parece outra obra.
   if (modo != PREVIA_SAIDA && modo != PREVIA_MESMO_CORTE) fontefalha_sem_ultimo_recurso(copia, 1);
   int corte = modo == PREVIA_SAIDA ? CORTE_SOLTO : modo == PREVIA_MESMO_CORTE ? CORTE_MESMO : CORTE_AJUSTE;
-  if (falhaCandidatasPedido(geracao, -1, 0, modo == PREVIA_MESMA ? -2 : origem, corte, &c, NULL, &nc, NULL)) {
+  if (falhaCandidatasPedido(geracao, -1, 0, modo == PREVIA_MESMA ? -2 : modo == PREVIA_LEVE ? -3 : origem, corte, &c, NULL, &nc, NULL)) {
     // addons_estado() pode publicar uma lista. Na UI, só observar a coleta.
     int completa = !prazoCurto || !addons_busca_parcial || !addons_busca_parcial();
     tem = fontefalha_proxima(copia, c, nc, completa, &rota) == FONTEFALHA_PROXIMA;
@@ -3329,6 +3337,7 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int m
       tem = geracao == listaGeracao && mantemAtual(rota.indice);
       pthread_mutex_unlock(&verTrava);
     }
+    if (tem && modo == PREVIA_LEVE) tem = c[rota.candidata].qualidade >= LEVE_QUALIDADE;
   }
   for (int i = 0; i < nc; i++) free((void *)c[i].identidade);
   free(c); fontefalha_sessao_liberar(copia);
@@ -3368,7 +3377,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
   if (servico) *servico = FONTEFALHA_DIRETA;
   if (url && tam) url[0] = 0;
   int nfFontes = 0;
-  if (!sessao || !url || !tam || origemCurta < -2 || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
+  if (!sessao || !url || !tam || origemCurta < FONTE_LEVE_SO || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
   if (fontefalha_lista_parcial(sessao) && fontefalha_tentativas(sessao)) return FONTEFALHA_ESPERAR;
   sessaoFiltroTemporario(sessao);
   if (!falhaCandidatasPedido(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
@@ -3405,7 +3414,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
 
   // Na troca antecipada a origem ainda pode abrir: um arquivo que parece outra
   // obra nao toma o lugar dela. A sessao segue para o app, entao a marca sai.
-  fontefalha_sem_ultimo_recurso(sessao, origemCurta >= 0);
+  fontefalha_sem_ultimo_recurso(sessao, origemCurta >= 0 || origemCurta == FONTE_LEVE_SO);
   for (;;) {
     FonteFalhaRota r;
     char resolvida[NV_MEDIA_URL_MAX] = "", fim[NV_MEDIA_URL_MAX], mime[96] = "";
@@ -5456,6 +5465,7 @@ static int recuperaMelhor(int i, int j) {
   int a = grupoDe(i), b = grupoDe(j);
   return a != b ? a < b : qualidadeDaRecuperacao(i) > qualidadeDaRecuperacao(j);
 }
+#define LEVE_SO 4   // previa: so as leves, sem o resto da fila
 static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, int curta, int corte) {
   if (curta == 1 && (atualIdx < 0 || atualIdx >= n || atualIdx != atual)) return -1;
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
@@ -5463,6 +5473,19 @@ static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, in
   // Depois de um erro real, a que mantém a qualidade vem primeiro. Sem ela
   // a próxima qualidade abaixo, em vez do cartão de erro e da folha.
   int melhor = -1, menorPerda = FONTEFALHA_NIVEIS;
+  // curta 3 = rede fraca: a maior das leves que cabem. Sem nenhuma, como na 2.
+  if (curta >= 3) {
+    int taxa = 0, grupo = 0;
+    for (int k = 0; k < n && atualIdx == atual; k++) {
+      int i = ORD(k), t, g;
+      if (i == atualIdx || foraDoAutoComFiltro(i, filtro) || (g = grupoDe(i)) < 0 || corteBarrado(atual, i, corte) ||
+          !ehLeve(perdaNaRecuperacao(atualIdx, i), i)) continue;
+      t = stream_kbps(&lista[i]);
+      if (melhor < 0 || g < grupo || (g == grupo && t > taxa)) { melhor = i; taxa = t; grupo = g; }
+    }
+    if (melhor >= 0 || curta == LEVE_SO) return melhor;
+    curta = 2;
+  }
   for (int k = 0; k < n; k++) {
     int i = ORD(k);
     if (i == atualIdx || foraDoAutoComFiltro(i, filtro) || grupoDe(i) < 0) continue;
@@ -5499,6 +5522,14 @@ int stream_proxima_mesma(int origem) {
   int ok = i >= 0 && mantemAtual(i);
   pthread_mutex_unlock(&verTrava);
   return mesmaResposta(ok, origem, geracao);
+}
+int stream_tem_leve(const FonteFalhaSessao *sessao, unsigned geracao, int origem, int tetoKbps, int surround) {
+  pthread_mutex_lock(&verTrava);
+  leveTeto = tetoKbps; leveSurround = surround;
+  int vale = geracao == listaGeracao && origem >= 0 && origem == atual;
+  int ok = vale && !sessao && proximaVODComFiltro(origem, NULL, LEVE_SO, CORTE_AJUSTE) >= 0;
+  pthread_mutex_unlock(&verTrava);
+  return vale && sessao ? previaDaFalha(sessao, geracao, PREVIA_LEVE) : ok;
 }
 int stream_incompativel(int i) {
   pthread_mutex_lock(&verTrava);
@@ -12381,6 +12412,19 @@ static int mantemAtual(int destino) {
   return playcontinuidade_comparar(ref, nova) != PLAY_TROCA_PERDA;
 }
 
+// Sob verTrava. Só o que a fonte declara: sem a taxa não dá para dizer que cabe,
+// e DD ou DTS sem canais pode ser estéreo.
+static int surroundDeclarado(const Stream *s) {
+  return (s->badges & (badges_bit("c-71") | badges_bit("c-51") | badges_bit("a-atmos") | badges_bit("a-atmos-dv"))) != 0 ||
+         s->dolbyAtmos || filtroTem(s, FONTEFILTRO_CANAIS, "7.1") || filtroTem(s, FONTEFILTRO_CANAIS, "5.1");
+}
+static int ehLeve(int perda, int i) {
+  if ((perda != FONTEFALHA_SEM_PERDA && perda != FONTEFALHA_MENOR) || atual < 0 || atual >= n || i == atual ||
+      lista[i].filtro.naoVod) return 0;
+  int k = stream_kbps(&lista[i]), agora = stream_kbps(&lista[atual]);
+  return k > 0 && k <= leveTeto && agora > 0 && k < agora && (!leveSurround || surroundDeclarado(&lista[i]));
+}
+
 // Sob verTrava. Uma troca antecipada precisa de evidência positiva.
 // A mesma linha pode ser servida por outro debrid.
 static int trocaCurtaCompativel(int origem, int destino) {
@@ -12393,6 +12437,14 @@ static int trocaCurtaCompativel(int origem, int destino) {
 int stream_troca_sem_perda(unsigned geracao, int origem, int destino) {
   pthread_mutex_lock(&verTrava);
   int ok = geracao == listaGeracao && trocaCurtaCompativel(origem, destino);
+  pthread_mutex_unlock(&verTrava);
+  return ok;
+}
+
+int stream_troca_leve(unsigned geracao, int origem, int destino) {
+  pthread_mutex_lock(&verTrava);
+  int ok = geracao == listaGeracao && origem >= 0 && origem == atual && destino >= 0 && destino < n &&
+           ehLeve(perdaNaRecuperacao(origem, destino), destino);
   pthread_mutex_unlock(&verTrava);
   return ok;
 }

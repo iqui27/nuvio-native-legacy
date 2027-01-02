@@ -13,6 +13,8 @@ extern "C" {
 // So le arquivos no build webOS (NV_WEBOS); fora dele devolve 0 sem abrir nada,
 // a nao ser que nv_webos_testar() tenha dado caminhos.
 int nv_webos_major(void);
+// O segundo numero de "webos_release" (10 em "4.10.2"); -1 = desconhecido. So o nyx o da.
+int nv_webos_minor(void);
 // Fonte que valeu: "nyx", "starfish" ou "-".
 const char *nv_webos_fonte(void);
 // Copia a linha do starfish-release ("" se o arquivo falta) para o log.

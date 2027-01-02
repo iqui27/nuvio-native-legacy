@@ -21,7 +21,8 @@ if command -v sdl2-config >/dev/null; then
   # shellcheck disable=SC2207
   flags+=($(sdl2-config --cflags) -I"$(sdl2-config --prefix)/include")
 fi
-if [ "$(uname -s)" != Darwin ]; then flags+=(-ldl); fi
+# rede.c calls diagnostico.c through a weak symbol; ld on macOS has to be told.
+if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-U,_diagnostico_vazao_viva); else flags+=(-ldl); fi
 if [ "${SANITIZE:-${NV_SANITIZERS:-0}}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "${SANITIZE:-0}" = thread -o "${NV_TSAN:-0}" = 1 ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
 "${CC:-cc}" "${flags[@]}" tests/jellyfin.c tests/jellyfin_aio_protocol.c src/jellyfin.c src/srvidx.c src/rede.c src/redeurl.c src/js.c src/jsw.c src/srvcache.c src/srvsetup_net.c \

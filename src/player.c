@@ -569,6 +569,16 @@ static int   barraFoco = 0;
 static int   visivel = 0;          // alvo dos controles (1 = em pe)
 static int   recolhidosPorVoltar;  // um novo toque ja pode sair durante a animacao
 static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
+// Quanto uma folha do canal (lista, recentes, jogo) cobre os controles: eles
+// saem num fade, e voltam do mesmo jeito quando ela fecha (aberta pelo botao
+// dos controles, eles continuam pedidos por baixo).
+static float folhaCobre;
+// O guia rapido aberto por cima dos controles: o escurecimento do rodape fica
+// enquanto a faixa chega (sem isto o rodape clareava por um instante).
+static float veuDoGuia;
+// Canal cuja imagem chegou por baixo do nome, da lista ou do guia: os controles
+// nao sobem, e sao desenhados uma vez fora da tela para nao custar no OK.
+static int aquecerOsd;
 // SO A BARRA (#128). A busca que comeca com os controles escondidos (#121)
 // sobe so o trilho e o tempo: titulo, botoes, relogio e selos continuam fora,
 // porque quem procura um ponto no filme esta olhando o video, e o resto da
@@ -2002,10 +2012,11 @@ static int (*avVarResolverTeste)(const char *id, char *url, size_t n);
 // que faz o conteudo cruzar junto com o crescimento do cartao.
 static int abrindoExp;
 static float abrindoT;
-static Uint32 abrindoDesde, abrindoAgora, abrindoUlt;
+static Uint32 abrindoDesde, abrindoAgora;
+static AnimRelogio abrindoUlt;
 static int abrindoViva;   // o quadro anterior estava abrindo
 static float abrindoFundo;   // o preto da abertura, que sai junto com o cartao
-static Uint32 abrindoFundoUlt;
+static AnimRelogio abrindoFundoUlt;
 // A TELA CINEMA da abertura (#205, abrecine.h): no lugar do cartao, por padrao.
 static AbreCine cine;
 static int aberturaPagina;   // aberto por cima de uma pagina: M10 reduzido cruza dela
@@ -4340,6 +4351,11 @@ void player_abrir(int indiceCatalogo, const char *url) {
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
   recolhidosPorVoltar = 0;
   tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; seekAnim = 0.0f;
+  veuDoGuia = 0.0f;
+  aquecerOsd = 0;
+  // Canal trocado com a lista na tela (CH+/-): os controles do canal novo ja
+  // nascem cobertos. Sem isto eles piscavam por baixo da lista.
+  folhaCobre = canallista_aberta() ? 1.0f : 0.0f;
   seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0};
   skipCurva = (PlrCurvaAnim){0}; rebufCurva = (PlrCurvaAnim){0};
   erroCurva = (PlrCurvaAnim){0}; retomarCurva = (PlrCurvaAnim){0};
@@ -10235,7 +10251,12 @@ void player_atualizar(float dt, Uint32 agora) {
   if (comVideo && video_pronto() && !ehCanal()) fonteTocandoCopiar();
   if (!inicioImagem && comVideo && video_pronto()) {
     inicioImagem = agora;
-    if (!recuperandoNaIlha()) acordar();
+    // Com o guia rapido, a lista de canais ou a faixa do nome na tela, a imagem
+    // que chega nao traz os controles: eles apareciam por baixo do vidro ou por
+    // cima do nome (a faixa fica no lugar deles, O-19).
+    if (!recuperandoNaIlha() && !guia_overlay_aberta() && !canallista_aberta() &&
+        !canallista_faixa_no_ar()) acordar();
+    else if (ehCanal()) aquecerOsd = 1;
     if (medirAbertura && !ehCanal()) {
       printf("[player] pronto em %u ms desde a abertura (retomada %d%%)\n",
              (unsigned)(SDL_GetTicks() - abertoEm), retomarPct);
@@ -11153,6 +11174,16 @@ void player_atualizar(float dt, Uint32 agora) {
   if (opcoesAberta() || central_aberta()) { ultimoInput = agora; }
   opcoesAtualizar(dt, agora);
 
+  { static int guiaEra;
+    int guia = ehCanal() && guia_overlay_aberta();
+    if (guia && !guiaEra) veuDoGuia = anim * entrada;
+    guiaEra = guia;
+    if (veuDoGuia > 0.0f) {
+      // Fechado o guia antes disso, sai no passo do resto.
+      veuDoGuia = anim_mola(veuDoGuia, 0.0f, dt, guia && !playerAnimReduzida() ? 3.0f : 12.0f);
+      if (veuDoGuia < 0.01f) veuDoGuia = 0.0f;
+    } }
+
   { int red = playerAnimReduzida();
     int osdAlvo = visivel && !opcoesAberta() && !central_aberta();
     if (visivel || anim <= 0.004f) recolhidosPorVoltar = 0;
@@ -11161,6 +11192,10 @@ void player_atualizar(float dt, Uint32 agora) {
     anim = soBarra || red ? passoCurvaAnim(&soBarraCurva, anim, osdAlvo, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red)
                : anim_mola(anim, osdAlvo ? 1.0f : 0.0f, dt,
                            osdAlvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
+  { // Trocou de canal pela folha: os controles saem cobertos, sem voltar um instante.
+    float alvo = ehCanal() && (canallista_aberta() || (!visivel && folhaCobre > 0.0f)) ? 1.0f : 0.0f;
+    folhaCobre = playerAnimReduzida() ? alvo : anim_mola(folhaCobre, alvo, dt, NV_MOLA_FOCO);
+    if (folhaCobre < 0.004f || (!visivel && anim <= 0.004f)) folhaCobre = 0.0f; }
   // ABRINDO A FONTE, SO A ILHA (dono, 03/10: "quando clicar para ver o filme
   // so mostrar o componente de carregando sem mostrar o player; agora o player
   // fica sempre visivel"). player_abrir pede os controles (visivel = 1) e o
@@ -11458,15 +11493,13 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
 
 // THE CHAPTER ROW. Drawn while capAnim > 0 (UP on the bar, scrubbing or not).
 static void desenharFileiraCap(Uint32 agora, float bx, float bw, float frac, float yBarra, float a) {
-  static Uint32 capT;
+  static AnimRelogio capT;
   MkvCap c[MKV_MAX_CAPS];
-  float dt = capT ? (float)(agora - capT) / 1000.0f : 0.0f;
+  float dt = anim_passo_peca(&capT, agora, 0, 0.0f, 0.1f);
   int n = duracaoSeg > 1.0f ? capitulosDoArquivo(c, MKV_MAX_CAPS) : 0, i, idx[13], ni = 0, base;
   GLuint tex[13] = { 0 };
   char buf[32];
   float cx, top, up, pont;
-  capT = agora;
-  if (dt > 0.1f) dt = 0.1f;
   // Another file with fewer chapters while the row is open: the focus comes
   // back inside the new list and the row jumps there instead of sliding.
   if (n >= 2 && capSel >= n) capSel = n - 1;
@@ -11687,20 +11720,6 @@ static void montarBloco(const LegendaCue *c, TxtEstilo est, int r, int g, int b,
   }
 }
 
-// APP-DRAWN SUBTITLES WANT THE PREMULTIPLIED LAYER (owner 14/11/2026, "colours
-// too faint at low opacity"). On the Tizen 8/9 GLView DALi composes our layer
-// as straight alpha and multiplies the colour by alpha a second time
-// (tpkborda.c): white at 30 % came out ~9 % bright, faint and grey. The
-// premultiplied switch was only on while libass drew; now also while the app
-// draws a text subtitle (main or second), from 250 ms before a cue to 1 s
-// after the last one, like libass (tpkborda_quadro).
-static Uint32 legAppTick;
-void player_legenda_app_marcar(void) { Uint32 t = SDL_GetTicks(); legAppTick = t ? t : 1u; }
-int player_legenda_app_quer(void) {
-  Uint32 t = legAppTick;
-  return t && (Uint32)(SDL_GetTicks() - t) < 1000u;
-}
-
 // alinha: 0 esquerda (x0 e a borda esquerda), 1 centro (x0 e o centro),
 // 2 direita (x0 e a borda direita).
 static float blocoX(const LegBloco *bl, int i, float x0, int alinha) {
@@ -11731,7 +11750,6 @@ static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, fl
   float m = 0.0f;
   GfxRect caixa = { 0, y - m, 0, bl->h + 2.0f * m + 6.0f };
   if (bl->n <= 0) return;
-  player_legenda_app_marcar();
   // Caixa de fundo UNICA para o bloco inteiro. Antes cada linha desenhava a
   // sua (altura + 12, passo + 5): as duas se sobrepunham 7 px e a faixa de
   // encontro ficava mais escura que o resto — o defeito que o dono fotografou
@@ -12088,8 +12106,6 @@ static void desenharLegendaPrincipal(float *topoPilha, InstanteLegenda instante)
     cues[0].cor = -1; cues[0].posX = cues[0].posY = -1.f;
     n = 1;
   }
-  /* The next cue within 250 ms: the premultiplied layer is on before it shows. */
-  if (n <= 0 && overlay) { LegendaCue prox; if (legenda_cues(posLeg + 0.25, atraso, &prox, 1) > 0) player_legenda_app_marcar(); }
   if (n <= 0) return;
   /* SYNC DIAGNOSTIC (owner 14/11/2026, "subtitles don't seem to sync"): when a
    * new cue shows, how late it is on the subtitle clock and every term of that
@@ -12457,9 +12473,8 @@ static float alturaCarregando(void) {
 }
 // A mola que cruza o compacto e o expandido (chamada por quadro, fora do corpo).
 static void abrindoAtualizar(Uint32 agora) {
-  float dt = abrindoUlt ? (float)(agora - abrindoUlt) / 1000.0f : 1.0f / 60.0f;
-  abrindoUlt = agora; abrindoAgora = agora;
-  if (dt > 0.1f) dt = 0.1f;
+  float dt = anim_passo_peca(&abrindoUlt, agora, 0, 1.0f / 60.0f, 0.1f);
+  abrindoAgora = agora;
   if (playerAnimReduzida()) abrindoT = passoFadeReduzido(abrindoT, abrindoExp ? 1.0f : 0.0f, dt);
   else abrindoT = anim_mola(abrindoT, abrindoExp ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
 }
@@ -13355,10 +13370,9 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
 // HOLD THE LANDING PICTURE (seguraTile): until the video plays 0.3 s past
 // its target, the landing thumbnail fills the video hole. At most 8 s.
 static void capaPouso(GfxRect furo, Uint32 agora) {
-  static float a; static Uint32 ult; static int usou;
-  float dt = ult && agora - ult < 100u ? (float)(agora - ult) / 1000.0f : 1.0f / 60.0f;
+  static float a; static AnimRelogio ult; static int usou;
+  float dt = anim_passo_peca(&ult, agora, 100, 1.0f / 60.0f, 0.1f);
   int on = seguraTile >= 0.0;
-  ult = agora;
   if (on) {
     double p = video_pos();
     int pronto = 0;
@@ -13408,12 +13422,11 @@ int video_tpk_capa(void);   // video_tpk.c
 // escurecida, com o anel de buffer por cima (video_bufferando_ms). Some em
 // 250 ms quando o quadro chega. So o convertido chama isto (o resto: 0).
 static void capaReabertura(GfxRect furo, const CatItem *c, Uint32 agora) {
-  static float a; static Uint32 ult; static int usouSeekr;
-  float dt = ult && agora - ult < 100u ? (float)(agora - ult) / 1000.0f : 1.0f / 60.0f;
+  static float a; static AnimRelogio ult; static int usouSeekr;
+  float dt = anim_passo_peca(&ult, agora, 100, 1.0f / 60.0f, 0.1f);
   GLuint tex = 0;
   const char *arte = NULL;
   int on = video_tpk_capa() && !ehCanal();
-  ult = agora;
   a += (on ? dt : -dt) / 0.25f;
   if (a > 1.0f) a = 1.0f;
   if (a <= 0.0f) { a = 0.0f; if (usouSeekr) { seekr_ocioso(); usouSeekr = 0; } return; }
@@ -13560,14 +13573,13 @@ void player_desenhar(Uint32 agora) {
   // O QUADRO REAL da tela cinema (#205): furo aberto E video andando. No LG o
   // `pronto` sobe no loadCompleted e o quadro pode vir segundos depois; no
   // .tpk o furo acima ja espera a posicao. abrecine.h tem o teto.
-  { static Uint32 cineUlt;
+  { static AnimRelogio cineUlt;
     int imagem = furar && (video_tocando() || video_pos() >= 0.25);
-    float dtc = cineUlt && agora - cineUlt < 100u ? (float)(agora - cineUlt) / 1000.0f : 1.0f / 60.0f;
+    float dtc = anim_passo_peca(&cineUlt, agora, 100, 1.0f / 60.0f, 0.1f);
 #ifdef NV_SHOT_HOOKS
     if (shotSemFuro) imagem = player_com_video() && !esperandoFonte && (video_tocando() || video_pos() >= 0.25);
 #endif
     if (!player_com_video()) imagem = 1;
-    cineUlt = agora;
     // The DV screen keeps the opening alive: it only falls with the real frame, DV or not.
     abrecine_passo(&cine, ((player_carregando() && !retomandoFundo() && !recuperando) || dvtela_ativa()) && !ehCanal() && !outroCorteDialogo, imagem, ajustes_abertura_detalhada(),
                    agora, dtc, ajustes_animacoes_reduzidas());
@@ -13723,9 +13735,7 @@ void player_desenhar(Uint32 agora) {
   // no mesmo quadro e o cartao encolhia sobre um corte seco; agora o preto
   // esvai com a mesma taxa (12) com que a ilha do relogio apaga a atividade, por
   // cima da imagem ja entrando. Animacoes reduzidas: corta, como as outras.
-  { float dtf = abrindoFundoUlt ? (float)(agora - abrindoFundoUlt) / 1000.0f : 1.0f / 60.0f;
-    abrindoFundoUlt = agora;
-    if (dtf > 0.1f) dtf = 0.1f;
+  { float dtf = anim_passo_peca(&abrindoFundoUlt, agora, 0, 1.0f / 60.0f, 0.1f);
     // A CINEMA tem o proprio crossfade (o veu dela), que espera o quadro real.
     // F11-23 (M11b): no REBUFFER (a imagem ja apareceu) nao ha preto da abertura —
     // zero veus sobre o video, so o anel de 56 px.
@@ -14223,6 +14233,7 @@ void player_desenhar(Uint32 agora) {
       if (opCob > cob) cob = opCob;
     }
     if (central_aberta()) cob = 1.0f;
+    if (folhaCobre > cob) cob = folhaCobre;
     cob = anim_clamp(cob, 0.0f, 1.0f);
     // Atras de P4a/P4c/Fontes/P1b o OSD zera POR INTEIRO: nada do rodape (barra,
     // tempo, botoes) vaza como fantasma por baixo da folha.
@@ -14239,6 +14250,12 @@ void player_desenhar(Uint32 agora) {
   // CANAL AO VIVO: banner do zapping (sobrepoe tudo enquanto a troca espera o
   // debounce) e o OSD proprio no lugar dos controles de filme.
   if (ehCanal()) {
+    if (aquecerOsd && a <= 0.004f && !erroFonte && inicioImagem && agora - inicioImagem > 600u) {
+      static AoVivoOsd q;
+      avMontarOsd(&q);
+      aovivo_osd_aquecer(&q);
+      aquecerOsd = 0;
+    }
     if (ltv_dig_ativo(&digitosCanal)) {
       CatItem alvo;
       char fonte[64], sp[2 * LTV_DIG_MAX + 2];
@@ -14247,9 +14264,12 @@ void player_desenhar(Uint32 agora) {
       for (i = 0; d[i] && u + 2 < sizeof sp; i++) { sp[u++] = d[i]; if (d[i + 1]) sp[u++] = ' '; }
       sp[u] = 0;
       int achou = guia_numero_canal(atoi(d), &alvo, fonte, sizeof fonte, 0) != 0;
+      // "1" ainda pode virar "101": enquanto algum canal comeca assim, so os
+      // digitos, sem a frase de numero errado.
+      const char *nomeNum = achou ? alvo.titulo : guia_numero_prefixo(d) ? "" : NULL;
       aovivo_numero_contexto(achou ? alvo.poster : NULL,
                              1.0f - (float)(Sint32)(agora - digitosCanal.desde) / (float)LTV_DIG_MS);
-      aovivo_numero_desenhar(sp, achou ? alvo.titulo : NULL, achou ? fonte : "", entrada);
+      aovivo_numero_desenhar(sp, nomeNum, achou ? fonte : "", entrada);
     }
     if (avZapSalto() && bannerAV > 0.004f) {
       CatItem alvo;
@@ -14269,8 +14289,24 @@ void player_desenhar(Uint32 agora) {
     aovivo_troca_fechar(entrada);
     if (canallista_aberta()) {   // a lista no lugar do OSD; a hora fica
       desenharLegendaExterna();
-      plrilha_relogio(1.0f, -1.0);
+      // Os controles que a folha cobriu saem no fade dela (folhaCobre), sem corte.
+      if (a > 0.005f && !erroFonte && !avZapSalto()) {
+        static AoVivoOsd s;
+        avMontarOsd(&s); s.saindo = 1;
+        aovivo_osd_desenhar(&s, a);
+      }
+      { float v = canallista_lista_saida(); plrilha_relogio(v > 0.0f ? v : 1.0f, -1.0); }
       return;
+    }
+    // Saindo, a lista leva a hora junto, em vez de ela sumir num corte. Com os
+    // controles voltando ela fica cheia (senao a capsula apagava e acendia).
+    { float sai = canallista_lista_saida(); if (sai > 0.01f) plrilha_relogio(visivel ? 1.0f : sai, -1.0); }
+    if (veuDoGuia > a && !erroFonte) {
+      // So a diferenca para o veu que o proprio OSD ainda desenha.
+      float v = anim_clamp((veuDoGuia - a) / (1.0f - 0.85f * a), 0.0f, 1.0f);
+      ESCALA_INI();
+      plrVeuBase(NV_VTELA_W, NV_VTELA_H, 540.0f, 0.0f, 0.45f, 0.55f * v, 0.85f * v);
+      ESCALA_FIM();
     }
     if (a > 0.005f && !erroFonte) {
       // static: a ilha chama o corpo das Informacoes em plrilha_desenhar,
@@ -15490,13 +15526,11 @@ static void barraPausa(float x, float y, float w, float a) {
 }
 
 static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, float a, float ac) {
-  static Uint32 capT;
+  static AnimRelogio capT;
   MkvCap c[MKV_MAX_CAPS];
-  float dt = capT ? (float)(agora - capT) / 1000.0f : 0.0f, ticks[MKV_MAX_CAPS];
+  float dt = anim_passo_peca(&capT, agora, 0, 0.0f, 0.1f), ticks[MKV_MAX_CAPS];
   int n = duracaoSeg > 1.0f ? capitulosDoArquivo(c, MKV_MAX_CAPS) : 0, nt = 0, atual, pont;
   char buf[32];
-  capT = agora;
-  if (dt > 0.1f) dt = 0.1f;
   if (n < 2) capFoco = 0;
   // A lista pode ter encolhido com a fileira aberta (capmkv publica de outro
   // fio): o indice nunca passa do fim — w[capSel] abaixo seria lixo.

@@ -15,6 +15,18 @@ static void assertNoDiagSecret(const AioUsenetDiag *d, const char *needle) {
 int main(void) {
   static AioSnapshot s;
   char out[4096], auth[4096];
+  const char *servidor = "https://example.invalid/sub";
+  const char *instalacao = "{\"success\":true,\"data\":{\"userData\":{\"encryptedPassword\":\"ignorar\"},\"encryptedPassword\":\"abc.123-_=\"}}";
+  assert(aio_manifesto_usuario(servidor, "um-uuid", instalacao, out, sizeof out));
+  assert(!strcmp(out, "https://example.invalid/sub/stremio/um-uuid/abc.123-_=/manifest.json"));
+  assert(!aio_manifesto_usuario(servidor, "um-uuid", instalacao, out, 12) && !out[0]);
+  assert(!aio_manifesto_usuario(servidor, "../", instalacao, out, sizeof out));
+  assert(!aio_manifesto_usuario("http://example.invalid", "um-uuid", instalacao, out, sizeof out));
+  assert(!aio_manifesto_usuario(servidor, "um-uuid", NULL, out, sizeof out));
+  assert(!aio_manifesto_usuario(servidor, "um-uuid", "{\"success\":true,\"data\":{\"userData\":{\"encryptedPassword\":\"ignorar\"}}}", out, sizeof out));
+  assert(!aio_manifesto_usuario(servidor, "um-uuid", "{\"success\":true,\"data\":{\"userData\":{},\"encryptedPassword\":\"..\"}}", out, sizeof out));
+  assert(!aio_manifesto_usuario(servidor, "um-uuid", "{\"success\":true,\"data\":{\"userData\":{},\"encryptedPassword\":\"x/y\"}}", out, sizeof out));
+  assert(!aio_manifesto_usuario(servidor, "um-uuid", "{\"success\":false,\"data\":{\"userData\":{},\"encryptedPassword\":\"abc\"}}", out, sizeof out));
   assert(aio_url("https://host.test/stremio/uuid/token/manifest.json?secret=yes", out, sizeof out));
   assert(!strcmp(out, "https://host.test"));
   assert(!aio_url("https://user:password@host.test/manifest.json", out, sizeof out));

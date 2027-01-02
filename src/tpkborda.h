@@ -1,4 +1,4 @@
-// Borda das legendas na TV (premult do GLView so enquanto o libass desenha).
+// Transparencia sobre o video no .tpk (premult do GLView com o player aberto).
 // Ver tpkborda.c.
 #ifndef NV_TPKBORDA_H
 #define NV_TPKBORDA_H

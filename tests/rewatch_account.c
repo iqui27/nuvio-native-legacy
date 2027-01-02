@@ -14,7 +14,7 @@ int pthread_detach(pthread_t t){return 0;}
 int trakt_playback_remover(const char *id){deletes++; if(trocar) strcpy(conta,"account-b"); return 1;}
 int trakt_progresso_ocultar(const char *id,int o){assert(0); return 0;}
 int syncprog_remover(const char *id){syncDeletes++;return 1;}
-int desc_tirar_continuar(const char *id,int t,int e){return 1;}
+int desc_tirar_continuar(const char *id,int t,int e,const char *tipo){return 1;}
 void desc_refazer_continuar(void){}
 void sync_sujar_progresso(void){}
 int rewatch_iniciar(const char *id,int o){return 1;}

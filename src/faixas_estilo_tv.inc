@@ -14,7 +14,7 @@ static struct {
   int lin, col;            // cores: lin -1 = as prontas; 0..5 = a grade
   FtvMola f[EST_TOTAL]; float cel; int celId;
   PlrRola rol; int topo;
-  Uint32 t;
+  AnimRelogio t;
 } etv;
 
 static int etvLigado(void) {
@@ -321,10 +321,8 @@ static void etvCores(GfxRect c, float a, float dt, int vivo) {
 }
 
 static void etvCorpo(GfxRect c, float a) {
-  Uint32 t = SDL_GetTicks();
-  float dt = etv.t && t - etv.t < 200 ? (float)(t - etv.t) / 1000.0f : .016f;
+  float dt = anim_passo_peca(&etv.t, SDL_GetTicks(), 200, .016f, .05f);
   int solto = a > .99f && ponteiro_ativo();
-  etv.t = t; if (dt > .05f) dt = .05f;
   if (foco[FX_COL_ESTILO] >= nEst()) foco[FX_COL_ESTILO] = nEst() > 0 ? nEst() - 1 : 0;
   if (ctlAnim < .995f) etvGrade(c, a * (1.0f - anim_clamp(ctlAnim * 2.2f, 0, 1)), dt, solto && ctlAnim < .01f);
   if (ctlAnim > .005f && ctlVis >= 0) {

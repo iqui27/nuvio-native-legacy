@@ -1,7 +1,7 @@
 // FOLHA · DIGITAR PELO CELULAR (prancha Iikw8): o pareamento por cima do campo de
 // onde ele foi pedido (Busca e Spotlight), sem trocar de pagina. O codigo, o QR e o
 // prazo sao os de companion_estado_pareamento, os mesmos da pagina Celulares; muda
-// o desenho e o foco (dois botoes). Quem pede para entrar ve a folha de permissao
+// o desenho e o foco (dois botoes; tres com o Celular de visita). Quem pede para entrar ve a folha de permissao
 // de sempre; ao conectar, esta folha fecha e avisa quem abriu
 // (companionui_digitar_conectou).
 #define DG_W 1480.0f
@@ -10,6 +10,8 @@
 #define DG_PAD 56.0f
 
 static int digitarSemEscopo(void) { return U.digitar && U.modo == COMP_UI_PAREAR; }
+// Gerar, [visita], Voltar.
+static int digitar_n(void) { return celb_digitar_disponivel() ? 3 : 2; }
 
 void companionui_abrir_digitar(const char *onde) {
   companionui_abrir_parear();
@@ -19,7 +21,7 @@ void companionui_abrir_digitar(const char *onde) {
   U.modoAnt = COMP_UI_FECHADA;
   U.digDesde = 0;
   U.digForma = nv_mola(ajustes_animacoes_reduzidas_usuario() ? 1.0f : 0.0f, NV_MV_ILHA_A);
-  U.digFoco[0] = nv_mola(1.0f, NV_MV_FOCO); U.digFoco[1] = nv_mola(0.0f, NV_MV_FOCO);
+  U.digFoco[0] = nv_mola(1.0f, NV_MV_FOCO); U.digFoco[1] = U.digFoco[2] = nv_mola(0.0f, NV_MV_FOCO);
   U.digToque = nv_mola(1.0f, NV_MV_TOQUE);
   gfx_modal_blur_invalidar();
 }
@@ -28,26 +30,38 @@ int companionui_digitar_conectou(void) {
   U.digConectou = 0;
   return c;
 }
+int companionui_digitar_visita(void) {
+  int v = U.digVisita;
+  U.digVisita = 0;
+  return v;
+}
 // 1 = o estado mudou e a folha cuidou dele (sem o T8 da pagina Celulares).
-static int digitar_estado(void) {
+static int digitar_estado(CompParEstado antes) {
   if (!digitarSemEscopo()) return 0;
   if (U.parInfo.estado == COMP_PAR_PENDENTE) abrir_pedido();
   else if (U.parInfo.estado == COMP_PAR_CONFIRMADO) {
     U.digConectou = 1;
     U.aberta = 0; U.entrada = 0.0f; U.modo = COMP_UI_FECHADA; U.digitar = 0;
-  } else { U.parRow = 1; U.parCol = 0; }
+  } else {   // o codigo chega sozinho: o foco fica onde a pessoa deixou
+    U.parRow = 1;
+    if (antes == COMP_PAR_PENDENTE) U.parCol = 0;   // veio da folha de permissao, de outros botoes
+  }
   return 1;
 }
 static void digitar_ativar(int col, int versao) {
   if (!alvo_atual(versao)) return;
   U.parRow = 1; U.parCol = col;
   if (!ajustes_animacoes_reduzidas_usuario()) { U.digToque.x = NV_MV_TOQUE_ESC; U.digToque.v = -0.6f; }
-  if (col) { companionui_fechar(); return; }
+  if (col) {   // visita e Voltar fecham igual; a visita ainda avisa quem abriu
+    U.digVisita = col < digitar_n() - 1;
+    companionui_fechar();
+    return;
+  }
   if (U.parInfo.estado != COMP_PAR_CRIANDO) companion_iniciar_pareamento(U.parEscopo);
 }
 static int digitar_evento(SDL_Keycode k) {
-  if (k == SDLK_LEFT) U.parCol = 0;
-  else if (k == SDLK_RIGHT) U.parCol = 1;
+  if (k == SDLK_LEFT) { if (U.parCol > 0) U.parCol--; }
+  else if (k == SDLK_RIGHT) { if (U.parCol < digitar_n() - 1) U.parCol++; }
   else if (tecla_ok(k)) digitar_ativar(U.parCol, versaoAlvos);
   return 1;
 }
@@ -57,7 +71,7 @@ static void digitar_passo(float dt, Uint32 agora) {
   if (!U.digDesde) U.digDesde = agora ? agora : 1u;
   nv_mola_vai(&U.digForma, U.aberta ? 1.0f : 0.0f, U.aberta ? NV_MV_ILHA_A : NV_MV_SAIR);
   nv_mola_anda(&U.digForma, dt, red);
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < 3; i++) {
     nv_mola_vai(&U.digFoco[i], U.parCol == i ? 1.0f : 0.0f, U.parCol == i ? NV_MV_FOCO : NV_MV_DESFOCO);
     nv_mola_anda(&U.digFoco[i], dt, red);
   }
@@ -238,7 +252,14 @@ static void digitar_desenhar(float a, Uint32 agora) {
         linha(TXT_VOD_22M, st, cx + 22, sy, 520, NV_C_GLASS_FG, v); }
     } }
   v = digitar_chega(6, agora, &dy) * a;
-  { float bw = digitar_botao(x, f.y + f.h - DG_PAD - 60 + dy, i18n("Gerar um novo código"), "aj_refresh-cw", 0, v);
-    digitar_botao(x + bw + 18 + NV_MV_VIZINHO_PX * U.digFoco[0].x, f.y + f.h - DG_PAD - 60 + dy, i18n("Voltar"), NULL, 1, v); }
+  { float by = f.y + f.h - DG_PAD - 60 + dy;
+    float bx = x + digitar_botao(x, by, i18n("Gerar um novo código"), "aj_refresh-cw", 0, v) + 18;
+    int i = 1;
+    bx += NV_MV_VIZINHO_PX * U.digFoco[0].x;
+    if (digitar_n() == 3) {
+      bx += digitar_botao(bx, by, i18n("Celular de visita"), "aj_qr-code", i, v) + 18 + NV_MV_VIZINHO_PX * U.digFoco[i].x;
+      i++;
+    }
+    digitar_botao(bx, by, i18n("Voltar"), NULL, i, v); }
   if (trans) gfx_sem_transformar();
 }

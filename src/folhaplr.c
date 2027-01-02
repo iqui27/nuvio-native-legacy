@@ -87,11 +87,10 @@ float ftv_viva_y(const FtvViva *l, int i, float *h) {
 }
 void ftv_viva_passo(FtvViva *l, int chave, int n, int foco, float janela) {
   Uint32 t = SDL_GetTicks();
-  float dt = l->t && t - l->t < 200 ? (float)(t - l->t) / 1000.0f : 0.016f, alvo = l->rol, y, max;
-  int novo = l->chave != chave || l->n != n || !l->t || t - l->t > 400;
+  int novo = l->chave != chave || l->n != n || !l->t.ms || t - l->t.ms > 400;
+  float dt = anim_passo_peca(&l->t, t, 200, 0.016f, 0.05f), alvo = l->rol, y, max;
   int direto = novo || reduzido();
-  l->t = t; l->chave = chave; l->n = n; l->foco = foco;
-  if (dt > 0.05f) dt = 0.05f;
+  l->chave = chave; l->n = n; l->foco = foco;
   if (n > FTV_LV_MAX) n = FTV_LV_MAX;
   if (novo) { memset(l->f, 0, sizeof l->f); memset(l->v, 0, sizeof l->v); if (foco >= 0 && foco < n) l->f[foco] = 1.0f; }
   else for (int i = 0; i < n; i++) {

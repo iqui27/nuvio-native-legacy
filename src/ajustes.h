@@ -79,6 +79,16 @@ void ajustes_abrir_no_vidro(void);
 // Capture previews: the next Settings opening starts in category `s`.
 void ajustes_abrir_na_secao(int s);
 void ajustes_abrir_na_tv(void);   // a secao TV ao vivo, vindo do Guia
+// A folha de conta nova de TV por cima de outra tela (o Começar), sem abrir os
+// Ajustes. abrir = 0 no perfil infantil ou sem vaga; aberta inclui a saida.
+int  ajustes_contatv_abrir(void);
+int  ajustes_contatv_aberta(void);
+void ajustes_contatv_evento(const SDL_Event *e);
+void ajustes_contatv_atualizar(float dt, Uint32 agora);
+void ajustes_contatv_desenhar(Uint32 agora);
+#ifdef AJUSTES_TESTE
+GfxRect ajustes_teste_folha(void);
+#endif
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
@@ -365,6 +375,14 @@ int  ajustes_casa_usar(void);
 int  ajustes_casa_ajudar(void);
 void ajustes_definir_p2p_ligado(int ligado);
 int ajustes_debrid_celular(const char *servico, const char *chave);
+int ajustes_debrid_celular_lista(char *out, size_t n);
+// Servidor pessoal ou pasta na rede configurados pelo celular (companion):
+// tipo 1 = Jellyfin, 2 = Emby, 3 = WebDAV (pasta na rede).
+int ajustes_celular_servidor(int tipo, const char *url, const char *pasta, const char *usuario, const char *senha);
+// Chaves de API, links de personalizacao e filtros/regex enviados pelo celular (companion).
+int ajustes_celular_chave_api(const char *id, const char *valor);
+int ajustes_celular_link(const char *id, const char *url);
+int ajustes_celular_filtro(const char *id, const char *valor);
 // Endereco ja normalizado ("http://192.168.1.5:11470"); "" quando nao ha.
 const char *ajustes_p2p_url(void);
 // Normaliza e grava; texto vazio esquece. 0 se o texto nao e um endereco (nada
@@ -1210,7 +1228,8 @@ uint64_t    ajustes_sense_geracao(void);
 const char *ajustes_sense_op_rotulo(AjSenseOp op);
 const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
 // Conta de TV ao vivo cadastrada pelo celular (companion): `tipo` IPTV_XTREAM
-// (a = servidor, b = usuario) ou IPTV_M3U (a = lista, b = guia XMLTV ou "").
+// (a = servidor, b = usuario), IPTV_M3U (a = lista, b = guia XMLTV ou "") ou
+// IPTV_STALKER (a = portal, b = MAC 00:1a:79:xx:xx:xx).
 // Devolve o id da conta nova, 0 se os dados nao servem ou nao ha vaga.
 unsigned ajustes_celular_fonte(int tipo, const char *nome, const char *a, const char *b, const char *senha);
 

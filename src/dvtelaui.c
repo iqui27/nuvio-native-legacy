@@ -37,7 +37,7 @@
 #define DV_TRACK     4.0f
 
 static char arteUrl[600];
-static Uint32 ultQuadro;
+static AnimRelogio ultQuadro;
 #ifdef NV_SHOT_HOOKS
 static Uint32 relogioFixo;
 void dvtela_shot_relogio(Uint32 ms) { relogioFixo = ms; }
@@ -332,13 +332,11 @@ void dvtela_desenhar(Uint32 agora) {
   const DvtelaEstado *e = dvtela_estado();
   float a = dvtela_alfa(), dt;
   int red = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
-  if (!dvtela_visivel() || a <= 0.002f) { ultQuadro = 0; return; }
+  if (!dvtela_visivel() || a <= 0.002f) { ultQuadro.ms = 0; return; }
 #ifdef NV_SHOT_HOOKS
   if (relogioFixo) agora = relogioFixo;
 #endif
-  dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
-  if (dt > 0.1f || dt < 0.0f) dt = 1.0f / 60.0f;
-  ultQuadro = agora;
+  dt = anim_passo_peca(&ultQuadro, agora, 101, 1.0f / 60.0f, 0.1f);
   molasSeguir(&molas, e, dt);
   if (e->ativa && e->passo == DVT_PASSO_LER && e->perfil == 0 && agora - e->entrouEm < 50u) {
     molasZerar(&molas);

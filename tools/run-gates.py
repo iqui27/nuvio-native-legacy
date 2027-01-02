@@ -56,6 +56,8 @@ PORTABLE_C_TESTS = [
     ("test-fluxo11-parity-matrix", "tests/f11_parity_matrix.sh"),
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
+    ("test-ajustes-acento", "tests/ajustes_acento.sh"),
+    ("test-ajustes-contraste", "tests/ajustes_contraste.sh"),
     ("test-idiomas-printf", "tests/idiomas_printf.sh"),
     ("test-plataforma-ifdefs", "tests/plataforma_ifdefs.sh"),
     ("test-persistencia-abort", "tests/persistencia_abort.sh"),

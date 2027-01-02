@@ -32,6 +32,20 @@ with tempfile.TemporaryDirectory() as directory:
     result = run("python3", "tools/perf-compara.py", str(tmp / "a.csv"), str(tmp / "b.csv"))
     assert result.returncode == 0, result.stderr
     assert "+20.00" in result.stdout and "+2.000" in result.stdout
+    assert result.stdout.splitlines()[-1].endswith(" -")
+    # Optional late count: old and new CSVs mix; a partial total is unknown.
+    dated = [dict(row, over1p5=1), dict(other, over1p5=3)]
+    assert perf.aggregate(dated)["home"]["over1p5"] == 4
+    assert perf.aggregate([dated[0], other])["home"]["over1p5"] is None
+    for name, entry in (("c.csv", dated[0]), ("d.csv", dated[1])):
+        with (tmp / name).open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=perf.FIELDS + (perf.LATE,))
+            writer.writeheader()
+            writer.writerow(entry)
+    result = run("python3", "tools/perf-compara.py", str(tmp / "c.csv"), str(tmp / "d.csv"))
+    assert result.returncode == 0 and result.stdout.splitlines()[-1].endswith(" +2"), result.stdout
+    result = run("python3", "tools/perf-compara.py", str(tmp / "a.csv"), str(tmp / "d.csv"))
+    assert result.returncode == 0 and result.stdout.splitlines()[-1].endswith(" -"), result.stdout
     (tmp / "bad.csv").write_text("secret_url\nPRIVATE\n")
     bad = run("python3", "tools/perf-compara.py", str(tmp / "bad.csv"), str(tmp / "a.csv"))
     assert bad.returncode == 2 and "PRIVATE" not in bad.stdout + bad.stderr
@@ -49,7 +63,7 @@ case "$*" in
   'logcat -v raw -s nuvio:I NVPerfCapture:I') exec cat "$MOCK_EVENTS" ;;
   'shell log -t NVPerfCapture '*)
     { printf '%s\\n' "$5"
-      printf '%s\\n' 'PRIVATE_URL_DO_NOT_KEEP' '[perf-tv-ms] screen=home2 win=8 n=2 ms=10.001,20.000' '[perf-tv] screen=home2 frames=2 win=8 p50_ms=10.00 p95_ms=20.00 max_ms=20.00 over33=0 uploads_pf=1.000 text_pf=2.000 blur_pf=3.000 glass_pf=4.000'
+      printf '%s\\n' 'PRIVATE_URL_DO_NOT_KEEP' '[perf-tv-ms] screen=home2 win=8 n=2 ms=10.001,20.000' '[perf-tv] screen=home2 frames=2 win=8 p50_ms=10.00 p95_ms=20.00 max_ms=20.00 over33=0 uploads_pf=1.000 text_pf=2.000 blur_pf=3.000 glass_pf=4.000 over1p5=0'
       printf '%s\\n' '[perf-tv-ms] screen=home2 ms=10,PRIVATE' '[perf-tv-ms] screen=home2 ms=1.0,2.0 PRIVATE' '[perf-tv-ms] screen=home2 ms=-1' '[perf-tv-ms] screen=home2 ms=1,'
     } > "$MOCK_EVENTS"
     ;;
@@ -130,6 +144,14 @@ with tempfile.TemporaryDirectory() as directory:
     capture = run("python3", "tools/perf-compara.py", "--capture", str(log), str(tmp))
     assert capture.returncode == 0, capture.stderr
     assert {row["screen"] for row in perf.read_csv(tmp / "perf.csv")} == set(screens)
+    assert "over1p5" not in (tmp / "perf.csv").read_text()
+    log.write_text(perf_window("home") + " over1p5=7\n" + perf_window("busca"))
+    capture = run("python3", "tools/perf-compara.py", "--capture", str(log), str(tmp / "late"))
+    assert capture.returncode == 0, capture.stderr
+    assert [row["over1p5"] for row in perf.read_csv(tmp / "late/perf.csv")] == ["7", ""]
+    for source in (log, tmp / "late/perf.csv"):
+        check_budget(source, 0)
+    log.write_text("\n".join(perf_window(screen) for screen in screens))
     csv_budget = check_budget(tmp / "perf.csv", 0)
     assert csv_budget["home2"] == ["100", "16.70", "<=33.0", "33.00", "0", "-", "PASSA"]
     missing = check_budget(log, 1, "--require-screens", "login,player,detail")

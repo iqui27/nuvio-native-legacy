@@ -1,7 +1,7 @@
 #!/bin/bash
 export TMPDIR="${TMPDIR:-/tmp}"
 TMPDIR="${TMPDIR%/}"
-# Premult da borda das legendas (src/tpkborda.c) e as contas de Subtitle
+# Premult do GLView com o player aberto (src/tpkborda.c) e as contas de Subtitle
 # contrast / gamma (src/assperf.c). Ver tests/tpkborda.c. Precisa dos headers
 # do SDL2 (Homebrew no Mac; NV_SDL_INC aponta outra pasta).
 set -eu

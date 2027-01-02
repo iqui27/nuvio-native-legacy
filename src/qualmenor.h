@@ -32,6 +32,7 @@ typedef struct {
   int audio, nAudio;      // faixa escolhida, na ordem do arquivo
   int canais;             // dela; 0 = nao sabe
   char idioma[8];
+  int manter;             // ja ha uma versao pronta: ela vale ate qm_outra_usar(1)
 } QmPedido;
 
 typedef struct {
@@ -54,6 +55,11 @@ int  qm_destino_pronto(char *final, unsigned n, int *servico);
 // Pergunta num fio proprio. 0 = ja ha uma pergunta em curso.
 int  qm_pedir(const QmPedido *p);
 int  qm_estado(QmVersao *v);
+// A pergunta com `manter` nao mexe na versao pronta: a resposta fica a parte ate
+// quem chama dizer que pode (1), ou que nao quer mais (0). Trocar por conta
+// propria mudaria a versao no meio de um aquecimento.
+int  qm_outra_procurando(void);
+void qm_outra_usar(int usar);
 // Fonte nova: a resposta em voo e descartada.
 void qm_cancelar(void);
 

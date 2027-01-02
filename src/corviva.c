@@ -941,11 +941,12 @@ void corviva_textura_tinta(float p10, float p90, const float base[3], float forc
 //
 // Texto e nao binario, como todo arquivo de dados deste app: da para abrir no
 // ssh e ler. "leve" (dados_gravar_leve): e cache re-obtivel, e no Tizen a
-// descarga para o IndexedDB pode esperar o relogio longo. Formato 3 (03/10):
-// "p3" + hash + ok + transparente + as nove cores + o recorte da Textura, e as
-// urls da cena ("url", "urllogo"). As linhas "p" do formato 2 tem o destaque
-// da regra antiga (tudo segurando texto branco) e sao ignoradas, como as do 1
-// (e cache: a arte refaz a paleta no proximo decode).
+// descarga para o IndexedDB pode esperar o relogio longo. Formato 4 (PR 1661):
+// "p4" + hash + ok + transparente + as nove cores + o recorte da Textura, e as
+// urls da cena ("url", "urllogo"). O numero e a versao do EXTRATOR: os campos
+// do 3 sao os mesmos, mas a paleta saia de outra reducao e sem o perfil ICC.
+// Mudou a extracao, sobe o numero. Linhas de formato antigo sao ignoradas (e
+// cache: a arte refaz a paleta no proximo decode).
 static void corHex(const float c[3], char *d) {
   snprintf(d, 7, "%02x%02x%02x", (int)(c[0] * 255.0f + 0.5f),
            (int)(c[1] * 255.0f + 0.5f), (int)(c[2] * 255.0f + 0.5f));
@@ -970,7 +971,7 @@ void corviva_carregar(void) {
     if ((lidos = sscanf(p, "cena %x %x", &h, &h2)) >= 1) { atual = h; atualLogo = lidos == 2 ? h2 : 0; continue; }
     if (!strncmp(p, "url ", 4)) { snprintf(cenaUrl, sizeof cenaUrl, "%s", p + 4); continue; }
     if (!strncmp(p, "urllogo ", 8)) { snprintf(cenaLogoUrl, sizeof cenaLogoUrl, "%s", p + 8); continue; }
-    if (sscanf(p, "p3 %x %d %d %7s %7s %7s %7s %7s %7s %7s %7s %7s", &h, &ok, &tr,
+    if (sscanf(p, "p4 %x %d %d %7s %7s %7s %7s %7s %7s %7s %7s %7s", &h, &ok, &tr,
                c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]) == 12 && h) {
       CorvivaPaleta pal;
       int k, bom = 1, txOk = 0;
@@ -995,6 +996,8 @@ void corviva_carregar(void) {
     }
   }
   free(txt);
+  // Cena sem paleta (formato antigo): cenaH fica 0, e o primeiro pedido da
+  // mesma arte ainda conta como troca e acha a paleta nova.
   if (atual) {
     CorvivaPaleta pal;
     if (buscar(atual, &pal)) { cenaH = pendH = atual; cena = pal; temCena = 1; memcpy(pendUrl, cenaUrl, sizeof pendUrl); }
@@ -1032,7 +1035,7 @@ void corviva_gravar_se_preciso(int forcar) {
     corHex(e->p.acento, c[0]); corHex(e->p.base, c[1]);
     for (j = 0; j < 3; j++) corHex(e->p.grad[j], c[2 + j]);
     for (j = 0; j < 4; j++) corHex(e->p.regiao[j], c[5 + j]);
-    i = snprintf(buf + w, sizeof buf - w, "p3 %08x %d %d %s %s %s %s %s %s %s %s %s %d %.4f %.4f %.4f %.4f %.4f %.4f %s\n",
+    i = snprintf(buf + w, sizeof buf - w, "p4 %08x %d %d %s %s %s %s %s %s %s %s %s %d %.4f %.4f %.4f %.4f %.4f %.4f %s\n",
                  e->h, e->p.ok, e->p.transparente,
                  c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8],
                  e->p.txOk, e->p.tx[0], e->p.tx[1], e->p.tx[2], e->p.tx[3],

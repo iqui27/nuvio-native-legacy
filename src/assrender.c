@@ -391,10 +391,6 @@ static void ass_gl_trava(pthread_mutex_t *m) {
   mx = __atomic_load_n(&glTravaMaxUs, __ATOMIC_RELAXED);
   while (us > mx && !__atomic_compare_exchange_n(&glTravaMaxUs, &mx, us, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
 }
-#ifdef NV_TPK
-static long long assProxInicio = LLONG_MAX;   // worker: proxima fala depois do ultimo render (ms)
-static Uint32 assBordaQuerTick;                // fio GL: ultimo quadro em que o libass desenhou / ia desenhar
-#endif
 static pthread_cond_t assFilaCond = PTHREAD_COND_INITIALIZER;
 static pthread_t assWorker;
 static int assWorkerCriado, assTrackAtivo, assWorkerParar, assPedidoPendente;
@@ -3290,9 +3286,6 @@ static void *ass_worker_loop(void *unused) {
           if (changedB > changed) changed = changedB;
         }
 #endif
-#ifdef NV_TPK
-        __atomic_store_n(&assProxInicio, prox, __ATOMIC_RELAXED);
-#endif
         clock_gettime(CLOCK_MONOTONIC, &cuT);
         pronto = ass_frame_merge_rigid(&assRigidCtx, generation, lw, lh, lwB, lhB, vw, vh,
                                        dividir, esc, images, imagesB,
@@ -3326,15 +3319,6 @@ static void *ass_worker_loop(void *unused) {
         }
 #endif
       }
-#ifdef NV_TPK
-      /* Borda das legendas (tpkborda.c): o proximo inicio de fala depois de t,
-       * para o premult ligar ~200 ms antes de a linha aparecer. */
-      { long long prox = LLONG_MAX;
-        int i;
-        for (i = 0; i < assTrack->n_events; i++)
-          if (assTrack->events[i].Start > t && assTrack->events[i].Start < prox) prox = assTrack->events[i].Start;
-        __atomic_store_n(&assProxInicio, prox, __ATOMIC_RELAXED); }
-#endif
       /* CENA PESADA PREVISTA (dono 26/10): o que comeca no proximo segundo ja
        * esta na faixa (a colheita vai a frente). No .mks do dono: celular
        * (22:13) 377-1228 falas e 130-440 mil caracteres por segundo; desenhos
@@ -5412,20 +5396,6 @@ int assrender_desenhar(double posSeg, int atrasoMs, float alpha,
   }
 #endif
   ass_frame_liberar(&novo);
-#ifdef NV_TPK
-  /* Borda das legendas: o libass quer o premult se desenhou agora, se ha um
-   * quadro com imagem na fila (render ahead) ou se uma fala comeca em ate
-   * 200 ms. tpkborda_quadro decide (com 1 s de folga para desligar). */
-  { int fila = 0, k;
-    long long prox = __atomic_load_n(&assProxInicio, __ATOMIC_RELAXED);
-    ass_gl_trava(&assFilaTrava);
-    for (k = 0; k < assFilaN && !fila; k++) fila = assFila[k].count > 0;
-    pthread_mutex_unlock(&assFilaTrava);
-    if (n > 0 || fila || (prox != LLONG_MAX && prox >= agora && prox - agora <= 200)) {
-      Uint32 tk = SDL_GetTicks();
-      __atomic_store_n(&assBordaQuerTick, tk ? tk : 1u, __ATOMIC_RELEASE);
-    } }
-#endif
   return n;
 }
 
@@ -5447,15 +5417,6 @@ int assrender_quadro_cpu(double posSeg) {
   return n;
 }
 
-#ifdef NV_TPK
-/* tpkborda.c: 1 = o libass desenhou (ou ia desenhar) no ultimo segundo e a
- * faixa continua ativa. */
-int assrender_borda_quer(void) {
-  Uint32 tk = __atomic_load_n(&assBordaQuerTick, __ATOMIC_ACQUIRE);
-  if (!tk || !assrender_ativo()) return 0;
-  return (Uint32)(SDL_GetTicks() - tk) < 1000u;
-}
-#endif
 int assrender_ativo(void) {
   unsigned geracao = __atomic_load_n(&assGeracao, __ATOMIC_ACQUIRE);
   int ativo = __atomic_load_n(&assTrackAtivo, __ATOMIC_ACQUIRE) &&
@@ -5609,7 +5570,6 @@ void assrender_definir_peso(int modo) { (void)modo; }
 int assrender_peso_modo(void) { return 0; }
 int assrender_peso_divisor(void) { return 1; }
 #ifdef NV_TPK
-int assrender_borda_quer(void) { return 0; }
 #endif
 int assrender_quadro_cpu(double posSeg) { (void)posSeg; return -1; }
 const char *assrender_diagnostico(void) { return assDiag; }

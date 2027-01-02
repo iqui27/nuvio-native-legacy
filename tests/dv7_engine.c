@@ -1,5 +1,6 @@
 /* Actual FFmpeg demux/Annex-B/seek path, with a local Range transport. */
 #include "../src/dts/dts_engine.h"
+#include "../src/rede.h"
 #include "../src/dts/dv7.h"
 #include "../src/dts/dts_audio_codec.h"
 #include <assert.h>
@@ -30,6 +31,12 @@ char *rede_baixar_trecho64_vigiado_retry(const char *u,const char *h,int64_t s,i
  int64_t *t,int *status,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
  void (*retry)(void *,int),void *arg) {
  (void)retry;(void)arg;return rede_baixar_trecho64_vigiado(u,h,s,e,n,t,status,c,f,x,urgent,idle,stalled);
+}
+char *rede_baixar_trecho64_aovivo(const char *u,const char *h,int64_t s,int64_t e,long *n,
+    int64_t *t,int *status,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
+    void (*retry)(void *,int),void *arg,const RedeAoVivo *live) {
+  (void)live;
+  return rede_baixar_trecho64_vigiado_retry(u,h,s,e,n,t,status,c,f,x,urgent,idle,stalled,retry,arg);
 }
 char *rede_baixar_trecho64_final(const char *u,const char *h,int64_t s,int64_t e,long *n,
                                int64_t *t,int *status,volatile int *c,char *final,int *cross) {

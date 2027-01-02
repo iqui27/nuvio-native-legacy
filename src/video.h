@@ -311,6 +311,7 @@ int    video_pronto(void);   // 1 depois do loadCompleted
 int    video_janela_pronta(void);   // latest native window request completed layout
 int    video_superficie_estavel(void);   // 1 depois da ultima recriacao da Surface (HDR/DV)
 int    video_quadro_visto(void);   // 1 depois do primeiro quadro desenhado (antes do "pronto")
+void   video_rede_fraca(const char *url);   // Android: this address opens with one continuous connection (weak network)
 int    video_rede_lenta(void);   // !=0: download below the declared bitrate or repeated rebuffers (redefit.h)
 // Subtitle clock (video_relogio_amostra, declared above for every platform):
 // each Media3 position stamped when it reaches C; 40 ms apart while libass draws.

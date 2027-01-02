@@ -183,7 +183,9 @@ static void pgPnMontar(void) {
 static void pgDebAbrir(int op) {
   debFolhaAbrir(op);
   debFolhaFoco = r2Ativo() && debrid_origem(DEB_SERV[debIdx(op)]) > 0 ? 2 : 1;
-  if (!debrid_origem(DEB_SERV[debIdx(op)]) && celb_disponivel()) debFolhaExecutar(0);   // I-18: sem chave, o QR ja aberto
+  if (!debrid_origem(DEB_SERV[debIdx(op)]) && celb_disponivel() &&
+      !(teclado_celular_conectado() && ajustes_busca_celular() != 2))
+    debFolhaExecutar(0);   // I-18: sem chave e sem celular pareado, o QR ja aberto
   pgSujo = 1;
 }
 static void pgDebEvento(SDL_Keycode k) {

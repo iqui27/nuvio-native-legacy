@@ -481,7 +481,7 @@ int cat_tirar_item_da_fileira(int indice);
 // nao), por identidade e sob a trava dos publicadores — o indice guardado pela
 // modal pode ter mudado de dono com uma refacao em voo. Sobe cat_revisao, entao
 // a home remonta no mesmo quadro. Devolve quantos cards sairam.
-int cat_tirar_continuar(const char *imdb);
+int cat_tirar_continuar(const char *imdb, const char *tipo);
 void cat_zerar_progresso(int indice);
 // TITULO INTEIRO VISTO (#212): o selo do cartaz e o olho do detalhe. Historico
 // conhecido (Trakt, conta, acao da pessoa) manda; sem ele, progresso >= 90 so

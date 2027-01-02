@@ -1060,6 +1060,9 @@ static void capturaSeSolicitado(void) {
   unsigned char *px = malloc(n);
   if (!px) return;
   glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+#ifdef NV_ALFA_RETO
+  gpun_alfa_captura(px, (unsigned long)w * h);
+#endif
 
   // BMP escrito a mao, em UM fwrite. SDL_SaveBMP converte pixel a pixel quando
   // as mascaras nao batem com o formato nativo, e nesta CPU isso leva segundos:
@@ -2029,6 +2032,9 @@ int main(int argc, char **argv) {
   arranque_etapa("gfx_iniciar");
   if (!gfx_iniciar()) { printf("[arranque] gfx_iniciar FALHOU\n"); fflush(stdout); return 1; }
   printf("[arranque] gfx_iniciar ok\n"); fflush(stdout);
+#ifdef NV_ALFA_RETO
+  if (gpun_alfa_ligada()) gfx_reto_preparar();   // compila aqui, e nao na entrada do primeiro video
+#endif
   // A marca da abertura (#213), ANTES do primeiro quadro: ele ja nasce com ela,
   // no lugar em que o splash do sistema a deixou.
   logoapp_iniciar(dirArte);
@@ -2603,6 +2609,7 @@ int main(int argc, char **argv) {
 #endif
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
+    if (perftv_enabled) perftv_hz = telaHz();
     perfTvFrame(agora, dtms);
     // FPS REGRESSION SCENES (fpscena.h), opt-in: a `fps-cena` file in the data
     // dir runs the scripted scenes once the home has settled and logs
@@ -2822,6 +2829,9 @@ int main(int argc, char **argv) {
     texto_sistema_mic_modo(ajustes_mic_busca());              // Ajustes > Tela inicial > Barra lateral
     gpun_ampliar_app(resolucaoDaTv() && ajustes_ampliar_app() &&
                      (ajustes_720p() || ajustes_1080p()));
+#ifdef NV_ALFA_RETO
+    gpun_alfa_video(video_ativo());
+#endif
     gpun_quadro_inicio();
     glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
     if (!nvPrimeiroQuadroFeito) arranque_etapa("primeiro glClear");
@@ -3304,6 +3314,9 @@ int main(int argc, char **argv) {
       // Instrumento de campo (gfx.h, gfx_modos_desligados): a lista em
       // /tmp/nuvio-gfx-off desliga modos de desenho; e o preenchimento do
       // ultimo quadro por modo, para saber quem pesa sem recompilar.
+#ifdef NV_ALFA_RETO
+      gpun_alfa_reler();
+#endif
       { FILE *fq = fopen("/tmp/nuvio-quadros", "r");
         // "todos" escrito no arquivo: cada quadro, mesmo o rapido (a bancada tem relogio proprio)
         rastroQuadros = fq != NULL;

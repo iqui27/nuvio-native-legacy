@@ -187,6 +187,9 @@ typedef struct {
   long count;
   int status;
   uint64_t elapsed;
+  const char *live; /* source_range, state 2: body still arriving; range_lock */
+  long live_n;
+  int wanted;       /* the reader waits for the next live byte */
 } DtsRangeJob;
 static const AVRational NS = {1,1000000000};
 #ifdef NV_MP4_BD_TEST
@@ -559,6 +562,42 @@ static int range_wait_throttle(DtsEngine *e,DtsRangeJob *job) {
   pthread_mutex_unlock(&e->range_lock); return ok;
 }
 #endif
+/* Native cache: the TV's player gets the bytes of the block being downloaded.
+ * Before, it received nothing until the whole 4 MiB block had arrived (LG C9,
+ * 02/01/2027: 2 s with 12 to 15 MB received and zero delivered). */
+typedef struct { DtsEngine *e; DtsRangeJob *job; } RangeLive;
+static void range_live_lock(void *arg,int on) {
+  DtsEngine *e=((RangeLive *)arg)->e;
+  if(on) pthread_mutex_lock(&e->range_lock); else pthread_mutex_unlock(&e->range_lock);
+}
+static void range_live_body(void *arg,const char *data,long size) { /* range_lock */
+  RangeLive *l=arg;
+  l->job->live=data; l->job->live_n=data?size:0;
+  if(data && l->job->wanted) { l->job->wanted=0; pthread_cond_broadcast(&l->e->range_wake); }
+}
+static int range_live_read(DtsEngine *e,DtsRangeJob *job,uint8_t *dst,int n) { /* range_lock */
+  if(!e->source_range || job->state!=2 || !job->live) return 0;
+  int64_t at=e->pos-job->start;
+  if(at<0 || at>=job->live_n) return 0;
+  if(n>job->live_n-at) n=(int)(job->live_n-at);
+  memcpy(dst,job->live+at,(size_t)n); e->pos+=n;
+  return n;
+}
+static char *range_body(DtsEngine *e,DtsRangeJob *job,const char *url,const char *headers,
+                        int fast,int *stalled,char *fin,int *cross) {
+  RangeLive live={e,job};
+  RedeAoVivo tap={&live,range_live_lock,range_live_body};
+#ifdef NV_DTS_WEBOS_RECOVERY
+  return rede_baixar_trecho64_aovivo(url,headers,job->start,job->end,
+    &job->count,&job->total,&job->status,&job->cancel,fin,cross,
+    fast?&job->urgent:NULL,2500,stalled,range_throttled,e,e->source_range?&tap:NULL);
+#else
+  (void)fast;
+  return rede_baixar_trecho64_aovivo(url,headers,job->start,job->end,
+    &job->count,&job->total,&job->status,&job->cancel,fin,cross,
+    NULL,0,stalled,NULL,NULL,e->source_range?&tap:NULL);
+#endif
+}
 static void range_fetch(DtsEngine *e,DtsRangeJob *job,int fast,int *stalled) {
   uint64_t begun=clock_ns(CLOCK_MONOTONIC);
   {
@@ -574,14 +613,7 @@ static void range_fetch(DtsEngine *e,DtsRangeJob *job,int fast,int *stalled) {
     snprintf(target,sizeof target,"%s",direct?e->final_url:e->url);
     pthread_mutex_unlock(&e->range_lock);
     const char *direct_headers=e->source_range && cross!=2?e->source_public_headers:"";
-#ifdef NV_DTS_WEBOS_RECOVERY
-    job->data=rede_baixar_trecho64_vigiado_retry(target,direct&&cross?direct_headers:e->headers,job->start,job->end,
-      &job->count,&job->total,&job->status,&job->cancel,fin,&cross,
-      fast?&job->urgent:NULL,2500,stalled,range_throttled,e);
-#else
-    job->data=rede_baixar_trecho64_final(target,direct&&cross?direct_headers:e->headers,job->start,job->end,
-      &job->count,&job->total,&job->status,&job->cancel,fin,&cross);
-#endif
+    job->data=range_body(e,job,target,direct&&cross?direct_headers:e->headers,fast,stalled,fin,&cross);
     uint64_t first=clock_ns(CLOCK_MONOTONIC);
     int first_status=job->status, first_ok=job->data!=NULL;
     /* Retry a throttled CDN first; on the final bounded attempt allow the
@@ -593,13 +625,8 @@ static void range_fetch(DtsEngine *e,DtsRangeJob *job,int fast,int *stalled) {
       pthread_mutex_unlock(&e->range_lock);
 #ifdef NV_DTS_WEBOS_RECOVERY
       if(!range_wait_throttle(e,job)) return;
-      job->data=rede_baixar_trecho64_vigiado_retry(e->url,e->headers,job->start,job->end,
-        &job->count,&job->total,&job->status,&job->cancel,fin,&cross,
-        fast?&job->urgent:NULL,2500,stalled,range_throttled,e);
-#else
-      job->data=rede_baixar_trecho64_final(e->url,e->headers,job->start,job->end,
-        &job->count,&job->total,&job->status,&job->cancel,fin,&cross);
 #endif
+      job->data=range_body(e,job,e->url,e->headers,fast,stalled,fin,&cross);
       direct=0;
       /* #203 DV startup took ~19.5 s twice (LG C9): one stalled request
        * hitting the 15 s curl deadline plus a ~4.5 s add-on re-resolve is
@@ -833,6 +860,7 @@ static void queue_ranges(DtsEngine *e) {
     }
 #endif
     job->count=0; job->status=0; job->total=-1;
+    job->live=NULL; job->live_n=0; job->wanted=0;
     __atomic_store_n(&job->cancel,0,__ATOMIC_RELAXED);
     __atomic_store_n(&job->urgent,0,__ATOMIC_RELAXED);
     job->state=1;
@@ -1657,6 +1685,32 @@ static void range_wait_priority(DtsEngine *e,DtsRangeJob *job) {
   (void)e;(void)job;
 #endif
 }
+/* Under range_lock. Blocks read to the end while they were arriving never went
+ * through e->cache: give their slots back to the read-ahead. The last one stays
+ * as the cache, for the player's small jumps back. */
+static void retire_ranges(DtsEngine *e) {
+  int freed=0;
+  for(int i=0;i<RANGE_SLOTS_MAX;i++) {
+    DtsRangeJob *j=&e->ranges[i];
+    if(j->state!=3 || (j->data?j->start+j->count:j->end+1)>e->pos) continue;
+    if(j->data && j->count>0) {
+      e->metrics.range_requests++;
+      e->metrics.range_wait_ns+=j->elapsed;
+      if(j->elapsed>e->metrics.range_max_wait_ns) e->metrics.range_max_wait_ns=j->elapsed;
+      e->metrics.range_bytes+=(uint64_t)j->count;
+      if(j->count<j->end-j->start+1 && !(e->total>=0 && j->start+j->count>=e->total)) {
+        e->metrics.range_short_reads++;
+        if(j->count<e->range_bytes) e->range_bytes=j->count;
+      }
+      if(!e->cache || j->start>e->cache_start || e->pos<e->cache_start) {
+        free(e->cache); e->cache=j->data; j->data=NULL;
+        e->cache_start=j->start; e->cache_size=j->count;
+      }
+    }
+    free(j->data); j->data=NULL; j->state=0; freed=1;
+  }
+  if(freed) queue_ranges(e);
+}
 static int read_range_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
   DtsEngine *e=opaque;
   if (cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)) return AVERROR_EXIT;
@@ -1676,6 +1730,7 @@ retry_range:
     if(cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)) return AVERROR_EXIT;
     if(!start_ranges(e)) return AVERROR(ENOMEM);
     pthread_mutex_lock(&e->range_lock);
+    if(e->source_range) retire_ranges(e);
     DtsRangeJob *job=NULL;
     for(int i=0;i<RANGE_SLOTS_MAX;i++)
       if(e->ranges[i].state && e->pos>=e->ranges[i].start &&
@@ -1719,6 +1774,13 @@ retry_range:
         struct pollfd pending={pending_fd,POLLIN,0};
         if(poll(&pending,1,0)>0) { pthread_mutex_unlock(&e->range_lock); return AVERROR_EXIT; }
       }
+      int live=range_live_read(e,job,dst,n);
+      if(live) {
+        uint64_t now=clock_ns(CLOCK_MONOTONIC);
+        if(now>=wait_started) e->metrics.range_blocked_ns+=now-wait_started;
+        pthread_mutex_unlock(&e->range_lock); return live;
+      }
+      job->wanted=e->source_range;
       range_wait_priority(e,job);
       if(optional) {
         if(pthread_cond_timedwait(&e->range_wake,&e->range_lock,&deadline)==ETIMEDOUT && job->state!=3) {
@@ -1816,7 +1878,13 @@ static int64_t seek_range(void *opaque,int64_t offset,int whence) {
   whence &= ~AVSEEK_FORCE;
   int64_t base=whence==SEEK_SET?0:whence==SEEK_CUR?e->pos:whence==SEEK_END?e->total:-1;
   if (base<0 || (offset>0 && base>INT64_MAX-offset) || (offset<0 && offset<-base)) return AVERROR(EINVAL);
+  int moved=e->pos!=base+offset;
   e->pos=base+offset;
+  /* The loopback reader names its offset on every read. Going on from where it
+   * stopped is not a seek: treating it as one cancelled every block in flight
+   * each time the cache ran out (LG C9, 02/01/2027: three downloads thrown away
+   * and 1.2 to 2.6 s without a byte every 12 MiB, in any SDR/HDR10 file). */
+  if(e->source_range && !moved) return e->pos;
 #ifdef NV_DTS_WEBOS_RECOVERY
   // Retention is only the live DV seek: reuse_missing_range recycles the
   // speculative slots and read_range_pending resolves partial coverage there.
@@ -1830,14 +1898,19 @@ static int64_t seek_range(void *opaque,int64_t offset,int whence) {
     DtsRangeJob *target=NULL;
     pthread_mutex_lock(&e->range_lock);
     for(int i=0;i<RANGE_SLOTS_MAX;i++)
-      if(e->ranges[i].state && e->ranges[i].start==e->pos &&
+      if(e->ranges[i].state && (e->ranges[i].start==e->pos ||
+           (e->source_range && e->pos>e->ranges[i].start &&   /* inside a block already here or on its way */
+            e->pos-e->ranges[i].start<(e->ranges[i].state==3?e->ranges[i].count:e->ranges[i].end-e->ranges[i].start+1))) &&
          !__atomic_load_n(&e->ranges[i].cancel,__ATOMIC_RELAXED) &&
          (e->ranges[i].state!=3 || e->ranges[i].data)) { target=&e->ranges[i]; break; }
     if(target) {
       if(target->state==1) __atomic_store_n(&target->urgent,2,__ATOMIC_RELAXED);
       for(int i=0;i<RANGE_SLOTS_MAX;i++) {
         DtsRangeJob *j=&e->ranges[i];
-        if(!j->state || j==target || (j->start>e->pos && j->state!=2)) continue;
+        /* Native cache: the blocks ahead are the next ones the player reads.
+         * Cancelling them left a hole behind range_next, and reaching it threw
+         * the whole read-ahead away. */
+        if(!j->state || j==target || (j->start>e->pos && (e->source_range || j->state!=2))) continue;
         __atomic_store_n(&j->cancel,1,__ATOMIC_RELAXED);
         if(j->state!=2) { free(j->data); j->data=NULL; j->state=0; }
       }
@@ -2013,6 +2086,13 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
       DtsRangeJob *j=&e->ranges[i];
       if(j->state==3 && j->data && j->count>0 && j->start>=b->position)
         b->ready_bytes+=j->count;
+    }
+    /* Block the player is reading while it arrives (or that has just ended). */
+    if(e->source_range && !b->contiguous_bytes) for(int i=0;i<e->range_slots;i++) {
+      DtsRangeJob *j=&e->ranges[i];
+      int64_t have=j->state==3 && j->data?j->count:j->state==2 && j->live?j->live_n:0, at=b->position-j->start;
+      if(at<0 || at>=have || (j->state==3 && !at)) continue;   /* whole blocks: counted below */
+      b->contiguous_bytes=have-at; b->ready_bytes+=have-at; break;
     }
     /* Prefetched jump bytes (D) sit at the conversion reader's e->pos; the
      * native loopback source (C) has no prefetch window. */

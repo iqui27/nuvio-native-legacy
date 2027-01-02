@@ -4910,6 +4910,7 @@ typedef struct {
   void (*retry)(void *,int);
   void *retry_arg;
   int retry_seen, retry_seconds;
+  const RedeAoVivo *live;
 #ifdef NV_HTTP_BUFFER_DIAG
   const char *server;
 #endif
@@ -5004,17 +5005,19 @@ static size_t dtsRangeBody(void *data, size_t size, size_t count, void *user) {
       r->end - r->start >= r->limit || n > (size_t)r->limit - r->body.n) {
     r->overflow = 1; return 0;
   }
+  if (r->live) r->live->lock(r->live->arg, 1);   /* realloc may move what the reader sees */
   if (r->body.n + n + 1 > r->body.cap) {
     size_t cap = r->body.cap ? r->body.cap : 4096;
     while (cap < r->body.n + n + 1) cap *= 2;
     if (cap > (size_t)r->limit + 1) cap = (size_t)r->limit + 1;
     next = realloc(r->body.p, cap);
-    if (!next) return 0;
+    if (!next) { if (r->live) r->live->lock(r->live->arg, 0); return 0; }
     r->body.p = next; r->body.cap = cap;
   }
   if (n) memcpy(r->body.p + r->body.n, data, n);
   r->body.n += n;
   if (r->body.p) r->body.p[r->body.n] = 0;
+  if (r->live) { r->live->body(r->live->arg, r->body.p, (long)r->body.n); r->live->lock(r->live->arg, 0); }
   return n;
 }
 static int dtsRangeProgress(void *user, long long dt, long long dn,
@@ -5241,7 +5244,7 @@ static char *range64Bruto(const char *url, const char *headers,
                               volatile int *cancelled, char *final, int *cross,
                               volatile int *urgent,unsigned idle_ms,int *stalled,
                               void (*retry)(void *,int),void *retry_arg, int strict_tls,
-                              int *dentro) {
+                              const RedeAoVivo *live, int *dentro) {
   char current[8192], range[64], origin[128];
   int hop, public_only = 0, downgraded = 0;
   if(stalled) *stalled=0;
@@ -5273,7 +5276,7 @@ static char *range64Bruto(const char *url, const char *headers,
     memset(&r, 0, sizeof r);
     r.requested = start; r.limit = end - start + 1; r.total = -1; r.cancel = cancelled;
     r.urgent=urgent; r.idle_ms=idle_ms; r.stalled=stalled; r.progress_ms=pedidoAgoraMs();
-    r.retry=retry; r.retry_arg=retry_arg;
+    r.retry=retry; r.retry_arg=retry_arg; r.live=live;
     // #385 on this path too (27/11/2026): thumbnails (miniatura.c) and the other side readers come through here,
     // and never checked the pause of a host that refused a connection. Side reads skip a paused host.
     if (redeLateral) {
@@ -5313,6 +5316,7 @@ static char *range64Bruto(const char *url, const char *headers,
     // O hop manual segue `current` (o redirect ja aplicado): marcar a familia
     // pelo host realmente alcancado, nao pela URL original (#707 r2).
     result = performTmdb(c, current);
+    if (live) { live->lock(live->arg, 1); live->body(live->arg, NULL, 0); live->lock(live->arg, 0); }
 #ifdef NV_HTTP_BUFFER_DIAG
     __atomic_sub_fetch(&rangeDiagActive, 1, __ATOMIC_RELAXED);
 #endif
@@ -5392,10 +5396,11 @@ static char *range64(const char *url, const char *headers,
                               int64_t *total, int *status,
                               volatile int *cancelled, char *final, int *cross,
                               volatile int *urgent,unsigned idle_ms,int *stalled,
-                              void (*retry)(void *,int),void *retry_arg, int strict_tls) {
+                              void (*retry)(void *,int),void *retry_arg, int strict_tls,
+                              const RedeAoVivo *live) {
   int dentro = 0;
   char *b = range64Bruto(url,headers,start,end,size,total,status,cancelled,final,cross,
-                         urgent,idle_ms,stalled,retry,retry_arg,strict_tls,&dentro);
+                         urgent,idle_ms,stalled,retry,retry_arg,strict_tls,live,&dentro);
   debridSair(dentro);
   return b;
 }
@@ -5404,13 +5409,21 @@ char *rede_baixar_trecho64_vigiado_retry(const char *url,const char *headers,
     volatile int *cancelled,char *final,int *cross,volatile int *urgent,
     unsigned idle_ms,int *stalled,void (*retry)(void *,int),void *retry_arg) {
   return range64(url,headers,start,end,size,total,status,cancelled,final,cross,
-                 urgent,idle_ms,stalled,retry,retry_arg,0);
+                 urgent,idle_ms,stalled,retry,retry_arg,0,NULL);
+}
+char *rede_baixar_trecho64_aovivo(const char *url,const char *headers,
+    int64_t start,int64_t end,long *size,int64_t *total,int *status,
+    volatile int *cancelled,char *final,int *cross,volatile int *urgent,
+    unsigned idle_ms,int *stalled,void (*retry)(void *,int),void *retry_arg,
+    const RedeAoVivo *live) {
+  return range64(url,headers,start,end,size,total,status,cancelled,final,cross,
+                 urgent,idle_ms,stalled,retry,retry_arg,0,live);
 }
 char *rede_baixar_trecho64_tls(const char *url,const char *headers,
     int64_t start,int64_t end,long *size,int64_t *total,int *status,
     volatile int *cancelled,char *final,int *cross) {
   return range64(url,headers,start,end,size,total,status,cancelled,final,cross,
-                 NULL,0,NULL,NULL,NULL,1);
+                 NULL,0,NULL,NULL,NULL,1,NULL);
 }
 char *rede_baixar_trecho64_vigiado(const char *url,const char *headers,
     int64_t start,int64_t end,long *size,int64_t *total,int *status,
@@ -5653,6 +5666,11 @@ char *rede_baixar_trecho64_vigiado_retry(const char *u,const char *h,int64_t s,i
  long *n,int64_t *t,int *st,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
  void (*retry)(void *,int),void *arg) {
  (void)retry;(void)arg;return rede_baixar_trecho64_vigiado(u,h,s,e,n,t,st,c,f,x,urgent,idle,stalled);
+}
+char *rede_baixar_trecho64_aovivo(const char *u,const char *h,int64_t s,int64_t e,
+ long *n,int64_t *t,int *st,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled,
+ void (*retry)(void *,int),void *arg,const RedeAoVivo *live) {
+ (void)live;return rede_baixar_trecho64_vigiado_retry(u,h,s,e,n,t,st,c,f,x,urgent,idle,stalled,retry,arg);
 }
 char *rede_baixar_trecho64_cab(const char *u, const char *h, int64_t s, int64_t e, long *n, int64_t *t, int *st, volatile int *c) {
   (void)u; (void)h; (void)s; (void)e; (void)c;

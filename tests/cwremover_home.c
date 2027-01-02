@@ -119,7 +119,7 @@ int main(void) {
 
   // O gesto: a mesma chamada que desc_tirar_continuar faz (ctxmenu.c), e UM
   // quadro de home_atualizar depois — o quadro em que o menu fecha.
-  assert(cat_tirar_continuar("tt1") == 1);
+  assert(cat_tirar_continuar("tt1", "movie") == 1);
   quadro();
   cw = naHome("continue_watching");
   assert(cw);
@@ -135,7 +135,7 @@ int main(void) {
   puts("ok  home remonta no mesmo quadro: tt1 fora, sem card repetido, lista intacta");
 
   // O ULTIMO card: a fileira sai da home, nao fica um cabecalho vazio.
-  assert(cat_tirar_continuar("tt0") == 1 && cat_tirar_continuar("tt2") == 1);
+  assert(cat_tirar_continuar("tt0", "movie") == 1 && cat_tirar_continuar("tt2", "movie") == 1);
   quadro();
   assert(!naHome("continue_watching"));
   lista = naHome("lista");

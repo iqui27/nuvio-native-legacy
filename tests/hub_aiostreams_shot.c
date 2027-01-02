@@ -281,6 +281,10 @@ int main(int argc, char **argv) {
     { AIO_HUB_SHOT_HP02,        "HP-02",       1, 1, 0 },
     { AIO_HUB_SHOT_HP06,        "HP-06",       1, 0, 0 },
     { AIO_HUB_SHOT_MV_REDUZIDO, "MV-REDUZIDO", 1, 0, 1 },
+    { AIO_HUB_SHOT_LEVE_LINHA,    "LEVE-LINHA",    1, 1, 0 },
+    { AIO_HUB_SHOT_LEVE_PERGUNTA, "LEVE-PERGUNTA", 1, 1, 0 },
+    { AIO_HUB_SHOT_SEM_LOGIN,     "SEM-LOGIN",     1, 1, 0 },
+    { AIO_HUB_SHOT_ENVIO_FALHOU,  "ENVIO-FALHOU",  1, 1, 0 },
   };
 
   int totalSaved = 0;

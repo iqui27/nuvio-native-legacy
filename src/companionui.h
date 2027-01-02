@@ -15,6 +15,8 @@ void companionui_abrir_parear(void);
 void companionui_abrir_digitar(const char *onde);
 /* 1 UMA VEZ, quando o celular pareou por essa folha (que ja fechou). */
 int  companionui_digitar_conectou(void);
+// 1 UMA VEZ: a folha fechou pelo botao "Celular de visita"; quem abriu mostra o QR.
+int  companionui_digitar_visita(void);
 /* S-21: somente informa o bloqueio, sem abrir uma sessão ou listar aparelhos. */
 void companionui_abrir_bloqueio(void);
 int  companionui_bloqueio(void);

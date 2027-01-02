@@ -146,7 +146,8 @@ static void ptEditar(int x, int y) {
   if (tamanho == EV_TAM_COMPACTO) return;
   carregarTiles(); editando = 1; focoEd = 0;
 }
-static Uint32 abriuEm, proxAmostra, amostraEm, quadroEm;
+static Uint32 abriuEm, proxAmostra, amostraEm;
+static AnimRelogio quadroEm;
 static unsigned long hashUrl;
 static EvEstado est;    // a amostra de verdade (1x/s)
 static EvEstado vis;    // o que se DESENHA: os numeros andam ate ela na mola
@@ -1110,9 +1111,8 @@ static void desenharVirtual(Uint32 agora) {
 #ifdef ESTATVIVO_TESTE
   dtq = 1.0f / 60.0f;   // quadros de captura sem relogio: a mola anda igual sempre
 #else
-  dtq = quadroEm ? anim_clamp((float)(Sint32)(agora - quadroEm) / 1000.0f, 0.0f, 0.05f) : 1.0f / 60.0f;
+  dtq = anim_passo_peca(&quadroEm, agora, 0, 1.0f / 60.0f, 0.05f);
 #endif
-  quadroEm = agora;
   entraA = red ? passoFadeReduzido(entraA, quer ? 1.0f : 0.0f, dtq)
                : anim_mola(entraA, quer ? 1.0f : 0.0f, dtq, quer ? EVU_K_ENTRA : EVU_K_SAI);
   if (!quer && entraA < 0.01f) { entraA = 0; zerarAnim(); return; }
@@ -1247,7 +1247,7 @@ void estatvivo_teste(const EvEstado *e, const EvTelaTeste *t) {
   tela.plataforma = t->plataforma;
   abriuEm = 0;
   amostraEm = 0;
-  quadroEm = 0;
+  quadroEm.ms = 0;
   entraA = 0;
   zerarAnim();
 }

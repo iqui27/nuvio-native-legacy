@@ -144,7 +144,7 @@ int qm_rd_por_faixa(char *link, unsigned tam, const char *audio, const char *nom
 
 int qm_ponto(double alvo, double dur) {
   if (dur > 0 && alvo > dur - 10) alvo = dur - 10;
-  return alvo < 1 ? 1 : (int)alvo;
+  return alvo < 1 ? 0 : (int)alvo;   // 0: a conversao no comeco e o arquivo inteiro
 }
 int qm_endereco(const QmVersao *v, double corr, char *url, unsigned n) {
   if (!v->deslocavel) return (unsigned)snprintf(url, n, "%s", v->url) < n;
@@ -393,7 +393,20 @@ static const char *acharRealDebrid(const QmPedido *p, QmVersao *v, Lida *l) {
   return NULL;
 }
 
-typedef struct { QmPedido p; unsigned g; } Trabalho;
+// A segunda pergunta (QmPedido.manter), sob M.
+static int outra;            // 0 nada, 1 procurando, 2 chegou
+static unsigned outraG;      // sobe a cada pergunta e quando a resposta deixa de interessar
+static QmVersao outraV;
+static Lida outraL;
+static void usarVersao(const QmVersao *v, Lida *l) {
+  versao = *v;
+  tba_pl_liberar(&lista); free(inicios);
+  lista = l->pl; inicios = l->ini; escala = l->esc; pts0 = l->pts0;
+  memset(l, 0, sizeof *l);
+}
+static void largarOutra(void) { outraG++; outra = 0; lidaLimpar(&outraL); }
+
+typedef struct { QmPedido p; unsigned g, o; } Trabalho;
 static void *procurar(void *u) {
   Trabalho *t = u; Lida l; QmVersao *v = calloc(1, sizeof *v);
   const char *erro; int resolveu = 1;
@@ -411,16 +424,14 @@ static void *procurar(void *u) {
   // Trocar 5.1 por estereo fica no registro; nao saber o que chega, recusa.
   if (!erro && t->p.canais != 1 && t->p.canais != 2 && !l.canais) erro = QUAL_LOG("nao deu para saber quantos canais de audio chegam");
   pthread_mutex_lock(&M);
-  if (t->g == geracao) {
-    estado = erro ? QM_RECUSADA : QM_PRONTA;
-    if (!erro) {
-      v->kbps = l.kbps; v->altura = l.altura; v->dur = l.dur; v->canais = l.canais;
-      versao = *v;
-      tba_pl_liberar(&lista); free(inicios);
-      lista = l.pl; inicios = l.ini; escala = l.esc; pts0 = l.pts0;
-      memset(&l, 0, sizeof l);
-    }
-    if (erro) qualRegistrar("sem versao menor: %s", erro);
+  if (t->g == geracao && (!t->p.manter || t->o == outraG)) {
+    if (!erro) { v->kbps = l.kbps; v->altura = l.altura; v->dur = l.dur; v->canais = l.canais; }
+    if (!t->p.manter) {
+      estado = erro ? QM_RECUSADA : QM_PRONTA;
+      if (!erro) usarVersao(v, &l);
+    } else if (erro) outra = 0;
+    else { outra = 2; outraV = *v; outraL = l; memset(&l, 0, sizeof l); }
+    if (erro) qualRegistrar(t->p.manter ? "fica a versao menor de antes: %s" : "sem versao menor: %s", erro);
     else qualRegistrar("versao menor pronta: %d kbps, %dp (original %d kbps, %dp)", v->kbps, v->altura, t->p.kbps, t->p.altura);
   }
   pthread_mutex_unlock(&M);
@@ -476,12 +487,29 @@ int qm_destino_pronto(char *final, unsigned n, int *serv) {
 int qm_pedir(const QmPedido *p) {
   Trabalho *t;
   pthread_mutex_lock(&M);
-  if (estado == QM_PROCURANDO || !(t = malloc(sizeof *t))) { pthread_mutex_unlock(&M); return 0; }
-  t->p = *p; t->g = geracao; estado = QM_PROCURANDO;
+  if (estado == QM_PROCURANDO || (p->manter && (estado != QM_PRONTA || outra == 1)) ||
+      !(t = malloc(sizeof *t))) { pthread_mutex_unlock(&M); return 0; }
+  t->p = *p; t->g = geracao;
+  if (p->manter) { largarOutra(); outra = 1; } else estado = QM_PROCURANDO;
+  t->o = outraG;
   pthread_mutex_unlock(&M);
   if (lancar(procurar, t)) return 1;
-  pthread_mutex_lock(&M); estado = QM_RECUSADA; pthread_mutex_unlock(&M);
+  pthread_mutex_lock(&M); if (p->manter) outra = 0; else estado = QM_RECUSADA; pthread_mutex_unlock(&M);
   return 0;
+}
+int qm_outra_procurando(void) {
+  int e;
+  pthread_mutex_lock(&M); e = outra == 1; pthread_mutex_unlock(&M);
+  return e;
+}
+void qm_outra_usar(int usar) {
+  pthread_mutex_lock(&M);
+  if (!usar) largarOutra();
+  else if (outra == 2) {
+    usarVersao(&outraV, &outraL); outra = 0;
+    relPedido++; relEstado = 0;   // um relogio em voo seria o da versao de antes
+  }
+  pthread_mutex_unlock(&M);
 }
 int qm_estado(QmVersao *v) {
   int e;
@@ -493,7 +521,7 @@ int qm_estado(QmVersao *v) {
 void qm_cancelar(void) {
   pthread_mutex_lock(&M);
   geracao++; relPedido++; estado = QM_NADA; relEstado = 0; destEstado = 0; destUrl[0] = 0;
-  memset(&versao, 0, sizeof versao);
+  memset(&versao, 0, sizeof versao); largarOutra();
   tba_pl_liberar(&lista); free(inicios); inicios = NULL;
   pthread_mutex_unlock(&M);
 }
@@ -512,7 +540,8 @@ static int acertarDeslocada(const PedRelogio *r, double *player, double *corr) {
   long banda; double soma = 0; TbaPl pl;
   char *url = malloc(sizeof r->v.url + 16);
   memset(&pl, 0, sizeof pl);
-  if (url && qm_endereco(&r->v, t, url, sizeof r->v.url + 16) && !lerLista(url, &pl, &banda, &altura) && pl.fim) {
+  if (!t) ok = 1;   // t=0 vale com ou sem ?t= atendido: a playlist inteira e a mesma
+  else if (url && qm_endereco(&r->v, t, url, sizeof r->v.url + 16) && !lerLista(url, &pl, &banda, &altura) && pl.fim) {
     for (int i = 0; i < pl.nseg; i++) soma += pl.seg[i].dur;
     ok = fabs(soma - (r->v.dur - t)) < 8 && fabs(soma - (r->v.dur - t)) < fabs(soma - r->v.dur);
   }

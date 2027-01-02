@@ -111,6 +111,7 @@ static void conectar(void) { memset(&C.par, 0, sizeof C.par); ir(F_CONECTAR); co
 static int pode(void) { return coPode(); }
 static int abrir(const char *ctx, const char *campo, int senha) {
   if (!coPode() || !teclado_campo_id()) return 0;
+  if (tecladocel_aberta()) return 1;
   memset(&C, 0, sizeof C);
   C.id = teclado_campo_id(); C.senha = senha; C.telaPara = -1;
   snprintf(C.campo, sizeof C.campo, "%s", campo);
@@ -508,6 +509,7 @@ static int conectado(void) {
   char n[COMP_NOME_MAX] = "";
   return coPode() && coPares(n, sizeof n) > 0;
 }
+int tecladocel_conectado(void) { return conectado(); }
 void tecladocel_ligar(void) {
   static const TecladoCel T = { pode, abrir, evento, atualizar, montar, recebeu, soltar, conectado };
   teclado_ligar_celular(&T);

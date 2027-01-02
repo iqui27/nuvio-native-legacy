@@ -136,7 +136,7 @@ int addons_exportar(AddonRemoto *v, int n) {
 }
 int perfis_ativo_addons(void) { return activeProfile; }
 const char *perfis_dono(void) { return "user-w4"; }
-int contacache_gravar(const char *s, int p, const char *u, const char *c) { (void)s; (void)p; (void)u; (void)c; return 1; }
+int sync_guardar_addon_instalado(int indice) { (void)indice; return 1; }
 unsigned addons_versao(void) { return 1; }
 const char *addons_nome(int i) { return (i >= 0 && i < mockAddonsN) ? mockAddons[i].nome : ""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
@@ -152,11 +152,16 @@ int addons_adicionar(const char *n, const char *u) {
 int perfis_ativo(void) { return activeProfile; }
 const char *sessao_usuario(void) { return "w4-user"; }
 int sessao_logada(void) { return 0; }
-int sessao_token_copiar(char *dst, size_t n) { (void)dst; (void)n; return 0; }
+int addons_perfil_da_lista(void) { return 0; }
+int addons_ativo(int i) { (void)i; return 1; }
+int sessao_identidade_local_copiar(char *user, size_t nu, char *dst, size_t n) {
+  (void)user; (void)nu; (void)dst; (void)n; return 0;
+}
 void sessao_token_recusado(const char *tok) { (void)tok; }
 int nuvem_pronta(void) { return 0; }
 char *nuvem_post(const char *c, const char *b, const char *t, int *s) { (void)c; (void)b; (void)t; (void)s; return NULL; }
 const char *i18n(const char *s) { return s; }
+void teclado_contexto(const char *kicker) { (void)kicker; }
 void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) {
   (void)d; (void)m; (void)a;
   snprintf(lastKeyboardTitle, sizeof lastKeyboardTitle, "%s", t ? t : "");
@@ -202,6 +207,8 @@ int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2p; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
 void ajustes_definir_p2p_ligado(int v) { p2p = v; }
+int debrid_origem(const char *s) { (void)s; return 0; }
+int ajustes_debrid_celular(const char *s, const char *k) { (void)s; (void)k; return 0; }
 int fil_n(void) { return 0; }
 int fil_linha_oculta(int i) { (void)i; return 0; }
 const char *fil_chave(int i) { (void)i; return ""; }

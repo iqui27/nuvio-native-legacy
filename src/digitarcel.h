@@ -59,6 +59,11 @@ static inline void digitarcel_avisar(void) {
     snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_refresh-cw");
     snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_keyboard");
   }
+  if (celb_digitar_disponivel()) {   // quem esta de visita digita sem parear
+    m.nBotoes = 3;
+    snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Celular de visita"));
+    snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_qr-code");
+  }
   e.chave = DIGITARCEL_AVISO; e.tipo = m.tipo; e.icone = "aj_smartphone";
   e.texto = i18n(liga ? "Digitar no celular" : "Esperando o celular");   // curto: a barra da Busca esta ao lado
   e.ms = 8000u; e.modal = &m; e.comHora = 1;
@@ -70,6 +75,11 @@ static inline int digitarcel_chamar(void) {
   if (!companion_chamar_celular("", COMP_MOTIVO_BUSCA)) return 0;
   digitarcel_avisar();
   return 1;
+}
+// "Celular de visita": encerra o chamado ao celular da casa e abre o QR. O campo fica como esta.
+static inline void digitarcel_visita(int dono, const char *tituloQr) {
+  companion_chamar_celular("", "cancelado");
+  celb_abrir_visita(dono, tituloQr);
 }
 static inline void digitarcel_ok(int dono, const char *onde, const char *tituloQr) {
   static Uint32 chamou;

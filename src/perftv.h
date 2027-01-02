@@ -9,11 +9,13 @@ typedef struct {
   double elapsed;
   long text, blur, glass;
   int over33;
+  int late, timed;   // atrasos e quadros com a taxa da tela conhecida
   unsigned int win;
 } PerfTv;
 
 extern int perftv_enabled;
 extern int perftv_uploads, perftv_blur, perftv_glass;
+extern int perftv_hz;   // taxa real da tela (sem teto de 60); 0 = desconhecida
 // Flush on screen change, 3 seconds, or the bounded sample capacity.
 int perftv_frame(PerfTv *p, const char *screen, double ms, int uploads,
                  int text, int blur, int glass, char *out, size_t cap);

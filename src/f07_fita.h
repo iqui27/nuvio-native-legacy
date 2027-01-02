@@ -196,7 +196,7 @@ static inline void fita_risco(float x, float pe, float a) {
 
 // ---- A CENA: a arte larga do titulo ao fundo, uma cruzando com a outra, e os
 // dois veus que seguram o texto (esquerda e pe) na cor do fundo.
-typedef struct { char url[2][NV_ARTE_URL_MAX]; int vez; NvMola k; float espera; } F07Cena;
+typedef struct { char url[2][NV_ARTE_URL_MAX]; int vez; NvMola k; float espera, base; } F07Cena;  // base: alfa da de baixo
 
 // Cena e logotipo de um titulo. So cena de verdade: cartaz esticado nao serve.
 // Buscado uma vez por id; o chamador guarda.
@@ -241,18 +241,22 @@ static inline void f07_cena_desenhar(F07Cena *c, const char *url, float forca, f
   int apagar = outra && !pronta && c->url[c->vez][0] && (dt <= 0 || c->espera > .35f);
   if (apagar) url = "";
   if (outra && (pronta || apagar)) {
-    c->vez = !c->vez;
+    // A de baixo herda o que se ve agora, para a troca no meio de outra nao dar salto.
+    float q = fmaxf(0, fminf(1, c->k.x)), velha = c->url[!c->vez][0] ? c->base : 0;
+    if (c->url[c->vez][0]) { c->base = 1 - (1 - velha) * (1 - q); c->vez = !c->vez; }
+    else c->base = velha * (1 - q);   // ainda apagando: ela fica embaixo, a nova entra por cima
     snprintf(c->url[c->vez], sizeof c->url[0], "%s", url);
     c->k = nv_mola(0, (NvCurva){6, 1});
     nv_mola_vai(&c->k, 1, (NvCurva){6, 1});
   }
   nv_mola_anda(&c->k, dt, dt <= 0 || ajustes_animacoes_reduzidas());   // relogio parado: troca direta
   float k = fmaxf(0, fminf(1, c->k.x));
+  int sai = !c->url[c->vez][0];      // sem cena nova: a antiga apaga junto com os veus
   for (int i = 0; i < 2; i++) {
     const char *u = c->url[i ? c->vez : !c->vez];
-    float v = i ? k : k < 1 ? 1 : 0;
+    float v = i ? k : k < 1 ? c->base * (sai ? 1 - k : 1) : 0;
     GLuint t = u[0] && v > .002f ? tex_obter_hero(u) : 0;
-    if (!t) { if (!i) continue; total *= 1 - k; continue; }
+    if (!t) { if (i && !sai) total *= 1 - k; continue; }
     gfx_tex_aspect_atual = tex_aspecto(u);
     gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, GFX_ARTE_M6, 0, 0, 0, 0, 1, 1, 1, a * v);
     gfx_tex_aspect_atual = 0;

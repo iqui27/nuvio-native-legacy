@@ -2,7 +2,7 @@
 // fonte (segurar OK), arquivos e copias, detalhes e fontes ocultas. Nenhuma abre janela por cima:
 // a propria Ilha troca o conteudo, o titulo e a altura. As acoes sao as de sempre.
 enum { SUB_NADA = 0, SUB_MENU, SUB_PARTES, SUB_DET, SUB_OCULTAS };
-static struct { int vis, foco; float troca, alt; Uint32 t; FtvMola m[64], chave[24]; int quais; } sub;
+static struct { int vis, foco; float troca, alt; AnimRelogio t; FtvMola m[64], chave[24]; int quais; } sub;
 static int fonTvSub(void) { return !fonTv() ? SUB_NADA : detAberto ? (detTemFonte ? SUB_DET : SUB_OCULTAS) : ptAberto ? SUB_PARTES : fmAberto ? SUB_MENU : SUB_NADA; }
 
 // --- fontes ocultas -----------------------------------------------------------------
@@ -38,10 +38,10 @@ static void fonTvOcAlternar(const OcLinha *l) {
 }
 // A lista vazia por causa dos filtros: um botao que devolve tudo.
 static void fonTvMostrarTodas(float lx, float rw, int ptr, float a) {
-  static FtvMola m; static Uint32 t0; Uint32 t = SDL_GetTicks(); int on = grupo == 2, k = fonTvOcultasN(); char b[96]; float w; GfxRect r;
+  static FtvMola m; static AnimRelogio t0; int on = grupo == 2, k = fonTvOcultasN(); char b[96]; float w; GfxRect r;
   if (addons_estado() == ADD_BUSCANDO || k <= 0 || !(fraseVazioChips() || folhaBloqueada)) return;
   if (grupo == 1) { grupo = 2; on = 1; }   // sem linhas, o foco vai para a saida
-  ftv_foco(&m, on, t - t0 < 200 ? fminf(.05f, (t - t0) / 1000.0f) : .016f); t0 = t;
+  ftv_foco(&m, on, anim_passo_peca(&t0, SDL_GetTicks(), 200, .016f, .05f));
   snprintf(b, sizeof b, i18n("Mostrar todas (%d)"), k); w = txt_largura(TXT_V2_LN_B, b) + 56;
   r = (GfxRect){ lx + (rw - w) * .5f, FOLHA_TOPO + 232, w, 64 };
   if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFolhaDica, ponteiroFolhaDicaClick, 0, 0);
@@ -49,11 +49,11 @@ static void fonTvMostrarTodas(float lx, float rw, int ptr, float a) {
 }
 // "6 ocultas" no rodape: recebe foco e abre a folha de cima. Devolve a largura que ocupa.
 static float fonTvPilula(float lx, float rw, float yc, int ptr, float a) {
-  static FtvMola m; static Uint32 t0; Uint32 t = SDL_GetTicks(); int k = fonTvOcultasN(), tv; char b[96]; float w; GfxRect r;
+  static FtvMola m; static AnimRelogio t0; int k = fonTvOcultasN(), tv; char b[96]; float w; GfxRect r;
   if (!fonTvTemOculta() || !nOrdem) { if (grupo == 2 && nOrdem) grupo = 1; return 0; }
   tv = k == incompatContar();
   if (!k) snprintf(b, sizeof b, "%s", i18n("Fontes ocultas")); else if (tv) snprintf(b, sizeof b, i18n(k == 1 ? "%d oculta para esta TV" : "%d ocultas para esta TV"), k); else snprintf(b, sizeof b, i18n(k == 1 ? "Filtros ocultaram %d fonte" : "Filtros ocultaram %d fontes"), k);
-  ftv_foco(&m, grupo == 2, t - t0 < 200 ? fminf(.05f, (t - t0) / 1000.0f) : .016f); t0 = t;
+  ftv_foco(&m, grupo == 2, anim_passo_peca(&t0, SDL_GetTicks(), 200, .016f, .05f));
   w = fminf((float)txt_largura(TXT_G20M, b), 340) + 62; r = (GfxRect){ lx + rw - w, yc - 22, w, 44 };
   if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFolhaDica, ponteiroFolhaDicaClick, 0, 0);
   ftv_item_ini(r, m.x);
@@ -64,9 +64,9 @@ static float fonTvPilula(float lx, float rw, float yc, int ptr, float a) {
 }
 // O nome do filtro em foco, ao lado dos discos.
 static void fonTvFiltroNome(float x, float dir, float yc, float a) {
-  static float v; static char nome[96], est[32]; static Uint32 t0; Uint32 t = SDL_GetTicks(); int b = grupo == -1 ? botaoDe(foco) : -1, on = b >= 0 && b != BT_FECHAR; float dt = t - t0 < 200 ? (t - t0) / 1000.0f : .016f, w; t0 = t;
+  static float v; static char nome[96], est[32]; static AnimRelogio t0; int b = grupo == -1 ? botaoDe(foco) : -1, on = b >= 0 && b != BT_FECHAR; float dt = anim_passo_peca(&t0, SDL_GetTicks(), 200, .016f, .05f), w;
   if (on) { const char *r = rotuloBotao(b); snprintf(nome, sizeof nome, "%s", b == BT_DUB ? r : i18n(r ? r : "")); est[0] = 0; if (b == BT_SO_MP4 || b == BT_CACHE || b == BT_DUB) snprintf(est, sizeof est, "%s", i18n(botaoLigado(b) ? "Ligado" : "Desligado")); }
-  v = ajustes_animacoes_reduzidas() ? (float)on : anim_mola(v, on ? 1.0f : 0.0f, dt > .05f ? .05f : dt, 18.0f);
+  v = ajustes_animacoes_reduzidas() ? (float)on : anim_mola(v, on ? 1.0f : 0.0f, dt, 18.0f);
   if (v < .02f) return;
   w = ftv_texto(TXT_G23B, nome, x - 8 * (1 - v), yc, dir - x - 110, 0, 0, 1, a * v);
   ftv_texto(TXT_G22M, est, x + w + 14 - 8 * (1 - v), yc, 110, 0, 0, .66f, a * v);
@@ -280,7 +280,7 @@ static void fonTvSubDet(GfxRect c, float X, float dt, int pt, float a) {
 static void fonTvSubCorpo(GfxRect c, float a, void *u) {
   float X = c.x + c.w - 760, dt, e; int pt = aberta && a > .5f && ponteiro_ativo(), s = sub.vis; Uint32 t = SDL_GetTicks();
   (void)u;
-  dt = sub.t && t - sub.t < 200 ? (t - sub.t) / 1000.0f : .016f; if (dt > .05f) dt = .05f; sub.t = t;
+  dt = anim_passo_peca(&sub.t, t, 200, .016f, .05f);
   sub.troca = ajustes_animacoes_reduzidas() ? 1.0f : anim_mola(sub.troca, 1.0f, dt, 13.0f); e = sub.troca;
   if (a * e < .01f) return;
   if (pt) { ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fonTvSubFora, 0, 0); ponteiro_alvo(c.x, c.y - 64, c.w, c.h + 64, NULL, NULL, 0, 0); }

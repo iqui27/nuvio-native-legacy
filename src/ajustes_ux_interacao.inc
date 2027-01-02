@@ -322,12 +322,13 @@ static void ajIptvSalvar(void) {
     uxNotificar(r?"Não foi possível salvar. O valor anterior foi mantido.":"Não foi possível agora. Tente novamente.");return;
   }
   registro_aviso_legal_conta(ajIptvNome(iptv_conta_indice()));
+  if(afFora) { ajIptvLimparForm();uxAviso[0]=0;return; }   // fora dos Ajustes nao ha lista para abrir
   ajIptvListaAbrir(tipo);uxNotificar("Ajuste salvo nesta TV.");
 }
 // PELO COMPANION: a mesma gravacao, sem mexer na pagina nem no rascunho da TV.
 unsigned ajustes_celular_fonte(int tipo,const char *nome,const char *a,const char *b,const char *senha) {
   IptvConta c;unsigned id=0;
-  if(tipo!=IPTV_XTREAM && tipo!=IPTV_M3U)return 0;
+  if(tipo!=IPTV_XTREAM && tipo!=IPTV_M3U && tipo!=IPTV_STALKER)return 0;
   static unsigned char guarda[sizeof iptvForm];
   memcpy(guarda,&iptvForm,sizeof iptvForm);
   memset(&iptvForm,0,sizeof iptvForm);
@@ -337,6 +338,9 @@ unsigned ajustes_celular_fonte(int tipo,const char *nome,const char *a,const cha
     snprintf(iptvForm.servidor,sizeof iptvForm.servidor,"%s",a);
     snprintf(iptvForm.usuario,sizeof iptvForm.usuario,"%s",b);
     snprintf(iptvForm.senha,sizeof iptvForm.senha,"%s",senha);
+  } else if(tipo==IPTV_STALKER) {
+    snprintf(iptvForm.servidor,sizeof iptvForm.servidor,"%s",a);
+    snprintf(iptvForm.mac,sizeof iptvForm.mac,"%s",b);
   } else {
     snprintf(iptvForm.url,sizeof iptvForm.url,"%s",a);
     snprintf(iptvForm.epg,sizeof iptvForm.epg,"%s",b);

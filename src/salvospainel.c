@@ -3504,7 +3504,7 @@ static void popAbrir(int tipo) {
         else if (perguntaCategoriaTV() && n == 1) snprintf(popSub, sizeof popSub, "%s", i18n("O título continuará em Salvos."));
         else if (!perguntaCategoriaTV()) snprintf(popSub, sizeof popSub, "%s", i18n("Os títulos continuam nos Salvos, só saem da categoria.")); }
       popLinha("Cancelar", NULL, 0, 0);
-      popLinha("Excluir", NULL, 1, 0);
+      popLinha("Apagar", NULL, 1, 0);
       break;
     case POP_MOVER: {
       int atual = sorg_categoria_de(popItem);
@@ -5269,6 +5269,8 @@ static void spainel_evento_interno(const SDL_Event *e) {
       okDesde = SDL_GetTicks();
       if (!okDesde) okDesde = 1;
     }
+    // "Ligar o Simkl" nao e titulo: nao tem OK longo, entao decide na descida.
+    if (simklCartao() && foco == simklIdx()) { if (!e->key.repeat) abrirLinha(); return; }
     if (aba == SP_ABA_SALVOS && nLinhas == 0 && !filtroVazio() && foco == 0 && !e->key.repeat) abrirLinha();
     return;
   }

@@ -137,7 +137,7 @@ int visto_titulo_ja(const char *imdb, const char *tipo, const int *temporadas,
 // A COPIA E DO FIO: quem chamou pode ter o CatItem trocado de bloco pela
 // descoberta antes de o fio ler (mesma razao do Envio de episodios.c).
 typedef struct {
-  char imdb[24], tipo[12];
+  char imdb[48], tipo[12];
   VistoPar pares[VT_LOTE];
   TraktEpisodioAlvo alvosTrakt[VT_LOTE];
   int temps[VT_TEMPS];

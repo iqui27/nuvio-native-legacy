@@ -174,6 +174,7 @@ int guia_programa_faixa(const char *id, time_t a, time_t b, EpgProg *fx, int max
 int guia_numero_canal(int n, CatItem *it, char *u, size_t nu, int z) {
   (void)n; (void)it; (void)u; (void)nu; (void)z; return 0;
 }
+int guia_numero_prefixo(const char *d) { (void)d; return 0; }
 int guia_zap_ver(const char *id, int s, CatItem *it) { (void)id; (void)s; (void)it; return 0; }
 const char *guia_desc_livre(const char *s, char *b, size_t n) {
   if (b && n) snprintf(b, n, "%s", s ? s : "");

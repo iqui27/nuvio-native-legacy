@@ -216,6 +216,15 @@ static void ajAcento8(int *r, int *g, int *b) {
 // (txt_desenhar_alpha), nao na rasterizacao: uma textura por opacidade
 // encheria o cache de linhas.
 #define AJ_TX 243, 242, 239, 255
+// Opacidade do texto que informa, nos niveis $glass-fg do padrao. Rotulo e numero a 45% ou
+// 35% ficavam abaixo de 4,5:1 ate no Solido, e 50% tambem no cartao claro da folha e na
+// linha em foco. Menos que DISCRETO (ilha lisa: kicker, contagem), so controle desligado.
+// FOCO: a linha em foco que leva 14% do acento por cima; com acento claro 62% e 66% falham.
+// tests/ajustes_contraste.sh cobra.
+#define AJ_A_FOCO     GFX_TOK_A(NV_C_GLASS_FG_88)
+#define AJ_A_APOIO    GFX_TOK_A(NV_C_GLASS_FG_66)
+#define AJ_A_ROTULO   GFX_TOK_A(NV_C_GLASS_FG_62)
+#define AJ_A_DISCRETO GFX_TOK_A(NV_C_GLASS_FG_55)
 #ifdef NV_DESKTOP_UI
 // Match the board's readable Mac labels without changing row geometry or TV fonts.
 static TxtEstilo ajDesktopTexto(TxtEstilo e) {
@@ -286,12 +295,12 @@ static float ajCapsC(TxtEstilo e, const char *s, float track, float x, float y, 
   }
   return txt_tracking(e, up, 243, 242, 239, x, y, al, track);
 }
-// Kicker padrao: 15/700, tracking .14em, branco a 45%. Devolve a largura.
+// Kicker padrao: 15/700, tracking .14em, branco a 55%. Devolve a largura.
 static float ajKicker(const char *s, float x, float y, float a) {
-  return ajCaps(TXT_MINI, s, 2.1f, x, y, 0.45f * a);
+  return ajCaps(TXT_MINI, s, 2.1f, x, y, AJ_A_DISCRETO * a);
 }
 // Titulo de grupo do indice: o branco com um toque do acento (a marca clara
-// do matiz, 30%), mais legivel que o kicker comum (65% em vez de 45%).
+// do matiz, 30%), mais legivel que o kicker comum (70% em vez de 55%).
 static float ajKickerAcento(const char *s, float x, float y, float a) {
   int r, g, b;
   ajAcento8(&r, &g, &b);
@@ -299,7 +308,7 @@ static float ajKickerAcento(const char *s, float x, float y, float a) {
   return ajCapsRGB(TXT_V2_KICK, s, 2.5f, x, y, 0.70f * a, r, g, b);
 }
 static float ajKickerC(const char *s, float x, float y, float a, float maxW) {
-  return ajCapsC(TXT_MINI, s, 2.1f, x, y, 0.45f * a, maxW);
+  return ajCapsC(TXT_MINI, s, 2.1f, x, y, AJ_A_DISCRETO * a, maxW);
 }
 // Icone Lucide na cor do texto do mockup.
 static void ajIcone(const char *nome, float x, float y, float lado, float al) {
@@ -703,8 +712,8 @@ static void aj2Regua(int op, GfxRect ln, float y, float a) {
     float cy = y + f * AJ_REGUA_FILA + 32.0f, px = bx;
     // Em ingles/Montserrat "ONLY ON THIS TV" passava dos 150 da coluna e
     // entrava no primeiro chip: o tracking aperta antes (ajCapsC).
-    ajCapsC(TXT_AJ_CAPS13, KICK[f][0], 1.82f, kx, cy - 18.0f, 0.45f * a, kcol - 8.0f);
-    ajCapsC(TXT_AJ_CAPS13, KICK[f][1], 1.82f, kx, cy + 1.0f, 0.45f * a, kcol - 8.0f);
+    ajCapsC(TXT_AJ_CAPS13, KICK[f][0], 1.82f, kx, cy - 18.0f, AJ_A_DISCRETO * a, kcol - 8.0f);
+    ajCapsC(TXT_AJ_CAPS13, KICK[f][1], 1.82f, kx, cy + 1.0f, AJ_A_DISCRETO * a, kcol - 8.0f);
     // Largura do nome nas pilulas (filas 2 e 3): a natural quando a fila cabe
     // ate a borda do bloco; senao o teto desce, e so os nomes mais longos
     // encolhem (em partes iguais "From the art" cortava com folga do lado).
@@ -797,7 +806,7 @@ static void ajAjudaLinhaDesenhar(int op, float x, float y, float a) {
     ajustes_acento_marca(&ar, &ag, &ab);
     gfx_icone((GfxRect){ xx, yc - 11.0f, 22, 22 }, uxDiferente(op) ? "aj_star" : "aj_check", ar, ag, ab, 0.9f * a);
     xx += 32.0f;
-    txt_desenhar_alpha(lk, xx, yc - lk.h * 0.5f, 0.45f * a);
+    txt_desenhar_alpha(lk, xx, yc - lk.h * 0.5f, AJ_A_ROTULO * a);
     xx += lk.w + 10.0f;
     txt_desenhar_alpha(lv, xx, yc - lv.h * 0.5f, 0.85f * a);
     xx += lv.w;
@@ -1021,7 +1030,7 @@ static void ajDesenharIndice(void) {
     s = ajTxt(TXT_ILHA_APOIO, "Este perfil, em todas as TVs");
     { float ty = cy - (n.h + 2 + s.h) * 0.5f;
       txt_desenhar(n, ax + 54.0f, ty);
-      txt_desenhar_alpha(s, ax + 54.0f, ty + n.h + 2, 0.45f); } }
+      txt_desenhar_alpha(s, ax + 54.0f, ty + n.h + 2, AJ_A_ROTULO); } }
 }
 
 // --- PECAS DA LINHA ---------------------------------------------------------------
@@ -1043,7 +1052,7 @@ static float ajChipLiga(float xDir, float yc, int ligado, float a) {
     t = ajTxt(TXT_AJ_CHIP, "Desligado");
     w = 18 + t.w + 18;
     ajNeutro((GfxRect){ xDir - w, yc - 20, w, 40 }, 20, 0.07f, AJ_CHIP_SOL, a);
-    txt_desenhar_alpha(t, xDir - w + 18, yc - t.h * 0.5f, 0.5f * a);
+    txt_desenhar_alpha(t, xDir - w + 18, yc - t.h * 0.5f, AJ_A_ROTULO * a);
   }
   return w;
 }
@@ -1073,7 +1082,7 @@ static float ajSeg(const char *const *rot, const char *const *num, int n, int se
     if (ac) { ajPilulaAcento((GfxRect){ x, yc - ih * 0.5f, iw, ih }, ih * 0.5f, a); al = 1; }
     else if (i == sel) { ajNeutro((GfxRect){ x, yc - ih * 0.5f, iw, ih }, ih * 0.5f, 0.14f, 0.204f, 0.212f, 0.243f, a); al = 1; }
     txt_desenhar_alpha(t, x + 20, yc - t.h * 0.5f, al * a);
-    if (q.w) txt_desenhar_alpha(q, x + 20 + t.w + 9, yc - q.h * 0.5f + 1, (ac ? 0.6f : 0.35f) * a);
+    if (q.w) txt_desenhar_alpha(q, x + 20 + t.w + 9, yc - q.h * 0.5f + 1, (ac ? 1.0f : AJ_A_DISCRETO) * a);
     x += iw + 4.0f;
   }
   return w;
@@ -1534,7 +1543,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
       else snprintf(t, sizeof t, emFoco ? i18n("Depende de: %s · OK mostra") : i18n("Depende de: %s"),
                     i18n(rotuloOpcao(uxRequisito(op))));
       s = ajTxtC(TXT_V2_18, t, maxW);
-      txt_desenhar_alpha(s, tx, y + 12.0f + 32.0f + 4.0f + (22.0f - s.h) * 0.5f, 0.5f * aT);
+      txt_desenhar_alpha(s, tx, y + 12.0f + 32.0f + 4.0f + (22.0f - s.h) * 0.5f, (emFoco ? AJ_A_ROTULO : 0.5f) * aT);
     }
     txt_desenhar_alpha(r, tx, tyc - r.h * 0.5f, (emFoco ? 1.0f : 0.88f) * aT);
     rx = tx + r.w;
@@ -1568,7 +1577,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
     { const char *selo = ajSelo(op);
       if (selo) {
         float w = ajCaps(TXT_G22M, selo, 1.0f, -1, 0, 0);
-        if (rx + 18 + w < tx + maxW) ajCaps(TXT_G22M, selo, 1.0f, rx + 18, tyc - 11, 0.42f * aT);
+        if (rx + 18 + w < tx + maxW) ajCaps(TXT_G22M, selo, 1.0f, rx + 18, tyc - 11, AJ_A_ROTULO * aT);
       } }
   }
   // 2.0.3: o que falta para a linha valer, na propria linha (ambar).
@@ -1703,7 +1712,7 @@ static float ajMeta(const char *k, const char *v, float x, float y, float w, flo
   TxtLinha lk = ajTxt(TXT_AJ_ESTADO, k);
   TxtLinha lv = ajTxtC(TXT_AJ_ESTADO, v, w - lk.w - 24);
   gfx_cor((GfxRect){ x, y, w, 1 }, 0, 1, 1, 1, 0.07f * a);
-  txt_desenhar_alpha(lk, x, y + 13, 0.45f * a);
+  txt_desenhar_alpha(lk, x, y + 13, AJ_A_ROTULO * a);
   txt_desenhar_alpha(lv, x + w - lv.w, y + 13, 0.85f * a);
   return 13 + 20.5f + 13;
 }

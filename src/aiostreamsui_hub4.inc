@@ -984,12 +984,39 @@ HUB4_API float hub4ToastLargura(const HubToastVisual *vis) {
   return fminf(tw, HUB_AVISO_MAX) + 72.0f;
 }
 
+/* O aviso chega já traduzido: compara com a tradução de cada falha, até o "%". */
+static int hub4AvisoErro(const char *msg) {
+  const char *falha[] = {
+    i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."),
+    i18n("Aguarde antes de tentar de novo (%d s)."),
+    i18n("Não foi possível agora. Tente novamente."), i18n("Não foi possível atualizar. Tente novamente."),
+    i18n("Regra salva. A chave não foi copiada para esta TV."),
+    i18n("Esta configuração herda os filtros de outra. Prepare na principal."), i18n("Precisa do AIOStreams 2.24 ou mais novo."),
+    i18n("Conflito detectado: configuração mudou no servidor."), i18n("Prazo de 15 min para desfazer expirado."),
+    i18n("Salvo localmente; não foi possível sincronizar na conta Nuvio."),
+    i18n("Manifesto indisponível, inválido ou ainda exige configuração."), i18n("Acesso recusado. Confira UUID e senha."),
+    i18n("AIOStreams já instalado ou lista cheia."), i18n("Mínimo de caracteres inválido para senha."),
+    i18n("URL inválida. Use apenas a origem HTTP ou HTTPS, sem credenciais."), i18n("URL inválida."), i18n("endereço inválido"),
+    i18n("ID do título inválido."), i18n("Link inválido. Copie o manifesto em Salvar e instalar no AIOStreams."),
+    i18n("Valor numérico inválido."), i18n("Conexões inválidas. Use um valor entre 1 e 50."),
+    i18n("Porta inválida. Use um valor entre 1 e 65535."), i18n("Desativado pela instância"),
+    i18n("Bloqueado pela instância (proxy.forced)."), i18n("Escopo global não pode ser herdado."),
+    i18n("Item sem bloco de configuração importável.") };
+  for (size_t i = 0; i < sizeof falha / sizeof *falha; i++) {
+    const char *t = falha[i];
+    size_t n = strcspn(t, "%");
+    if (t[n] ? n && !strncmp(msg, t, n) : !strcmp(msg, t)) return 1;
+  }
+  return 0;
+}
+
 static void hub4ToastTexto(const char *msg, GfxRect pill, float cresce, float alfa) {
   if (!msg || !msg[0] || alfa <= 0.002f) return;
   int isWarn = strstr(msg, ".wgt") != NULL || strstr(msg, "autor") != NULL ||
                strstr(msg, "Conflito") != NULL;
-  unsigned icTok = isWarn ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK;
-  gfx_icone((GfxRect){pill.x + 24.0f, pill.y + 21.0f, 22.0f, 22.0f}, isWarn ? "aj_lock" : "aj_circle-check",
+  int erro = !isWarn && hub4AvisoErro(msg);
+  unsigned icTok = erro ? NV_C_PRESSURE_CRIT : isWarn ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK;
+  gfx_icone((GfxRect){pill.x + 24.0f, pill.y + 21.0f, 22.0f, 22.0f}, erro ? "aj_circle-alert" : isWarn ? "aj_lock" : "aj_circle-check",
             hubR(icTok), hubG(icTok), hubB(icTok), alfa);
   hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), msg, pill.x + 56.0f, pill.y + 19.0f,
               cresce - 56.0f, NV_C_TEXT_PRIMARY, alfa, 0);
@@ -1854,9 +1881,19 @@ static void hub4RevisarModalCb(int acaoId, void *ctx) {
   }
 }
 
+/* O pedido saiu e a resposta ainda não chegou à tela. */
+static int hub4RevisarEnvioEmVoo(void) {
+  return gHub4Rev.enviando && (gHub4Rev.geracaoEnvio == geracao || hub4WorkerOcupado());
+}
+
 static void hub4RevisarAbrirModalAplicar(void) {
   int n = editPendingCount();
   if (n <= 0) return;
+  /* "Descartar" e "Cancelar" mentiriam: a gravação já foi pedida ao servidor. */
+  if (hub4RevisarEnvioEmVoo()) {
+    hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks());
+    return;
+  }
   Hub4PerguntaCfg cfg;
   memset(&cfg, 0, sizeof cfg);
   cfg.corpo = HUB4_PERG_TABELA;
@@ -1952,7 +1989,7 @@ static void hub4RevisarAbrirModalConflito(void) {
 }
 
 HUB4_API void hub4RevisarAbrir(void) {
-  gHub4Rev.enviando = 0;
+  if (!hub4RevisarEnvioEmVoo()) gHub4Rev.enviando = 0;
   if (!gHub4Rev.rascunhoHora[0]) {
     hub4FormatHoraAtual(gHub4Rev.rascunhoHora, sizeof gHub4Rev.rascunhoHora, 0);
   }

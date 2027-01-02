@@ -27,6 +27,9 @@
 // Sem NUVIO_ROTEIRO nada disto roda.
 #include "roteiro.h"
 #include "gl_compat.h"
+#if defined(NV_WEBOS) || defined(NV_ALFA_RETO)
+#include "alfareto.h"
+#endif
 #include "sdlcompat.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -221,6 +224,9 @@ void roteiro_antes_swap(SDL_Window *win) {
   if (px && s) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+#ifdef NV_ALFA_RETO
+    gpun_alfa_captura(px, (unsigned long)w * h);
+#endif
     for (int y = 0; y < h; y++) {
       unsigned char *l = px + (size_t)(h - 1 - y) * (size_t)w * 4u;
       for (int x = 0; x < w; x++) l[x * 4 + 3] = 255;
