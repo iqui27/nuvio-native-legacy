@@ -3409,3 +3409,19 @@ test("Companion P1: Stalker em Fonte de TV ao vivo, Serviços de Debrid e Servid
   await vm.runInContext("nMandaP2()", ctx);
   assert.deepEqual(JSON.parse(rodar("JSON.stringify(globalThis.__pedidos.find((x) => x.op === 'filtro_salvar').corpo)")), { id: "regex", valor: "ESP|Latino" });
 });
+
+test("Companion P2: Servidor Nuvio fica só na TV e campo vazio não é enviado (#1820)", async () => {
+  const { ctx, rodar } = contextoUiTvs();
+  rodar(`st.snap.estado.chave = "${"A".repeat(43)}=";
+    globalThis.__pedidos = [];
+    nPedir = async (op, corpo) => { globalThis.__pedidos.push({ op, corpo }); return { ok: 1 }; };
+    nAbre("chaves"); nFuncao("p2Aba", "2");`);
+  assert.doesNotMatch(rodar("nVerP2().html"), /Servidor Nuvio|nuvio_url/);
+  assert.equal(rodar('JSON.stringify(nP2Itens).includes("nuvio_url")'), false);
+  for (const [aba, item] of [["1", "rpdb"], ["2", "curadoria"], ["3", "regex"], ["3", "sense_regra"]]) {
+    rodar(`nRuim = ""; nFuncao("p2Aba", "${aba}"); nFuncao("p2Item", "${item}"); nF.p2.valor = "   ";`);
+    await vm.runInContext("nMandaP2()", ctx);
+    assert.equal(rodar("nRuim === N.falta"), true, item);
+    assert.equal(rodar("globalThis.__pedidos.length"), 0, item);
+  }
+});

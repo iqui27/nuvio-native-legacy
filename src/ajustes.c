@@ -10156,19 +10156,32 @@ int ajustes_celular_servidor(int tipo, const char *url, const char *pasta, const
     return ok ? 1 : 0;
   }
   if (tipo == 3) {
-    int ok = ajDvrSmbDefinirCampo(0, url);
-    if (!ok) return 0;
-    if (pasta) ajDvrSmbDefinirCampo(1, pasta);
-    if (usuario) ajDvrSmbDefinirCampo(2, usuario);
-    if (senha) ajDvrSmbDefinirCampo(3, senha);
+    char atual[160] = "";
+    int mesma;
+    ajDvrSmbInfo(atual, sizeof atual, NULL, 0, NULL, 0, NULL);
+    mesma = !strcmp(atual, url);
+    // URL nova: usuario e senha antigos saem ANTES de o endereco mudar, para
+    // nunca seguirem para o servidor novo.
+    if (!mesma && (!ajDvrSmbDefinirCampo(2, "") || !ajDvrSmbDefinirCampo(3, ""))) return 0;
+    if (!ajDvrSmbDefinirCampo(0, url)) return 0;
+    // Campo vazio nao apaga o gravado da mesma URL; em URL nova vale o que veio.
+    if (pasta && (*pasta || !mesma)) ajDvrSmbDefinirCampo(1, pasta);
+    if (usuario && *usuario) ajDvrSmbDefinirCampo(2, usuario);
+    if (senha && *senha) ajDvrSmbDefinirCampo(3, senha);
     return 1;
   }
   return 0;
 }
 
+// Vazio ou so espacos: pelo celular nao salva. Limpar e so na TV.
+static int celVazio(const char *s) {
+  while (*s && (unsigned char)*s <= ' ') s++;
+  return !*s;
+}
+
 int ajustes_celular_chave_api(const char *id, const char *valor) {
   const char *v = valor ? valor : "";
-  if (pfTravado() || !id || !*id) return 0;
+  if (pfTravado() || !id || !*id || celVazio(v)) return 0;
   if (!strcmp(id, "gemini")) { geminiDefinir(v); return 1; }
   if (!strcmp(id, "rpdb")) { pstDefinir(AJ_POSTER_CHAVE, v); return 1; }
   if (!strcmp(id, "sp_url")) { pstDefinir(AJ_POSTER_INST, v); return 1; }
@@ -10193,7 +10206,9 @@ int ajustes_celular_chave_api(const char *id, const char *valor) {
 
 int ajustes_celular_link(const char *id, const char *url) {
   const char *u = url ? url : "";
-  if (pfTravado() || !id || !*id) return 0;
+  // O "Servidor Nuvio" (nuvio_url) nao entra aqui de proposito: o app manda o
+  // token da conta para esse endereco, entao ele so muda na TV.
+  if (pfTravado() || !id || !*id || celVazio(u)) return 0;
   if (!strcmp(id, "fonte_ttf")) {
 #ifndef NV_ANDROID
     return u[0] && legfontes_pedir_url(0, u) ? 1 : 0;
@@ -10206,18 +10221,13 @@ int ajustes_celular_link(const char *id, const char *url) {
   if (!strcmp(id, "curadoria")) return curadoria_definir_url(u) ? 1 : 0;
   if (!strcmp(id, "plugin_repo")) return u[0] && plugins_adicionar_repo(u) > 0 ? 1 : 0;
   if (!strcmp(id, "p2p")) return ajustes_definir_p2p_url(u) ? 1 : 0;
-  if (!strcmp(id, "nuvio_url")) {
-    int ok = nvbackend_definir_url(u);
-    if (ok && u[0]) nvbackend_descobrir_iniciar(u);
-    return ok ? 1 : 0;
-  }
   return 0;
 }
 
 static void ffGruposDefinir(const char *texto);
 int ajustes_celular_filtro(const char *id, const char *valor) {
   const char *v = valor ? valor : "";
-  if (pfTravado() || !id || !*id) return 0;
+  if (pfTravado() || !id || !*id || celVazio(v)) return 0;
   if (!strcmp(id, "regex")) {
     int ok = fonteregra_definir_regex(v);
     protegerLocais();
@@ -14582,7 +14592,8 @@ static void eventoTela(const SDL_Event *e) {
       { char rec[400]; nvbackend_url_personalizada(rec, sizeof rec);
         teclado_abrir_com("URL do servidor Nuvio", "https://seu-servidor — vazio usa o padrão da build.",
                           299, CUR_ALFA_URL, rec[0] ? rec : NULL);
-        teclado_permitir_vazio(1); }
+        teclado_permitir_vazio(1);
+        teclado_so_na_tv(); }   // nem digitado pelo celular
       return;
     }
     if (focoOp == AJ_SRV_GUIADO) { srvsetup_abrir(-1); return; }
