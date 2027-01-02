@@ -16024,6 +16024,15 @@ int ajustes_contatv_abrir(void) {
   afCtPasso(CT_TIPO, 0);
   return 1;
 }
+#ifdef AJUSTES_TESTE
+// A folha como esta na tela, em unidades da tela logica (tests/comecar_regras.c).
+GfxRect ajustes_teste_folha(void) {
+  GfxRect r = ajFolha.p5.curRect;
+  float e = tfEscala(&ajFolha, tfCena(&ajFolha));
+  if (!tfVisivel(&ajFolha)) return (GfxRect){ 0, 0, 0, 0 };
+  return (GfxRect){ r.x * e, r.y * e, r.w * e, r.h * e };
+}
+#endif
 int ajustes_contatv_aberta(void) { return afFora && (afCt.passo || tfVisivel(&ajFolha)); }
 void ajustes_contatv_evento(const SDL_Event *e) {
   if (!afFora || !afCt.passo) return;

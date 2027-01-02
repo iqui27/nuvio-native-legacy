@@ -86,6 +86,9 @@ int  ajustes_contatv_aberta(void);
 void ajustes_contatv_evento(const SDL_Event *e);
 void ajustes_contatv_atualizar(float dt, Uint32 agora);
 void ajustes_contatv_desenhar(Uint32 agora);
+#ifdef AJUSTES_TESTE
+GfxRect ajustes_teste_folha(void);
+#endif
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);

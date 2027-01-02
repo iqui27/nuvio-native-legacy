@@ -85,6 +85,9 @@ void comecar_teste_ir(int passo, int foco);
 int  comecar_teste_retangulos(GfxRect *r, int max);
 int  comecar_teste_spec(void);
 int  comecar_teste_contas(void);   // passo 2: 1 na subtela "Suas contas"
+const char *comecar_teste_rotulo(void);      // a pilula principal do rodape
+const char *comecar_teste_feito(int id);     // "Jellyfin conectado"; "" = nada entrou
+const char *comecar_teste_desc(int id);      // a frase da linha quando nada entrou
 // Medidas do desenho (pixels da tela): pinturas fora da tela enquanto ligado,
 // a mini Home e o topo de cada linha do resumo do ultimo quadro medido.
 void comecar_teste_limites(int liga);

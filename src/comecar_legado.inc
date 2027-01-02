@@ -562,7 +562,7 @@ static void lg_desenha_passo1(float a) {
     float grupo = lg_entrada_item(&r, i);
     feito_linha(id, feito, sizeof feito);
     lg_linha_opcao(r, focoAnim[id], OP1[id].letra, OP1[id].icone, i18n(OP1[id].nome),
-                   feito[0] ? feito : i18n(OP1[id].desc), feito[0] != 0, a);
+                   feito[0] ? feito : desc_linha(id), feito[0] != 0, a);
     if (feito[0]) gfx_icone((GfxRect){ r.x + r.w - 54.0f, r.y + (r.h - 26.0f) * 0.5f, 26.0f, 26.0f }, "aj_check",
                             GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
     else lg_seta(r, a);

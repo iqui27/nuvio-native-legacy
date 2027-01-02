@@ -133,6 +133,7 @@ static int cm_spec(void);
 enum { FILHO_NADA = 0, FILHO_SERVIDOR, FILHO_TV };
 enum { TROUXE_STREMIO = 1, TROUXE_AIO = 2 };
 static int contas, soContas, chaveAnterior, filho, trouxe, temServidor, temTv;
+static int semVaga;   // a folha de TV nao abriu (limite de contas): a linha avisa
 static Uint32 conexoesEm;
 static int chave_pagina(void) { return passo + 1 + (passo == 1 && contas ? PASSOS : 0); }
 
@@ -257,6 +258,7 @@ static const char *feito_linha(int id, char *buf, size_t tam) {
   int m = id == I_SERVIDORES ? temServidor : id == I_AOVIVO ? temTv : id == I_CONTAS ? trouxe : 0, i;
   char lista[64] = "";
   buf[0] = 0;
+  if (id == I_AOVIVO && semVaga) return buf;
   for (i = 0; i < 3; i++)
     if (m & (1 << i)) snprintf(lista + strlen(lista), sizeof lista - strlen(lista), "%s%s", lista[0] ? " · " : "", nomes[i]);
   if (lista[0]) snprintf(buf, tam, i18n("%s conectado"), lista);
@@ -376,7 +378,7 @@ static int foco_padrao(void) {
 
 static void ir_passo(int p) {
   int voltando = p < passo;
-  soContas = 0;
+  soContas = semVaga = 0;
   if (p != passo && cm_spec()) {
     passoAnterior = passo;
     chaveAnterior = chave_pagina();
@@ -403,7 +405,7 @@ static void contas_ir(int v) {
 
 static void abrir(void) {
   aberto = 1;
-  contas = soContas = chaveAnterior = filho = trouxe = temServidor = temTv = 0;
+  contas = soContas = chaveAnterior = filho = trouxe = temServidor = temTv = semVaga = 0;
   conexoesEm = 0;
   rostos.perfil = perfis_ativo();
   rostos.identidade = perfis_identidade_geracao();
@@ -585,6 +587,11 @@ static const struct { const char *nome, *desc, *letra, *icone; } OP1[] = {
   { "TV ao vivo", "Xtream, M3U ou Stalker", NULL, "aj_tv-minimal-play" },
 };
 
+// A descricao da linha no passo 2: o aviso de sem vaga no lugar da frase.
+static const char *desc_linha(int id) {
+  return i18n(id == I_AOVIVO && semVaga ? "Não foi possível agora. Tente novamente." : OP1[id].desc);
+}
+
 #include "comecar_legado.inc"
 
 static int montar(Item *it) {
@@ -625,6 +632,7 @@ static int montar(Item *it) {
 static void mover(int dx, int dy) {
   Item it[MAX_ITENS];
   int n = montar(it), i, cur = -1, melhor = -1;
+  semVaga = 0;
   float cx, cy, bs = 1e9f;
   for (i = 0; i < n; i++) if (it[i].id == foco) cur = i;
   if (cur < 0) { foco = foco_padrao(); return; }
@@ -687,6 +695,13 @@ void comecar_teste_ir(int p, int f) {
   foco = f < 0 ? foco_padrao() : f;
 }
 int comecar_teste_contas(void) { return contas; }
+const char *comecar_teste_rotulo(void) { return rotulo_botao(B_PRINC); }
+const char *comecar_teste_feito(int id) {   // a descricao trocada da linha; "" = a frase normal
+  static char buf[96];
+  feito_linha(id, buf, sizeof buf);
+  return buf;
+}
+const char *comecar_teste_desc(int id) { return desc_linha(id); }
 #endif
 
 static void abrir_teclado(void) {
@@ -725,8 +740,8 @@ static void ok(void) {
   } else if (passo == 1) {
     if (foco == I_NUVIO || foco == I_ZERO) ir_passo(2);
     else if (foco == I_CONTAS) contas_ir(1);
-    else if (foco == I_SERVIDORES) { filho = FILHO_SERVIDOR; srvsetup_abrir(-2); }
-    else if (foco == I_AOVIVO) { if (ajustes_contatv_abrir()) filho = FILHO_TV; }
+    else if (foco == I_SERVIDORES) { filho = FILHO_SERVIDOR; srvsetup_abrir(-2); srvsetup_so_conectar(); }
+    else if (foco == I_AOVIVO) { if (ajustes_contatv_abrir()) filho = FILHO_TV; else semVaga = 1; }
     else if (foco == I_STREMIO) importar(IMPF_STREMIO);
     else if (foco == I_AIO) importar(IMPF_AIOM);
   } else if (passo == 2) {
@@ -1215,7 +1230,7 @@ static void desenha_passo1(float a) {
     float op = a * entradaItem(i, &r);
     feito_linha(id, feito, sizeof feito);
     linha_opcao(r, focoAnim[id], OP1[id].letra, OP1[id].icone, i18n(OP1[id].nome),
-                feito[0] ? feito : i18n(OP1[id].desc), feito[0] != 0, op);
+                feito[0] ? feito : desc_linha(id), feito[0] != 0, op);
     if (feito[0]) icone("aj_check", r.x + 804.0f, r.y + 38.0f, 28.0f, NV_C_PRESSURE_OK, op);
     else chevron(r.x + 804.0f, r.y + 38.0f, op);
     alvo(r, id);

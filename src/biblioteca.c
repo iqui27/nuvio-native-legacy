@@ -571,6 +571,9 @@ static const BibSagas *sagasFonte;
 void biblioteca_sagas(const BibSagas *fonte_) { sagasFonte = fonte_; }
 void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr)) { serverQualidade = info; }
 static void reconstruir(void);
+#ifdef AJUSTES_TESTE
+int biblioteca_teste_servidor_filtro(void) { return serverFilter; }
+#endif
 void biblioteca_servidor_filtrar(int provider) {
   serverFilter = provider >= 0 && provider < 3 ? provider : -1;
   origem = ORIG_TODAS;
