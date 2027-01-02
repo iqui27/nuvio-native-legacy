@@ -13,7 +13,9 @@
  *    and the first frames after a seek can carry a stale timestamp (TrueHD), so
  *    each frame only narrows a window for the offset; the window is snapped to
  *    the codec frame grid and LOCKED, and from there the position is offset +
- *    samples counted. Only a jump > 100 ms resyncs.
+ *    samples counted. A jump > 100 ms resyncs at once; a smaller one (> 5 ms,
+ *    same side for 100 ms: a hole, an overlap, slow drift) moves the offset by
+ *    the mean difference, so the audio stays on the source's timestamps.
  *  - AC3 frames sit on ONE global grid (n * 1536 samples from t = 0), so the
  *    audio cut at a segment boundary is the same in every run.
  *  - One fixed timeline: +10 s output offset, the muxer's own negative-time
@@ -282,6 +284,7 @@ struct DtsRemuxGen {
   int64_t grid;                     /* 48 kHz position of the next fifo sample */
   int gridLazy;                     /* grid not known yet: set by the first audio placed */
   int64_t lo, hi, cum, off, win;    /* audio anchor, source-rate samples */
+  int64_t devSum, devLen;           /* off the locked anchor: sum of (difference x samples), samples */
   int warm, decoderLogged, layoutWarned;
   long badAudio;
   Q vq, aq;
@@ -1571,6 +1574,7 @@ static int resetAudio(DtsRemuxGen *g, char *err, size_t errn) {
   if (!g->A) { g->encEof = 1; return 0; }   /* video only: the audio side is done before it starts */
   if (openAudio(g, err, errn) < 0) return -1;
   g->lo = INT64_MIN; g->hi = INT64_MAX; g->cum = 0; g->off = UNSET; g->win = 0;
+  g->devSum = g->devLen = 0;
   g->warm = 0; g->encEof = 0;
   return 0;
 }
@@ -1720,8 +1724,24 @@ static int frameIn(DtsRemuxGen *g, AVFrame *f, char *err, size_t errn) {
     printf("[dts-tpk] audio: timestamp jump %+.3f s, resync\n", (praw - (g->off + g->cum)) / (double)rate);
     fflush(stdout);
     g->off = UNSET; g->cum = 0; g->lo = praw - half; g->hi = praw + half; g->win = f->nb_samples;
+    g->devSum = g->devLen = 0;
     psrc = praw;
-  } else psrc = g->off + g->cum;
+  } else {
+    /* #1791: under 100 ms the count used to win for good, so a hole of 64 ms
+     * left the audio 64 ms early until the next seek. One stray stamp or the
+     * container's rounding must not move it: only a difference over 5 ms (or
+     * two ticks) that stays on one side for 100 ms. */
+    int64_t dev = praw - (g->off + g->cum), tol = rate / 200 > 2 * half ? rate / 200 : 2 * half;
+    if (llabs(dev) <= tol || (dev > 0) != (g->devSum > 0)) g->devSum = g->devLen = 0;
+    if (llabs(dev) > tol) { g->devSum += dev * f->nb_samples; g->devLen += f->nb_samples; }
+    if (g->devLen >= rate / 10) {
+      int64_t step = g->devSum / g->devLen;
+      printf("[dts-tpk] audio: timestamps %+.3f s off the sample count, following\n", step / (double)rate);
+      fflush(stdout);
+      g->off += step; g->devSum = g->devLen = 0;
+    }
+    psrc = g->off + g->cum;
+  }
   g->cum += f->nb_samples;
 #ifdef NV_WEBOS_HLS_TEST
   int64_t p48 = av_rescale_rnd(psrc, 48000, resampleRate, AV_ROUND_NEAR_INF) +
