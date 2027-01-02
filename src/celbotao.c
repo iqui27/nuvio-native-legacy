@@ -29,6 +29,8 @@
 #define CB_VAO     14.0f   // entre o botao e o cartao
 
 static int     dono, aberto;
+// CELULAR DE VISITA: token novo a cada abertura, so em memoria.
+static int     visita;
 // HOSPEDADO (celbotao.h): o dono desenha o QR dentro da propria superficie
 // (celb_desenhar_em) e o cartao flutuante nao existe.
 static int     embutido;
@@ -63,6 +65,16 @@ static void tokenDigitar(void) {
   celular_relatorio_fixo(t, CEL_DIGITAR_PORTA);
   memset(t, 0, sizeof t);
 }
+// Nunca le nem grava o token da casa (o favorito dela continua valendo), e solta o
+// token depois de subir: nenhum outro campo reabre o endereco desta visita.
+static void abrirVisita(void) {
+  char t[16] = "";
+  celular_gerar_token(t, sizeof t);
+  celular_relatorio_fixo(t, CEL_DIGITAR_PORTA);
+  celular_abrir_digitar(titulo);
+  celular_relatorio_fixo("", 0);
+  memset(t, 0, sizeof t);
+}
 static void tokenDiagnostico(void) {
   char t[16] = "", *salvo = dados_ler(CB_TOKEN_DIAG);
   if (salvo) { snprintf(t, sizeof t, "%.8s", salvo); free(salvo); }
@@ -79,7 +91,8 @@ static void abrirServidor(void) {
     if (logexport_create(registro_arquivo(), logSnapshot, sizeof logSnapshot)) {
       if (!celular_abrir_relatorio(logSnapshot)) snprintf(motivoLog, sizeof motivoLog, "%s", celular_motivo());
     } else { puts("[log-export] snapshot failed"); snprintf(motivoLog, sizeof motivoLog, "log snapshot failed"); }
-  } else {
+  } else if (visita) abrirVisita();
+  else {
     tokenDigitar();
     celular_abrir_digitar(titulo);
   }
@@ -149,12 +162,13 @@ void celb_botao(int d, GfxRect r, int focado, PonteiroFn focar, int a, int b, fl
             t / 255.0f, t / 255.0f, t / 255.0f, alpha);
 }
 
-int celb_abrir(int d, const char *t) {
+static int abrirCartao(int d, const char *t, int v) {
   if (d == CELB_LOG && !ajustes_diagnostics_qr()) return 0;
   if (d <= CELB_NENHUM || d >= CELB_N || !celular_disponivel()) return 0;
   snprintf(titulo, sizeof titulo, "%s", t ? t : "");
   dono = d;
   aberto = 1;
+  visita = v;
   embutido = saindo = 0;
   nuvem = 0; logcloud_esquecer();
   animCartao = 0.0f;
@@ -164,6 +178,8 @@ int celb_abrir(int d, const char *t) {
   printf("[celular] cartao aberto (dono %d)\n", d);
   return 1;
 }
+int celb_abrir(int d, const char *t) { return abrirCartao(d, t, 0); }
+int celb_abrir_visita(int d, const char *t) { return celb_digitar_disponivel() && abrirCartao(d, t, 1); }
 
 int celb_abrir_embutido(int d, const char *t) {
   if (!celb_abrir(d, t)) return 0;
@@ -343,6 +359,7 @@ void celb_desenhar_qr_em(int d, GfxRect r, float alpha) {
   gfx_rect(r, texQr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, alpha);
 }
 static const char *FRASE_QR = "Aponte a câmera do celular. Mesma rede Wi-Fi, vale por 5 minutos.";
+static const char *FRASE_VISITA = "Mesma rede Wi-Fi. Vale para um texto só, por 5 minutos.";
 static const char *msgSemQr(int est) {
   return est == CEL_RECEBIDO ? "Recebido"
        : est == CEL_FALHOU ? "Endereço bloqueado por tentativas erradas. Aperte OK para gerar outro."
@@ -449,7 +466,7 @@ static void celb_desenharCorpo_(void) {
     else gfx_cor(cartao, raio, .098f, .102f, .118f, .99f * a);
     if (!vid) gfx_luz_canto(cartao, raio, w * .25f, -h * .25f, w * .9f, ar, ag, ab, .08f * a); }
 
-  { TxtLinha t = txt_linha_corta(TXT_CALLOUT, i18n(dono == CELB_LOG ? "Baixar registro" : "Digitar pelo celular"), 245, 248, 255, 255,
+  { TxtLinha t = txt_linha_corta(TXT_CALLOUT, i18n(dono == CELB_LOG ? "Baixar registro" : visita ? "Celular de visita" : "Digitar pelo celular"), 245, 248, 255, 255,
                                  w - 2 * CB_PAD - 40.0f);
     float ty = y + CB_PAD + (CB_TITULO_H - t.h) * 0.5f;
     gfx_icone((GfxRect){ x + CB_PAD, y + CB_PAD + (CB_TITULO_H - 28.0f) * 0.5f, 28.0f, 28.0f }, "aj_smartphone",
@@ -480,7 +497,7 @@ static void celb_desenharCorpo_(void) {
     txt_desenhar_alpha(t, x + (w - t.w) * 0.5f, y, a); }
   y += 30.0f + 10.0f;
   if (dono == CELB_LOG) { frasesLog(x + CB_PAD, y, w - 2 * CB_PAD, a); return; }
-  txt_bloco(TXT_CAPTION2, i18n(FRASE_QR), 170, 174, 184, x + CB_PAD, y, w - 2 * CB_PAD, CB_LINHA_H, a * 0.9f, 3);
+  txt_bloco(TXT_CAPTION2, i18n(visita ? FRASE_VISITA : FRASE_QR), 170, 174, 184, x + CB_PAD, y, w - 2 * CB_PAD, CB_LINHA_H, a * 0.9f, 3);
 }
 
 // --- hospedado: o mesmo QR, dentro da superficie do dono ----------------------

@@ -334,6 +334,14 @@ static void testar_chamado_e_listas(void) {
   comp_motor_tick_pareamento(&m, 60000u);
   comp_motor_tick_pareamento(&m, 90000u);
   assert(!comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
+  /* Chamado retirado (Celular de visita): sem aviso, sem push e sem "Sem resposta". */
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":6,\"dispararPush\":1,\"celId\":\"\",\"motivo\":\"chamar_busca\"}", 91000u) == 1);
+  { char cId[COMP_ID_MAX], mot[32]; assert(comp_motor_consumir_push(&m, cId, sizeof cId, mot, sizeof mot) == 1); }
+  while (comp_motor_pegar_aviso(&m, aviso, sizeof aviso)) {}
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":0,\"suprimido\":0,\"enviadosWs\":1,\"dispararPush\":0,\"motivo\":\"cancelado\"}", 91001u) == 1);
+  comp_motor_tick_pareamento(&m, 92000u);
+  comp_motor_tick_pareamento(&m, 200000u);
+  assert(m.chamadoId == 0 && !comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
   /* Servidor antigo (sem id) e resenha nao esperam. */
   assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"dispararPush\":1,\"motivo\":\"chamar_busca\"}", 100) == 1);
   assert(m.chamadoId == 0);
