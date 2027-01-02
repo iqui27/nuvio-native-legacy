@@ -15850,15 +15850,30 @@ int app_home_recebe_teclas(void) {
 }
 
 // A Busca sem nada por cima: sem isso o leitor de tela anunciaria (e acionaria)
-// a barra coberta por um modal.
+// a barra coberta. Segue as camadas que app_evento atende antes da tela; camada
+// nova entra aqui tambem (tests/leitor_busca.sh cobra). O mini-player nao conta:
+// restaurado pela Azul ele toma a tela sem mudar `tela`, dai player_visivel().
 int app_busca_na_frente(void) {
-  return tela == TELA_BUSCA && app_central_pode() && !detail_aberto() &&
+  return tela == TELA_BUSCA && app_central_pode() && !player_visivel() && !detail_aberto() &&
       !relogioFoco.ativo && !relogioCamadaAberta() && !ctx_aberto() && !menu_aberto() &&
       !spainel_aberto() && !vertudo_aberta() && !central_aberta() && !senseui_aberto() &&
       !ilha_modal_aberto() && !celb_aberto() && !registro_envio_aberto() &&
       !estatvivo_aberto() && !avisos_aberto() && !texto_sistema_aberto() &&
       !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() &&
-      !guia_overlay_aberta();
+      !guia_overlay_aberta() && !canallista_atalhos_aberto() &&
+      !musicaui_visivel() && !conquistas_aviso_aberto() && !salaui_aberta() &&
+      !rewatchui_aberta() && !farolgostoui_aberto() && !farolcompara_aberto() &&
+      !travaui_aberta() && !travaui_transicao_ativa() && !juntosui_aberta() &&
+      !juntosui_cobre_tela() && !(glem_cartao_aberto() && !appLembreteAdiado()) &&
+      !pecatv_aberto() && !aioui_aberto() && !sensecard_aberta() && !sensepag_aberta() &&
+      !addonguia_aberto() && !srvsetup_aberto() && !recomenda_aberta() &&
+      !recenviar_aberto() && !pessoas_aberto() && !sintro_aberto() && !pipintro_aberto() &&
+      !novidades_aberto() && !novidades11_aberto() && !novidades12_aberto() &&
+      !novidades13_aberto() && !novidades131_aberto() && !novidades132_aberto() &&
+      !novidades133_aberto() && !novidades134_aberto() && !novidades139_aberto() &&
+      !novidades142_aberto() && !novidades148_aberto() && !novidades170_aberto() &&
+      !novidades180_aberto() && !novidades1312_aberto() && !telemetria_aberto() &&
+      !recintro_aberto() && !atualizacao_aberta() && !agendaviso_aberto();
 }
 
 // Biblioteca da TV: os menus dela apagam o relogio com o veu, nao o escondem.
