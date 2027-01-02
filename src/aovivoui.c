@@ -860,12 +860,14 @@ static void trocaCorpo(float a) {
     tx = x + 78.0f;
     if (num[0]) {
       txt_desenhar_alpha(ld, tx, yc - (float)ld.h * 0.5f, ca);
-      tx += (float)ld.w + 12.0f;
-      // Sem nome (digitos no meio do caminho) o ponto separador nao fica solto.
-      if (ln.w > 0) gfx_cor((GfxRect){ tx, yc - 2.0f, 4.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ca);
-      tx += 16.0f;
+      tx += (float)ld.w + 28.0f;
     }
-    txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, ca * GFX_TOK_A(t->achou ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66));
+    /* O nome e o ponto acendem quando a caixa ja tem espaco para eles
+     * (MOVIMENTO 6): com a ilha ainda crescendo, o nome encostava no relogio.
+     * Sem nome (digitos no meio do caminho) o ponto nao fica solto. */
+    float cabe = anim_clamp((dirX - tx - (float)ln.w) / 12.0f, 0.0f, 1.0f);
+    if (num[0] && ln.w > 0) gfx_cor((GfxRect){ tx - 16.0f, yc - 2.0f, 4.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ca * cabe);
+    txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, ca * cabe * GFX_TOK_A(t->achou ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66));
     gfx_cor((GfxRect){ dirX, AV_TR_Y + 19.0f, 1.0f, 28.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ca);
     if (t->zap) {
       char s[64];
