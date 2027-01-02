@@ -438,6 +438,10 @@ static GfxRect dvr_folha_corpo(int w,int h,const char *tit,int editor){
   }
   gd_folha_og=gfx_opacidade_grupo;gfx_opacidade_grupo=gd_folha_og*gd_ilha_a;
   gd_folha_clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);gd_folha_recorta=1;
+  /* Como em gd_folha_corpo_w: o conteudo cresce com a forma, preso a direita. */
+  if(r.w<efw-1&&!gfx_transformado()){
+    gfx_transformar(fx+efw,GD_ILHA_Y,r.w/efw,r.x+r.w-(fx+efw),r.y-GD_ILHA_Y);gd_folha_encolhe=1;
+  }
   gd_tx(GD_TITLE,tit,NV_C_GLASS_FG,fx+GD_PAD,47,efw>220.0f?efw-220.0f:120.0f);
   if(editor)gd_cor((GfxRect){fx,95,efw,1},0,NV_C_GLASS_DIVIDER,1);
   return alvo;
