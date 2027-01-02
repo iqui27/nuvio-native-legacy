@@ -85,8 +85,12 @@ static QpAcao passoOriginal(Qp *q, const QpAmostra *a, int dt, QpCausa *causa) {
   vazio = a->reservaMs * (double)a->kbps / (a->kbps - q->vazao);
   if (vazio >= QP_VAZIO_MS || (a->restanteS >= 0 && a->restanteS < QP_FIM_S)) return QP_NADA;
   if (a->candidato == 0) return QP_PEDIR;
-  if (a->candidato != 2 || a->reservaMs > QP_RESERVA_ALTA_MS) return QP_NADA;
-  if (q->deficitMs < (vazio < QP_URGENTE_MS ? QP_DEFICIT_URGENTE_MS : QP_DEFICIT_PREPARAR_MS)) return QP_NADA;
+  if (a->candidato != 2 || a->reservaMs > QP_RESERVA_ALTA_MS + a->demoraMs) return QP_NADA;
+  // Urgente tambem quando a reserva esta para ficar curta demais para aquecer:
+  // num filme de 22 Mb/s a TCL so guarda 22 s.
+  if (q->deficitMs < (vazio < QP_URGENTE_MS + a->demoraMs / 2 ||
+                      (a->demoraMs && a->reservaMs < QP_RESERVA_MINIMA_MS + a->demoraMs + QP_URGENTE_FOLGA_MS)
+                        ? QP_DEFICIT_URGENTE_MS : QP_DEFICIT_PREPARAR_MS)) return QP_NADA;
   // A menor tambem precisa caber, com folga.
   if (a->kbpsMenor <= 0 || q->vazao < a->kbpsMenor * 1.3) return QP_NADA;
   if (q->ultimaTroca && a->agoraMs - q->ultimaTroca < QP_ENTRE_TROCAS_MS) return QP_NADA;
@@ -95,6 +99,9 @@ static QpAcao passoOriginal(Qp *q, const QpAmostra *a, int dt, QpCausa *causa) {
     *causa = QP_C_PREVENTIVA;
     return QP_DESCER;
   }
+  // Sem reserva para esperar a conversao, aquecer so gastaria o que resta (TCL,
+  // 02/01/2027: com 8 s, largou). Toca ate QP_RESERVA_FRIA_MS e troca direto.
+  if (a->reservaMs < QP_RESERVA_MINIMA_MS + a->demoraMs * 3 / 4) return QP_NADA;
   q->fase = QP_DESCENDO; q->faseEm = a->agoraMs;
   return QP_PREPARAR;
 }
@@ -111,7 +118,8 @@ static QpAcao passoMenor(Qp *q, const QpAmostra *a) {
       q->sondaIntervalo = q->sondaIntervalo * 2 > QP_SONDA_TETO_MS ? QP_SONDA_TETO_MS : q->sondaIntervalo * 2;
     }
   }
-  if (a->reservaMs < QP_VOLTA_RESERVA_MS) return QP_NADA;
+  if (a->reservaMs < (a->reservaTetoMs > 0 && a->reservaTetoMs < QP_VOLTA_RESERVA_MS ? a->reservaTetoMs : QP_VOLTA_RESERVA_MS))
+    return QP_NADA;
   if (q->sondasBoas >= QP_SONDAS_BOAS) {
     q->fase = QP_SUBINDO; q->faseEm = a->agoraMs;
     return QP_PREPARAR_VOLTA;

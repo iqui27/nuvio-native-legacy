@@ -49,7 +49,11 @@ int  qa_kbps(void);
 // abertura quando muda: a fonte ja tocava e nao pode vencer pelo relogio antigo.
 unsigned qa_trocas(void);
 int  qa_correcao_ms(void);               // somar ao relogio do player; 0 no original
-void qa_buscou(double alvo);             // a busca muda de trecho: o relogio tambem
+// A busca muda de trecho: o relogio tambem. 1 = o player ja foi reaberto em
+// `alvo` (a conversao teve de recomecar ali) e nao ha mais o que buscar.
+int  qa_buscou(double alvo);
+// A reconexao vai reabrir a menor em `alvo`. Chamar antes de qa_url_player.
+void qa_reconectar(double alvo);
 
 // CASO (a), chamado por tentarProximaFonteVOD (app.c) no ponto em que ela
 // trocaria de fonte. 1 = esperando ou trocando; 0 = segue a troca de sempre.

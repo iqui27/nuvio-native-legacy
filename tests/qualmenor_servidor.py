@@ -83,22 +83,29 @@ class H(BaseHTTPRequestHandler):
             assert int(q["limit"]) <= 5000
             return self.responder(200, [{"id": f"{c}ID", "filename": f"{c}.mkv", "filesize": 1500000000, "link": "https://real-debrid.com/d/x",
                                          "host": "real-debrid.com", "chunks": 32, "download": f"https://x1.download.example/d/{c}ID/{c}.mkv", "generated": "2026-12-31T00:00:00.000Z"}
-                                        for c in ("OUTRO", "UM", "DOIS", "HDR", "NADA", "QUEBRA")])
+                                        for c in ("OUTRO", "UM", "DOIS", "HDR", "NADA", "QUEBRA", "IGNORA", "FIXA")])
         m = re.match(r"/rd/streaming/(mediaInfos|transcode)/(\w+)ID$", u.path)
         if m and m[1] == "mediaInfos":
             if m[2] == "QUEBRA": return self.responder(503, {"error": "service_unavailable"})
             a = {"und1": {"stream": "0:1", "lang": "Undefined", "lang_iso": "und", "codec": "aac", "sampling": 48000, "channels": 2.0}}
-            if m[2] == "DOIS": a["eng1"] = dict(a["und1"], stream="0:2", lang_iso="eng")
+            # Fora de ordem de proposito: quem manda e o "stream".
+            if m[2] in ("DOIS", "FIXA"): a = {"por1": dict(a["und1"], stream="0:2", lang_iso="por"), "eng1": dict(a["und1"], stream="0:1", lang_iso="eng")}
             return self.responder(200, {"filename": f"{m[2]}.mkv", "duration": DUR, "bitrate": 20000000, "size": 1500000000,
                 "details": {"video": {"und1": {"stream": "0:0", "lang": "Undefined", "lang_iso": "und", "codec": "h264",
                                               "colorspace": "yuv420p10le" if m[2] == "HDR" else "yuv420p", "width": 1920, "height": 1080}},
                             "audio": a, "subtitles": []}})
         if m:
             if m[2] == "NADA": return self.responder(200, {"apple": [], "dash": [], "liveMP4": [], "h264WebM": []})
-            return self.responder(200, {"apple": {"full": f"{base}/hls/ok/9/a.m3u8", "media\\um": f"{base}/hls/ok/4/b.m3u8", "baixa": f"{base}/hls/ok/3/c.m3u8"},
+            return self.responder(200, {"apple": {q: f"{base}/t/{m[2]}ID/{'zzz9' if m[2] == 'FIXA' else 'eng1' if m[2] == 'DOIS' else 'und1'}/none/aac/{q}.m3u8"
+                          for q in ("full", "480p_1mbps", "1080p_8mbps", "720p_4mbps", "1080p_4mbps", "480p_2mbps", "720p_2mbps")},
                 "dash": {"full": f"{base}/nao.mpd"}, "liveMP4": {"full": f"{base}/nao.mp4"}, "h264WebM": {"full": f"{base}/nao.webm"}})
         # Daqui em diante e entrega: a chave da conta nunca pode vir.
         if auth: return self.responder(400, "a chave vazou para a entrega", "text/plain")
+        m = re.match(r"/t/(\w+)ID/(\w+)/none/aac/\w+\.m3u8$", u.path)
+        if m:   # ?t=: a playlist cobre so o resto
+            resto = DUR - (0 if m[1] == "IGNORA" else int(q["t"])); ls = ["#EXTM3U", "#EXT-X-TARGETDURATION:5"]
+            while resto > 0: ls += [f"#EXTINF:{min(5, resto):.3f},", f"/nunca/{len(ls)}.ts"]; resto -= 5
+            return self.responder(200, "\n".join(ls + ["#EXT-X-ENDLIST"]) + "\n", "application/vnd.apple.mpegurl")
         m = re.match(r"/hls/(\w+)/(\d)/\w+\.m3u8$", u.path)
         if m:
             banda = {9: 19000000, 5: 8000000, 4: 4500000, 3: 2200000}[int(m[2])]

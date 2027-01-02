@@ -59,6 +59,18 @@ char *debrid_rd_api_get(const char *rota, int *st) {
   memset(&p, 0, sizeof p); snprintf(u, sizeof u, "%s/rd/%s", base, rota); p.url = u; p.cabecalhos = cab;
   rede_pedir(&p, &r); *st = r.status; c = r.corpo; r.corpo = NULL; rede_resposta_limpar(&r); return c;
 }
+// Link de add-on: so o destino final diz o servico e o arquivo.
+static int urlFinalFalha, urlFinalPedidos;
+int rede_url_final(const char *url, int seg, char *dst, unsigned n) {
+  const char *q = strstr(url, "addon.example/"); (void)seg;
+  urlFinalPedidos++;
+  if (urlFinalFalha > 0) { urlFinalFalha--; return 0; }
+  if (strstr(url, "debrid.it/")) return snprintf(dst, n, "%s", url) < (int)n;   // responde, mas nao converte
+  if (!q) return 0;
+  return snprintf(dst, n, "https://x9.download.real-debrid.com/d/%sID/%s.mkv", q + 14, q + 14) < (int)n;
+}
+static int contaRd; int debrid_tb_disponivel(void) { return 0; }
+int debrid_conta_disponivel(int s) { return s == DEBRID_RD && contaRd; }
 int debrid_eh_sem_plano(int st, const char *corpo) { (void)corpo; return st == 402; }
 int partes_achar_exato(const char *url, const char *hash, const char *arquivo, uint64_t bytes, int *item, int *arq,
                        int *usenet, char *como, unsigned n, char *hashItem) {
@@ -86,6 +98,27 @@ static int rd(const char *qual, int nAudio, QmVersao *v) {
   snprintf(p.url, sizeof p.url, "https://outro.download.example/d/%sID/%s.mkv", qual, qual);
   return perguntar(p, 0, v);
 }
+static void puroRd(void) {
+  const char *a = "{\"por1\":{\"stream\":\"0:2\",\"lang_iso\":\"por\"},\"eng1\":{\"stream\":\"0:1\",\"lang_iso\":\"eng\"}}";
+  char n[24], u[200]; int h = 0, k = 0; QmVersao v = { .url = "https://h/t/X/a.m3u8", .deslocavel = 1 };
+  assert(qm_rd_faixa(a, 0, 2, "en", n, sizeof n) && !strcmp(n, "eng1"));
+  assert(qm_rd_faixa(a, 1, 2, "pt", n, sizeof n) && !strcmp(n, "por1"));
+  assert(!qm_rd_faixa(a, 1, 2, "en", n, sizeof n) && !qm_rd_faixa(a, 0, 1, "", n, sizeof n) && !qm_rd_faixa(a, 2, 2, "", n, sizeof n));
+  assert(!qm_rd_faixa("[]", 0, 1, "", n, sizeof n) && !qm_rd_faixa("{\"a/b\":{\"stream\":\"0:1\"}}", 0, 1, "", n, sizeof n));
+  assert(!qm_rd_faixa("{\"a1\":{\"stream\":null}}", 0, 1, "", n, sizeof n));
+  strcpy(u, "https://h/t/ID/eng1/none/aac/1080p_4mbps.m3u8?x=/y");
+  assert(qm_rd_por_faixa(u, sizeof u, a, "por1") && !strcmp(u, "https://h/t/ID/por1/none/aac/1080p_4mbps.m3u8?x=/y"));
+  strcpy(u, "https://h/t/ID/zzz9/none/aac/1080p_4mbps.m3u8"); assert(!qm_rd_por_faixa(u, sizeof u, a, "por1"));
+  strcpy(u, "a/b.m3u8"); assert(!qm_rd_por_faixa(u, sizeof u, a, "por1"));
+  assert(qm_rd_opcao("https://h/x/1080p_4mbps.m3u8", &h, &k) && h == 1080 && k == 4000);
+  assert(!qm_rd_opcao("https://h/x/full.m3u8", &h, &k) && !qm_rd_opcao("https://h/x/1080p_4mbps.mpd", &h, &k));
+  assert(qm_servico_do_link("https://x1.download.Real-Debrid.com/d/a") == DEBRID_RD && qm_servico_do_link("https://a.tb-cdn.st/x") == DEBRID_TB);
+  assert(qm_servico_do_link("https://naoreal-debrid.com/d") == -1 && qm_servico_do_link("https://h.com/real-debrid.com") == -1 && qm_servico_do_link("") == -1);
+  assert(qm_ponto(0, 600) == 1 && qm_ponto(300.9, 600) == 300 && qm_ponto(599, 600) == 590 && qm_ponto(5, 0) == 5);
+  assert(qm_endereco(&v, 300, u, sizeof u) && !strcmp(u, "https://h/t/X/a.m3u8?t=300"));
+  strcat(v.url, "?k=1"); assert(qm_endereco(&v, 300, u, sizeof u) && !strcmp(u, "https://h/t/X/a.m3u8?k=1&t=300"));
+  assert(!qm_endereco(&v, 300, u, 10)); v.deslocavel = 0; assert(qm_endereco(&v, 1.5, u, sizeof u) && !strcmp(u, v.url));
+}
 static void puro(void) {
   char id[64];
   const char *c = "[{\"id\":\"A1\",\"filename\":\"a.mkv\",\"filesize\":10,\"download\":\"https:\\/\\/h\\/d\\/A1\\/a.mkv\"},"
@@ -110,7 +143,32 @@ static void transporte(void) {
   assert(perguntar(p, 0, &v) == QM_RECUSADA);   // fora da conta: nunca adiciona
   p.canais = 2; assert(perguntar(p, 14, &v) == QM_PRONTA); p.canais = 6;   // estereo nao tem o que perder
   p.dur = 700; assert(perguntar(p, 1, &v) == QM_RECUSADA); p.dur = 600;
-  assert(rd("UM", 1, &v) == QM_PRONTA && v.kbps == 4500);
+  assert(rd("UM", 1, &v) == QM_PRONTA && v.kbps == 6000 && v.altura == 1080 && v.canais == 2 && v.deslocavel);
+  // Comeca em 302: a playlist cobre o resto e o relogio e exato.
+  assert(strstr(v.url, "/und1/none/aac/1080p_4mbps.m3u8") && qm_relogio(302.25));
+  while (!(e = qm_relogio_pronto(&player, &corr))) usleep(1000);
+  assert(e == 1 && corr == 302 && player == 0.25);
+  // O servidor ignora o ?t=: recusa, nunca a cena errada.
+  assert(rd("IGNORA", 1, &v) == QM_PRONTA && qm_relogio(302));
+  while (!(e = qm_relogio_pronto(&player, &corr))) usleep(1000);
+  assert(e == -1);
+  // Link de add-on, sem o servico: o destino final resolve os dois.
+  { QmPedido q = pedido(); q.servico = -1; q.nAudio = 1; q.audio = 0; q.idioma[0] = 0; snprintf(q.url, sizeof q.url, "https://addon.example/UM");
+    assert(perguntar(q, 0, &v) == QM_PRONTA && v.deslocavel);
+    urlFinalFalha = 1; assert(perguntar(q, 0, &v) == QM_PRONTA);   // a rede cheia estourou a primeira
+    urlFinalFalha = 2; assert(perguntar(q, 0, &v) == QM_RECUSADA); urlFinalFalha = 0;
+    q.servico = DEBRID_RD; assert(perguntar(q, 0, &v) == QM_PRONTA);
+    q.servico = -1; snprintf(q.url, sizeof q.url, "https://outro.example/UM"); assert(perguntar(q, 0, &v) == QM_RECUSADA);
+    urlFinalPedidos = 0; snprintf(q.url, sizeof q.url, "https://a.debrid.it/UM"); assert(perguntar(q, 0, &v) == QM_RECUSADA && urlFinalPedidos == 1);
+    q = pedido(); q.servico = DEBRID_RD; snprintf(q.url, sizeof q.url, "https://h/d/DOISID/DOIS.mkv");   // faixa 1 = pt
+    assert(perguntar(q, 0, &v) == QM_PRONTA && strstr(v.url, "/por1/none/aac/1080p_4mbps.m3u8"));
+    q.audio = 0; assert(perguntar(q, 0, &v) == QM_RECUSADA); snprintf(q.idioma, sizeof q.idioma, "en");
+    assert(perguntar(q, 0, &v) == QM_PRONTA && strstr(v.url, "/eng1/none/"));
+    snprintf(q.url, sizeof q.url, "https://h/d/FIXAID/FIXA.mkv"); assert(perguntar(q, 0, &v) == QM_RECUSADA);
+    q = pedido(); q.servico = DEBRID_RD; q.nAudio = 1; q.audio = 0; q.idioma[0] = 0; snprintf(q.url, sizeof q.url, "https://h/d/UMID/UM.mkv");
+    q.vazaoKbps = 1000; assert(perguntar(q, 0, &v) == QM_PRONTA && v.kbps == 1500 && v.altura == 480);   // nenhuma cabe: a menor
+    q.altura = 720; q.vazaoKbps = 12000; assert(perguntar(q, 0, &v) == QM_PRONTA && v.altura == 720);
+    q.kbps = 1500; assert(perguntar(q, 0, &v) == QM_RECUSADA); q.kbps = 20000; q.dur = 620; assert(perguntar(q, 0, &v) == QM_RECUSADA); }
   assert(rd("UM", 2, &v) == QM_RECUSADA); assert(rd("DOIS", 1, &v) == QM_RECUSADA);
   assert(rd("HDR", 1, &v) == QM_RECUSADA); assert(rd("NADA", 1, &v) == QM_RECUSADA);
   assert(rd("QUEBRA", 1, &v) == QM_RECUSADA); assert(rd("SUMIU", 1, &v) == QM_RECUSADA);
@@ -138,7 +196,7 @@ static int hEstado(void) { return h.estado; }
 static void hCancelar(void) { h.cancelou++; h.estado = 0; }
 static void hSegurar(int s) { h.segura = s; }
 static PlayMotivo motivoPlay; static int cargasPlay;
-void player_inicio_qualidade(PlayMotivo m) { motivoPlay = m; cargasPlay++; assert(cargasPlay == h.abriu + 1); }
+void player_inicio_qualidade(PlayMotivo m) { motivoPlay = m; cargasPlay++; assert(cargasPlay <= h.abriu + 1); }
 static void hAbrir(int ms, double alvo, int preparado, int audio, int legenda) {
   if (preparado) assert(ms == h.ms);
   h.abriu++; h.ms = ms; h.alvo = alvo; h.preparado = preparado; h.audio = audio; h.legenda = legenda; h.segura = 0; h.estado = 0;
@@ -208,6 +266,50 @@ static void preventiva(void) {
   nova(2, 1); deficit(); assert(h.segura); qa_buscou(300); assert(!h.segura && !h.abriu);
 }
 
+// Real-Debrid: a conversao comeca no ponto da troca, e a busca longe recomeca.
+static void deslocada(int semServico) {
+  char quer[40]; int t, c; unsigned antes;
+  nova(2, 1); servico = semServico ? -1 : DEBRID_RD; contaRd = 1;
+  snprintf(fonte->url, sizeof fonte->url, semServico ? "https://addon.example/DOIS" : "https://h/d/DOISID/DOIS.mkv");
+  qa_abrir(fonte, fonte->url, "");
+  deficit(); assert(h.segura);
+  while (!h.abriu) { v0.reservaMs -= 500; seg(1); }
+  t = (int)h.alvo; snprintf(quer, sizeof quer, "/por1/none/aac/1080p_4mbps.m3u8?t=%d", t);
+  assert(h.preparado && qa_ativa() && strstr(qa_url_player(), quer) && !strcmp(h.url, qa_url_player()) && qa_kbps() == 6000);
+  assert(qa_correcao_ms() == t * 1000 && abs(h.ms + t * 1000 - (int)(h.alvo * 1000)) <= 1);
+  // A reserva para longe da borda da conversao, e a carga volta quando baixa.
+  v0.reservaMs = 9000; seg(1); assert(!h.segura); v0.reservaMs = 13500; seg(1); assert(h.segura);
+  v0.reservaMs = 11000; seg(1); assert(h.segura); v0.reservaMs = 9500; seg(1); assert(!h.segura);
+  // Dentro do convertido: a busca de sempre. Pausa nao conta como conversao.
+  seg(16); v0.tocando = 0; for (int i = 0; i < 60; i++) { v0.agoraMs += 1000; qa_bombear(&v0); } v0.tocando = 1;
+  antes = qa_trocas();
+  assert(!qa_buscou(t + 1) && !qa_buscou(t + 20) && h.abriu == 1 && qa_trocas() == antes);
+  assert(qa_buscou(t + 40) && h.abriu == 2); h.abriu = 1; antes++; seg(1); assert(!h.segura);
+  // Longe a frente, e antes do ponto: recomeca ali, com prazo novo e sem outra carga contada.
+  c = cargasPlay;
+  assert(qa_buscou(480.5) && h.abriu == 2 && h.ms == 500 && h.alvo == 480.5 && !h.preparado && qa_correcao_ms() == 480000);
+  assert(strstr(qa_url_player(), "1080p_4mbps.m3u8?t=480") && qa_trocas() == antes + 1 && cargasPlay == c);
+  assert(qa_buscou(0) && h.abriu == 3 && !h.ms && qa_correcao_ms() == 1000 && strstr(qa_url_player(), "?t=1"));
+  assert(!qa_buscou(0.5) && h.abriu == 3);   // mesmo ponto: nao reabre
+  // Reconexao: recomeca no ponto sem abrir por conta propria.
+  qa_reconectar(200.25); assert(h.abriu == 3 && qa_correcao_ms() == 200000 && strstr(qa_url_player(), "?t=200") && qa_ativa());
+  // Falha real: abre fria, tambem do ponto.
+  nova(1, 1); servico = DEBRID_RD; snprintf(fonte->url, sizeof fonte->url, "https://h/d/DOISID/DOIS.mkv"); qa_abrir(fonte, fonte->url, "");
+  seg(3); v0.vazaoKbps = -1;
+  for (int i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
+  assert(h.abriu == 1 && !h.preparado && qa_correcao_ms() == (int)v0.pos * 1000 && !h.ms);
+  // Sem conta no Real-Debrid, um link sem servico nao pergunta nada.
+  // O destino e descoberto cedo; a pergunta que falha repete, e quem nao converte nem pergunta.
+  nova(2, 1); servico = -1; contaRd = 1; snprintf(fonte->url, sizeof fonte->url, "https://addon.example/DOIS"); qa_abrir(fonte, fonte->url, "");
+  urlFinalPedidos = 0; urlFinalFalha = 1; seg(3); assert(urlFinalPedidos == 1); seg(12); assert(urlFinalPedidos == 2);
+  urlFinalFalha = 100; deficit(); assert(h.segura && urlFinalPedidos == 2); urlFinalFalha = 0;
+  nova(2, 1); servico = -1; snprintf(fonte->url, sizeof fonte->url, "https://a.debrid.it/DOIS"); qa_abrir(fonte, fonte->url, "");
+  urlFinalPedidos = 0; seg(30); deficit(); assert(!h.segura && !h.abriu && urlFinalPedidos == 1);
+  nova(2, 1); servico = -1; snprintf(fonte->url, sizeof fonte->url, "https://outro.example/DOIS"); qa_abrir(fonte, fonte->url, "");
+  urlFinalPedidos = 0; seg(60); assert(urlFinalPedidos == 3);
+  nova(1, 1); servico = -1; contaRd = 0; qa_abrir(fonte, fonte->url, ""); seg(3); assert(!qa_falha_real(0, 0) && !h.abriu);
+}
+
 static void falhaReal(void) {
   int i;
   for (int m = 1; m <= 2; m++) {
@@ -232,7 +334,7 @@ int main(int argc, char **argv) {
   assert(argc > 1); setvbuf(stdout, NULL, _IONBF, 0);
   porta = atoi(argv[1]); snprintf(base, sizeof base, "http://127.0.0.1:%d", porta);
   fonte = calloc(1, sizeof *fonte);
-  puro(); transporte(); preventiva(); falhaReal();
+  puro(); puroRd(); transporte(); preventiva(); falhaReal(); deslocada(0); deslocada(1);
   qa_abrir(NULL, NULL, NULL); free(fonte);
   puts("qualmenor: ok");
   return 0;

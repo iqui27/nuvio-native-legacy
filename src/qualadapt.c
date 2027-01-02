@@ -14,6 +14,15 @@
 
 #define QA_ESPERA_FALHA_MS 20000u   // (a): o provedor nao respondeu
 #define QA_FOLGA_S 4.0              // a troca cai antes de a reserva acabar
+#define QA_DEMORA_CONVERSAO_MS 12000   // Real-Debrid na TCL: 8 a 10 s ate o primeiro quadro pronto
+// O Real-Debrid converte a uns 2x so nos primeiros 55 s; depois, a 1x. Quem pede
+// perto demais da borda recebe o trecho pela metade (de 120 quadros, 62 a 96).
+// Com 15 s a frente, 160 s de trechos vieram inteiros (02/01/2027).
+#define QA_RESERVA_FREIA_MS 13000   // um trecho ja pedido ainda soma 5 s
+#define QA_RESERVA_SOLTA_MS 10000
+#define QA_DESTINO_VEZES 3          // de quem e o link do add-on: tentativas
+#define QA_DESTINO_MS 10000u        // e o intervalo entre elas
+#define QA_ADIANTE_MS 5000          // busca sem recomecar: ate aqui alem do tempo de conversao
 
 typedef enum { PREP_NAO, PREP_RELOGIO, PREP_AQUECENDO, PREP_FRIA } Prep;
 
@@ -22,7 +31,7 @@ static int modo, temHost;
 static Qp qp;
 static QmPedido ped;
 static QmVersao ver;
-static char urlOrig[8192], cabOrig[2048];
+static char urlOrig[8192], cabOrig[2048], urlMenor[sizeof ver.url + 16], destFinal[sizeof ped.url];
 static int elegivel, recusou, sondaBase, segurando, avisouSurround;
 static _Atomic int ativa, corrMs;   // lidos tambem pelo fio do player
 static unsigned trocas;
@@ -30,37 +39,56 @@ static Prep prep;
 static int prepVolta, prepMs, prepPronto;
 static double prepAlvo, prepCorr;
 static uint64_t prepPediu, amostrou, falhaDesde;
+static int freada;                   // a menor deslocavel com a carga parada na reserva certa
+static uint64_t convMs, convVisto;   // ha quanto tempo toca desde o ponto da conversao
 static int relogioPediu;             // busca na menor: falta aplicar a correcao
+static int destVezes;                // link de add-on: perguntas pelo destino final
+static uint64_t destEm;
 static QaVista vis, bom;             // bom: a ultima com o arquivo aberto (reabrir zera as faixas)
 
 #define qualRegistrar(...) (printf("[qualidade] " __VA_ARGS__), printf("\n"), fflush(stdout))
 
 void qa_ligar(const QaHost *h, int m) { host = *h; modo = m; temHost = 1; }
 int qa_ativa(void) { return ativa; }
-const char *qa_url_player(void) { return ativa ? ver.url : NULL; }
+const char *qa_url_player(void) { return ativa ? urlMenor : NULL; }
 unsigned qa_trocas(void) { return trocas; }
 int qa_kbps(void) { return ativa ? ver.kbps : 0; }
 int qa_correcao_ms(void) { return ativa ? corrMs : 0; }
 
 static void largar(void) {
   if (prep == PREP_AQUECENDO) host.cancelar();
-  if (segurando) { segurando = 0; host.segurar(0); }
+  if (segurando) { segurando = freada = 0; host.segurar(0); }
   prep = PREP_NAO; prepPronto = 0;
+}
+// Player novo: nada segurado e a conversao no comeco.
+static void zerarConversao(void) { freada = 0; convMs = convVisto = 0; }
+static void frear(const QaVista *v) {
+  int quer;
+  if (!ativa || !ver.deslocavel) return;
+  if (v->tocando && convVisto) convMs += v->agoraMs - convVisto < 1000 ? v->agoraMs - convVisto : 1000;
+  convVisto = v->agoraMs;
+  if (segurando || v->reservaMs < 0) return;
+  quer = v->reservaMs >= (freada ? QA_RESERVA_SOLTA_MS : QA_RESERVA_FREIA_MS);
+  if (quer != freada) { freada = quer; host.segurar(quer); }
 }
 
 void qa_abrir(const Stream *s, const char *url, const char *cab) {
   int servico;
   if (!temHost) return;
-  largar(); qm_cancelar();
+  largar(); qm_cancelar(); zerarConversao();
   qp_zerar(&qp, (QpModo)modo);
   memset(&ped, 0, sizeof ped); memset(&vis, 0, sizeof vis); memset(&bom, 0, sizeof bom);
   bom.legenda = -1;
   elegivel = recusou = ativa = relogioPediu = avisouSurround = 0; corrMs = 0;
-  amostrou = falhaDesde = 0; urlOrig[0] = 0;
+  amostrou = falhaDesde = destEm = 0; destVezes = 0; urlOrig[0] = 0;
   { int k; sondaBase = qm_sondas(&k); }
   if (!s || !url || !url[0] || s->url[0] == 0) return;
   servico = tbabrir_servico(s);
-  if ((servico != DEBRID_TB && servico != DEBRID_RD) || (ped.kbps = stream_kbps(s)) <= 0) return;
+  // Add-on que nao diz o servico (AIOStreams): o destino final do link decide
+  // (descobrirServico).
+  if (servico < 0 && (debrid_tb_disponivel() > 0 || debrid_conta_disponivel(DEBRID_RD) > 0)) servico = -1;
+  else if (servico != DEBRID_TB && servico != DEBRID_RD) return;
+  if ((ped.kbps = stream_kbps(s)) <= 0) return;
   ped.servico = servico;
   ped.bytes = s->tamanhoBytes;
   snprintf(ped.url, sizeof ped.url, "%s", url);
@@ -98,8 +126,21 @@ static void pedir(void) {
   ped.altura = bom.altura; ped.dur = bom.dur; ped.audio = bom.audio; ped.nAudio = bom.nAudio; ped.canais = bom.canais;
   ped.vazaoKbps = qp.vazao > 0 ? (int)qp.vazao : 0;
   snprintf(ped.idioma, sizeof ped.idioma, "%s", bom.idioma);
-  qualRegistrar("procurando uma versao menor no %s", ped.servico == DEBRID_TB ? "TorBox" : "Real-Debrid");
+  qualRegistrar("procurando uma versao menor no %s", ped.servico == DEBRID_TB ? "TorBox" : ped.servico == DEBRID_RD ? "Real-Debrid" : "provedor do link");
   if (!qm_pedir(&ped)) recusou = 1;
+}
+
+// Add-on sem servico: descobre o provedor assim que toca, nao no aperto.
+static void descobrirServico(void) {
+  int e, serv = -1;
+  if (ped.servico >= 0 || recusou || ativa || !vis.pronto) return;
+  e = destVezes ? qm_destino_pronto(destFinal, sizeof destFinal, &serv) : -1;
+  if (e == 1 && serv < 0) { recusou = 1; qualRegistrar("sem versao menor: o provedor deste link nao converte"); }
+  else if (e == 1) { ped.servico = serv; snprintf(ped.url, sizeof ped.url, "%s", destFinal); }
+  else if (e < 0 && destVezes < QA_DESTINO_VEZES && (!destEm || vis.agoraMs - destEm >= (destVezes ? QA_DESTINO_MS : 1000))) {
+    destEm = vis.agoraMs;
+    destVezes += qm_destino(ped.url);   // 0: a da fonte anterior ainda nao terminou
+  }
 }
 
 static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, int preparado, int audio, int legenda) {
@@ -107,9 +148,11 @@ static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, i
             paraMenor ? ped.kbps : ver.kbps, paraMenor ? ver.kbps : ped.kbps, alvo, preparado, vis.reservaMs);
   // Nunca calado: o audio chega recodificado, e as vezes com menos canais.
   if (paraMenor) qualRegistrar("audio da versao menor: AAC de %d canais; o original tem %d", ver.canais, bom.canais);
+  if (paraMenor) (void)qm_endereco(&ver, corr, urlMenor, sizeof urlMenor);   // urlMenor sempre cabe
   ativa = paraMenor; corrMs = paraMenor ? (int)lround(corr * 1000) : 0;
   prep = PREP_NAO; prepPronto = 0; relogioPediu = 0; falhaDesde = 0;
   segurando = 0;   // a carga segurada morre com o player antigo
+  zerarConversao();
   trocas++;
   player_inicio_qualidade(qp_causa_motivo(c));
   host.abrir(ms, alvo, preparado, audio, legenda);
@@ -143,7 +186,8 @@ static int preparoEstado(void) {
   if (e <= 0 && vis.agoraMs - prepPediu >= 1000) {
     if (vis.pos >= prepAlvo) return -1;
     prepPediu = vis.agoraMs;
-    if (!host.preparar(prepVolta ? "" : ver.url, prepMs, prepVolta ? ped.kbps : ver.kbps)) return -1;
+    if (!prepVolta) (void)qm_endereco(&ver, prepCorr, urlMenor, sizeof urlMenor);
+    if (!host.preparar(prepVolta ? "" : urlMenor, prepMs, prepVolta ? ped.kbps : ver.kbps)) return -1;
   }
   return 1;
 }
@@ -161,7 +205,9 @@ void qa_bombear(const QaVista *v) {
   double p, corr;
   vis = *v;
   if (!temHost || !elegivel) return;
+  frear(v);
   if (!ativa && v->pronto && v->nAudio > 0 && v->dur > 0) bom = *v;
+  descobrirServico();
   if (ativa && relogioPediu) {
     int e = qm_relogio_pronto(&p, &corr);
     if (e) { relogioPediu = 0; if (e == 1) corrMs = (int)lround(corr * 1000); }
@@ -183,6 +229,8 @@ void qa_bombear(const QaVista *v) {
     if (!avisouSurround) { avisouSurround = 1; qualRegistrar("sem troca preventiva: %d canais viram %d", bom.canais, ver.canais); }
   }
   a.kbpsMenor = a.candidato == QM_PRONTA ? ver.kbps : 0;
+  a.demoraMs = a.candidato == QM_PRONTA && ver.deslocavel ? QA_DEMORA_CONVERSAO_MS : 0;
+  a.reservaTetoMs = ver.deslocavel ? QA_RESERVA_SOLTA_MS : 0;
   a.restanteS = v->dur > 0 ? (int)(v->dur - v->pos) : -1;
   if (qp.fase == QP_DESCENDO || qp.fase == QP_SUBINDO) {
     a.preparo = preparoEstado();
@@ -257,8 +305,40 @@ void qa_voltar(int audio, int legenda) {
   trocar(QP_C_ESTAVEL, 0, (int)(vis.pos * 1000), vis.pos, 0, 0, audio, legenda);
 }
 
-void qa_buscou(double alvo) {
-  if (prep) { largar(); if (qp.fase == QP_DESCENDO) qp.fase = QP_ORIGINAL; else if (qp.fase == QP_SUBINDO) qp.fase = QP_MENOR; }
-  if (ativa) relogioPediu = qm_relogio(alvo);
+static void largarPreparo(void) {
+  if (!prep) return;
+  largar();
+  if (qp.fase == QP_DESCENDO) qp.fase = QP_ORIGINAL; else if (qp.fase == QP_SUBINDO) qp.fase = QP_MENOR;
+}
+// A conversao recomeca em `alvo`. Devolve o tempo no player.
+static int reancorar(double alvo) {
+  int t = qm_ponto(alvo, ver.dur);
+  (void)qm_endereco(&ver, t, urlMenor, sizeof urlMenor);
+  corrMs = t * 1000;
+  zerarConversao();
+  return alvo > t ? (int)lround((alvo - t) * 1000) : 0;
+}
+
+int qa_buscou(double alvo) {
+  int ms;
+  largarPreparo();
+  if (!ativa) return 0;
+  if (!ver.deslocavel) { relogioPediu = qm_relogio(alvo); return 0; }
+  // Dentro do que ja foi convertido a busca e a de sempre. Antes do ponto a
+  // playlist nao tem nada, e alem da borda os trechos viriam pela metade.
+  if (qm_ponto(alvo, ver.dur) * 1000 == corrMs) return 0;
+  if (alvo * 1000 >= corrMs && alvo * 1000 - corrMs <= (double)convMs + QA_ADIANTE_MS) return 0;
+  ms = reancorar(alvo);
+  qualRegistrar("busca na versao menor: a conversao recomeca em %d s", corrMs / 1000);
+  trocas++;   // a fonte ja tocava: prazo novo de abertura
+  host.abrir(ms, alvo, 0, -1, -1);
+  return 1;
+}
+
+void qa_reconectar(double alvo) {
+  largarPreparo();
+  if (!ativa) return;
+  if (ver.deslocavel) (void)reancorar(alvo);
+  else if (alvo > 0) relogioPediu = qm_relogio(alvo);
 }
 #endif

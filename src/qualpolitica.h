@@ -38,6 +38,7 @@ typedef enum { QP_ORIGINAL = 0, QP_DESCENDO, QP_MENOR, QP_SUBINDO } QpFase;
 #define QP_DEFICIT_PREPARAR_MS 20000   // e antes de aquecer a menor
 #define QP_DEFICIT_URGENTE_MS  10000   // o mesmo, se a reserva acaba em QP_URGENTE_MS
 #define QP_URGENTE_MS          12000
+#define QP_URGENTE_FOLGA_MS     4000   // idem, a esta distancia de nao dar mais para aquecer
 #define QP_VAZIO_MS            90000   // so se a reserva acabaria antes disto
 #define QP_RESERVA_ALTA_MS     14000   // acima disto ainda da para esperar
 #define QP_RESERVA_FRIA_MS      6000   // abaixo disto nao cabe aquecer: troca direta
@@ -61,7 +62,9 @@ typedef struct {
   int reservaMs;    // -1 = nao sabe
   int kbps;         // da fonte original; 0 = nao sabe
   int kbpsMenor;    // 0 = nao sabe
+  int demoraMs;     // quanto a menor leva para sair a mais que o comum (a conversao comeca do zero)
   int internet;     // 1 confirmada, 0 caiu, -1 nao sabe
+  int reservaTetoMs; // a menor nao passa disto de proposito; 0 = sem teto
   int restanteS;    // -1 = nao sabe
   int candidato;    // 0 nao pedido, 1 procurando, 2 pronto, -1 recusado
   int preparo;      // 0 nada, 1 aquecendo, 2 pronto, -1 falhou
