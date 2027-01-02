@@ -88,6 +88,24 @@ Medido em 02/01/2027, Real-Debrid, filme de 29,6 Mbps:
 Depois da troca, 40 s seguidos sem parar, com reserva de 10 a 12 s. Essa prova
 ignorou a regra do 5.1 (só no APK de teste).
 
+## Som 5.1 na versão menor
+
+Medido em 02/01/2027 com dois filmes de áudio E-AC-3 5.1.
+
+- `/settings` da API tem `streaming_cast_audio` com os valores `aac` e `dolby`.
+  A preferência da conta (`streaming_cast_audio_preference`) estava em `aac`.
+- Trocar `aac` por `dolby` ou `eac3` no endereço não muda o som: a lista abre e
+  o trecho sai em AAC estéreo, a uns 130 kbps. Foi assim em sete pontos novos,
+  em três qualidades, no HLS e no MP4; o DASH anuncia dois canais. Parte dos pedidos estourou o tempo, sem
+  trecho; a opção `full` falhou também com `aac`.
+- Não medido: a conversão com a preferência da conta em `dolby`.
+
+O app já toca o áudio de outra fonte (`src/audioext.h`), com a imagem atual. No
+Android os dois arquivos passam inteiros pela rede, vídeo do segundo incluído
+(`AudioDeOutraFonte.kt`). Numa rede fraca, a versão menor com o 5.1 de outra
+fonte só cabe se a soma das duas taxas couber. Com o arquivo original como
+doador do som, a rede não alivia.
+
 ## Outros provedores
 
 Só leitura de documentação em 02/01/2027. Nada desta seção foi testado com conta.
