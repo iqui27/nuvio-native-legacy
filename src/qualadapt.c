@@ -13,6 +13,7 @@
 #include <strings.h>
 
 #define QA_ESPERA_FALHA_MS 20000u   // (a): o provedor nao respondeu
+#define QA_ESPERA_OUTRA_MS 5000u    // (a) com uma ainda menor no ar: depois disto vale a pronta
 #define QA_ESPERA_LENTA_MS 45000u   // rede lenta: depois disto vale outra fonte
 #define QA_MENORES 2                // quantas vezes pede uma ainda menor no mesmo filme
 #define QA_FOLGA_S 4.0              // a troca cai antes de a reserva acabar
@@ -174,15 +175,15 @@ static QpAmostra amostra(void) {
   memset(&a, 0, sizeof a);
   a.agoraMs = vis.agoraMs; a.tocando = vis.tocando && vis.permitido; a.esperando = vis.esperando;
   a.vazaoKbps = prep ? -1 : vis.vazaoKbps; a.reservaMs = vis.reservaMs; a.internet = vis.internet;
+  a.buscaMenor = !ativa && qm_outra_procurando();   // antes de usar: a resposta pode chegar entre as duas
   if (!ativa && !prep && !falhaDesde) qm_outra_usar(1);
   a.kbps = ped.kbps; a.candidato = candidato();
-  if (!ativa && a.candidato == QM_PRONTA && recusar()) a.candidato = QM_RECUSADA;
+  if (!ativa && (bom.legenda >= 0 || (a.candidato == QM_PRONTA && recusar()))) a.candidato = QM_RECUSADA;
   if (!ativa && a.candidato == QM_PRONTA && perdeSurround()) {
     a.candidato = QM_RECUSADA;
     if (!avisouSurround) { avisouSurround = 1; qualRegistrar("sem troca preventiva: %d canais viram %d", bom.canais, ver.canais); }
   }
   a.kbpsMenor = a.candidato == QM_PRONTA ? ver.kbps : 0;
-  a.buscaMenor = a.candidato == QM_PRONTA && qm_outra_procurando();
   a.podeMenor = a.candidato == QM_PRONTA && !a.buscaMenor && menores < QA_MENORES && qp.vazao > 0 &&
                 (!ped.vazaoKbps || qp.vazao < ped.vazaoKbps * 0.9);
   a.demoraMs = a.candidato == QM_PRONTA && ver.deslocavel ? QA_DEMORA_CONVERSAO_MS : 0;
@@ -302,9 +303,14 @@ int qa_falha_real(int travadoMs, int mesmaQualidade) {
   memset(&f, 0, sizeof f);
   if (!falhaDesde) {
     falhaDesde = vis.agoraMs ? vis.agoraMs : 1; prepAlvo = falhaPos = vis.pos; relogioPediu = 0;
-    qm_outra_usar(1);   // se ja chegou; em curso, a falha nao espera: vale a pronta
+  }
+  // So se pergunta de novo quando a pronta nao cabe: vale esperar um pouco.
+  if (!relogioPediu) {
+    if (!mesmaQualidade && vis.internet != 0 && qm_outra_procurando() && vis.agoraMs - falhaDesde < QA_ESPERA_OUTRA_MS) return 1;
+    qm_outra_usar(1);
   }
   cand = candidato();
+  if (cand == QM_PRONTA && recusar()) cand = QM_RECUSADA;   // a mesma regra de quando se pergunta
   if (cand == QM_PRONTA) {
     double p, corr; int e;
     if (!relogioPediu) { relogioPediu = 1; if (!qm_relogio(prepAlvo)) cand = QM_RECUSADA; }

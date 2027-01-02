@@ -245,7 +245,7 @@ static void preventiva(void) {
   nova(2, 1); h.recusa = 2;   // as duas primeiras tentativas ficam sem conexao
   deficit(); assert(h.segura && !qa_ativa() && !qa_url_player() && !qa_correcao_ms());
   double ini = v0.pos; v0.vazaoKbps = -1;
-  while (!h.abriu && v0.pos < ini + 20) { v0.reservaMs -= 1000; seg(1); }
+  while (!h.abriu && v0.pos < ini + 20) { v0.reservaMs -= 1000; seg(1); usleep(20000); }   // o relogio vem de outro fio
   assert(h.abriu == 1 && h.preparado && h.preparos == 3 && !h.segura && qa_ativa());
   assert(motivoPlay == PM_ADAPT_PREVENTIVA && cargasPlay == 1 && qa_trocas() == antes + 1);
   assert(strstr(qa_url_player(), "/hls/ok/4/") && qa_kbps() == 4500);
@@ -253,7 +253,9 @@ static void preventiva(void) {
   assert(abs(h.ms + qa_correcao_ms() - (int)(h.alvo * 1000)) <= 2);
   // Buscar na menor muda o trecho e a correcao.
   int c0 = qa_correcao_ms();
-  v0.pos = c0 > 800 ? 302 : 308; qa_buscou(v0.pos); usleep(50000); seg(1); assert(qa_correcao_ms() != c0);
+  v0.pos = c0 > 800 ? 302 : 308; qa_buscou(v0.pos);
+  for (int i = 0; i < 200 && qa_correcao_ms() == c0; i++) { usleep(10000); qa_bombear(&v0); }
+  seg(1); assert(qa_correcao_ms() != c0);
   // Estavel: tres sondas boas e volta aquecida ao original.
   v0.vazaoKbps = 60000; v0.reservaMs = 40000; v0.dur = 6000;
   for (int i = 0; i < 400 && h.abriu < 2; i++) { seg(1); if (h.segura) v0.reservaMs -= 1000; }
@@ -343,11 +345,21 @@ static void segundaNoAr(void) {
 static void soltar(void) { rdPara = 0; for (int i = 0; i < 2000 && qm_outra_procurando(); i++) usleep(1000); assert(!qm_outra_procurando()); }
 static void segundaBusca(void) {
   int i; QmVersao v;
-  // Falha real com a pergunta no ar: a pronta entra, e a resposta tardia nao muda a que esta em cena.
+  // Falha real com a pergunta presa no ar: espera 5 s e a pronta entra, e a resposta tardia nao muda a que esta em cena.
   segundaNoAr(); v0.reservaMs = 0; v0.vazaoKbps = -1;
   for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
-  assert(h.abriu == 1 && qa_kbps() == 6000 && motivoPlay == PM_ADAPT_FALHA);
+  assert(h.abriu == 1 && qa_kbps() == 6000 && motivoPlay == PM_ADAPT_FALHA && !qm_outra_procurando());
   rdPara = 0; usleep(150000); seg(3); assert(qa_kbps() == 6000 && strstr(qa_url_player(), "4mbps"));
+  // Chegou nessa espera: vale a nova.
+  segundaNoAr(); v0.reservaMs = 0;
+  for (i = 0; i < 100; i++) { assert(qa_falha_real(0, 0) && !h.abriu); v0.agoraMs += 5; qa_bombear(&v0); }
+  soltar();
+  for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
+  assert(h.abriu == 1 && qa_kbps() == 3000);
+  segundaNoAr(); v0.reservaMs = 0; assert(!qa_falha_real(0, 1)); soltar();   // ha outra de mesma qualidade: nao espera
+  // Com a legenda embutida ligada a menor a perderia calada: a troca de sempre segue.
+  segundaNoAr(); soltar(); seg(1); v0.legenda = 0; seg(1); v0.reservaMs = 0;
+  assert(!qa_falha_real(0, 0) && !h.abriu);
   // Falha real com a resposta ja chegada e ainda nao vista: vale a nova.
   segundaNoAr(); soltar(); v0.reservaMs = 0;
   for (i = 0; i < 2000 && !h.abriu; i++) { assert(qa_falha_real(0, 0)); v0.agoraMs += 5; qa_bombear(&v0); usleep(1000); }
@@ -356,8 +368,8 @@ static void segundaBusca(void) {
   segundaNoAr(); v0.vazaoKbps = 15000;
   for (i = 0; i < 40 && !h.segura; i++) { v0.reservaMs -= 100; seg(1); }
   assert(h.segura && !h.abriu); soltar();
-  while (!h.abriu) { v0.reservaMs -= 500; seg(1); }
-  assert(h.preparado && qa_kbps() == 6000 && !strcmp(h.url, qa_url_player()) && strstr(h.url, "4mbps"));
+  for (i = 0; i < 60 && !h.abriu; i++) { v0.reservaMs -= 500; seg(1); }
+  assert(h.abriu == 1 && h.preparado && qa_kbps() == 6000 && !strcmp(h.url, qa_url_player()) && strstr(h.url, "4mbps"));
   // Rede lenta com a pergunta no ar: espera por ela em vez de largar o arquivo.
   segundaNoAr(); assert(qa_rede_lenta()); soltar(); seg(1); assert(qm_estado(&v) == QM_PRONTA && v.kbps == 3000);
   // Legenda embutida ligada impede por enquanto, nao ate o fim do arquivo.
@@ -366,6 +378,8 @@ static void segundaBusca(void) {
   assert(!h.abriu && !h.segura && !h.preparos && !qa_rede_lenta());
   v0.legenda = -1; v0.reservaMs = 9000; for (i = 0; i < 40 && !h.abriu; i++) { v0.reservaMs -= 200; seg(1); }
   assert(h.abriu == 1 && qa_kbps() == 3000);
+  // O mesmo antes da primeira pergunta.
+  nova(2, 1); v0.legenda = 0; deficit(); assert(!h.segura && !h.abriu); v0.legenda = -1; deficit(); assert(h.segura);
   // Legenda ligada na hora de perguntar de novo: a pergunta sai quando ela desliga.
   segundaNoAr(); rdFora = 1; soltar(); rdFora = 0; v0.legenda = 0; v0.vazaoKbps = 3000;
   for (i = 0; i < 15; i++) seg(1);
