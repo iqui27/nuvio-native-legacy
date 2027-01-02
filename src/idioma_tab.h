@@ -6642,7 +6642,7 @@
   { "Ex.: um suspense curto para hoje à noite", "E.g.: a short thriller for tonight" },
   { "Excede o limite de vídeo do decoder desta TV.", "Exceeds this TV decoder's video limit." },
   { "Exclui séries e filmes de anime", "Exclude anime shows and movies" },
-  { "Excluir", "Delete" },
+  { "Excluir", "Exclude" },
   { "Excluir a categoria “%s”?", "Delete the category “%s”?" },
   { "Excluir a pasta remove só a pasta. Categorias e canais ficam.", "Deleting removes the folder only. Categories and channels are kept." },
   { "Excluir cache: %s · Excluir sem cache: %s", "Exclude cached: %s · Exclude uncached: %s" },
