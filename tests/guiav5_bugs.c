@@ -302,6 +302,9 @@ int main(void) {
     sGrupoInfo(f, c.grupo, 1); sCanalAdd(f, &c); sLtvF[f].total++;
   }
   favLido = 1; adotarStaging(); estado = G_PRONTO; aberta = 1;
+  // Os casos abaixo sao o OK com a previa "Ao selecionar". Desligada (o padrao)
+  // o OK vai direto para a tela cheia: tests/guiav5_ok_previa.sh.
+  guia_definir_preview(1); ajustes_definir_guia_previa_destacar(0);
   snprintf(screen, sizeof screen, "cartoes");
   snprintf(gv_pagina, sizeof gv_pagina, "cartoes");
   gv_lin = 1; gv_top = 1; gv_card = 1; gv_zone = 6; focus = 42;

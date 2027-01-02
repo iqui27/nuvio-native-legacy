@@ -4428,9 +4428,14 @@ int guia_acionar_linha(int i, unsigned revisao, const char *id, const char *base
   if (strcmp(c->id, id) || strcmp(c->base, base)) return 0;
   if (automatica && !strcmp(previewId, id) && !strcmp(previewLinhaBase, base)) return 1;
   if (!varianteVisivel(i) || !fonteAtiva(c->fonte) || categoriaOculta(c->cat) || !gLiberado(c)) return 0;
-  if (!automatica && player_mini_no_guia_ativo() &&
-      !strcmp(guia_canal_grupo_id(id), guia_canal_grupo_id(player_id_canal())) &&
-      !strcmp(base, previewLinhaBase)) {
+  int mesmoNoAr = player_mini_no_guia_ativo() &&
+                  !strcmp(guia_canal_grupo_id(id), guia_canal_grupo_id(player_id_canal()));
+  // COM A PREVIA DESLIGADA o OK e "Assistir": tela cheia. Pedir o preview
+  // deixava o video atras da grade, que so saia num segundo OK (#1643). O mesmo
+  // id de OUTRA origem ja no ar segue pelo preview, que troca de origem; o
+  // atalho de pedirCanal compara so o canal e voltaria para a antiga.
+  if (!automatica && ((mesmoNoAr && !strcmp(base, previewLinhaBase)) ||
+                      (!mesmoNoAr && !guia_preview_ligado()))) {
     pedirCanal(c);
     return pedRestaurar || pediuCanal;
   }
