@@ -351,7 +351,7 @@ static float guiaFonteLinha(int foco, const char *mk, int pilula, const char *gb
     TxtLinha g = ajTxt(TXT_G26B, gb), u = ajTxt(TXT_AJ_16B, "GB");
     float cy = yy + 15;
     txt_desenhar_alpha(n, x, cy - n.h * 0.5f, foco ? 1.0f : 0.85f);
-    txt_desenhar_alpha(e, x + n.w + 12, cy - e.h * 0.5f + 3, 0.5f);
+    txt_desenhar_alpha(e, x + n.w + 12, cy - e.h * 0.5f + 3, foco ? AJ_A_ROTULO : 0.5f);
     txt_desenhar_alpha(u, x + w - u.w, cy - u.h * 0.5f + 3, AJ_A_ROTULO);
     txt_desenhar(g, x + w - u.w - 5 - g.w, cy - g.h * 0.5f); }
   yy += 31 + 10;

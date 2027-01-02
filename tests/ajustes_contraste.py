@@ -24,14 +24,18 @@ NIVEIS = {
     "AJ_A_ROTULO": (ILHA + ["NV_C_SOLID_SEG_ON"], {**VIDRO_ILHA, **VIDRO_FOCO}),
     "AJ_A_APOIO": (ILHA + ["NV_C_SOLID_SEG_ON"], {**VIDRO_ILHA, **VIDRO_FOCO}),
 }
+BRANCO = 0xF4F2EE   # TEMA_ACENTO[0]
 ESPERA = 0.74   # R2_ESPERA: a coluna que ainda nao tem o foco
 FORA = (
     "indisp ? 0.4f",                       # desligado: valor acima do maximo desta TV
     "txt_desenhar_alpha(s, xx, y + (21 - s.h) * 0.5f, 0.3f * a)",   # enfeite: o sinal entre os passos do caminho
     "txt_desenhar_alpha(num, bx - 22, by + 8 - num.h, 0.25f)",      # enfeite: o 1 do cartaz Top 10
 )
-TEXTO = re.compile(r"\b(txt_desenhar_alpha|ajBloco|ajCapsC?|ajKickerC?)\(")
+TEXTO = re.compile(r"\b(txt_desenhar_alpha|ajBloco|ajCapsC?|ajKickerC?|ajCelula)\(")
 TERNARIO = re.compile(r"[?:,]\s*(0?\.\d+)f(?=\s*(?:[:)*,]))")
+
+# 0.62f * 0.72f: cada fator passa, o produto nao.
+PRODUTO = re.compile(r"(?<![\w.])(0?\.\d+)f\s*\*\s*(0?\.\d+)f(?=\s*[):])")
 
 
 def linear(c):
@@ -76,6 +80,13 @@ def main():
     if len(alfa) == len(NIVEIS):
         if not alfa["AJ_A_DISCRETO"] < alfa["AJ_A_ROTULO"] < alfa["AJ_A_APOIO"] < 0.85:
             falhas.append("a hierarquia discreto < rotulo < apoio < valor se perdeu")
+        # Linha em foco com 14% do acento por cima: o pior e o acento Branco.
+        m = re.search(r"#define\s+AJ_A_FOCO\s+GFX_TOK_A\((NV_C_\w+)\)", desenho)
+        fundo = [f * 0.86 + b * 0.14 for f, b in zip(rgb(tokens["NV_C_SOLID_ROW_FOCUS"] >> 8), rgb(BRANCO))]
+        c = contraste(rgb(tokens[m[1]] >> 8), (tokens[m[1]] & 255) / 255.0, fundo) if m else 0
+        print(f"AJ_A_FOCO na linha em foco com acento Branco: {c:.2f}:1")
+        if c < MINIMO:
+            falhas.append(f"AJ_A_FOCO na linha em foco com acento Branco: {c:.2f}:1")
         c = contraste(rgb(tokens["NV_C_GLASS_FG"] >> 8), alfa["AJ_A_APOIO"] * ESPERA, rgb(tokens["NV_C_SOLID_SHEET_BG"] >> 8))
         print(f"AJ_A_APOIO na coluna em espera: {c:.2f}:1")
         if c < MINIMO:
@@ -93,7 +104,8 @@ def main():
             resto = linha[m.start():]
             for d in FORA:
                 resto = resto.replace(d, "")
-            for v in TERNARIO.findall(resto):
+            opacidades = TERNARIO.findall(resto) + [float(x) * float(y) for x, y in PRODUTO.findall(resto)]
+            for v in opacidades:
                 if 0 < float(v) < 0.5:
                     falhas.append(f"{arq.name}:{n}: texto a {float(v):.0%}; use AJ_A_DISCRETO, AJ_A_ROTULO ou AJ_A_APOIO")
     if vistos < 150:

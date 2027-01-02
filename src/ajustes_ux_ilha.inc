@@ -1505,14 +1505,14 @@ static void aj2DesenharDiferencas(void) {
     }
     ajIcone("aj_chevron-right", xd - 20, yc - 10, 20, 0.35f * a);
     xd -= 20 + 12;
-    txt_desenhar_alpha(lp, xd - lp.w, yc - lp.h * 0.5f, AJ_A_ROTULO * a);
+    txt_desenhar_alpha(lp, xd - lp.w, yc - lp.h * 0.5f, (foco ? AJ_A_FOCO : AJ_A_ROTULO) * a);
     gfx_cor((GfxRect){ xd - lp.w, yc, lp.w, 2 }, 0, 0.953f, 0.949f, 0.937f, 0.25f * a);
     xd -= lp.w;
     lr = ajTxtC(foco ? TXT_V2_LN_B : TXT_V2_LN, rotuloOpcao(op), xd - x - 44);
     snprintf(det, sizeof det, "%s · %s", i18n(uxCaminho(op)), i18n(uxEscopo(op)));
     ls = ajTxtC(TXT_V2_18, det, xd - x - 44);
     txt_desenhar_alpha(lr, x + 22, y + 12 + (32.0f - lr.h) * 0.5f, (foco ? 1.0f : 0.88f) * a);
-    txt_desenhar_alpha(ls, x + 22, y + 12 + 32.0f + 4 + (22.0f - ls.h) * 0.5f, AJ_A_ROTULO * a);
+    txt_desenhar_alpha(ls, x + 22, y + 12 + 32.0f + 4 + (22.0f - ls.h) * 0.5f, (foco ? AJ_A_FOCO : AJ_A_ROTULO) * a);
     y += 78;
   }
   if (y < base - 60) {
@@ -1884,7 +1884,7 @@ static void ajSubListaEx(const AjSubLinha *L, int n, int foco, int scrollFoco, c
     c = ajTxtC(TXT_V3_BEN, L[i].apoio ? L[i].apoio : "", tw);
     { float bh = t.h + (c.w ? 4 + c.h : 0), ty = yc - bh * 0.5f;
       txt_desenhar_alpha(t, tx, ty, (f ? 1.0f : 0.88f) * a);
-      if (c.w) txt_desenhar_alpha(c, tx, ty + t.h + 4, AJ_A_ROTULO * a); }
+      if (c.w) txt_desenhar_alpha(c, tx, ty + t.h + 4, (f ? AJ_A_FOCO : AJ_A_ROTULO) * a); }
   }
   gfx_sem_recorte();
   if (aviso && aviso[0]) {
@@ -1983,7 +1983,7 @@ static void ajDesenharAddonFolha(int a) {
     bh = t.h + (c.w > 0.0f ? 4.0f + c.h : 0.0f);
     ty = yc - bh * 0.5f;
     txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
-    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 4.0f, 0.55f);
+    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 4.0f, f ? AJ_A_FOCO : 0.55f);
   }
   gfx_sem_recorte();
   { TxtLinha fechar = ajTxt(TXT_V2_SEG, "Fechar");
@@ -2078,7 +2078,7 @@ static void desenhaFolhaDebrid(void) {
     bh = t.h + (c.w > 0.0f ? 3.0f + c.h : 0.0f);
     ty = yc - bh * 0.5f;
     txt_desenhar_alpha(t, tx, ty, f ? 1.0f : 0.86f);
-    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 3.0f, (i == 3 && debRemoverArmado == debFolhaOp) ? 0.92f : 0.55f);
+    if (c.w > 0.0f) txt_desenhar_alpha(c, tx, ty + t.h + 3.0f, (i == 3 && debRemoverArmado == debFolhaOp) ? 0.92f : f ? AJ_A_FOCO : 0.55f);
   }
   if (acoesBase < base - 0.5f) {
     float ix = m.x + m.w - 58.0f;

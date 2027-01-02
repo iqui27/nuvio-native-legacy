@@ -219,7 +219,9 @@ static void ajAcento8(int *r, int *g, int *b) {
 // Opacidade do texto que informa, nos niveis $glass-fg do padrao. Rotulo e numero a 45% ou
 // 35% ficavam abaixo de 4,5:1 ate no Solido, e 50% tambem no cartao claro da folha e na
 // linha em foco. Menos que DISCRETO (ilha lisa: kicker, contagem), so controle desligado.
+// FOCO: a linha em foco que leva 14% do acento por cima; com acento claro 62% e 66% falham.
 // tests/ajustes_contraste.sh cobra.
+#define AJ_A_FOCO     GFX_TOK_A(NV_C_GLASS_FG_88)
 #define AJ_A_APOIO    GFX_TOK_A(NV_C_GLASS_FG_66)
 #define AJ_A_ROTULO   GFX_TOK_A(NV_C_GLASS_FG_62)
 #define AJ_A_DISCRETO GFX_TOK_A(NV_C_GLASS_FG_55)
@@ -1080,7 +1082,7 @@ static float ajSeg(const char *const *rot, const char *const *num, int n, int se
     if (ac) { ajPilulaAcento((GfxRect){ x, yc - ih * 0.5f, iw, ih }, ih * 0.5f, a); al = 1; }
     else if (i == sel) { ajNeutro((GfxRect){ x, yc - ih * 0.5f, iw, ih }, ih * 0.5f, 0.14f, 0.204f, 0.212f, 0.243f, a); al = 1; }
     txt_desenhar_alpha(t, x + 20, yc - t.h * 0.5f, al * a);
-    if (q.w) txt_desenhar_alpha(q, x + 20 + t.w + 9, yc - q.h * 0.5f + 1, (ac ? 0.6f : AJ_A_DISCRETO) * a);
+    if (q.w) txt_desenhar_alpha(q, x + 20 + t.w + 9, yc - q.h * 0.5f + 1, (ac ? 1.0f : AJ_A_DISCRETO) * a);
     x += iw + 4.0f;
   }
   return w;
@@ -1541,7 +1543,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
       else snprintf(t, sizeof t, emFoco ? i18n("Depende de: %s · OK mostra") : i18n("Depende de: %s"),
                     i18n(rotuloOpcao(uxRequisito(op))));
       s = ajTxtC(TXT_V2_18, t, maxW);
-      txt_desenhar_alpha(s, tx, y + 12.0f + 32.0f + 4.0f + (22.0f - s.h) * 0.5f, 0.5f * aT);
+      txt_desenhar_alpha(s, tx, y + 12.0f + 32.0f + 4.0f + (22.0f - s.h) * 0.5f, (emFoco ? AJ_A_ROTULO : 0.5f) * aT);
     }
     txt_desenhar_alpha(r, tx, tyc - r.h * 0.5f, (emFoco ? 1.0f : 0.88f) * aT);
     rx = tx + r.w;

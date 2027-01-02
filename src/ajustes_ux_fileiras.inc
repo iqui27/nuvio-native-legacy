@@ -411,7 +411,7 @@ static void desenhaFileiras(void) {
         ajIcone("aj_panel-top", x + 30 + 4, yc - 12, 24, 0.6f);
         txt_desenhar_alpha(t, x + 30 + 40, yc - (t.h + 2 + s.h) * 0.5f, foco ? 1.0f : 0.86f);
         txt_desenhar_alpha(s, x + 30 + 40, yc - (t.h + 2 + s.h) * 0.5f + t.h + 2, AJ_A_ROTULO);
-        txt_desenhar_alpha(v, cx + cw - 14 - campos + 16, yc - v.h * 0.5f, foco ? 0.85f : 0.55f);
+        txt_desenhar_alpha(v, cx + cw - 14 - campos + 16, yc - v.h * 0.5f, foco ? 0.85f : AJ_A_APOIO);
         if (foco) { ajIcone("aj_chevron-right", cx + cw - 14 - 24, yc - 12, 24, 0.7f); }
         y += rh + 4;
         continue;
@@ -446,9 +446,9 @@ static void desenhaFileiras(void) {
       if (filAba == 0) {
         int naFila = filSep >= 0 && i >= filSep, aceita = fil_aceita_tipo(idx);
         float xc = cx + cw - 14 - campos;
-        ajCelula(xc, yc, m.estado, foco && filCampo == 1 ? "Remover" : naFila ? "Na fila" : "Na Home", 0.55f, foco && filCampo == 1 && !filPegou);
-        ajCelula(xc + m.estado, yc, m.card, aceita ? fil_linha_tipo_rotulo(idx) : "Fixo", aceita ? 0.55f : 0.35f, foco && filCampo == 2 && !filPegou);
-        ajCelula(xc + m.estado + m.card, yc, m.tamanho, fil_tam_rotulo(fil_linha_tam(idx)), 0.55f, foco && filCampo == 3 && !filPegou);
+        ajCelula(xc, yc, m.estado, foco && filCampo == 1 ? "Remover" : naFila ? "Na fila" : "Na Home", AJ_A_APOIO, foco && filCampo == 1 && !filPegou);
+        ajCelula(xc + m.estado, yc, m.card, aceita ? fil_linha_tipo_rotulo(idx) : "Fixo", aceita ? AJ_A_APOIO : AJ_A_DISCRETO, foco && filCampo == 2 && !filPegou);
+        ajCelula(xc + m.estado + m.card, yc, m.tamanho, fil_tam_rotulo(fil_linha_tam(idx)), AJ_A_APOIO, foco && filCampo == 3 && !filPegou);
       } else if (foco || (i == filFoco && !filNaBarra)) {
         int noBotao = filCampo == 1 && !filNaBarra && i == filFoco;
         TxtLinha t = noBotao ? ajTxtT(TXT_AJ_CHIP, "Adicionar à Home") : ajTxt(TXT_AJ_CHIP, "Adicionar à Home");
@@ -501,7 +501,7 @@ static void ajFormas(float x, float y, float w, int tipo, int idx) {
     sel = t == tipo || (t == FIL_TIPO_DESTAQUE_QUADRADO && (tipo == FIL_TIPO_DESTAQUE_QUADRADO_M || tipo == FIL_TIPO_DESTAQUE_QUADRADO_G));
     ajNeutro((GfxRect){ cx, cy, cw, 142 }, 16, sel ? 0.12f : 0.03f, sel ? 0.169f : 0.106f, sel ? 0.176f : 0.110f, sel ? 0.204f : 0.129f, 1);
     l = sel ? ajTxtC(TXT_AJ_MINI12, fil_tipo_rotulo(tipo), cw - 8) : ajTxtC(TXT_AJ_MINI12, fil_tipo_rotulo(t), cw - 8);
-    txt_desenhar_alpha(l, cx + (cw - l.w) * 0.5f, cy + 142 - 10 - l.h, sel ? 1.0f : 0.62f * 0.72f);
+    txt_desenhar_alpha(l, cx + (cw - l.w) * 0.5f, cy + 142 - 10 - l.h, sel ? 1.0f : AJ_A_ROTULO);
     by = cy + 142 - 10 - l.h - 9;
     if (t == FIL_TIPO_AUTO) {
       // Duas pecas lado a lado: a deitada a esquerda, o cartaz na frente e rente a
