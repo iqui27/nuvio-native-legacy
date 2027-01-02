@@ -1075,6 +1075,9 @@ IGNORAR_POR_ARQUIVO = {
     # comentario() compara estes termos com o nome da faixa de áudio para
     # desempatar a escolha automática. Nunca são desenhados.
     "src/audioescolha.c": {"sem", "comentÁrio", "comentÁrios"},
+    # Unidade tecnica do medidor de desempenho, igual em todos os idiomas. Ja era
+    # desenhada assim, dentro de "%s UI fps".
+    "src/desempenho.c": {"UI fps"},
     # Campo "erro" da rota de tradução e formato persistido de consentimento.
     # São dados de protocolo. O texto exibido na TV passa por i18n normalmente.
     "src/ialegenda.c": {"ia sem configuracao"},
