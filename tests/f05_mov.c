@@ -297,6 +297,18 @@ int main(int argc, char **argv) {
     f05_ilha_avancar(&il, 90.0);
     CHECK_HELPER(!il.ativa && f05_ilha_caixa_frac(&il) == 0.0, "ilha fechada");
 
+    f05_ilha_iniciar_abrir(&il, 0);
+    f05_ilha_avancar(&il, 320.0);
+    f05_ilha_iniciar_fechar(&il, 0);
+    f05_ilha_avancar(&il, 120.0);
+    frac_meio = f05_ilha_caixa_frac(&il);
+    f05_ilha_reabrir(&il, 0.3, 0);
+    CHECK_HELPER(il.abrindo && fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 1e-12 &&
+                 fabs(f05_ilha_conteudo_alfa_atual(&il) - 0.3) < 1e-12, "ilha reabrir sem salto");
+    f05_ilha_iniciar_fechar(&il, 0);
+    CHECK_HELPER(il.dur_ms >= 59.9 && fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 1e-12,
+                 "ilha fechar logo apos reabrir");
+
     f05_ilha_iniciar_abrir(&il, 1);
     CHECK_HELPER(f05_ilha_caixa_frac(&il) == 1.0 && f05_ilha_forma_alfa(&il) == 0.0,
                  "ilha reduzido snap caixa");

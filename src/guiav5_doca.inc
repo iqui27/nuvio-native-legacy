@@ -2128,6 +2128,20 @@ static void gd_ilha_sync_est(void){
   /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
   if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
+/* Aberta no meio de uma saida, a Ilha segue da pose em que estava em vez de
+ * voltar a capsula (MOVIMENTO 6); o corpo so continua aceso quando e a mesma
+ * folha que volta. Parada, abre do zero. */
+static int gd_ilha_voltando(void){return gd_ilha_est.ativa&&gd_ilha_est.abrindo&&gd_ilha_est.origem_veu>0.0&&gd_ilha_est.t_ms<gd_ilha_est.dur_ms;}
+static void gd_ilha_abrir(const char *nome){
+  int pin=!strcmp(nome,"parental-pin"),red=gv_reduzir_movimento();
+  /* So ha pose para continuar se a saida ainda esta na tela. */
+  if(pin?strcmp(modal_sai,"parental-pin")!=0:!gv_sai[0]||!gv_ilha_nome(gv_sai))f05_ilha_iniciar_abrir(&gd_ilha_est,red);
+  else{
+    double corpo=!pin&&strcmp(gv_sai,nome)?0.0:gd_ilha_est.reduzido?f05_ilha_conteudo_alfa_atual(&gd_ilha_est):gd_ilha_a;
+    f05_ilha_reabrir(&gd_ilha_est,corpo,red);
+  }
+  gd_ilha_sync_est();
+}
 static void gd_folha_troca_iniciar(const char *ant){
   if(ant&&ant[0])snprintf(gd_folha_ant,sizeof gd_folha_ant,"%s",ant);
   else gd_folha_ant[0]=0;
