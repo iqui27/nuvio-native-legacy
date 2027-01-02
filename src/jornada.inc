@@ -675,8 +675,13 @@ static void detalhe_jornada(float a) {
   char s[96];
   float cr, cg, cb;
   dados_jornada(&ci, &e);
-  jor_luz(a);
   float v = f07_c01(jorNotasV.x), inteiro = a;
+  if (v > .01f) jor_luz(a * v);
+  else {
+    CacaFilme ff; CatItem fa; const char *u = "";
+    if (jor_filme(jorAtual, &ff)) { u = ff.poster; if (!u[0]) { arte_filme(&ff, &fa); u = fa.poster; } }
+    corviva_definir(u, CORVIVA_DETALHE);
+  }
   a *= 1 - f07_c01(v * 1.6f);       // o cartaz segue; o resto da jornada sai antes
   if (ajustes_vidro()) {
     jor_cor(jor_familia(&ci, e.familia), &cr, &cg, &cb);

@@ -3275,8 +3275,8 @@ static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseRespo
     snprintf(aux, sizeof aux, txtLoc(soFilmes ? (nc == 1 ? "%d filme que termina até %s" : "%d filmes que terminam até %s")
                                               : (nc == 1 ? "%d título que termina até %s" : "%d títulos que terminam até %s")), nc, ate);
     copiarTxt(out->fala, sizeof out->fala, aux);
-    snprintf(aux, sizeof aux, txtLoc(soFilmes ? "Se começar às %s, você tem %d minutos. As barras mostram a duração de cada filme."
-                                              : "Se começar às %s, você tem %d minutos. As barras mostram a duração de cada título."), cedo, jan);
+    snprintf(aux, sizeof aux, txtLoc(soFilmes ? "Se começar às %s, você tem %d minutos. As barras mostram quanto falta de cada filme."
+                                              : "Se começar às %s, você tem %d minutos. As barras mostram quanto falta de cada título."), cedo, jan);
     copiarTxt(b->corpo, sizeof b->corpo, aux);
     if (!soFilme) adicionarSugestao(out, "Só filmes");
     if (tf.tm_hour >= 18 && (24 * 60 - tf.tm_hour * 60 - tf.tm_min) > 0) adicionarSugestao(out, "Até meia-noite");

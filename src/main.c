@@ -2603,6 +2603,7 @@ int main(int argc, char **argv) {
 #endif
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
+    if (perftv_enabled) perftv_hz = telaHz();
     perfTvFrame(agora, dtms);
     // FPS REGRESSION SCENES (fpscena.h), opt-in: a `fps-cena` file in the data
     // dir runs the scripted scenes once the home has settled and logs

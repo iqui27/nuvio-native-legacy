@@ -537,6 +537,29 @@ int main(void) {
     quadros(1, 1 / 60.0f, CORVIVA_GRADIENTE, 1, NULL, 0);
     ok(igual3(nv_grad_viva[0], azul.grad[0], 1.0f / 255.0f + 0.001f), "arranque: o degrade tambem volta do arquivo"); }
 
+  // Arquivo do extrator anterior ("p3"): a paleta nao vale, a cena fica sem cor
+  // ate a arte ser lida de novo, e o pedido da MESMA arte volta a valer.
+  { float a[3]; char *q; CorvivaPaleta lida;
+    int n = 0;
+    ok(strstr(arquivo, "\np4 ") && !strstr(arquivo, "\np3 "), "corviva.txt sai no formato 4");
+    for (q = arquivo; (q = strstr(q, "\np4 ")) != NULL; q += 4) { q[2] = '3'; n++; }
+    corviva_zerar();
+    corviva_carregar();
+    ok(n > 0 && !corviva_paleta("https://arte/azul", &lida), "formato 3: paleta ignorada");
+    quadros(40, 1 / 60.0f, CORVIVA_TEXTURA, 0, "https://arte/azul", CORVIVA_HOME);
+    corviva_acento(&a[0], &a[1], &a[2]);
+    ok(igual3(a, RESERVA, 0.001f) && !nv_textura_viva.ok && !corviva_cena_paleta(&lida),
+       "formato 3: a cena guardada abre na reserva, sem textura");
+    corviva_anotar("https://arte/azul", &azul);
+    quadros(60, 1 / 60.0f, CORVIVA_TEXTURA, 0, "https://arte/azul", CORVIVA_HOME);
+    corviva_acento(&a[0], &a[1], &a[2]);
+    ok(igual3(a, azul.acento, 0.002f) && nv_textura_viva.ok &&
+       !strcmp(nv_textura_viva.url, "https://arte/azul"), "formato 3: a mesma arte, lida de novo, devolve a cor");
+    corviva_gravar_se_preciso(1);
+    corviva_zerar();
+    corviva_carregar();
+    ok(corviva_cena_paleta(&lida), "formato 3: o arquivo regravado volta com a cena"); }
+
   free(arquivo);
   if (falhas) { printf("%d falha(s)\n", falhas); return 1; }
   printf("tudo ok\n");

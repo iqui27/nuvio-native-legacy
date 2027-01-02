@@ -142,14 +142,14 @@ void plrui_foco_lista_f(GfxRect r, float raioPx, float a, float f) {
 }
 void plrui_foco_lista(GfxRect r, float raioPx, float a) {
   // Uma mola so: a lista que muda de linha pula mais de meia altura; rolar anda menos que isso por quadro.
-  static struct { float x, y, f, v; Uint32 t; } m;
+  static struct { float x, y, f, v; AnimRelogio t; } m;
   Uint32 t = SDL_GetTicks();
   if (ajustes_player_foco == 2) {
-    float dt = (float)(t - m.t) / 1000.0f;
-    if (t - m.t > 200 || fabsf(r.y - m.y) > r.h * 0.5f || fabsf(r.x - m.x) > 60.0f) { m.f = m.v = 0.0f; dt = 0.016f; }
-    if (dt > 0.05f) dt = 0.05f;
+    int sumiu = t - m.t.ms > 200;
+    float dt = anim_passo_peca(&m.t, t, 201, 0.016f, 0.05f);
+    if (sumiu || fabsf(r.y - m.y) > r.h * 0.5f || fabsf(r.x - m.x) > 60.0f) { m.f = m.v = 0.0f; dt = 0.016f; }
     if (dt > 0.0f) anim_mola_exata(&m.f, &m.v, 1.0f, dt, 22.0f, 0.72f);
-    m.x = r.x; m.y = r.y; m.t = t;
+    m.x = r.x; m.y = r.y;
   }
   plrui_foco_lista_f(r, raioPx, a, m.f);
 }

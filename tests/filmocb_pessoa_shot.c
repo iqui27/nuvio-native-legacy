@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
   snprintf(t, sizeof t, "idioma %d\nselected_theme 12\n%s", IDIOMA_PT, getenv("CB_AJUSTES") ? getenv("CB_AJUSTES") : "");
   for (char *p = t; *p; p++) if (*p == ';') *p = '\n';
   assert(dados_gravar_leve("ajustes.txt", t)); ajustes_dir(dados_dir());
-  snprintf(t, sizeof t, "cena 00000001 00000000\np3 00000001 1 0 %s 0d0d0d %s %s %s %s %s %s %s 0 0 0 0 0 0 0 000000\n", cor, cor, cor, cor, cor, cor, cor, cor);
+  snprintf(t, sizeof t, "cena 00000001 00000000\np4 00000001 1 0 %s 0d0d0d %s %s %s %s %s %s %s 0 0 0 0 0 0 0 000000\n", cor, cor, cor, cor, cor, cor, cor, cor);
   assert(dados_gravar_leve("corviva.txt", t)); corviva_carregar();
   for (int i = 0; i < 120; i++) corviva_quadro(1.f / 60, CORVIVA_SIMPLES, 0, 0);
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");

@@ -6,7 +6,7 @@
 static struct {
   float ac[PAC_N], el[PTV_CMAX], se, co, troca, velTroca;
   char nomes[PTV_CMAX][sizeof ((CatItem *)0)->elenco[0].nome];
-  Uint32 t;
+  AnimRelogio t;
   int k, kAnt, dir;
 } ptv;
 static int elIdx, nEl; // somente as fotos com acao em Neste episodio
@@ -172,16 +172,14 @@ static void ptvMarca(const CatItem *c, const char *marca, GLuint logo, float y, 
 static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
   const CatItem *c;
   static const float vp[] = { 0.0f, 0.24f, 0.55f, 1.0f };
-  float dt = ptv.t && agora - ptv.t < 200 ? (float)(agora - ptv.t) / 1000.0f : 0.016f, q, a, w = NV_TELA_W, xr;
+  float dt = anim_passo_peca(&ptv.t, agora, 200, 0.016f, 0.05f), q, a, w = NV_TELA_W, xr;
   const char *marca, *sin;
   GLuint logo;
   float dy = NV_TELA_H - 1080.0f;
   int i, nCom, red = pausaoReduzido();
   int ficha = visivel && !ptvEmAmbiente() && ambAlfa < 0.5f;
   char episodio[sizeof epLinha + 48] = "";
-  ptv.t = agora;
   xr = w - ptvM;
-  if (dt > 0.05f) dt = 0.05f;
   if (anim <= 0.004f) return;
   if (visivel) ponteiro_alvo(0, 0, w, NV_TELA_H, ponteiroFicha, ficha ? ponteiroFichaRetomar : ponteiroVerQuadro, 0, 0);
   i = cat_indice_vivo(idxItem, idItem);

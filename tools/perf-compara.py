@@ -16,11 +16,13 @@ import sys
 
 FIELDS = ("screen", "frames", "p50_ms", "p95_ms", "max_ms", "over33",
           "uploads_pf", "text_pf", "blur_pf", "glass_pf")
+# Frames over 1.5 periods of the real panel rate; absent in older captures.
+LATE = "over1p5"
 SCREEN_TAG = r"[a-z0-9-]+"
 PATTERN = re.compile(rf"\[perf-tv\] screen=({SCREEN_TAG}) frames=(\d+) (?:win=(\d+) )?"
                      r"p50_ms=(\d+\.\d+) p95_ms=(\d+\.\d+) max_ms=(\d+\.\d+) "
                      r"over33=(\d+) uploads_pf=(\d+\.\d+) text_pf=(\d+\.\d+) "
-                     r"blur_pf=(\d+\.\d+) glass_pf=(\d+\.\d+)", re.ASCII)
+                     r"blur_pf=(\d+\.\d+) glass_pf=(\d+\.\d+)(?: over1p5=(\d+))?", re.ASCII)
 EXPECTED = ("home", "home-stage", "home-round", "collection-grid",
             "collection-timeline", "collection-cover-flow", "collection-ranking",
             "collection-saga", "collection-decades", "collection-wall",
@@ -62,12 +64,14 @@ def validate_row(row):
         metric(row[field])
     if Decimal(row["frames"]) <= 0 or Decimal(row["over33"]) > Decimal(row["frames"]):
         raise ValueError("invalid frame counts")
+    if row.get(LATE) and metric(row[LATE]) > Decimal(row["frames"]):
+        raise ValueError("invalid frame counts")
 
 
 def read_csv(path):
     with Path(path).open(newline="", encoding="utf-8") as src:
         reader = csv.DictReader(src)
-        if tuple(reader.fieldnames or ()) != FIELDS:
+        if tuple(reader.fieldnames or ()) not in (FIELDS, FIELDS + (LATE,)):
             raise ValueError("invalid perf CSV schema")
         rows = list(reader)
     for row in rows:
@@ -86,6 +90,9 @@ def aggregate(rows):
                 group[field] = max(group[field], value)
             else:
                 group[field] += value if field in ("frames", "over33") else value * n
+        # One window without the count leaves the screen total unknown.
+        late, seen = row.get(LATE), group.get(LATE, 0)
+        group[LATE] = None if seen is None or late in (None, "") else seen + int(late)
     for group in groups.values():
         for field in FIELDS[2:]:
             if field not in ("max_ms", "over33"):
@@ -93,12 +100,16 @@ def aggregate(rows):
     return groups
 
 
+def late_text(value, sign=""):
+    return f"{'-' if value is None else format(value, sign + 'd'):>6}"
+
+
 def summary(groups):
-    lines = ["screen                       frames p50~ms p95~ms max_ms >33 uploads/f text/f blur/f glass/f"]
+    lines = ["screen                       frames p50~ms p95~ms max_ms >33 uploads/f text/f blur/f glass/f >1.5T"]
     for screen, g in sorted(groups.items()):
         lines.append(f"{screen:28} {g['frames']:6.0f} {g['p50_ms']:7.2f} {g['p95_ms']:7.2f} "
                      f"{g['max_ms']:7.2f} {g['over33']:4.0f} {g['uploads_pf']:9.3f} "
-                     f"{g['text_pf']:6.3f} {g['blur_pf']:6.3f} {g['glass_pf']:7.3f}")
+                     f"{g['text_pf']:6.3f} {g['blur_pf']:6.3f} {g['glass_pf']:7.3f} {late_text(g[LATE])}")
     lines.append("~ frame-weighted window percentile estimate; max and counts exact.")
     missing = sorted(set(EXPECTED) - groups.keys())
     if missing:
@@ -176,7 +187,8 @@ def capture(source, directory):
         with (dest / "frames.csv").open("w", newline="", encoding="utf-8") as out:
             series.write(out)
     with (dest / "perf.csv").open("w", newline="", encoding="utf-8") as out:
-        writer = csv.DictWriter(out, fieldnames=FIELDS)
+        fields = FIELDS + (LATE,) if any(row.get(LATE) for row in rows) else FIELDS
+        writer = csv.DictWriter(out, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
     rows = read_csv(dest / "perf.csv")
@@ -189,15 +201,17 @@ def capture(source, directory):
 def compare(a, b):
     left, right = aggregate(read_csv(a)), aggregate(read_csv(b))
     print("Delta B - A; p50~/p95~ are frame-weighted window estimates.")
-    print("screen                       frames p50~ms p95~ms max_ms >33 uploads/f text/f blur/f glass/f")
+    print("screen                       frames p50~ms p95~ms max_ms >33 uploads/f text/f blur/f glass/f >1.5T")
     for screen in sorted(left.keys() | right.keys()):
         if screen not in left or screen not in right:
             print(f"{screen:28} MISSING in {'A' if screen not in left else 'B'}")
             continue
         delta = {field: right[screen][field] - left[screen][field] for field in FIELDS[1:]}
+        late = (left[screen][LATE], right[screen][LATE])
+        late = None if None in late else late[1] - late[0]
         print(f"{screen:28} {delta['frames']:+6.0f} {delta['p50_ms']:+7.2f} {delta['p95_ms']:+7.2f} "
               f"{delta['max_ms']:+7.2f} {delta['over33']:+4.0f} {delta['uploads_pf']:+9.3f} "
-              f"{delta['text_pf']:+6.3f} {delta['blur_pf']:+6.3f} {delta['glass_pf']:+7.3f}")
+              f"{delta['text_pf']:+6.3f} {delta['blur_pf']:+6.3f} {delta['glass_pf']:+7.3f} {late_text(late, '+')}")
     return 0 if left and right else 1
 
 
@@ -206,7 +220,7 @@ def read_budget_csv(path):
     with path.open(newline="", encoding="utf-8") as src:
         reader = csv.reader(src)
         header = tuple(next(reader, ()))
-        if header == FIELDS:
+        if header in (FIELDS, FIELDS + (LATE,)):
             return read_csv(path), series
         if header[:2] != FRAME_FIELDS[:2]:
             if path.name == "frames.csv":
@@ -268,6 +282,8 @@ def read_budget_log(path):
             if window:
                 screen, frames, win, *stats = window.groups()
                 row = dict(zip(FIELDS, (screen, frames, *stats)))
+                if stats[-1] is not None:
+                    row[LATE] = stats[-1]
                 try:
                     validate_row(row)
                 except ValueError:

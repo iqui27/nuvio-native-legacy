@@ -5,7 +5,7 @@
 #define PTV_N 44
 static struct {
   int v[PTV_N], n, medido;      // o anel: v[n-1] e o mais novo
-  Uint32 em, t; FtvMola f; void (*volta)(void);
+  Uint32 em; AnimRelogio t; FtvMola f; void (*volta)(void);
 } ptv;
 static int ptvLigada(void) { return player_aberto() && player_osd_novo() && layout_tv_ativo(); }
 // Uma amostra por segundo com o player aberto, para a folha ja abrir com historia.
@@ -76,7 +76,7 @@ static void corpoPlayinfoTv(GfxRect c, float a, void *u) {
   char sep = idioma_ponto_decimal(ajustes_idioma()) ? '.' : ',';
   (void)u;
   if (a < .01f) return;
-  dt = ptv.t && t - ptv.t < 200 ? (t - ptv.t) / 1000.0f : .016f; if (dt > .05f) dt = .05f; ptv.t = t;
+  dt = anim_passo_peca(&ptv.t, t, 200, .016f, .05f);
   if (opened && a > .5f && ponteiro_ativo()) { ponteiro_camada(); ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptvPtFora, 0, 0); ponteiro_alvo(c.x, c.y - 64, c.w, c.h + 64, NULL, NULL, 0, 0); }
   // 1. a taxa: o numero de agora e o ultimo minuto
   r = (GfxRect){ X + 28, y, 704, 188 }; ftv_cartao(r, 24, 0, 0, a);

@@ -638,7 +638,7 @@ static float aj2CorMedidas(float x, float y, float w, float fim, float a) {
     snprintf(cap, sizeof cap, "%s · OKLCH L %s · C %s · %.0f°", i18n(tk > 0.5f ? "Profundo" : "Claro"), Ls, Cs, hh);
     { TxtLinha c = ajTxtC(TXT_V2_24, cap, w);
       gfx_cor((GfxRect){ x, y, w, 1 }, 0, 1, 1, 1, 0.07f * a);
-      txt_desenhar_alpha(c, x, y + 14.0f, 0.42f * a); }
+      txt_desenhar_alpha(c, x, y + 14.0f, AJ_A_ROTULO * a); }
     y += 40.0f + 14.0f;
   }
   return y - y0;
@@ -1061,7 +1061,7 @@ static void aj2DesenharIdxLista(void) {
     GfxRect r = aj2LLinhaR(s);
     if (aj2GrupoIni(s)) {
       float gy = r.y - AJ2_L_GH + 24.0f;
-      ajCaps(TXT_V2_KICK, aj2GrupoNome(aj2Grupo(s)), 2.52f, r.x + 24.0f, gy, 0.45f * aj2LMascara(gy + 10.0f));
+      ajCaps(TXT_V2_KICK, aj2GrupoNome(aj2Grupo(s)), 2.52f, r.x + 24.0f, gy, AJ_A_ROTULO * aj2LMascara(gy + 10.0f));
     }
     if (r.y + r.h < topo - 4 || r.y > base + 4) continue;
     // o fio entre duas linhas do mesmo grupo, recuado ate o texto; some perto do foco
@@ -1278,7 +1278,7 @@ static void aj2DesenharPagina(float t) {
     if (q[0]) wq = lq.w;
     if (vb[0]) wv = lv.w;
     if (vb[0]) txt_desenhar_alpha(lv, direita - wv, h.y + h.h * 0.5f - lv.h - (q[0] ? 0 : -lv.h * 0.5f), 0.85f);
-    if (q[0]) txt_desenhar_alpha(lq, direita - wq, h.y + h.h * 0.5f + 4.0f, 0.5f);
+    if (q[0]) txt_desenhar_alpha(lq, direita - wq, h.y + h.h * 0.5f + 4.0f, AJ_A_ROTULO);
     direita -= (wq > wv ? wq : wv) + 40.0f; }
   // #339: o "Painel | Lista" no cabecalho, antes do valor. Cima na primeira
   // linha chega nele; OK (ou o lado) troca o arranjo na hora.

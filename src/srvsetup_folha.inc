@@ -374,7 +374,8 @@ static void sfMontar(Uint32 now) {
         tfTexto(c, TXT_VOD_22M, v[i], 200, y + 64 + i * 39, c->w - 252, NV_C_GLASS_FG, TF_ESQ);
       }
       y += 179;
-      bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Abrir a Biblioteca"), NULL, TFF_BRANCO, selected == 0, 1, sfPont, sfAgir, 0, 0) + 12;
+      if (soConectar) { if (selected == 0) selected = SF_CONCLUIR; }   // o foco nasce em Concluir
+      else bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Abrir a Biblioteca"), NULL, TFF_BRANCO, selected == 0, 1, sfPont, sfAgir, 0, 0) + 12;
       bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Concluir"), NULL, TFF_BRANCO, selected == SF_CONCLUIR, 1, sfPont, sfAgir, SF_CONCLUIR, 0) + 12;
       tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Adicionar à Home"), NULL, TFF_BRANCO, selected == 1, 1, sfPont, sfAgir, 1, 0);
       sfPronta( y + 92);
@@ -449,8 +450,9 @@ static void sfMontar(Uint32 now) {
       y = tfAssErro(c, y, tit, s);
       bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n(recoveryAuth ? provider == 0 ? "Entrar no Plex" : provider == 1 ? "Usar Quick Connect" : "Entrar com Emby Connect" : "Tentar de novo"), recoveryAuth ? NULL : "aj_refresh-cw", TFF_BRANCO, selected == 0, 1, sfPont, sfAgir, 0, 0) + 12;
       tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n(recoveryAuth ? "Usuário e senha" : "Mudar o endereço"), NULL, TFF_BRANCO, selected == 1, 1, sfPont, sfAgir, 1, 0);
+      if (soConectar && recoveryAuth) { sfPronta( y + 92); return; }   // sem Biblioteca, a segunda fileira fica vazia
       y += TF_BOTAO_H + 12; bx = 32;
-      bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Abrir a Biblioteca"), NULL, TFF_BRANCO, selected == 2, 1, sfPont, sfAgir, 2, 0) + 12;
+      if (!soConectar) bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Abrir a Biblioteca"), NULL, TFF_BRANCO, selected == 2, 1, sfPont, sfAgir, 2, 0) + 12;
       if (!recoveryAuth) tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Seus servidores"), NULL, TFF_BRANCO, selected == 3, 1, sfPont, sfAgir, 3, 0);
       sfPronta( y + 92);
       return;

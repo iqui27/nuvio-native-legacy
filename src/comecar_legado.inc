@@ -25,7 +25,7 @@ static float lg_corpo_y(void);
 
 static const char *const lg_SUB[PASSOS] = {
   "Cada perfil tem o próprio Continuar, as próprias listas e os próprios Ajustes. Dá para criar outros depois.",
-  "Add-ons, catálogos e o que estava assistindo. Escolha uma; dá para juntar outra depois.",
+  "Escolha uma. Dá para juntar as outras depois.",
   "O Nuvio avisa o tracker quando você termina um episódio e lê de lá o que falta ver. Pode ligar mais de um.",
   "Arrumamos isto enquanto você lia:",
 };
@@ -58,7 +58,7 @@ static float lg_sub_y(void)    { return lg_titulo_y() + 67.0f + 18.0f; }
 static float lg_titulo_largura(void) { return passo == 2 ? lg_largura : lg_coluna; }
 static float lg_corpo_y(void) {
   static const float VAO[PASSOS] = { 30.0f, 34.0f, 40.0f, 20.0f };
-  return lg_sub_y() + txt_bloco(TXT_V2_26, i18n(lg_SUB[passo]), 0, 0, 0, 0, 0, lg_titulo_largura(), 34.0f, 0, 3) + VAO[passo];
+  return lg_sub_y() + txt_bloco(TXT_V2_26, i18n(subtitulo(lg_SUB)), 0, 0, 0, 0, 0, lg_titulo_largura(), 34.0f, 0, 3) + VAO[passo];
 }
 // Right column of the mock (.dir): flush with the right margin.
 static float lg_dir_x(float w) { return lg_ox + MARGEM + lg_largura - w; }
@@ -138,7 +138,8 @@ static int lg_montar(Item *it) {
     lg_poe(it, &n, I_IDIOMA, MARGEM, y + h + 10.0f, lg_coluna, h);
   } else if (passo == 1) {
     float h = lg_empilhado ? LG_P1_LINHA : fminf(118.0f, (lg_rodape_topo() - T21_GAP_CARD - lg_corpo_y()) / 4.0f);
-    for (i = 0; i < 4; i++) lg_poe(it, &n, i, MARGEM, lg_corpo_y() + (float)i * h, lg_coluna, h - 10.0f);
+    int ids[4], k = linhas_passo1(ids);
+    for (i = 0; i < k; i++) lg_poe(it, &n, ids[i], MARGEM, lg_corpo_y() + (float)i * h, lg_coluna, h - 10.0f);
   } else if (passo == 2) {
     float w = (lg_largura - 2.0f * 28.0f) / 3.0f, th = lg_tracker_altura(), x = MARGEM;
     float cy = lg_corpo_y() + th + 46.0f + 34.0f;
@@ -215,11 +216,12 @@ static void lg_bola(float x, float y, float lado, const char *letra, const char 
 }
 
 // Row of the mock .opc: icon tile, title, description, trailing piece.
-static void lg_linha_opcao(GfxRect r, float f, const char *letra, const char *icone, const char *t, const char *d, float a) {
+static void lg_linha_opcao(GfxRect r, float f, const char *letra, const char *icone, const char *t, const char *d, int feito, float a) {
   Tinta p, s;
   r = lg_superficie(r, 24.0f, f, a, &p, &s);
   lg_bola(r.x + 26.0f, r.y + (r.h - 64.0f) * .5f, 64.0f, letra, icone, p, f, a);
   lg_txt_em(TXT_ILHA_NOME, t, r.x + 112.0f, r.y + r.h * .5f - 32.0f, r.w - 250.0f, p.r, p.g, p.b, a);
+  if (feito) s = (Tinta){ GFX_RGB_BYTES(NV_C_PRESSURE_OK >> 8) };
   lg_txt_em(TXT_ILHA_SUB, d, r.x + 112.0f, r.y + r.h * .5f + 4.0f, r.w - 220.0f, s.r, s.g, s.b, a);
 }
 
@@ -302,8 +304,10 @@ static void lg_titulo(const char *t, float a) {
   float w = lg_titulo_largura();
   if (txt_tracking(TXT_AJ_NUM64, t, 0, 0, 0, -1, 0, 0, -1.28f) <= w)   // mock letter-spacing -.02em
     txt_tracking(TXT_AJ_NUM64, t, 248, 249, 252, lg_ox + MARGEM, lg_titulo_y(), a, -1.28f);
+  else if (passo == 1)   // a pergunta do passo 2 encolhe em vez de cortar
+    txt_cabe_bruta(TXT_AJ_NUM64, t, 248, 249, 252, lg_ox + MARGEM, lg_titulo_y(), w, 0.7f, a);
   else lg_txt_em(TXT_AJ_NUM64, t, lg_ox + MARGEM, lg_titulo_y(), w, 248, 249, 252, a);
-  txt_bloco(TXT_V2_26, i18n(lg_SUB[passo]), 160, 160, 158, lg_ox + MARGEM, lg_sub_y(), w, 34.0f, a, 3);
+  txt_bloco(TXT_V2_26, i18n(subtitulo(lg_SUB)), 160, 160, 158, lg_ox + MARGEM, lg_sub_y(), w, 34.0f, a, 3);
 }
 
 static void lg_desenha_passo0(float a) {
@@ -343,14 +347,14 @@ static void lg_desenha_passo0(float a) {
     } else if (id == I_INFANTIL) {
       lg_linha_opcao(r, f, NULL, "aj_lock", i18n("Perfil infantil"),
                   i18n(cmTravado() ? "Este perfil tem PIN: mude em Ajustes › Interface e conta"
-                                          : "Só classificação livre e 10 anos; sem TV ao vivo"), a);
+                                          : "Só classificação livre e 10 anos; sem TV ao vivo"), 0, a);
       lg_interruptor(r.x + r.w - 28.0f - 64.0f, r.y + (r.h - 36.0f) * .5f, cmInfantil(), a);
       lg_alvo(r, id);
     } else if (id == I_IDIOMA) {
       const char *leg = ling_legenda();
       if (leg && *leg) snprintf(lng, sizeof lng, i18n("%s · legendas em %s"), i18n(ajustes_idioma_nome()), i18n(ling_nome(leg)));
       else snprintf(lng, sizeof lng, "%s", i18n(ajustes_idioma_nome()));
-      lg_linha_opcao(r, f, NULL, "aj_languages", i18n("Idioma e legendas"), lng, a);
+      lg_linha_opcao(r, f, NULL, "aj_languages", i18n("Idioma e legendas"), lng, 0, a);
       lg_seta(r, a);
       lg_alvo(r, id);
     }
@@ -547,22 +551,21 @@ static void lg_painel_stremio(float x, float y, float w, float ph, ImpfEstado e,
 }
 
 static void lg_desenha_passo1(float a) {
-  static const struct { const char *nome, *desc, *letra, *icone; } OP[4] = {
-    { "Conta Stremio", "Add-ons na mesma ordem, biblioteca e Continuar assistindo", "S", NULL },
-    { "AIOManager", "Sua configuração de AIOStreams e AIOMetadata, já pronta", NULL, "aj_layers" },
-    { "Conta Nuvio", "Perfis, Ajustes e salvos de outra TV", "N", NULL },
-    { "Começar do zero", "Um conjunto pequeno de add-ons públicos para experimentar", NULL, "aj_sparkles" },
-  };
   Item it[MAX_ITENS];
   int n = lg_montar(it), i;
-  lg_titulo(i18n("Traga o que você já usa"), a);
+  lg_titulo(i18n(contas ? "Suas contas" : "Por onde quer começar?"), a);
   for (i = 0; i < n; i++) {
     GfxRect r = it[i].r;
     int id = it[i].id;
-    if (id >= 4) continue;
+    if (id >= B_VOLTAR) continue;
+    char feito[96];
     float grupo = lg_entrada_item(&r, i);
-    lg_linha_opcao(r, focoAnim[id], OP[id].letra, OP[id].icone, i18n(OP[id].nome), i18n(OP[id].desc), a);
-    lg_seta(r, a);
+    feito_linha(id, feito, sizeof feito);
+    lg_linha_opcao(r, focoAnim[id], OP1[id].letra, OP1[id].icone, i18n(OP1[id].nome),
+                   feito[0] ? feito : desc_linha(id), feito[0] != 0, a);
+    if (feito[0]) gfx_icone((GfxRect){ r.x + r.w - 54.0f, r.y + (r.h - 26.0f) * 0.5f, 26.0f, 26.0f }, "aj_check",
+                            GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
+    else lg_seta(r, a);
     lg_alvo(r, id);
     gfx_opacidade_grupo = grupo;
   }
@@ -571,7 +574,7 @@ static void lg_desenha_passo1(float a) {
   { float w = fminf(700.0f, lg_lateral), x = lg_dir_x(w), y = lg_titulo_y() + 20.0f;
     const char *t, *d;
     int extra = 0;
-    int opcao = foco <= I_ZERO ? foco : importarfluxo_fonte() == IMPF_STREMIO ? I_STREMIO :
+    int opcao = foco < B_VOLTAR ? foco : !contas ? I_CONTAS : importarfluxo_fonte() == IMPF_STREMIO ? I_STREMIO :
                 importarfluxo_fonte() == IMPF_AIOM ? I_AIO : I_NUVIO;
     int ativo = (opcao == I_STREMIO && importarfluxo_fonte() == IMPF_STREMIO) ||
                 (opcao == I_AIO && importarfluxo_fonte() == IMPF_AIOM);
@@ -595,6 +598,15 @@ static void lg_desenha_passo1(float a) {
     } else if (opcao == I_NUVIO) {
       t = i18n("Conta Nuvio");
       d = i18n("Você já entrou na sua conta Nuvio. Perfis, Ajustes e salvos de outras TVs chegam por ela.");
+    } else if (opcao == I_CONTAS) {
+      t = i18n("Suas contas");
+      d = i18n("Add-ons, catálogos e o que estava assistindo.");
+    } else if (opcao == I_SERVIDORES) {
+      t = i18n("Seus servidores");
+      d = i18n("Conecte o servidor da sua casa para ver os filmes e as séries dele aqui.");
+    } else if (opcao == I_AOVIVO) {
+      t = i18n("TV ao vivo");
+      d = i18n("Traga a sua lista de canais para ver a TV ao vivo aqui.");
     } else {
       t = i18n("Começar do zero");
       d = i18n("Você segue com o que já está nesta TV e junta o resto quando quiser.");
@@ -607,7 +619,7 @@ static void lg_desenha_passo1(float a) {
     int codigoVivo = codigo_stremio_ativo();   // todo quadro: o QR velho sai assim que a espera acaba
     if (opcao == I_STREMIO && e == IMPF_ESPERA && codigoVivo) lg_painel_stremio(x, y, w, ph, e, d, a);
     else {
-      lg_kicker(opcao == I_NUVIO || opcao == I_ZERO ? "Nesta TV" : "Pelo celular", x + 44.0f, y + 44.0f, a);
+      lg_kicker(nesta_tv(opcao) ? "Nesta TV" : "Pelo celular", x + 44.0f, y + 44.0f, a);
       lg_txt_em(TXT_ILHA_TITULO, t, x + 44.0f, y + 80.0f, w - 88.0f, 248, 249, 252, a);
       txt_bloco(TXT_V2_26, d, 200, 205, 215, x + 44.0f, y + 140.0f, w - 88.0f, 36.0f, 0.9f * a, extra ? 2 : 5);
       if (extra && opcao == I_AIO && celb_embutido(CELB_IMPORTAR))

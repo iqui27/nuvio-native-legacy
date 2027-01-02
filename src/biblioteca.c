@@ -571,6 +571,9 @@ static const BibSagas *sagasFonte;
 void biblioteca_sagas(const BibSagas *fonte_) { sagasFonte = fonte_; }
 void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr)) { serverQualidade = info; }
 static void reconstruir(void);
+#ifdef AJUSTES_TESTE
+int biblioteca_teste_servidor_filtro(void) { return serverFilter; }
+#endif
 void biblioteca_servidor_filtrar(int provider) {
   serverFilter = provider >= 0 && provider < 3 ? provider : -1;
   origem = ORIG_TODAS;
@@ -5576,7 +5579,7 @@ static void desenhaAcoes(void) {
     else if (id == ACAO_REMOVER_ITEM) { ligada = edModo == ED_REMOVER; rot = ligada ? "Concluir" : "Remover"; }
     else if (id == ACAO_RENOMEAR)  { ligada = 0; rot = "Renomear"; }
     else if (id == ACAO_PRIVACIDADE) { ligada = !aberta.privada; rot = aberta.privada ? "Privada" : "Pública"; }
-    else if (id == ACAO_APAGAR)    { ligada = 0; rot = "Excluir"; }
+    else if (id == ACAO_APAGAR)    { ligada = 0; rot = "Apagar"; }
     else if (id == ACAO_COMPARTILHAR) { ligada = 0; rot = "Compartilhar"; }
     else                           { ligada = trilha; rot = trilha ? "Lista" : "Trilha de filmes"; }
     r.w = larguraAcao(rot);

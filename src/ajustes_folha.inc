@@ -382,7 +382,7 @@ static void afMontarDif(void) {
     uxValorTexto(op, uxValorAtual(op), para, sizeof para);
     tfTexto(c, TXT_VOD_22M, i18n(rotuloOpcao(op)), x, yl + 30, fim - x, AF_FG, TF_ESQ);
     w = fminf(tfLargura(TXT_VOD_16M, de), 220);
-    tfTexto(c, TXT_VOD_16M, de, x, yl + 58, w + 1, AF_38, TF_ESQ); x += w + 17;
+    tfTexto(c, TXT_VOD_16M, de, x, yl + 58, w + 1, AF_66, TF_ESQ); x += w + 17;
     tfIcone(c, "aj_arrow-right", x, yl + 58, 14, AF_66); x += 16;
     tfTexto(c, TXT_VOD_16M, para, x, yl + 58, fim - x, AF_FG, TF_ESQ);
   }
@@ -545,7 +545,7 @@ static void ajFolhaDesenhar(void) {
   if (teclado_folha()) p = AF_TECLADO;
   if (!p) { if (triUtil == TRI_U_BUSCA) p = AF_BUSCA; else if (triUtil == TRI_U_PRESETS) p = AF_PRESETS;
     else if (triUtil == TRI_U_REVISAO) p = AF_PRESETS; else if (triUtil == TRI_U_DIF) p = AF_DIF; }
-  if ((p == AF_VINCULO || p == AF_CONTAS || p == AF_FILTROS || p == AF_ORDEM || p == AF_PERMITIDOS) && psCenaTipo()) p = 0;   // a pagina de servico mostra no lugar dela
+  if ((p == AF_VINCULO || p == AF_CONTAS || p == AF_FILTROS || p == AF_ORDEM || p == AF_PERMITIDOS) && !afFora && psCenaTipo()) p = 0;   // a pagina de servico mostra no lugar dela
   if (!p) { tfFechar(&ajFolha); afVista = 0; }
   else if (afSujo || p != afVista || !ajFolha.montou || ++afQuadro % (ponteiro_ativo() ? 3 : 12) == 0) {
     afVista = p; afSujo = 0;
@@ -569,6 +569,6 @@ static void ajFolhaDesenhar(void) {
     }
   }
   afPedido = AF_NADA;
-  if (ajFolha.piso != 2) psCenaDesenhar();
+  if (ajFolha.piso != 2 && !afFora) psCenaDesenhar();
   tfDesenhar(&ajFolha);
 }

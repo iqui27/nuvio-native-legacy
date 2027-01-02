@@ -840,8 +840,9 @@ static void dfDesenhar(float a, int ptr) {
   float v = anim_clamp(D.folha.x, 0, 1), resto = a * (1 - anim_clamp(v * 1.8f, 0, 1));
   S.focoTravaPendente = 0;
   f07_social_fundo_hub(a);
-  // Na pagina a cena continua, mais escura: o titulo e o mesmo.
-  f07_cena_desenhar(&D.cena, (S.folhaVisivel == FOLHA_SYNC || S.folhaVisivel == FOLHA_DIAS) && v > .3f ? "" : D.cenaUrl, 1.0f + .35f * v, D.dt, a);
+  // Arte do filme so dentro da pagina do proprio filme (nota ou acoes).
+  int paginaFilme = S.folha == FOLHA_NOTA || S.folha == FOLHA_ACOES;   // ao fechar, apaga junto
+  f07_cena_desenhar(&D.cena, paginaFilme ? D.cenaUrl : "", 1.0f + .35f * v, D.dt, a);
   TXT_INI();
   if (resto > .002f) {
     dfTopo(resto, ptr);

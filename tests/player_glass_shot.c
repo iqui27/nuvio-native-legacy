@@ -109,15 +109,19 @@ static void quadros(int n) {
   for (i = 0; i < n; i++) {
     Uint32 inicio = SDL_GetTicks();
     relogio += 16;
-    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(8);
+    // Ordem de main.c: texturas e estado antes de abrir o quadro grafico. Envio
+    // feito com o quadro aberto entra na conta do vidro e forca capturas a mais.
+    SDL_PumpEvents(); tex_bombear(8);
     player_atualizar(1.f / 60, relogio);
 #ifdef NV_SHOT_MENUS
     central_atualizar(1.f / 60, relogio);
 #endif
     episodios_atualizar(1.f / 60);
     stream_folha_atualizar(1.f / 60, relogio); faixas_atualizar(1.f / 60, relogio);
+    tex_novo_quadro();
     glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, LW, LH);
     glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+    txt_novo_quadro();
     if (fundo) fundo();
     gfx_hdr_ui = player_ui_hdr();   // como app.c: UI em HDR (esmaecer.h)
     player_desenhar(relogio);

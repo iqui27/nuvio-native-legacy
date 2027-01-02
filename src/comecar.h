@@ -13,6 +13,10 @@
 // perfilinfantil.h, que barra o guia de TV ao vivo e o Reproduzir acima de 10
 // anos (app.c).
 //
+// PASSO 2 (O17): "Por onde quer começar?" com Suas contas (subtela com Stremio,
+// AIOManager e Nuvio), Seus servidores (srvsetup), TV ao vivo (a folha de conta
+// nova dos Ajustes; some no perfil infantil) e Começar do zero.
+//
 // SAIDAS (parecer UX do Fluxo 00): Voltar no passo 1 volta para a tela de
 // antes sem gravar nada; no passo 2 com importacao em curso, cancela a
 // importacao e fica; nos demais, volta um passo. Segurar Voltar nao pula
@@ -67,6 +71,7 @@ typedef struct {
   const char *traCodigo, *traUrl, *smkCodigo, *smkUrl;
   int addons, colecoes, salvos, vistos, pularAbertura;
   int infantil, infantilTravado;
+  int servidores, tvListas;   // bits: Plex/Jellyfin/Emby e Xtream/M3U/Stalker
   int miniN;
   ComecarTesteMini mini[4];
 } ComecarTeste;
@@ -79,6 +84,10 @@ int  comecar_teste_itens(int *ids, int max);
 void comecar_teste_ir(int passo, int foco);
 int  comecar_teste_retangulos(GfxRect *r, int max);
 int  comecar_teste_spec(void);
+int  comecar_teste_contas(void);   // passo 2: 1 na subtela "Suas contas"
+const char *comecar_teste_rotulo(void);      // a pilula principal do rodape
+const char *comecar_teste_feito(int id);     // "Jellyfin conectado"; "" = nada entrou
+const char *comecar_teste_desc(int id);      // a frase da linha quando nada entrou
 // Medidas do desenho (pixels da tela): pinturas fora da tela enquanto ligado,
 // a mini Home e o topo de cada linha do resumo do ultimo quadro medido.
 void comecar_teste_limites(int liga);

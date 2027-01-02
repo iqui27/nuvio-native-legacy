@@ -38,6 +38,7 @@ typedef enum { QP_ORIGINAL = 0, QP_DESCENDO, QP_MENOR, QP_SUBINDO } QpFase;
 #define QP_DEFICIT_PREPARAR_MS 20000   // e antes de aquecer a menor
 #define QP_DEFICIT_URGENTE_MS  10000   // o mesmo, se a reserva acaba em QP_URGENTE_MS
 #define QP_URGENTE_MS          12000
+#define QP_URGENTE_FOLGA_MS     4000   // idem, a esta distancia de nao dar mais para aquecer
 #define QP_VAZIO_MS            90000   // so se a reserva acabaria antes disto
 #define QP_RESERVA_ALTA_MS     14000   // acima disto ainda da para esperar
 #define QP_RESERVA_FRIA_MS      6000   // abaixo disto nao cabe aquecer: troca direta
@@ -51,17 +52,24 @@ typedef enum { QP_ORIGINAL = 0, QP_DESCENDO, QP_MENOR, QP_SUBINDO } QpFase;
 #define QP_SONDAS_BOAS             3
 #define QP_SONDAS_MAX             12
 #define QP_FIM_S                 180   // perto do fim nao troca mais
+#define QP_TRAVOU_MS           15000   // depois de uma parada por falta de rede, a reserva subir nao e melhora
 #define QP_TRAVADA_MS          30000   // a mesma travada longa de app.c
 
 // Uma amostra por segundo.
 typedef struct {
   uint64_t agoraMs;
   int tocando;      // 0 = parado pela pessoa: nada conta
+  int esperando;    // a imagem parou esperando a rede
   int vazaoKbps;    // -1 = nao mediu (reserva cheia nao baixa)
   int reservaMs;    // -1 = nao sabe
   int kbps;         // da fonte original; 0 = nao sabe
   int kbpsMenor;    // 0 = nao sabe
+  int podeMenor;    // vale perguntar por uma ainda menor que a pronta
+  int buscaMenor;   // essa pergunta esta em curso; a pronta continua valendo
+  int prazoMs;      // qp_rede_lenta: quanto quem chama ainda espera antes de ir para outra fonte
+  int demoraMs;     // quanto a menor leva para sair a mais que o comum (a conversao comeca do zero)
   int internet;     // 1 confirmada, 0 caiu, -1 nao sabe
+  int reservaTetoMs; // a menor nao passa disto de proposito; 0 = sem teto
   int restanteS;    // -1 = nao sabe
   int candidato;    // 0 nao pedido, 1 procurando, 2 pronto, -1 recusado
   int preparo;      // 0 nada, 1 aquecendo, 2 pronto, -1 falhou
@@ -86,11 +94,14 @@ typedef struct {
   double vazao;              // media movel; < 0 = nenhuma
   int deficitMs;
   int hist[6], nHist;        // reserva dos ultimos segundos
-  uint64_t ultimo, ultimaTroca, sondouEm, faseEm;
+  uint64_t ultimo, travouEm, ultimaTroca, sondouEm, faseEm;
   int esperaVolta, sondaIntervalo, sondasPedidas, sondasVistas, sondasBoas;
 } Qp;
 
 void   qp_zerar(Qp *q, QpModo modo);
+// O player avisou rede lenta com o filme ainda andando: nao e falha. QP_DESCER
+// troca direto; QP_NADA deixa a preventiva aquecer; QP_DESISTIR = nao e aqui.
+QpAcao qp_rede_lenta(Qp *q, const QpAmostra *a);
 // Caso (a). Chamar enquanto a falha durar: PEDIR, NADA (esperando a resposta),
 // DESCER, ou DESISTIR (a regra de sempre segue).
 QpAcao qp_falha_real(Qp *q, const QpFalha *f);

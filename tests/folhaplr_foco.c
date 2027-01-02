@@ -11,6 +11,7 @@ static int reduzir, vidro, nLuz, nCor, sombras, superficies, escala;
 static float texto, alfa, luz[2], centro[2], cor[2];
 float gfx_opacidade_grupo = 1;
 int ajustes_player_foco;
+int ajustes_foco_branco(void) { return ajustes_player_foco == 1; }
 Uint32 SDL_GetTicks(void) { return agora; }
 int ajustes_animacoes_reduzidas(void) { return reduzir; }
 int ajustes_vidro(void) { return vidro; }
@@ -101,22 +102,38 @@ static void abas(void) {
   reduzir = 0;
 }
 
+static void quadro(Uint32 ms) { agora += ms; anim_quadro_id++; }
+// O relogio treme (12, 21, 16 ms) e o quadro dura sempre 1/60 s: a lista segue o quadro,
+// e desenhar a folha duas vezes nele nao anda de novo.
+static void ritmo(void) {
+  FtvViva l = { .fechada = 60, .aberta = 188, .vao = 4 };
+  float f = 0, v = 0;
+  anim_dt_quadro = 1.f / 60;
+  ftv_viva_passo(&l, 1, 30, 0, 400);
+  for (int q = 0; q < 30; q++) {
+    quadro(q % 3 == 0 ? 12 : q % 3 == 1 ? 21 : 16);
+    ftv_viva_passo(&l, 1, 30, 9, 400);
+    agora += 2; ftv_viva_passo(&l, 1, 30, 9, 400); agora -= 2;
+    anim_mola_exata(&f, &v, 1, 1.f / 60, NV_MOTION_GLIDE_W, 1);
+    assert(fabsf(l.f[9] - f) < .0001f);
+  }
+}
 static void lista(int politica) {
   FtvViva l = { .fechada = 60, .aberta = 188, .vao = 4 };
   FtvMola m = { 0 };
   float h;
   ftv_viva_passo(&l, 1, 30, 0, 400);
   assert(l.f[0] == 1 && !l.rol);
-  agora += 16; ftv_viva_passo(&l, 1, 30, 9, 400);
+  quadro(16); ftv_viva_passo(&l, 1, 30, 9, 400);
   assert(l.rol > 0 && l.vrol > 0 && l.f[9] > 0 && perto(l.f[0] + l.f[9], 1));
   float anterior = l.rol;
-  agora += 16; ftv_viva_passo(&l, 1, 30, 0, 400);
+  quadro(16); ftv_viva_passo(&l, 1, 30, 0, 400);
   assert(l.rol < anterior && l.vrol < 0 && perto(l.f[0] + l.f[9], 1));
   // Repeticao da seta. As linhas trocam a altura entre si sem aumentar a lista.
   for (int passo = 1; passo < 14; passo++) {
     for (int q = 0; q < 6; q++) {
       float soma = 0;
-      agora += 16; ftv_viva_passo(&l, 1, 30, passo, 400);
+      quadro(16); ftv_viva_passo(&l, 1, 30, passo, 400);
       for (int j = 0; j < l.n; j++) soma += l.f[j];
       assert(fabsf(soma - 1) < .001f);
     }
@@ -132,11 +149,11 @@ static void lista(int politica) {
   float y = ftv_viva_y(&l, 29, &h);
   assert(y + h == 400 && !l.vrol);
   anim_politica_reduzida = reduzir = 0;
-  agora += 16; ftv_viva_passo(&l, 2, 5, 0, 400);
+  quadro(16); ftv_viva_passo(&l, 2, 5, 0, 400);
   assert(l.f[0] == 1 && !l.f[29] && !l.rol && !l.vrol);
 }
 int main(void) {
-  tinta(0); tinta(1); abas(); lista(0); lista(1);
+  ritmo(); lista(0); lista(1); tinta(0); tinta(1); abas();
   puts("folhaplr_foco: Claro, Discreto, Vidro, Solido, abas, listas e movimento reduzido OK");
   return 0;
 }

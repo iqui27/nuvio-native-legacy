@@ -5658,9 +5658,28 @@ static void vigiarTbRecuperar(void) {
 // ESCOLHA MANUAL QUE NAO ABRE: prazo ate o primeiro quadro (fontevolta.h).
 // Vence -> o erro de fonte do player, com "A fonte nao respondeu" e as saidas
 // de sempre. O automatico ja tem o proprio prazo (tentarProximaFonteVOD).
+#if defined(NV_ANDROID) && NV_QUALIDADE_ADAPTAVEL
+// A troca de qualidade reabre a MESMA fonte no meio do filme: sem prazo novo, o
+// antigo, contado do comeco, venceria no quadro seguinte e desfaria a troca.
+static void renovarPrazoAdaptavel(void) {
+  static unsigned vista;
+  unsigned t = qa_trocas();
+  if (t == vista) return;
+  vista = t;
+  if (!player_aberto() || player_id_canal()[0] || aguardandoFonte != 0) return;
+  if (!fonteVODAutomatica) fonteManualDesde = inicioPrazoFonte();
+  else if (fonteVODDesde) fonteVODDesde = inicioPrazoFonte();
+}
+// A versao menor nao abriu no prazo: se o original estava vivo, volta a ele.
+static int menorNaoAbriu(void) { return qa_ativa() && qa_erro_menor(rede_saude_offline()); }
+#else
+static void renovarPrazoAdaptavel(void) {}
+static int menorNaoAbriu(void) { return 0; }
+#endif
 static void vigiarAberturaManual(void) {
   FontevoltaSinais g;
   Uint32 desde;
+  renovarPrazoAdaptavel();
   registrarFonteVODTocando();
   if (!fonteManualDesde || tbRec.fase) return;
 #ifdef NV_TPK
@@ -5697,6 +5716,7 @@ static void vigiarAberturaManual(void) {
   }
   if (!fontevolta_abertura_vencida(&g, FONTE_MANUAL_PRAZO_MS) &&
       !(desde > FONTE_MANUAL_PRAZO_MS && !g.pronto)) return;
+  if (menorNaoAbriu()) return;
   if (tbRecuperarComecar(1, "opening deadline")) return;
   printf("[fonte] escolha manual nao abriu em %u ms: erro de fonte\n", (unsigned)desde);
   fflush(stdout);
@@ -6355,6 +6375,7 @@ static void atenderOutroCorte(void) {
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
   int atual, travada, motivo = 0;
+  renovarPrazoAdaptavel();
   if (!fonteVODAutomatica || player_id_canal()[0] || !player_aberto() ||
       player_quer_sair() || aguardandoFonte != 0 || !fonteVODDesde || tbRec.fase) return;
   // As partes cuidam do proprio arquivo (prazo, link novo, erro): trocar de
@@ -6406,7 +6427,10 @@ static void tentarProximaFonteVOD(void) {
   // film to another source and lost the position.
   // A conta de conexão única só pode iniciar a reserva depois da parada
   // da origem. O prazo comum e os erros reais continuam ativos.
-  else if ((!limitada || desde > INICIO_ABRE_COM_DADO_MS) && aberturaVencida(desde)) motivo = 2;
+  else if ((!limitada || desde > INICIO_ABRE_COM_DADO_MS) && aberturaVencida(desde)) {
+    if (menorNaoAbriu()) return;
+    motivo = 2;
+  }
   else if ((travada = travadaPedeTroca()) > 0) motivo = 3;
   else if (travada < 0) return;
 #ifdef NV_ANDROID
@@ -6430,11 +6454,14 @@ static void tentarProximaFonteVOD(void) {
   // qualidade, uma versao menor do MESMO arquivo vem antes de outra fonte. So
   // com o filme aberto, sem erro de decoder e sem saida de mesma qualidade (a
   // mesma fonte que ainda nao foi retentada tambem e uma).
+  // Rede lenta (4) nao e falha: o filme ainda anda. Vale a preventiva, que nao
+  // perde o 5.1; se ela nao serve, a outra fonte da mesma qualidade.
+  if (motivo == 4 && !aposRecuperacao && qa_rede_lenta()) return;
   if ((motivo == 1 || motivo == 3) && !aposRecuperacao && !video_erro_decoder_codigo() &&
       (video_fonte_tocou() || video_quadro_visto() || fonteVODRetentou)) {
     int mesma = fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
-                           : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
-                             (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
+              : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
+                (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
     if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) {
       player_fonte_largada();   // o original falhou de verdade: reabrir pede sonda
       return;
@@ -11178,8 +11205,10 @@ static void companionPasso(float dt, Uint32 agora) {
   companionSincronizarContexto();
   companionPublicarEstado();
   { int b = ilhasinais_pediu_digitar();   // o aviso aberto na ilha do relogio
+    if (companionui_digitar_visita()) b = 3;   // o mesmo botao, na folha Conectar celular
     if (b == 1) digitarcel_chamar();
-    else if (b == 2) { if (spot_aberto()) spot_teclado_da_tv(); else if (tela == TELA_BUSCA) busca_teclado_da_tv(); } }
+    else if (b == 2) { if (spot_aberto()) spot_teclado_da_tv(); else if (tela == TELA_BUSCA) busca_teclado_da_tv(); }
+    else if (b == 3) { if (spot_aberto()) digitarcel_visita(CELB_SPOT, "Buscar"); else if (tela == TELA_BUSCA) digitarcel_visita(CELB_BUSCA, "Buscar filmes e séries"); } }
   compPassoSala(agora);
 
   if (!compRestritoAtual() && sessao_logada()) {
@@ -15921,6 +15950,8 @@ void app_desenhar(Uint32 agora) {
             NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
     ponteiro_camada();
     comecar_desenhar(agora);
+    celb_desenhar();        // "digitar pelo celular" dos destinos do passo 2
+    registro_desenhar();    // o aviso legal da primeira conta de TV
     return;
   }
   relogioFocoValidar();

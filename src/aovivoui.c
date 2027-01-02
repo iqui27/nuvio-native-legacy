@@ -212,7 +212,7 @@ static int toqueRolar(const PonteiroRolagem *e) {
 // (tests/animacoes205.c) dirigir os quadros que quiser.
 static float    osdFoco[AV_B_N], erroFocoA[3];
 static unsigned char osdFocoPronto[AV_B_N], erroFocoPronto[3];
-static Uint32 osdUlt, erroUlt;
+static AnimRelogio osdUlt, erroUlt;
 static unsigned osdQuadro, erroQuadro;
 static int osdFocoAlvo = -1, erroFocoAlvo = -1;
 // D-05 / D-06: a fileira em repouso tem quatro acoes. As demais (faixas,
@@ -251,12 +251,10 @@ static void erroPasso(float dt) {
 // reaparecer e nao ter desenhado no quadro anterior (gfx_quadro_n), nao um
 // buraco de relogio — um engasgo de 250 ms com o OSD na tela nao pode virar um
 // salto, e o cartao de erro desenhado todo quadro nao mexe no OSD.
-static float tic(Uint32 *ult, unsigned *quadro, int *reapareceu) {
-  Uint32 agora = SDL_GetTicks();
-  float dt = *ult ? (float)(agora - *ult) / 1000.0f : 0.0f;
+static float tic(AnimRelogio *ult, unsigned *quadro, int *reapareceu) {
   *reapareceu = gfx_quadro_n - *quadro > 1u;
-  *ult = agora; *quadro = gfx_quadro_n;
-  return dt > 0.05f ? 0.05f : dt;
+  *quadro = gfx_quadro_n;
+  return anim_passo_peca(ult, SDL_GetTicks(), 0, 0.0f, 0.05f);
 }
 static void osdTic(void) {
   int reapareceu;
@@ -777,7 +775,7 @@ typedef struct {
 } AvTroca;
 static AvTroca troca;
 static F05Ilha trocaIlha;
-static Uint32  trocaTic;
+static AnimRelogio trocaTic;
 static float   trocaW, trocaH;   // a caixa aberta: muda de tamanho em mola
 static float   trocaDt;          // passo deste quadro, em segundos
 static int     trocaPedida;
@@ -790,12 +788,8 @@ void aovivo_numero_contexto(const char *logo, float resta) {
 }
 static int trocaReduzida(void) { return anim_politica_reduzida || ajustes_animacoes_reduzidas(); }
 static void trocaPasso(void) {
-  Uint32 agora = SDL_GetTicks();
-  float dt = trocaTic ? (float)(agora - trocaTic) : 0.0f;
-  trocaTic = agora;
-  if (dt > 100.0f) dt = 100.0f;
-  trocaDt = dt / 1000.0f;
-  f05_ilha_avancar(&trocaIlha, (double)dt);
+  trocaDt = anim_passo_peca(&trocaTic, SDL_GetTicks(), 0, 0.0f, 0.1f);
+  f05_ilha_avancar(&trocaIlha, (double)(trocaDt * 1000.0f));
 }
 static void trocaCorpo(float a) {
   const AvTroca *t = &troca;
@@ -901,7 +895,7 @@ static void trocaDesenhar(float a) {
 }
 static void trocaPedir(const AvTroca *n, float a) {
   // Tempo parado (a ilha fechada ha um tempo) nao conta para a entrada nova.
-  if (!trocaIlha.ativa) { trocaTic = 0; trocaW = trocaH = 0.0f; }
+  if (!trocaIlha.ativa) { trocaTic.ms = 0; trocaW = trocaH = 0.0f; }
   if (n->zap && trocaPedida && !troca.zap) return;   // o numero digitado manda no quadro
   if (!trocaIlha.ativa || !trocaIlha.abrindo) {
     // Reabrir no meio do fechamento segue da largura em que ela esta.
@@ -920,7 +914,7 @@ void aovivo_troca_fechar(float a) {
   if (trocaPedida) { trocaPedida = 0; return; }
   if (!trocaIlha.ativa) return;
   // O player fechou com a ilha aberta: nao encolher a de outra sessao.
-  if (trocaTic && SDL_GetTicks() - trocaTic > 1000u) { trocaIlha.ativa = 0; return; }
+  if (trocaTic.ms && SDL_GetTicks() - trocaTic.ms > 1000u) { trocaIlha.ativa = 0; return; }
   if (trocaIlha.abrindo) f05_ilha_iniciar_fechar(&trocaIlha, trocaReduzida());
   trocaPasso();
   if (trocaIlha.ativa) trocaDesenhar(a);
