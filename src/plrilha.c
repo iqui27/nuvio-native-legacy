@@ -1029,6 +1029,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     alvoH = corpo ? CAB_H + ped.h : pilH;
     { float bw = 0.0f, bh = 0.0f;
       desempenho_corpo_tam(dsP, &bw, &bh);
+      // Com corpo, a linha de cima abre na margem dele (28), nao na da capsula.
+      if (bh > 0.0f && layout_tv_ativo()) alvoW += 28.0f - REL_PAD;
       if (bh > 0.0f) { if (bw > alvoW) alvoW = bw; alvoH = CAB_H + bh; }
       dsA = red ? (bh > 0.0f ? 1.0f : 0.0f)
           : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, NV_MOLA_TELA); }
