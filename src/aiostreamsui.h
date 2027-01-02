@@ -108,7 +108,9 @@ typedef enum {
   AIO_HUB_SHOT_HP06,
   AIO_HUB_SHOT_MV_REDUZIDO,
   AIO_HUB_SHOT_LEVE_LINHA,
-  AIO_HUB_SHOT_LEVE_PERGUNTA
+  AIO_HUB_SHOT_LEVE_PERGUNTA,
+  AIO_HUB_SHOT_SEM_LOGIN,
+  AIO_HUB_SHOT_ENVIO_FALHOU
 } AioHubShotId;
 
 void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg);
