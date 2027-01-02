@@ -163,6 +163,15 @@ int  prog_oculto_soltar(const char *imdb, long long instanteMs);
 #define PROG_ADIAR_MS (7LL * 24 * 60 * 60 * 1000)
 long long prog_adiar_continuar(const char *imdb, const char *tipo, long long vistoMs);
 void prog_adiar_desfazer(const char *imdb, const char *tipo);
+// Marcar como assistido/nao assistido sem tocar: o adiamento continua, e o
+// instante da marcacao (que volta das contas) nao conta como progresso novo.
+void prog_adiar_marcou(const char *imdb, const char *tipo);
+// Ponto gravado por marcacao: posicao nao alcancada, no fim ou no zero.
+static inline int prog_marca_manual(double posSeg, double durSeg, int tocou) {
+  return tocou < 0 && (posSeg <= 0 || posSeg >= durSeg);
+}
+// Temporada nova do Simkl: 1 = serie adiada para quem a viu ate vistoMs.
+int  prog_adiado_serie(const char *imdb, long long vistoMs);
 // 1 = esta obra, com um ponto deste instante, esta adiada agora.
 int  prog_adiado_vence(const char *imdb, const char *tipo, long long instanteMs);
 // Muda quando o conjunto adiado muda, inclusive ao vencer; 0 = nada adiado.

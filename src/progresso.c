@@ -402,6 +402,7 @@ static int videoIdExternoValido(const char *videoId, size_t cap) {
 }
 
 static void adiadoTirar(int perfil, const char *obra, int serie);
+static void adiadoAssentar(int perfil, const char *obra, int serie);
 
 static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
                                 double posSeg, double durSeg, int tocou,
@@ -429,7 +430,10 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   r.tocou = tocou;
   TRANCAR();
   carregar();
-  adiadoTirar(r.perfil, r.contentId, r.episodio > 0);   // assistiu aqui: o adiamento acaba
+  if (prog_marca_manual(r.posSeg, r.durSeg, tocou))
+    adiadoAssentar(r.perfil, r.contentId, r.episodio > 0);
+  else
+    adiadoTirar(r.perfil, r.contentId, r.episodio > 0);   // assistiu aqui: o adiamento acaba
   i = achar(r.perfil, r.chave);
   if (i >= 0) {
     if (!r.videoId[0] && videoIdExternoValido(regs[i].videoId, sizeof r.videoId))
@@ -767,6 +771,8 @@ int prog_oculto_soltar(const char *imdb, long long instanteMs) {
 #define ARQ_ADIADO "cwadiado.txt"
 #define ADIADOS_MAX 64
 #define ADIADO_FOLGA_MS (60LL * 60 * 1000)
+// A marcacao volta das contas com o relogio delas.
+#define ADIADO_ECO_MS (5LL * 60 * 1000)
 typedef struct { int perfil, serie; char obra[48]; long long ms, visto; } Adiado;
 static Adiado adiados[ADIADOS_MAX];
 static int nAdiados, adiadosCarregado;
@@ -830,6 +836,18 @@ static void adiadoTirar(int perfil, const char *obra, int serie) {
   adiadosGravar();
 }
 
+// Com a trava tomada. Marcacao manual: o que ela carimba agora nao traz de volta.
+static void adiadoAssentar(int perfil, const char *obra, int serie) {
+  long long ate = prog_agora_ms() + ADIADO_ECO_MS;
+  int i;
+  adiadosCarregar();
+  i = adiadoIndice(perfil, obra, serie);
+  if (i < 0 || adiados[i].visto >= ate) return;
+  adiados[i].visto = ate;
+  subirRevisao();
+  adiadosGravar();
+}
+
 // Com a trava tomada. 1 = continua adiado para um item de instante `instanteMs`.
 static int adiadoVence(const Adiado *a, long long instanteMs) {
   long long agora = prog_agora_ms(), base = a->visto > a->ms ? a->visto : a->ms;
@@ -862,6 +880,19 @@ int prog_adiado_vence(const char *imdb, const char *tipo, long long instanteMs) 
   r = adiadoVenceDe(perfis_ativo(), imdb, tipo, instanteMs);
   DESTRANCAR();
   return r;
+}
+
+int prog_adiado_serie(const char *imdb, long long vistoMs) {
+  return prog_adiado_vence(imdb, "series", vistoMs);
+}
+
+void prog_adiar_marcou(const char *imdb, const char *tipo) {
+  char obra[48];
+  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  if (!obra[0]) return;
+  TRANCAR();
+  adiadoAssentar(perfis_ativo(), obra, adiadoSerie(tipo));
+  DESTRANCAR();
 }
 
 unsigned prog_adiado_rev(void) {

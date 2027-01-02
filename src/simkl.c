@@ -3074,7 +3074,9 @@ static AnimeProx *novasJuntar(CatItem *prox, int *nP, const SimklNovaItem *itens
     d->temporada = v[i].r.t;
     d->episodio = v[i].r.e;
     snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", v[i].imdb, d->temporada, d->episodio);
-    d->retomadoMs = v[i].quandoMs;
+    // Adiada: a estreia nao e progresso novo e nao a traz de volta. Fica na
+    // fileira, escondida, para o Desfazer e o fim do prazo.
+    d->retomadoMs = novas.adiado && novas.adiado(v[i].imdb, v[i].vistoMs) ? v[i].vistoMs : v[i].quandoMs;
     snprintf(x->imdb, sizeof x->imdb, "%s", v[i].imdb);
     snprintf(x->titulo, sizeof x->titulo, "%s", v[i].tituloEp);
     snprintf(x->data, sizeof x->data, "%s", v[i].data);

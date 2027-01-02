@@ -9491,6 +9491,7 @@ static void marcarAssistidoSeSolicitado(void) {
     // do historico por id + tipo (cat_visto le ele), as chaves de episodio
     // ficam como estao.
     if (!serie) cat_salvar_progresso_id(id, tipo, marcar ? dur : 0.0, dur, 0, 0, -1);
+    else prog_adiar_marcou(id, "series");
     // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado, pelo id +
     // tipo da copia do pedido. O historico do titulo — o que o menu do
     // cartaz le para dizer "Desmarcar" — e escrito NA HORA, com ou sem Trakt

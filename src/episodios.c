@@ -581,6 +581,7 @@ static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lo
   if (visto && !rewatch_ativa(imdb))
     for (int i = 0; i < n; i++) nSo += tem[i] = (unsigned char)eSoSimkl(imdb, lote[i]);
   mudou = vistoep_aplicar(imdb, lote, n, visto, envio, &ja);
+  prog_adiar_marcou(imdb, "series");   // marcar nao desfaz o "Adiar por 7 dias"
   // #698: marked watched ends the resume, even if the map already said watched.
   // Complete the row like the player does: deleting it lets an old cloud row return.
   if (visto) {
@@ -594,7 +595,7 @@ static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lo
         cat_id_stream_por_id(imdb, lote[i].temporada, lote[i].episodio, videoId, sizeof videoId);
         if (prog_gravar_local_video(imdb,
                                     lote[i].temporada, lote[i].episodio,
-                                    pr.durSeg, pr.durSeg, pr.tocou,
+                                    pr.durSeg, pr.durSeg, -1,
                                     videoId[0] ? videoId : NULL)) fechou = 1;
       }
     }

@@ -400,6 +400,20 @@ int main(void) {
     } }
   puts("ok  adiar so esconde: refacao mantem, desfazer e prazo devolvem no lugar");
 
+  // 8. MARCAR COMO ASSISTIDO (pagina do titulo, tocou -1): o card adiado nao
+  //    reaparece com 100%. Assistir de verdade traz de volta.
+  { CatItem antes;
+    agora += 60000;
+    fioContinuar(NULL);
+    antes = *cat_item(fileiraPorChave("continue_watching")->ini + 1);
+    assert(prog_adiar_continuar(antes.imdb, antes.tipo, antes.retomadoMs));
+    agora += 1000;
+    assert(cat_salvar_progresso_id(antes.imdb, antes.tipo, 3600.0, 3600.0, 0, 0, -1));
+    assert(naTela(antes.imdb) < 0);
+    assert(cat_salvar_progresso_id(antes.imdb, antes.tipo, 900.0, 3600.0, 0, 0, 1));
+    assert(naTela(antes.imdb) >= 0); }
+  puts("ok  marcar nao traz o adiado de volta; assistir traz");
+
   puts("cwremover: tudo ok");
   return 0;
 }

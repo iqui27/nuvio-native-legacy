@@ -288,6 +288,7 @@ typedef struct {
   int (*oculto)(const char *imdb, long long vistoMs);   // taken off the row since it was last watched
   int (*tocando)(void);                                 // nothing is looked up meanwhile
   int (*naoExibidos)(void);                             // 0 = the row leaves out what is not out yet
+  int (*adiado)(const char *imdb, long long vistoMs);   // postponed: hidden, not left out
 } SimklNovas;
 void simkl_novas(const SimklNovas *f);
 

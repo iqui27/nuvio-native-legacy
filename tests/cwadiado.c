@@ -85,6 +85,27 @@ int main(void) {
   assert(escondido("jf:abc", 0));
   prog_adiar_desfazer("jf:abc", "movie");
   assert(!escondido("jf:abc", 0));
+  // Marcar como assistido ou nao (tocou -1, no fim ou no zero) nao desfaz; o
+  // carimbo da marcacao que volta da conta tambem nao. Tocar desfaz.
+  { long long antes = agora;
+    agora += 1000;
+    assert(prog_adiar_continuar("tt800", "movie", 0) && prog_adiar_continuar("tt801", "series", 0));
+    agora += 1000;
+    assert(prog_gravar_local("tt800", 0, 0, 3600.0, 3600.0, -1));
+    assert(prog_adiado_vence("tt800", "movie", 0) && prog_adiado_vence("tt800", "movie", agora + 2000));
+    assert(prog_gravar_local("tt800", 0, 0, 0.0, 3600.0, -1));
+    assert(prog_adiado_vence("tt800", "movie", 0));
+    prog_adiar_marcou("tt801:2:1", "series");   // sem registro: serie, episodio
+    assert(prog_adiado_serie("tt801", agora + 1000));
+    assert(!prog_adiado_serie("tt801", agora + 6 * 60000));
+    prog_invalidar();
+    assert(prog_adiado_serie("tt801", agora + 1000));
+    assert(prog_gravar_local("tt800", 0, 0, 3600.0, 3600.0, 1));   // assistiu
+    assert(!prog_adiado_vence("tt800", "movie", 0));
+    prog_adiar_desfazer("tt801", "series");
+    prog_adiar_marcou("tt801", "series");
+    assert(!prog_adiado_serie("tt801", 0));   // sem adiamento nao cria
+    agora = antes; }
   // Prazo: 7 x 24 h exatas.
   agora = t0 + PROG_ADIAR_MS - 1; assert(escondido("tt100", visto));
   agora = t0 + PROG_ADIAR_MS;     assert(!escondido("tt100", visto));
