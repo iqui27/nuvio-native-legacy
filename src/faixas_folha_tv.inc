@@ -17,7 +17,7 @@ static struct {
   uint64_t atrasoChaveAntes;
   int atrasoPerfilAntes;
   int somGrupo, somAntes;    // a saída da régua e o valor dela antes
-  int somTocou;              // já ajustou ou trocou de opção nesta régua
+  int somTocou;              // nesta régua já: 1 = ajustou, 2 = trocou de opção
   int somTemp;               // o pedido sem faixa de quando a régua abriu
 #endif
   int opcao, nAudio, chaveAudio;     // em foco (-1 = recolhida), tamanho e abertura da lista
@@ -226,12 +226,13 @@ static void hubSomQuadro(void) {
   if (g != somGrupo || som_atraso(g) != somMs) atrasoAplicar();
   if (regua) {
     if (!hub.somGrupo) somEscopo = atrasoTitMs == 0;
+    hub.somTocou &= 2;   // o ajuste acabou de ser desfeito
     hubSomAntes();
   }
 }
 static void hubSomClique(int escopo, int b) {
   (void)b;
-  if (aberta && hub.pag && hub.regua == HI_AATRASO) { somEscopo = escopo; hub.somTocou = 1; }
+  if (aberta && hub.pag && hub.regua == HI_AATRASO) { somEscopo = escopo; hub.somTocou |= 2; }
 }
 #endif
 static void hubRegTxt(int i, char *b, size_t n) {
@@ -254,7 +255,7 @@ static void hubRegPasso(int d) {
   if (hub.regua == HI_AATRASO) {
     passoAtrasoAudio(d);
 #ifdef NV_ATRASO_MEM
-    hub.somTocou = 1;   // depois do passo, que ainda pode reconhecer a faixa
+    hub.somTocou |= 1;   // depois do passo, que ainda pode reconhecer a faixa
 #endif
   }
   else if (hub.regua == HI_VEL) passoVelocidade(d);
@@ -406,7 +407,7 @@ static void hubTecla(const SDL_Event *e) {
     else if (ok) hub.regua = 0;
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
 #ifdef NV_ATRASO_MEM
-    else if ((k == SDLK_UP || k == SDLK_DOWN) && hub.regua == HI_AATRASO && somGrupo) { somEscopo = !somEscopo; hub.somTocou = 1; }
+    else if ((k == SDLK_UP || k == SDLK_DOWN) && hub.regua == HI_AATRASO && somGrupo) { somEscopo = !somEscopo; hub.somTocou |= 2; }
 #endif
     return;
   }

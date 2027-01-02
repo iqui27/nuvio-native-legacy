@@ -104,12 +104,21 @@ static EquipResultadoSaida *eqResBuscar(EquipEstado *e, const char *chave, const
   }
 }
 
-const EquipResultadoSaida *equip_resultado_atual(const EquipEstado *e) {
+static const EquipResultadoSaida *eqResDaSaida(const EquipEstado *e) {
   const EquipSaida *s = equip_saida_ativa(e);
   int i;
   if (!e || !s || !s->ativa) return NULL;   // sem rota não há resultado desta saída
   for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, s->id)) return &e->res[i];
   return eqResAntigo(e, s->nome);
+}
+
+// Sem rota, vale o teste feito também sem rota: nunca o de um aparelho da lista.
+const EquipResultadoSaida *equip_resultado_atual(const EquipEstado *e) {
+  const EquipSaida *s = equip_saida_ativa(e);
+  int i;
+  if (!e || (s && s->ativa)) return eqResDaSaida(e);
+  for (i = 0; i < e->resN; i++) if (!strcmp(e->res[i].saidaChave, "padrao")) return &e->res[i];
+  return NULL;
 }
 
 static EquipSuporte eqCapParaSup(int cap, int estimado) {
@@ -135,7 +144,7 @@ static int eqFaixaCasa(const char *codec, EquipFmtId id) {
 static void eqRecalcularFormatos(EquipEstado *e) {
   const EquipSonda *s = &e->sonda;
   const EquipSaida *at = equip_saida_ativa(e);
-  const EquipResultadoSaida *res = equip_resultado_atual(e);
+  const EquipResultadoSaida *res = eqResDaSaida(e);
   if (at && !at->ativa) at = NULL;
   int estimado = at && at->origem == EQUIP_ORIG_MODELO;
   int modoCompat = e->prefs.modoAudio == EQUIP_MODO_COMPAT;
@@ -566,8 +575,8 @@ void equip_teste_fechar(EquipEstado *e) {
 
 int equip_teste_passo(EquipEstado *e, float dt, const char *saidaAtualChave) {
   if (!e || e->teste.estado != EQUIP_TS_TOCANDO) return 0;
-  if (saidaAtualChave && saidaAtualChave[0] && e->teste.saidaIniChave[0] &&
-      strcmp(saidaAtualChave, e->teste.saidaIniChave)) {
+  // Começado sem rota (chave vazia), a saída que aparece no meio também interrompe.
+  if (saidaAtualChave && saidaAtualChave[0] && strcmp(saidaAtualChave, e->teste.saidaIniChave)) {
     equip_audio_parar();
     e->teste.sinalAtivo = 0;
     e->teste.motivo = EQUIP_INT_SAIDA_MUDOU;

@@ -757,6 +757,17 @@ static void testarSaida(void) {
     tecla(SDLK_ESCAPE);
     CHECA(som_atraso(SOM_SOUNDBAR) == 100 && atrasos[atrasoIndice()].ms == 50, "Back keeps what was stored");
   }
+  // Ajuste desfeito pela troca de saída não conta; opção escolhida conta.
+  for (int caso = 0; caso < 2; caso++) {
+    faixas_reiniciar(); faixaTeste = 0; som_rota_definir(8); quadroSom();
+    abrirRegua(); tecla(SDLK_RIGHT);
+    if (caso) { tecla(SDLK_DOWN); tecla(SDLK_UP); }
+    som_rota_definir(10); quadroSom();
+    faixaTeste = faixa; quadroSom();
+    CHECA(atrasoTitMs == 50 && somEscopo == caso, "an undone step keeps the opening rule (case %d, scope %d)", caso, somEscopo);
+    tecla(SDLK_ESCAPE);
+    CHECA(som_atraso(SOM_SOUNDBAR) == 100 && atrasos[atrasoIndice()].ms == 50, "Back keeps what was stored after the switch");
+  }
   aplicarAtrasoAudio(0);
   som_atraso_definir(SOM_SOUNDBAR, 0); som_rota_definir(0); mockAtrasoSup = 1; quadroSom();
   OK("9b. per-output delay: sum, scopes, switch, undo, reset");

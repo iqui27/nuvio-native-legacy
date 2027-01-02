@@ -289,6 +289,10 @@ static void testarSemRota(void) {
   while (e.teste.estado == EQUIP_TS_TOCANDO) equip_teste_responder(&e, 0, "depois");
   assert(e.resN == 2 && !strcmp(e.res[1].saidaChave, "padrao") && e.res[1].c51Ouvidos == 0);
   assert(!strcmp(e.res[0].saidaChave, "s2-1-abc") && e.res[0].c51Ouvidos == 6);
+  // Resultados mostra o teste sem rota; Formatos segue sem dados.
+  assert(equip_resultado_atual(&e) == &e.res[1]);
+  equip_aplicar_sonda(&e, &s, "agora");
+  assert(e.formatos[EQUIP_FMT_PCM51].receptor == EQUIP_SUP_SEM_DADOS);
 
   s.saidas[0].ativa = 1;
   equip_aplicar_sonda(&e, &s, "agora");

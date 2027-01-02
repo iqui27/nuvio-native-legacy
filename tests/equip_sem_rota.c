@@ -41,6 +41,10 @@ int main(void) {
   lista(soTv, 1, 0);
   assert(eqEst.teste.estado == EQUIP_TS_TOCANDO);
 
+  // A rota que aparece no meio interrompe: o teste não era dela.
+  lista(soTv, 1, 2);
+  assert(eqEst.teste.estado == EQUIP_TS_INTERROMPIDO && eqEst.teste.motivo == EQUIP_INT_SAIDA_MUDOU);
+
   // Com rota, trocar de saída continua interrompendo.
   lista(duas, 2, 29);
   tocar();
