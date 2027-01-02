@@ -715,6 +715,30 @@ static void testarSaida(void) {
   tecla(SDLK_LEFT); tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
   som_rota_definir(0);
   CHECA(quadroSom() == 0 && atrasoIndice() < 0, "leave clean");
+  // A régua fecha sem OK (suporte cai, nova sessão): o não confirmado não fica na saída.
+  som_rota_definir(10); quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  abrirRegua(); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  mockAtrasoSup = 0; (void)hubAltura(); som_rota_definir(8); quadroSom();
+  CHECA(!hub.regua && som_atraso(SOM_SOUNDBAR) == 100 && strstr(discoSaida, "3 100"), "lost support undoes on draw");
+  mockAtrasoSup = 1; som_rota_definir(10); quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT); mockAtrasoSup = 0; tecla(SDLK_ESCAPE);
+  CHECA(!hub.regua && som_atraso(SOM_SOUNDBAR) == 100, "Back undoes without support");
+  mockAtrasoSup = 1; quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT); mockAtrasoSup = 0; tecla(SDLK_RIGHT);
+  CHECA(!hub.regua && som_atraso(SOM_SOUNDBAR) == 100, "any key closing without support undoes");
+  mockAtrasoSup = 1; quadroSom();
+  abrirRegua(); tecla(SDLK_DOWN); tecla(SDLK_RIGHT);
+  { int i = atrasoIndice(); CHECA(i >= 0 && atrasos[i].ms == 50, "unconfirmed title step"); }
+  uint64_t chave = atrasoChave, faixa = faixaTeste;
+  mockAtrasoSup = 0; faixaTeste = 0; (void)hubAltura();
+  atrasoChave = chave;
+  CHECA(!hub.regua && atrasoIndice() < 0, "title undone even with the track gone");
+  mockAtrasoSup = 1; faixaTeste = faixa; quadroSom();
+  abrirRegua(); tecla(SDLK_RIGHT);
+  faixas_reiniciar();
+  CHECA(som_atraso(SOM_SOUNDBAR) == 100 && strstr(discoSaida, "3 100"), "a new session undoes");
+  som_atraso_definir(SOM_SOUNDBAR, 0); som_rota_definir(0); mockAtrasoSup = 1; quadroSom();
   OK("9b. per-output delay: sum, scopes, switch, undo, reset");
 }
 #endif

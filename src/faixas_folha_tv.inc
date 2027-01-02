@@ -192,8 +192,15 @@ static void hubSomDesfazer(void) {
   som_atraso_definir(hub.somGrupo, hub.somAntes);
   atrasoAplicar();
   atrasoSincronizar(atrasoTitulo);
-  if (atrasoChave != hub.atrasoChaveAntes || perfis_ativo() != hub.atrasoPerfilAntes) return;
-  if (atrasoTitMs != hub.antes) aplicarAtrasoAudio(hub.antes);
+  if (perfis_ativo() != hub.atrasoPerfilAntes) return;
+  if (atrasoChave == hub.atrasoChaveAntes && atrasoTitMs != hub.antes) aplicarAtrasoAudio(hub.antes);
+  atrasoRepor(hub.atrasoChaveAntes, hub.antes);
+}
+// Fechar a régua sem OK, por qualquer caminho, desfaz.
+static void hubReguaLargar(void) {
+  if (hub.regua != HI_AATRASO) return;
+  hubSomDesfazer();
+  hub.regua = 0;
 }
 // Uma vez por quadro: a saída trocou (ou o valor dela mudou fora daqui) e o
 // atraso novo entra sem parar o vídeo. O não confirmado na anterior é desfeito.
@@ -218,11 +225,10 @@ static void hubRegTxt(int i, char *b, size_t n) {
 }
 static void hubRegVoltar(void) {
   if (hub.regua == HI_AATRASO) {
-    if (!atrasoVisivel()) return;
 #ifdef NV_ATRASO_MEM
     hubSomDesfazer();
 #else
-    if (atrasoMs() != hub.antes) aplicarAtrasoAudio(hub.antes);
+    if (atrasoVisivel() && atrasoMs() != hub.antes) aplicarAtrasoAudio(hub.antes);
 #endif
     return;
   }
@@ -375,8 +381,7 @@ static void hubTecla(const SDL_Event *e) {
     return;
   }
   if (hub.regua) {
-    if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
-    else if (voltar) { hubRegVoltar(); hub.regua = 0; }
+    if (voltar || (!ok && hub.regua == HI_AATRASO && !atrasoVisivel())) { hubRegVoltar(); hub.regua = 0; }
     else if (ok) hub.regua = 0;
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
 #ifdef NV_ATRASO_MEM
@@ -657,7 +662,11 @@ static void hubCorpo(GfxRect c, float a) {
 }
 static float hubAltura(void) {
   HubCel c[HB_MAX]; float h, y;
+#ifdef NV_ATRASO_MEM
+  if (hub.regua == HI_AATRASO && !atrasoVisivel()) hubReguaLargar();
+#else
   if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
+#endif
 #ifdef NV_ATRASO_MEM
   if (hub.regua == HI_AATRASO && somGrupo) return 346.0f;   // + as pílulas
 #endif

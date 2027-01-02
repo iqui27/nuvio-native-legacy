@@ -73,6 +73,13 @@ int main(void) {
   som_rota_definir(8);
   assert(som_grupo_atual() == SOM_FONE && som_geracao() != g);
   lista_(2, 10, 0);  assert(!som_grupo_atual());            // o fone saiu
+  // Entrou aparelho de outro grupo e o sistema não disse a rota: não se sabe.
+  som_rota_definir(0);
+  lista_(2, 0, 0);   assert(som_grupo_atual() == SOM_TV);
+  lista_(2, 8, 0);   assert(!som_grupo_atual());
+  lista_(2, 8, 0);   assert(!som_grupo_atual());
+  lista_(2, 0, 0);   lista_(2, 9, 0);   assert(som_grupo_atual() == SOM_TV);
+  lista_(2, 10, 10);
   int tipo; char nome[96];
   assert(som_lista(1, &tipo, nome, sizeof nome) == 2 && tipo == 10 && !strcmp(nome, "dois"));
   puts("atraso_saida: ok");

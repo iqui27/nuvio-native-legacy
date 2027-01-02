@@ -72,6 +72,24 @@ int main(int argc, char **argv) {
   quadros(40); salvar(dir, "O29-2-ajustes-zerado");
   tecla(SDLK_UP); assert(eqZona == 0 && eqListaFoco == 2);
 
+  // A saída em uso muda: o foco segue o aparelho, não o número da linha.
+  { const int t[] = { 2, 29, 8 };
+    const char *n[] = { "", "Soundbar da sala", "Fone Bluetooth" };
+    tecla(SDLK_UP); tecla(SDLK_UP); assert(eqZona == 0 && eqListaFoco == 0);   // Soundbar
+    tecla(SDLK_RETURN); assert(eqZona == 1);
+    som_lista_definir(t, n, 3, 8); eqAtualizar(0);   // fone em uso: a soundbar desce
+    assert(eqZona == 1 && eqListaFoco == 2 && !strcmp(eqEst.sonda.saidas[2].nome, "Soundbar da sala"));
+    // Ela sai: o foco volta para a lista.
+    const int t2[] = { 2, 8 };
+    const char *n2[] = { "", "Fone Bluetooth" };
+    som_lista_definir(t2, n2, 2, 8); eqAtualizar(0);
+    assert(eqZona == 0 && eqListaFoco >= 0 && eqListaFoco < 2);
+    // Lista vazia: o foco não vai para -1.
+    som_lista_definir(t2, n2, 0, 0); eqAtualizar(0);
+    assert(eqListaFoco == 0);
+    som_lista_definir(t, n, 3, 29); eqAtualizar(0);
+    eqZona = 0; eqListaFoco = 2; eqBotaoFoco = 1; }
+
   // Os outros botões seguem nos seus lugares, com o Zerar no meio.
   tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
   assert(eqBotaoFoco == 3); tecla(SDLK_RETURN); assert(eqPag == EQ_PAG_INICIO);

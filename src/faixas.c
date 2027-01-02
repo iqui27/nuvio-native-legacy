@@ -630,7 +630,13 @@ static void protegerIdiomaDoTitulo(void) {
   stream_continuidade_audio(idiomaPendenteDoTitulo, 0);
   idiomaPendenteDoTitulo[0] = 0;
 }
+#ifdef NV_ATRASO_MEM
+static void hubReguaLargar(void);
+#endif
 static void reiniciarFaixas(int preservarPrebusca) {
+#ifdef NV_ATRASO_MEM
+  hubReguaLargar();   // antes de zerar a sessão: o não confirmado não fica
+#endif
   trPagina = 0;
   const AudioLembrada *lembrada = audioesc_lembrada();
   snprintf(idiomaPendenteDoTitulo, sizeof idiomaPendenteDoTitulo, "%s",

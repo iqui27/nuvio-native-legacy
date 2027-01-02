@@ -81,10 +81,18 @@ void som_rota_definir(int tipo) {
 }
 
 // `rota` > 0 vem do sistema. Sem ela, a anterior vale enquanto o aparelho
-// estiver na lista; senão só se decide quando todos são do mesmo grupo.
+// estiver na lista e nenhum de outro grupo tiver entrado; senão só se decide
+// quando todos são do mesmo grupo.
 void som_lista_definir(const int *tipos, const char *const *nomes, int n, int rota) {
   pthread_mutex_lock(&trava);
   int antes = rota > 0 ? 0 : rotaTipo, fica = 0, unico = 0, misto = 0;
+  // A lista antiga ainda está intacta aqui.
+  for (int i = 0; antes && nLista && i < n; i++) {
+    const char *nome = nomes && nomes[i] ? nomes[i] : "";
+    int j = 0;
+    while (j < nLista && (lista[j].tipo != tipos[i] || strncmp(lista[j].nome, nome, sizeof lista[0].nome - 1))) j++;
+    if (j == nLista && som_grupo_tipo(tipos[i]) != som_grupo_tipo(antes)) antes = 0;
+  }
   nLista = 0;
   for (int i = 0; i < n && nLista < SOM_SAIDAS_MAX; i++) {
     const char *nome = nomes && nomes[i] ? nomes[i] : "";

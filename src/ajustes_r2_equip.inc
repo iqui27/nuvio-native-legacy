@@ -412,9 +412,19 @@ static void eqAtualizar(float dt) {
   if (!eqInit) return;
 #ifdef NV_ATRASO_SAIDA
   if (eqSomGeracao != som_geracao() && !eqEst.detectando) {   // saída entrou, saiu ou trocou
+    // A linha 0 é sempre a saída em uso: o foco segue o aparelho, não o índice.
+    EquipSaida era = {0};
+    int grupo = eqSomFoco();
+    if (eqListaFoco >= 0 && eqListaFoco < eqEst.sonda.saidasN) era = eqEst.sonda.saidas[eqListaFoco];
     eqGarantir(1);
     if (eqPag == EQ_PAG_SAIDAS) {
+      int i = 0;
+      while (i < eqEst.sonda.saidasN && (eqEst.sonda.saidas[i].conexao != era.conexao || eqSomGrupo[i] != grupo ||
+                                         strcmp(eqEst.sonda.saidas[i].nome, era.nome))) i++;
+      if (i < eqEst.sonda.saidasN) eqListaFoco = i;
+      else eqZona = 0;
       if (eqListaFoco >= eqEst.sonda.saidasN) eqListaFoco = eqEst.sonda.saidasN - 1;
+      if (eqListaFoco < 0) eqListaFoco = 0;
       if (eqBotaoFoco >= eqBotoesN()) eqBotaoFoco = eqBotoesN() - 1;
     }
   }

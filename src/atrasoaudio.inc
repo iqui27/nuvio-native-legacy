@@ -92,6 +92,7 @@ static void atrasoSincronizar(const char *titulo) {
   atrasoTituloAplicar(i < 0 ? 0 : atrasos[i].ms);
 }
 
+static void atrasoEscrever(int ms);
 static void atrasoGuardar(const char *titulo, int ms) {
   // Uma releitura de faixas por JNI pode coincidir com o passo da folha.
   uint64_t faixa = atrasoFaixaAtiva();
@@ -99,6 +100,11 @@ static void atrasoGuardar(const char *titulo, int ms) {
     atrasoTemporario = ms;
   if (!faixa || !atrasoChave || atrasoPerfil != perfis_ativo() ||
       atrasoHash(faixa, titulo) != atrasoChave) return;
+  atrasoEscrever(ms);
+}
+
+// Grava `ms` na chave corrente, sem olhar a faixa.
+static void atrasoEscrever(int ms) {
   int i = atrasoIndice();
   if (i >= 0 && atrasos[i].ms == ms) return;
   if (i < 0 && !ms) return;
@@ -118,4 +124,13 @@ static void atrasoGuardar(const char *titulo, int ms) {
     k += snprintf(buf + k, sizeof buf - k, "%016" PRIx64 " %d\n", atrasos[i].chave, atrasos[i].ms);
   atrasoArquivo(nome, atrasoPerfil);
   if (!dados_gravar(nome, buf)) fprintf(stderr, "[audio] falha ao gravar atraso local\n");
+}
+
+// Desfazer: a trilha pode já ter saído, então vale a chave de quando a régua abriu.
+static void atrasoRepor(uint64_t chave, int ms) {
+  if (!chave || atrasoPerfil != perfis_ativo()) return;
+  uint64_t atual = atrasoChave;
+  atrasoChave = chave;
+  atrasoEscrever(ms);
+  atrasoChave = atual;
 }
