@@ -24,6 +24,8 @@
  *  5. Portoes: score, margem, cobertura, falas casadas, custo medio, buraco
  *     maximo e coerencia por terco. Qualquer falha recusa: a legenda fica
  *     como estava. Transformacao que nao e offset puro tem portao mais alto.
+ *  6. Veto de outro corte: em 13 janelas, um trecho longo com o seu proprio
+ *     offset (segundos fora) recusa, mesmo com os portoes acima abertos.
  * Puro: sem SDL/GL/rede; cancelavel e com teto de tempo. */
 #define AS_MAX_CUES 8000
 #define AS_EXCLUIDAS 16
@@ -59,6 +61,12 @@
 #define AS_MAX_TRECHOS 4
 #define AS_TROCA 10.0        /* Viterbi: mudar de trecho custa ~5 falas sem par */
 #define AS_MIN_TRECHO_SEG 60.0
+/* Veto de outro corte (paridade com o AutoSync do Nuvio Android beta.9). */
+#define AS_JANELAS 13
+#define AS_JANELA_FALAS 8     /* menos que isto por janela nao prova nada */
+#define AS_JANELA_RAIO 300    /* bins de 100 ms: desvios ate +-30 s */
+#define AS_JANELA_APOIO .30   /* falas da janela que o desvio tem de explicar */
+#define AS_JANELA_MARGEM .05  /* e quanto acima do rival a 1 s ou mais */
 
 typedef struct {
   AutoSyncCancelar cancelar; void *usuario;
@@ -484,6 +492,58 @@ static AutoSyncMotivo medir(const Falas *a,const Falas *b,const Peca *pc,int np,
   if(r==AUTOSYNC_OK&&md->tercos<nseg)r=AUTOSYNC_REGION_DISAGREEMENT;
   free(res);free(ok);return r;
 }
+/* Desvio (s) que as falas [x,y) ja transformadas pedem: histograma de todas
+ * as diferencas de inicio, uma vez por fala. 0 = a janela nao conclui. */
+static int desvioJanela(const Falas *b,const double *ts,int x,int y,int tolMs,double *desvio) {
+  int hist[2*AS_JANELA_RAIO+1]={0},visto[2*AS_JANELA_RAIO+1]={0};
+  const int R=AS_JANELA_RAIO,L=2*AS_JANELA_RAIO+1;
+  double tol=tolMs/1000.0;
+  for(int i=x;i<y;i++)
+    for(int j=primeiraApos(b,ts[i]-R*AS_FINO-tol);j<b->n&&b->v[j].ini<=ts[i]+R*AS_FINO+tol;j++) {
+      double d=b->v[j].ini-ts[i];
+      int lo=(int)ceil((d-tol)/AS_FINO)+R,hi=(int)floor((d+tol)/AS_FINO)+R;
+      for(int k=lo<0?0:lo;k<=hi&&k<L;k++)if(visto[k]!=i+1){visto[k]=i+1;hist[k]++;}
+    }
+  /* O pico e um patamar: o meio dele; entre patamares iguais, o mais perto de 0. */
+  int pico=0,centro=R;
+  for(int k=0;k<L;) {
+    int z=k;while(z+1<L&&hist[z+1]==hist[k])z++;
+    int m=(k+z)/2;
+    if(hist[k]>pico||(hist[k]==pico&&abs(m-R)<abs(centro-R))){pico=hist[k];centro=m;}
+    k=z+1;
+  }
+  int rival=0,um=(int)lround(1/AS_FINO),largura=y-x;
+  for(int k=0;k<L;k++)if(abs(k-centro)>=um&&hist[k]>rival)rival=hist[k];
+  *desvio=(centro-R)*AS_FINO;
+  return pico>=AS_JANELA_APOIO*largura&&pico-rival>=AS_JANELA_MARGEM*largura;
+}
+/* Outro corte que os portoes nao veem: os casamentos por perto diluem um trecho
+ * longo segundos fora (a mediana nem se mexe). 1 = tres janelas ou mais no
+ * lugar e tres seguidas (uma inconclusiva no meio passa) a 4,5 s ou mais, com
+ * ate 2 s entre si. So recusa: nao move fala nem monta trecho. */
+static int trechoDeslocado(const Falas *a,const Falas *b,const double *ts,int tolMs) {
+  double d[AS_JANELAS];int ok[AS_JANELAS],noLugar=0;
+  if(a->n<AS_JANELAS*AS_JANELA_FALAS)return 0;
+  for(int w=0;w<AS_JANELAS;w++) {
+    ok[w]=desvioJanela(b,ts,w*a->n/AS_JANELAS,(w+1)*a->n/AS_JANELAS,tolMs,&d[w]);
+    if(ok[w]&&fabs(d[w])<1)noLugar++;
+  }
+  if(noLugar<3)return 0;
+  /* O meio do patamar erra ate a tolerancia: os 4,5 s levam essa folga. */
+  double longe=4.5-tolMs/1000.0;
+  for(int w=0;w<AS_JANELAS;w++) {
+    if(!ok[w]||fabs(d[w])<longe)continue;
+    double min=d[w],max=d[w];int fora=0,vazias=0;
+    for(int z=w;z<AS_JANELAS;z++) {
+      if(!ok[z]){if(++vazias>1)break;continue;}
+      double lo=fmin(min,d[z]),hi=fmax(max,d[z]);
+      if(fabs(d[z])<longe||hi-lo>2)break;
+      min=lo;max=hi;
+      if(++fora>=3)return 1;
+    }
+  }
+  return 0;
+}
 /* Sequencias longas sem par sob a transformacao base: cada uma pode ter o
  * seu offset (corte, cena a mais, rolo trocado). Devolve candidatas novas. */
 static int descobrir(const Falas *a,const Falas *b,const Bits *rg,const Bits *rf,const Grupo *g,int ng,Transf base,
@@ -799,6 +859,8 @@ AutoSyncResultado autosync_alinhar(const LegendaDocumento *doc,const LegendaDocu
   AutoSyncMotivo m=medir(&a,&b,pc,1,g,ng,nseg,cfg.toleranciaMs,descoberta,&md);
   if(m==AUTOSYNC_MEMORY){r.motivo=m;goto fim;}
   if(m==AUTOSYNC_OK&&ambiguo)m=AUTOSYNC_AMBIGUOUS;
+  /* Vetado aqui, o reparo por trechos abaixo ainda tenta, com os portoes dele. */
+  if(m==AUTOSYNC_OK&&!janela&&trechoDeslocado(&a,&b,ts,cfg.toleranciaMs))m=AUTOSYNC_REGION_DISAGREEMENT;
 #ifdef AS_DEPURAR
   fprintf(stderr,"[as] pico p=%.5f q=%.2f s=%.3f alt=%.3f -> p=%.5f q=%.3f m=%s cob=%.3f custo=%.2f seg=%d erro=%.0f\n",
     pk.p,pk.q,pk.score,pk.alternativo,pc[0].t.p,pc[0].t.q,autosync_motivo(m),md.cobertura,md.custo,md.tercos,md.erro);
@@ -852,6 +914,12 @@ AutoSyncResultado autosync_alinhar(const LegendaDocumento *doc,const LegendaDocu
     /* Traducao com outro corte: o portao por segmento recusa, mas o pico
      * global e a cobertura ja provam um offset unico. */
     m=AUTOSYNC_OK;md.tercos=nseg;
+  }
+  /* Nada aceita com um trecho longo fora: nem o offset unico acima, nem um
+   * reparo que deixou o trecho para tras. */
+  if(m==AUTOSYNC_OK&&!janela) {
+    transformar(&a,pc,np,ts,te);
+    if(trechoDeslocado(&a,&b,ts,cfg.toleranciaMs))m=AUTOSYNC_REGION_DISAGREEMENT;
   }
   if(m!=AUTOSYNC_OK){r.motivo=m;goto fim;}
   r.regioes=md.tercos;
