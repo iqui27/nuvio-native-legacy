@@ -984,12 +984,39 @@ HUB4_API float hub4ToastLargura(const HubToastVisual *vis) {
   return fminf(tw, HUB_AVISO_MAX) + 72.0f;
 }
 
+/* O aviso chega já traduzido: compara com a tradução de cada falha, até o "%". */
+static int hub4AvisoErro(const char *msg) {
+  static const char *const falha[] = {
+    "O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo.",
+    "Aguarde antes de tentar de novo (%d s).",
+    "Não foi possível agora. Tente novamente.", "Não foi possível atualizar. Tente novamente.",
+    "Regra salva. A chave não foi copiada para esta TV.",
+    "Esta configuração herda os filtros de outra. Prepare na principal.", "Precisa do AIOStreams 2.24 ou mais novo.",
+    "Conflito detectado: configuração mudou no servidor.", "Prazo de 15 min para desfazer expirado.",
+    "Salvo localmente; não foi possível sincronizar na conta Nuvio.",
+    "Manifesto indisponível, inválido ou ainda exige configuração.", "Acesso recusado. Confira UUID e senha.",
+    "AIOStreams já instalado ou lista cheia.", "Mínimo de caracteres inválido para senha.",
+    "URL inválida. Use apenas a origem HTTP ou HTTPS, sem credenciais.", "URL inválida.", "endereço inválido",
+    "ID do título inválido.", "Link inválido. Copie o manifesto em Salvar e instalar no AIOStreams.",
+    "Valor numérico inválido.", "Conexões inválidas. Use um valor entre 1 e 50.",
+    "Porta inválida. Use um valor entre 1 e 65535.", "Desativado pela instância",
+    "Bloqueado pela instância (proxy.forced).", "Escopo global não pode ser herdado.",
+    "Item sem bloco de configuração importável." };
+  for (size_t i = 0; i < sizeof falha / sizeof *falha; i++) {
+    const char *t = i18n(falha[i]);
+    size_t n = strcspn(t, "%");
+    if (t[n] ? n && !strncmp(msg, t, n) : !strcmp(msg, t)) return 1;
+  }
+  return 0;
+}
+
 static void hub4ToastTexto(const char *msg, GfxRect pill, float cresce, float alfa) {
   if (!msg || !msg[0] || alfa <= 0.002f) return;
   int isWarn = strstr(msg, ".wgt") != NULL || strstr(msg, "autor") != NULL ||
                strstr(msg, "Conflito") != NULL;
-  unsigned icTok = isWarn ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK;
-  gfx_icone((GfxRect){pill.x + 24.0f, pill.y + 21.0f, 22.0f, 22.0f}, isWarn ? "aj_lock" : "aj_circle-check",
+  int erro = !isWarn && hub4AvisoErro(msg);
+  unsigned icTok = erro ? NV_C_PRESSURE_CRIT : isWarn ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK;
+  gfx_icone((GfxRect){pill.x + 24.0f, pill.y + 21.0f, 22.0f, 22.0f}, erro ? "aj_circle-alert" : isWarn ? "aj_lock" : "aj_circle-check",
             hubR(icTok), hubG(icTok), hubB(icTok), alfa);
   hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), msg, pill.x + 56.0f, pill.y + 19.0f,
               cresce - 56.0f, NV_C_TEXT_PRIMARY, alfa, 0);

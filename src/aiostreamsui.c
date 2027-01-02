@@ -483,7 +483,8 @@ static float detalheA(void) {
 /* A CENA no alto do inspetor. Correndo a lista, a cena antiga segura 140 ms antes de trocar:
  * o foco responde na hora e so se pinta a cena em que a pessoa parou. */
 #define HUB_CENA_Y       148.0f
-#define HUB_CENA_TEXTO   512.0f   /* onde o texto comeca, embaixo dela */
+#define HUB_CENA_K       ((HUB_INSP_W - 2.0f * HUB_INSP_PAD) / HP_W)   /* a arte nasceu mais larga que a ilha */
+#define HUB_CENA_TEXTO   (HUB_CENA_Y + HP_H * HUB_CENA_K + 24.0f)   /* onde o texto comeca, embaixo dela */
 #define HUB_CENA_ESPERA  140u
 // A cena e uma textura feita no tamanho em que aparece: sai em px da tela real, ja multiplicada,
 // em vez de ser pintada maior e reduzida.
@@ -519,7 +520,7 @@ static void hubCenaDesenhar(const HubPeca *p, float a) {
   if (hubShotId) ja = 1;
 #endif
   if (ja) atual = alvo;
-  { GfxRect r = {HUB_INSP_X + HUB_INSP_PAD, HUB_CENA_Y, HP_W, HP_H};
+  { GfxRect r = {HUB_INSP_X + HUB_INSP_PAD, HUB_CENA_Y, HP_W * HUB_CENA_K, HP_H * HUB_CENA_K};
     HUB_CENA_INI(r); hubpeca_desenhar(&atual, r, a); HUB_CENA_FIM(); }
   hubInspY = HUB_CENA_TEXTO;
 }
@@ -902,13 +903,15 @@ static int leveChaveValida(const char *k) {
 }
 /* Filha de outra configuração: com "inherit" (o padrão) o AIOStreams troca as
  * nossas regras pelas da principal. O ajuste do campo vence o do grupo. */
-static int leveHerda(const AioJsonNode *root) {
+static int leveHerda(const AioJsonNode *root, const char *grupo, const char *campo) {
   const AioJsonNode *p = aiojson_path(root, "parentConfig");
-  char v[16] = "inherit";
+  char v[16] = "inherit", c[112];
   if (!p || p->type != AIOJSON_OBJECT) return 0;
-  const AioJsonNode *m = aiojson_path(root, "parentConfig.mergeStrategies.filters");
+  snprintf(c, sizeof c, "parentConfig.mergeStrategies.%s", grupo);
+  const AioJsonNode *m = aiojson_path(root, c);
   if (m) aiojson_node_str(m, v, sizeof v);
-  m = aiojson_path(root, "parentConfig.mergeStrategies.fieldOverrides.excludedStreamExpressions");
+  snprintf(c, sizeof c, "parentConfig.mergeStrategies.fieldOverrides.%s", campo);
+  m = aiojson_path(root, c);
   if (m) aiojson_node_str(m, v, sizeof v);
   return !strcmp(v, "inherit");
 }
@@ -929,7 +932,8 @@ static int leveRegra(const AioJsonNode *root, int *idx) {
 /* O que está gravado no servidor (r0), nunca o rascunho: regra valendo e chaves. */
 static void leveRefreshServidor(const AioJsonDoc *d) {
   editState.cachedLeveServidor = leveRegra(d->root, NULL);
-  const AioJsonNode *a = aiojson_path(d->root, "services");
+  /* Serviços herdados: a chave que vale é a da principal, não a daqui. */
+  const AioJsonNode *a = leveHerda(d->root, "services", "services") ? NULL : aiojson_path(d->root, "services");
   if (a && a->type == AIOJSON_ARRAY) for (const AioJsonElem *e = a->u.arr.first; e; e = e->next) {
     char id[32] = "", k[200] = "";
     int b = 0;
@@ -946,8 +950,9 @@ static void leveRefreshServidor(const AioJsonDoc *d) {
 static void leveRefresh(const AioJsonDoc *d) {
   int64_t g = 0;
   editState.cachedLeveLigada = leveRegra(d->root, &editState.cachedLeveIdx);
-  editState.cachedLeveHerda = leveHerda(d->root);
-  if (aiojson_node_int64(d, aiojson_path(d->root, "resultLimits.global"), &g) && g > 0 && g < 100000)
+  editState.cachedLeveHerda = leveHerda(d->root, "filters", "excludedStreamExpressions");
+  if (!leveHerda(d->root, "sorting", "resultLimits") &&
+      aiojson_node_int64(d, aiojson_path(d->root, "resultLimits.global"), &g) && g > 0 && g < 100000)
     editState.cachedLimiteGlobal = (int)g;
 }
 static void editRefreshCache(void) {
@@ -1310,10 +1315,11 @@ static void *worker(void *arg) {
       const char *authBasic = authUse;
       credencialSessao(url, scopeUse, &authUse);
       pedirJson("GET", url, authUse, scopeUse, NULL, 0, &st, &rt, &body, NULL);
-      if (authBasic && !authUse && (st == 400 || st == 401 || st == 403)) {
-        rede_aio_sessao_limpar(p->scope);
+      /* 400/401 é sessão recusada; 403 ou 5xx passa sozinho e não a apaga. */
+      if (authBasic && !authUse && (st == 400 || st == 401)) {
         authUse = authBasic; scopeUse = NULL;
         pedirJson("GET", url, authUse, NULL, NULL, 0, &st, &rt, &body, NULL);
+        if (body) { rede_aio_sessao_limpar(p->scope); wMode = AIO_AUTH_BASIC; }
       }
       s->http[2] = st; s->retry[2] = rt;
       char *r1Data = NULL; size_t r1DataLen = 0;
@@ -1521,10 +1527,9 @@ static void *worker(void *arg) {
         snprintf(url, sizeof url, "%s/api/v1/user?raw=true", reqEp);
         const char *hdrAuth = hasSessionCookie ? NULL : auth;
         buscarComScope(s, url, hdrAuth, p->scope[0] ? p->scope : NULL, 2, &body, NULL);
-        if (!body && hasSessionCookie && authorized) {
-          hasSessionCookie = 0;
-          if (p->scope[0]) rede_aio_sessao_limpar(p->scope);
+        if (!body && hasSessionCookie && authorized && (s->http[2] == 400 || s->http[2] == 401)) {
           buscarComScope(s, url, auth, NULL, 2, &body, NULL);
+          if (body) { hasSessionCookie = 0; if (p->scope[0]) rede_aio_sessao_limpar(p->scope); }
         }
         if (body) {
           aio_configuracao(s, body);
@@ -1762,11 +1767,14 @@ static void hubSaidaRascunhoCb(int acaoId, void *ctx) {
   if (acaoId == 1) {
     mudar(REVISAR);
   } else if (acaoId == 2) {
+    if (hub4RevisarEnvioEmVoo()) { hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks()); return; }
     editDiscard();
     fechar();
   }
 }
 static void tentarFechar(void) {
+  /* Gravação já pedida: descartar aqui mentiria. A resposta chega em segundos. */
+  if (hub4RevisarEnvioEmVoo()) { hub4ToastMostrar(i18n("Enviando…"), 0, SDL_GetTicks()); return; }
   if (editPendingCount() > 0 && !hubReadOnlyWgt()) {
     hub4PerguntaAbrirSaidaRascunho(editPendingCount(), hubSaidaRascunhoCb, NULL);
     return;
@@ -3089,11 +3097,13 @@ void aioui_atualizar(float dt,Uint32 agora) {
           memcpy(snap.resumo, entrega.resumo, sizeof snap.resumo);
           snap.usenet = entrega.usenet;
           editRefreshCache();
+          authMode = entregaAuthMode;
           desc_repetir(); desc_remontar_fileiras();
           if (entregaOp == AIO_OP_APPLY_DRAFT) { hub4RevisarNotificarAplicado(agora); leveAposAplicar(agora); }
           else hub4RevisarNotificarDesfeito(agora);
         } else {
           hub4RevisarNotificarErroEnvio();
+          authMode = entregaAuthMode;
           snprintf(mensagem, sizeof mensagem, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), entrega.http[2]);
         }
       } else if (entregaOp != AIO_OP_LOGOUT_SESSION) {
@@ -4179,7 +4189,7 @@ static int dashboardTotal(int card) {
 static const char *valorRegra(const char *value);
 static void dashboardLabel(const char *key,char *out,size_t n) {
   const char *prefix[]={"excluded","required","included","preferred"};
-  const char *verb[]={"Excluir","Exigir","Incluir","Preferir"};
+  const char *verb[]={"Excluído","Exigir","Incluir","Preferir"};
   const char *suffix[]={"Resolutions","Qualities","VisualTags","AudioTags","Languages","Subtitles","StreamTypes","Encodes","AudioChannels","ReleaseGroups","RegexPatterns","Keywords","StreamExpressions"};
   const char *label[]={"resolução","qualidade","vídeo","áudio","idiomas","legendas","tipo de fonte","codec","canais de áudio","grupo de lançamento","regex","palavras-chave","expressão"};
   for(int i=0;i<4;i++) for(int j=0;j<13;j++) {
@@ -4514,7 +4524,7 @@ static void dashboard(void) {
   if (!skel) {
     int ids[3], n = cabecalhoIds(ids);
     int inCool = !snap.valida && rateMaxActive(apiBase[0] ? apiBase : host, agora) > 0;
-    float bx = 1836.0f + HUB_DIR;
+    float bx = HUB_LIST_X + HUB_WIDE_W - 36.0f;
     for (int i = n - 1; i >= 0; i--) {
       const char *nm = botaoNome(ids[i]), *ic = botaoIcone(ids[i]);
       float bw = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nm) + 72.0f;
@@ -4558,13 +4568,13 @@ static void dashboard(void) {
   } else {
     GfxRect ban = {DASH_X, 240.0f, HUB_WIDE_W - 72.0f, 104.0f};
     hubCardSurface(ban, NV_R_TILE, 1.0f);
-    hubCor((GfxRect){222.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
-    gfx_icone((GfxRect){234.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
+    hubCor((GfxRect){ban.x + 26.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+    gfx_icone((GfxRect){ban.x + 38.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
               snap.valida ? GFX_TOK_R(NV_C_GLASS_FG) : hubR(NV_C_PRESSURE_CRIT),
               snap.valida ? GFX_TOK_G(NV_C_GLASS_FG) : hubG(NV_C_PRESSURE_CRIT),
               snap.valida ? GFX_TOK_B(NV_C_GLASS_FG) : hubB(NV_C_PRESSURE_CRIT), 1.0f);
     int cta = dashboardCta();
-    botaoPrimario(cta, 1810.0f + HUB_DIR, 264.0f);
+    botaoPrimario(cta, ban.x + ban.w - 26.0f, 264.0f);
     hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(snap.valida ? "Veja sua configuração completa" : "A instância não respondeu"), DASH_X + 92.0f, 258.0f, 1120.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     char bsub[256];
     int cool = !snap.valida ? rateMaxActive(apiBase[0] ? apiBase : host, agora) : 0;
@@ -6470,6 +6480,22 @@ void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg) {
       (void)editSetStrPath("services.1.credentials.apiKey", "fixture-hidden-rd-key");
       hub4ShotRevisarEstado(0, "21:33", "21:48", 15, 0);
       break;
+
+    case AIO_HUB_SHOT_SEM_LOGIN:
+      pagina = PAINEL;
+      snap.configurada = 0;
+      snap.configAccess = AIO_RESTRICTED;
+      break;
+
+    case AIO_HUB_SHOT_ENVIO_FALHOU: {
+      char m[256];
+      pagina = REVISAR;
+      (void)editArrInsertRaw("excludedStreamExpressions", 0, "{\"expression\":\"" LEVE_EXPR "\",\"enabled\":true}");
+      hub4ShotRevisarEstado(0, "21:33", "21:48", 15, 0);
+      snprintf(m, sizeof m, i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."), 500);
+      hub4ShotToastOverride(m, 0, 1.0f);
+      break;
+    }
 
     case AIO_HUB_SHOT_HT06:
       pagina = REVISAR;

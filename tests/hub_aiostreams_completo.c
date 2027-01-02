@@ -46,7 +46,7 @@ static char capturedText[65536];
 static char mockServerRaw[24576], mockCookie[256];
 static int mockPuts;
 static int mockPutFalha = 0, mockPutSegura = 0;
-/* Como o servidor: Authorization vence o cookie. 1 recusa a senha; 2 recusa a sessão. */
+/* Como o servidor: Authorization vence o cookie. 1 recusa a senha; 2 recusa a sessão; 3 = 403 passageiro. */
 static int mockCredencial = 0, mockCredPuts = 0;
 static int mockPutConflict = 0, mockHealth429 = 0, mockHealthRetryAfter = 30;
 static int reqTotal, reqStatus, reqHealth, reqCommunity, reqPut, reqGetUser;
@@ -412,6 +412,7 @@ int rede_aio_sessao_cabecalho(const char *e, const char *u, char *dst, size_t n)
 void rede_aio_sessao_limpar(const char *e) { (void)e; mockCookie[0] = 0; }
 
 static int mockRecusa(const RedePedido *p) {
+  if (mockCredencial == 3) return 403;
   int escopo = 0;
   for (const char *const *h = (const char *const *)p->cabecalhos; h && *h; h++) {
     if (!strncmp(*h, "Authorization:", 14)) return mockCredencial == 1 ? 401 : 0;
@@ -1345,8 +1346,41 @@ static void testRedeFraca(int inst) {
     mockCredencial = 0;
     assert(mockCredPuts == 1 && strstr(mockServerRaw, LEVE_MARCA) && !strcmp(leveEstado(), i18n("Pronto")));
     assert(!!mockCookie[0] == (modo == 1));
+    assert(modo == 1 || authMode == AIO_AUTH_BASIC);
     mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth);
   }
+  /* 403 passageiro não apaga o login do celular, e o aviso não sai com "certo". */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  snprintf(configAuth, sizeof configAuth, "%s", "Authorization: Basic dTpw");
+  snprintf(mockCookie, sizeof mockCookie, "%s", "hubsess");
+  mockCredencial = 3; leveConfirmar(); mockCredencial = 0;
+  assert(mockCookie[0] && !strstr(mockServerRaw, LEVE_MARCA) && mensagem[0] && hub4AvisoErro(mensagem));
+  assert(!hub4AvisoErro(i18n("Salvo e verificado · Desfazer disponível por 15 min")) && !hub4AvisoErro(i18n("Enviando…")));
+  mockCookie[0] = 0; wipeBuf(configAuth, sizeof configAuth); editDiscard();
+  /* Serviços e limites herdados: a chave e o teto daqui não valem. */
+  #define LEVE_FILHA(m) "{\"parentConfig\":{\"uuid\":\"u\",\"password\":\"p\",\"mergeStrategies\":{\"filters\":\"override\"" m "}}," \
+    "\"resultLimits\":{\"global\":20},\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}}]}"
+  leveCarregar(inst, LEVE_FILHA(""));
+  assert(!editState.cachedLeveHerda && !editState.cachedLeveChaves && !editState.cachedLimiteGlobal);
+  leveCarregar(inst, LEVE_FILHA(",\"services\":\"extend\",\"sorting\":\"override\""));
+  assert(editState.cachedLeveChaves == 1 && editState.cachedLimiteGlobal == 20);
+  /* Chave que faltou + envio que falhou + descarte: o próximo Aplicar não fala dela. */
+  leveCarregar(inst, "{\"services\":[{\"id\":\"realdebrid\",\"enabled\":true,\"credentials\":{\"apiKey\":\"" LEVE_RD "\"}}]}");
+  mockLeveRecusa = 1; mockPutFalha = 1; leveConfirmar(); mockPutFalha = 0; mockLeveRecusa = 0;
+  assert(leveFaltouChave); editDiscard();
+  mudar(FILTROS); foco = 0; acao(); assert(editPendingCount() == 1);
+  hub4RevisarDispararEnvioUnico(AIO_OP_APPLY_DRAFT, 0); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(!editPendingCount() && !strstr(mockServerRaw, LEVE_MARCA) && !leveFaltouChave);
+  assert(strcmp(gHub4Toast.texto, i18n("Regra salva. A chave não foi copiada para esta TV.")));
+  /* Gravação em voo: sair não oferece descartar. */
+  leveCarregar(inst, "{\"excludeUncached\":false}");
+  mockPutSegura = 1; acao(); sendKey(SDLK_RETURN, 0, leveT += 400u);
+  assert(hub4RevisarEnvioEmVoo()); tentarFechar();
+  assert(!saindo && !hub4PerguntaAberta() && editPendingCount() == 1);
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks()); mockPutSegura = 0;
+  assert(strstr(mockServerRaw, LEVE_MARCA));
+  /* Filtro que exclui não se chama "apagar". */
+  { char rot[96]; dashboardLabel("excludedStreamExpressions", rot, sizeof rot); assert(strstr(rot, i18n("Excluído")) == rot); }
   /* Filha que herda os filtros ignora a própria regra: não se oferece. */
   #define LEVE_PAI "{\"parentConfig\":{\"uuid\":\"u\",\"password\":\"p\""
   static const struct { const char *cfg; int herda; } H[] = {
