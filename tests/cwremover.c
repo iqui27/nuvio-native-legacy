@@ -253,7 +253,7 @@ int main(void) {
 
   // 1. REMOVER: a fileira publicada ja nao tem o item, no mesmo passo.
   rev = cat_revisao();
-  assert(desc_tirar_continuar("tt2", 0, 0) == 1);
+  assert(desc_tirar_continuar("tt2", 0, 0, "movie") == 1);
   assert(!naContinuar("tt2"));
   assert(nContinuar() == 2 && naContinuar("tt1") && naContinuar("tt3"));
   conferirLista();
@@ -317,7 +317,7 @@ int main(void) {
 
   // 5b. ASSISTIU DE NOVO AQUI: o Trakt ainda com o paused_at velho, mas o
   //     player gravou local depois da remocao.
-  assert(desc_tirar_continuar("tt3", 0, 0) == 1 && !naContinuar("tt3"));
+  assert(desc_tirar_continuar("tt3", 0, 0, "movie") == 1 && !naContinuar("tt3"));
   agora = 1001000;
   fioContinuar(NULL);
   assert(!naContinuar("tt3"));

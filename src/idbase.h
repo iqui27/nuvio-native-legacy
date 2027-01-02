@@ -54,6 +54,12 @@ static inline void idbase_copiar(const char *id, char *dst, size_t tam) {
   dst[n] = 0;
 }
 
+// 1 quando o id e so um prefixo, sem numero: "tmdb", "jf", "kitsu". E o que o
+// corte no primeiro ':' gravava; nao se sabe de que titulo era.
+static inline int idbase_so_prefixo(const char *id) {
+  return id && id[0] && !idbase_e_imdb(id) && !strpbrk(id, ":0123456789");
+}
+
 // O episodio que o id carrega, se carrega. `*t`/`*e` ficam 0 sem episodio.
 //   "tt1:2:5"       -> t=2 e=5
 //   "kitsu:41370:5" -> t=-1 e=5  (absent season; explicit season 0 is Specials)

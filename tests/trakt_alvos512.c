@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+int diario_provedor_revogar(int destino, int perfil) { (void)destino; (void)perfil; return 1; }
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
@@ -78,6 +79,9 @@ static void manual(void) {
   assert(!strcmp(bodies[3], "{\"episodes\":[{\"ids\":{\"tvdb\":10567809}}],"
     "\"shows\":[{\"ids\":{\"imdb\":\"tt21975436\"},"
     "\"seasons\":[{\"number\":2,\"episodes\":[{\"number\":2}]}]}]}"));
+  // Id que nao e do IMDb nao vira "imdb":"tmdb" no corpo.
+  assert(!trakt_episodios_marcar_alvos_destino(&d, "tmdb:551", alvos, 1, 1));
+  assert(!trakt_titulo_marcar_destino(&d, "tmdb:551", "movie", 1) && calls == 4);
   assert(trakt_episodios_marcar_alvos_destino(&d, "tt21975436", alvos, 1, 0));
   assert(calls == 5 && strstr(urls[4], "/sync/history/remove"));
   assert(!strcmp(bodies[4], "{\"episodes\":[{\"ids\":{\"tvdb\":10567809}}]}"));

@@ -164,7 +164,7 @@ static void item(CatItem *s, const char *id, int prog, long long ms) {
   memset(s, 0, sizeof *s);
   snprintf(s->imdb, sizeof s->imdb, "%s", id);
   snprintf(s->tipo, sizeof s->tipo, "series");
-  sscanf(strchr(id, ':') + 1, "%d:%d", &s->temporada, &s->episodio);
+  idbase_episodio(id, &s->temporada, &s->episodio);
   s->progresso = prog;
   s->retomadoMs = ms;
   snprintf(s->nomeEpisodio, sizeof s->nomeEpisodio, "Episodio de %s", id);
@@ -227,6 +227,16 @@ int main(void) {
 #ifdef TEM_AJUSTE
   desc_lapides_primeira(vistonao_primeira);
 #endif
+
+  // tmdb: e um titulo so: a desmarcacao dele ajusta o card dele, e so o dele.
+  fonteTeste = 2; traktAtivoTeste = 1;
+  { VistoPar p[2] = { {2, 7}, {2, 8} };
+    limpar(); vistonao_gesto("tmdb:77", p, 2, 0);
+    tkId = "tmdb:77:2:9"; tkMs = relogioNao - DIA;
+    confere("tmdb: desmarcado no proprio titulo recua", eh(primeiro(), 2, 7));
+    tkId = "tmdb:88:2:9";
+    confere("tmdb: outro tmdb: nao recua", eh(primeiro(), 2, 9));
+    vistonao_gesto("tmdb:77", p, 2, 1); }
 
   // ---------------- TRAKT (fonte so Trakt) ----------------
   fonteTeste = 2; traktAtivoTeste = 1;

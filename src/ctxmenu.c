@@ -1475,9 +1475,10 @@ static void espelharAssistido(int atual, const CatItem *ci, int intencao) {
     // obra ali, "marca todos mas nao remove nenhum". Mesma remocao do "Tirar".
     // Depois de zerar: tirar desloca a janela e `atual` deixaria de valer.
     cat_zerar_progresso(atual);
-    { char obra[sizeof ci->imdb];   // `ci` aponta para o bloco que a poda desloca
+    { char obra[sizeof ci->imdb], tipo[sizeof ci->tipo];   // `ci` aponta para o bloco que a poda desloca
       snprintf(obra, sizeof obra, "%s", ci->imdb);
-      cat_tirar_continuar(obra); }
+      snprintf(tipo, sizeof tipo, "%s", ci->tipo);
+      cat_tirar_continuar(obra, tipo); }
   }
 }
 
@@ -1970,13 +1971,14 @@ static void tirarContinuarAgora(int catIdx, const CatItem *ci, int tempOverride,
   TirarRemoto *tr = (TirarRemoto *)calloc(1, sizeof *tr);
   char imdb[sizeof ci->imdb];
   int temp = tempOverride, ep = epOverride;
-  char tit[sizeof ci->titulo], obra[96], capa[sizeof ci->poster];
+  char tit[sizeof ci->titulo], obra[96], capa[sizeof ci->poster], tipo[sizeof ci->tipo];
   ilhaobra_linha(ci, obra, sizeof obra);
   snprintf(capa, sizeof capa, "%s", ci->poster);
   snprintf(imdb, sizeof imdb, "%s", ci->imdb);
   snprintf(tit, sizeof tit, "%s", ci->titulo);
+  snprintf(tipo, sizeof tipo, "%s", ci->tipo);
   if (catIdx >= 0) cat_zerar_progresso(catIdx);
-  desc_tirar_continuar(imdb, temp, ep);
+  desc_tirar_continuar(imdb, temp, ep, tipo);
   prog_ocultar_continuar(imdb);
   if (tr) {
     snprintf(tr->imdb, sizeof tr->imdb, "%s", imdb);

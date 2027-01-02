@@ -28,7 +28,7 @@ void prog_marcar_removido(const char *imdb) { (void)imdb; }
 int prog_oculto_vence(const char *imdb, long long ms) { (void)imdb; (void)ms; return 0; }
 int prog_oculto_soltar(const char *imdb, long long ms) { (void)imdb; (void)ms; return 0; }
 int  prog_removido_vence(const char *imdb, long long instanteMs) { (void)imdb; (void)instanteMs; return 0; }
-int  cat_tirar_continuar(const char *imdb) { (void)imdb; return 0; }
+int  cat_tirar_continuar(const char *imdb, const char *tipo) { (void)imdb; (void)tipo; return 0; }
 int arte_reserva_episodios(const char *imdb, const char *corpo) { (void)imdb; (void)corpo; return 0; }
 
 int ajustes_social(void) { return 1; }

@@ -64,7 +64,7 @@ rg -q 'for \(i = 0; i < CTX_MAX; i\+\+\)' src/ctxmenu.c
 # para a pagina 2 vem ANTES da remocao, e a pagina 2 so chama aplicar() com o
 # foco no primeiro botao. O caminho de eventos e coberto em tests/hold.c.
 linha_conf=$(rg -n 'acao == OP_TIRAR_CONTINUAR && pagina != 2' src/ctxmenu.c | cut -d: -f1)
-linha_tirar=$(rg -n 'desc_tirar_continuar\(imdb, temp, ep\)' src/ctxmenu.c | cut -d: -f1)
+linha_tirar=$(rg -n 'desc_tirar_continuar\(imdb, temp, ep, tipo\)' src/ctxmenu.c | cut -d: -f1)
 [ -n "$linha_conf" ] && [ "$linha_conf" -lt "$linha_tirar" ] || {
   echo 'ctxmenu: tirar de Continuar sem a confirmacao antes' >&2; exit 1; }
 # The cancel branch also resets confExtra (confirmation of extra actions, 24edc98e);
