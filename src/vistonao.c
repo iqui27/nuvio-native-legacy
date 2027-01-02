@@ -1,4 +1,5 @@
 #include "vistonao.h"
+#include "idbase.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "dados.h"
@@ -23,7 +24,7 @@
 
 typedef struct {
   int   perfil;
-  char  id[16];        // a mesma chave de vistoep.c: o id ate o ':'
+  char  id[48];        // o id base de idbase.h, como o historico
   short temp, ep;
   long long ms;        // quando a pessoa desmarcou
 } Ent;
@@ -43,11 +44,8 @@ static long long agoraMs(void) {
 void vistonao_relogio(long long (*f)(void)) { relogio = f; }
 
 static void idBase(const char *s, char *d, size_t tam) {
-  size_t k = 0;
-  d[0] = 0;
-  if (!s) return;
-  while (s[k] && s[k] != ':' && k + 1 < tam) { d[k] = s[k]; k++; }
-  d[k] = 0;
+  idbase_copiar(s, d, tam);
+  if (idbase_so_prefixo(d)) d[0] = 0;
 }
 
 static void nomeArquivo(char *d, size_t tam) {
@@ -64,7 +62,7 @@ static void nomeArquivo(char *d, size_t tam) {
 // So com a trava.
 static void gravar(void) {
   char arq[128], *buf, *p;
-  size_t tam = (size_t)nEnt * 64 + 16;
+  size_t tam = (size_t)nEnt * 112 + 16;
   int i;
   nomeArquivo(arq, sizeof arq);
   if (!nEnt) { dados_apagar(arq); return; }
@@ -103,14 +101,14 @@ static void lerArquivo(void) {
   b = dados_ler(arq);
   if (!b) return;
   for (linha = b; linha && *linha;) {
-    char *fim = strchr(linha, '\n'), id[16];
+    char *fim = strchr(linha, '\n'), id[48];
     int perfil = 0, t = -1, e = 0;
     long long ms = 0;
     if (fim) *fim = 0;
     // Linha que nao fecha os cinco campos e ignorada: arquivo cortado no meio
     // de uma gravacao perde a ultima entrada, nao o arquivo.
-    if (sscanf(linha, "%d\t%15[^\t]\t%d\t%d\t%lld", &perfil, id, &t, &e, &ms) == 5 &&
-        perfil > 0 && id[0] && t >= 0 && t <= 32767 && e >= 1 && e <= 32767 &&
+    if (sscanf(linha, "%d\t%47[^\t]\t%d\t%d\t%lld", &perfil, id, &t, &e, &ms) == 5 &&
+        perfil > 0 && id[0] && !idbase_so_prefixo(id) && t >= 0 && t <= 32767 && e >= 1 && e <= 32767 &&
         caber(nEnt + 1)) {
       Ent *x = &ents[nEnt++];
       memset(x, 0, sizeof *x);
@@ -189,7 +187,7 @@ static int registrar(int perfil, const char *id, int t, int e, long long ms) {
 }
 
 void vistonao_gesto(const char *imdb, const VistoPar *pares, int n, int visto) {
-  char id[16];
+  char id[48];
   int i, mudou = 0, perfil = perfis_ativo();
   long long ms = agoraMs();
   idBase(imdb, id, sizeof id);
@@ -227,7 +225,7 @@ void vistonao_gesto(const char *imdb, const VistoPar *pares, int n, int visto) {
 }
 
 int vistonao_barra(const char *imdb, int temporada, int episodio, long long remotoMs) {
-  char id[16];
+  char id[48];
   int k, res = 0, perfil = perfis_ativo();
   idBase(imdb, id, sizeof id);
   if (!id[0] || episodio < 1) return 0;
@@ -255,7 +253,7 @@ int vistonao_barra(const char *imdb, int temporada, int episodio, long long remo
 
 int vistonao_primeira(const char *imdb, int temporada, int episodio, long long remotoMs,
                       int *pt, int *pe) {
-  char id[16];
+  char id[48];
   int i, achou = 0, bt = 0, be = 0, perfil = perfis_ativo();
   idBase(imdb, id, sizeof id);
   if (!id[0] || episodio < 1 || !pt || !pe) return 0;

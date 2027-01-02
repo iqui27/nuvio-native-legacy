@@ -1,4 +1,5 @@
 #include "contalib.h"
+#include "idbase.h"
 #define NV_DUBLE_SESSAO
 #define NV_DUBLE_CONTAPEND
 #include "perfisessao.h"
@@ -554,6 +555,8 @@ ContaVistosPronta *contalib_preparar_vistos(const char *json) {
     char t[24];
     memset(d, 0, sizeof *d);   // mesma razao da leitura de biblioteca
     if (!js_texto(p, f, "content_id", d->id, sizeof d->id)) continue;
+    // "tmdb"/"jf" sem numero (gravado por versao antiga): nao marca nada.
+    if (idbase_so_prefixo(d->id)) continue;
     snprintf(d->tipo, sizeof d->tipo, "%s",
              tipoVistoLinha(js_texto(p, f, "content_type", t, sizeof t) ? t : NULL));
     d->temporada = js_int(p, f, "season", 0.0);
@@ -775,7 +778,7 @@ const char *contalib_tipo_linha(const ContaVisto *v) {
 }
 
 int contalib_aplicar_vistos(void) {
-  struct { char id[24]; VistoFonte f; } barrado[CL_BARRADOS_LOG];
+  struct { char id[48]; VistoFonte f; } barrado[CL_BARRADOS_LOG];
   VistoFonte total;
   int i, j, k = 0, ke = 0, nBarrado = 0, jornal = 0, ambiguos = 0;
   memset(&total, 0, sizeof total);

@@ -3809,7 +3809,7 @@ static void ajustarASeguir(CatItem *it) {
   char serie[sizeof it->imdb], velho[sizeof it->imdb];
   int t = it->temporada, e = it->episodio;
   snprintf(serie, sizeof serie, "%s", it->imdb);
-  { char *dp = strchr(serie, ':'); if (dp) *dp = 0; }
+  idbase_copiar(it->imdb, serie, sizeof serie);
   if (!recuarPelaDesmarcacao(serie, &t, &e, it->retomadoMs)) return;
   snprintf(velho, sizeof velho, "%s", it->imdb);
   it->temporada = t; it->episodio = e;
