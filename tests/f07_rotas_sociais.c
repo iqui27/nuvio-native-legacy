@@ -13,7 +13,7 @@
 typedef uint32_t Uint32;
 typedef int32_t Sint32;
 typedef uint64_t NvPerfilSessao;
-typedef enum { TELA_HOME, TELA_PERFIL, TELA_LOGIN, TELA_ESCOLHA_PERFIL, TELA_SOCIAL } Tela;
+typedef enum { TELA_HOME, TELA_PERFIL, TELA_LOGIN, TELA_ESCOLHA_PERFIL, TELA_SOCIAL, TELA_BUSCA } Tela;
 typedef struct { int type, voltar; } SDL_Event;
 enum { SDL_KEYDOWN = 1, SDL_KEYUP };
 static Tela tela;
@@ -70,6 +70,15 @@ static int digitarcel_chamar(void) { digitarChamou++; return 1; }
 static void busca_celular_novo(void) {}
 static void spot_celular_novo(void) {}
 #define ilha_avisar(...) (++avisos)
+enum { CELB_SPOT = 1, CELB_BUSCA };
+static int avisoIlha, avisoFolha, spot, tecladoSpot, tecladoBusca, visitaDono, visitas;
+static const char *visitaTitulo;
+static int ilhasinais_pediu_digitar(void) { int b = avisoIlha; avisoIlha = 0; return b; }
+static int companionui_digitar_visita(void) { int v = avisoFolha; avisoFolha = 0; return v; }
+static int spot_aberto(void) { return spot; }
+static void spot_teclado_da_tv(void) { tecladoSpot++; }
+static void busca_teclado_da_tv(void) { tecladoBusca++; }
+static void digitarcel_visita(int dono, const char *t) { visitas++; visitaDono = dono; visitaTitulo = t; }
 #define CAMADA_SE(x) ((void)(x))
 
 typedef struct { const char *tipo, *imdb; } CatItem;
@@ -382,7 +391,28 @@ static void testarPessoas(void) {
   assert(!pessoas && tela == TELA_PERFIL);
 }
 
+static void testarVisita(void) {
+  for (int folha = 0; folha < 2; folha++) {   // o botao da ilha e o da folha
+    int antes = visitas;
+    tela = TELA_HOME; spot = 1;
+    if (folha) avisoFolha = 1; else avisoIlha = 3;
+    rotaDigitar();
+    assert(visitas == antes + 1 && visitaDono == CELB_SPOT && !strcmp(visitaTitulo, "Buscar"));
+    tela = TELA_BUSCA; spot = 0;
+    if (folha) avisoFolha = 1; else avisoIlha = 3;
+    rotaDigitar();
+    assert(visitas == antes + 2 && visitaDono == CELB_BUSCA && !strcmp(visitaTitulo, "Buscar filmes e séries"));
+    tela = TELA_HOME;
+    if (folha) avisoFolha = 1; else avisoIlha = 3;
+    rotaDigitar();
+    assert(visitas == antes + 2);
+  }
+  rotaDigitar();
+  assert(visitas == 4 && !tecladoSpot && !tecladoBusca);
+}
+
 int main(void) {
+  testarVisita();
   testarGrupo();
   testarCelulares();
   testarEpisodio();

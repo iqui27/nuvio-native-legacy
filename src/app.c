@@ -11205,8 +11205,10 @@ static void companionPasso(float dt, Uint32 agora) {
   companionSincronizarContexto();
   companionPublicarEstado();
   { int b = ilhasinais_pediu_digitar();   // o aviso aberto na ilha do relogio
+    if (companionui_digitar_visita()) b = 3;   // o mesmo botao, na folha Conectar celular
     if (b == 1) digitarcel_chamar();
-    else if (b == 2) { if (spot_aberto()) spot_teclado_da_tv(); else if (tela == TELA_BUSCA) busca_teclado_da_tv(); } }
+    else if (b == 2) { if (spot_aberto()) spot_teclado_da_tv(); else if (tela == TELA_BUSCA) busca_teclado_da_tv(); }
+    else if (b == 3) { if (spot_aberto()) digitarcel_visita(CELB_SPOT, "Buscar"); else if (tela == TELA_BUSCA) digitarcel_visita(CELB_BUSCA, "Buscar filmes e séries"); } }
   compPassoSala(agora);
 
   if (!compRestritoAtual() && sessao_logada()) {
